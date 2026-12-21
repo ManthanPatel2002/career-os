@@ -3,6 +3,13 @@ import { DEFAULT_JOB_TITLES, DEFAULT_LOCATION_TIERS, DEFAULT_MATCH_WEIGHTS, LOCA
 import { config } from '../../config';
 import { DbService } from '../../database/database.module';
 
+/** v2 daily schedule (Asia/Kolkata): full scan 08:00, incremental hourly 09:00-20:00, report 21:00. */
+export const V2_SCHEDULE_RULES = [
+  { name: 'Full scan (08:00)', cron: '0 8 * * *', task: 'full_scan', params: { includeFreelance: true, minMatchScore: 60 } },
+  { name: 'Incremental scans (hourly until 21:00)', cron: '0 9-20 * * *', task: 'incremental_scan', params: { includeFreelance: true } },
+  { name: 'Daily report (21:00)', cron: '0 21 * * *', task: 'daily_report', params: {} },
+];
+
 /** Creates the per-user defaults: empty profile, settings, automation rules. No fake data. */
 @Injectable()
 export class BootstrapService {
@@ -19,6 +26,7 @@ export class BootstrapService {
       {
         $setOnInsert: {
           userId,
+          scheduleVersion: 2, // new users get the v2 rules directly
           ai: {
             providers: [
               {
@@ -48,7 +56,7 @@ export class BootstrapService {
       { upsert: true },
     );
     const rules = [
-      { name: 'Daily job research', cron: '15 8 * * *', task: 'daily_research', params: { includeFreelance: true, minMatchScore: 60 } },
+      ...V2_SCHEDULE_RULES,
       { name: 'Follow-up reminders', cron: '45 9 * * *', task: 'follow_up_reminders', params: {} },
       { name: 'Job expiry check', cron: '30 13 * * *', task: 'expiry_check', params: {} },
       { name: 'Weekly career report', cron: '20 18 * * 0', task: 'weekly_report', params: {} },

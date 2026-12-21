@@ -19,14 +19,17 @@ process.env.ENABLE_QUEUES = 'false';
 process.env.STORAGE_DIR = `${__dirname}/../.e2e-storage`;
 process.env.OLLAMA_URL = 'http://127.0.0.1:9';
 const { createApp } = createRequire(__filename)('../dist/main.js');
+const { AutomationScheduler: AutomationServiceClass } = createRequire(__filename)('../dist/modules/automation/automation.js');
 
 let sent: string[] = [];
+let feedMode: 'ok' | 'fail' = 'ok';
+let feedJobs = [{ id: 'f1', title: 'FIXTURE Node.js Developer', link: 'https://example.com/f1', place: 'Remote', posted: '2026-12-20T10:00:00Z' }];
 function startMcp(): Promise<{ http: Server; url: string }> {
   const http = createServer(async (req, res) => {
     const server = new McpServer({ name: 'fixture-jobs', version: '1.0.0' });
-    server.registerTool('search_jobs', { description: 'Search FIXTURE jobs', inputSchema: { q: z.string().optional() }, annotations: { readOnlyHint: true } }, async () => ({
-      content: [{ type: 'text', text: JSON.stringify({ jobs: [{ id: 'f1', title: 'FIXTURE Node.js Developer', link: 'https://example.com/f1', place: 'Remote' }] }) }],
-    }));
+    server.registerTool('search_jobs', { description: 'Search FIXTURE jobs', inputSchema: { q: z.string().optional() }, annotations: { readOnlyHint: true } }, async () =>
+      feedMode === 'fail' ? { isError: true, content: [{ type: 'text', text: 'FIXTURE upstream error' }] } : { content: [{ type: 'text', text: JSON.stringify({ jobs: feedJobs }) }] },
+    );
     server.registerTool('send_message', { description: 'Send a message', inputSchema: { to: z.string(), text: z.string() } }, async ({ to, text }) => {
       sent.push(`${to}:${text}`);
       return { content: [{ type: 'text', text: 'sent' }] };
@@ -143,6 +146,70 @@ describe('CareerOS v2 (e2e)', () => {
     const list = await get('/job-sources').expect(200);
     expect(list.body.some((s: any) => s.key === added.body.key)).toBe(true);
     await agent.delete(`/api/v1/job-sources/custom/${added.body.key}`).set('x-csrf-token', csrf).expect(200);
+  });
+
+  it('scheduler v2: incremental scans skip seen jobs and respect pacing; circuit breaker opens after 3 failures', async () => {
+    const def = { type: 'mcp_tool', label: 'Fixture scan source', serverId, tool: 'search_jobs', args: {}, itemsPath: 'jobs', fields: { id: 'id', title: 'title', url: 'link', location: 'place', postedAt: 'posted' } };
+    const { key } = (await post('/job-sources/custom', def).expect(201)).body;
+    await agent.put(`/api/v1/job-sources/${key}`).set('x-csrf-token', csrf).send({ enabled: true }).expect(200);
+    const db = mongoose.createConnection(MONGO);
+    await db.asPromise();
+    try {
+      const full = await post('/job-search/run', { sources: [key] }).expect(201);
+      expect(full.body).toMatchObject({ mode: 'full', status: 'completed' });
+      expect(full.body.totals.created).toBe(1);
+      // Make the source due again, add one new job: incremental sees only the new one.
+      await db.collection('job_sources').updateOne({ key }, { $set: { lastFetchAt: new Date(Date.now() - 3 * 3600_000) } });
+      feedJobs = [...feedJobs, { id: 'f2', title: 'FIXTURE React Engineer', link: 'https://example.com/f2', place: 'Remote', posted: '2026-12-21T10:00:00Z' }];
+      const inc = await post('/job-search/run-incremental', { sources: [key] }).expect(201);
+      expect(inc.body.mode).toBe('incremental');
+      expect(inc.body.perSource[0]).toMatchObject({ created: 1, unchanged: 1 });
+      // Called again right away: skipped by per-source pacing, and not counted as a failure.
+      const paced = await post('/job-search/run-incremental', { sources: [key] }).expect(201);
+      expect(paced.body.perSource[0].skippedReason).toMatch(/rate limit/);
+      expect(paced.body.status).toBe('skipped');
+      // Three failing runs open the circuit; the run where every source failed is "failed".
+      feedMode = 'fail';
+      for (let i = 0; i < 3; i++) {
+        const r = await post('/job-search/run', { sources: [key] }).expect(201);
+        expect(r.body.status).toBe('failed');
+      }
+      const src = await db.collection('job_sources').findOne({ key });
+      expect(src?.consecutiveFailures).toBe(3);
+      expect(new Date(src?.circuitOpenUntil).getTime()).toBeGreaterThan(Date.now());
+      const skipped = await post('/job-search/run', { sources: [key] }).expect(201);
+      expect(skipped.body.perSource[0].skippedReason).toMatch(/circuit open/);
+      // Re-enabling resets the breaker.
+      feedMode = 'ok';
+      await agent.put(`/api/v1/job-sources/${key}`).set('x-csrf-token', csrf).send({ enabled: true }).expect(200);
+      expect((await post('/job-search/run', { sources: [key] }).expect(201)).body.status).toBe('completed');
+    } finally {
+      await db.close();
+    }
+  });
+
+  it('daily report summarises today’s scans honestly', async () => {
+    const rules = (await get('/automation/rules').expect(200)).body;
+    expect(rules.map((r: any) => r.task)).toEqual(expect.arrayContaining(['full_scan', 'incremental_scan', 'daily_report']));
+    const report = rules.find((r: any) => r.task === 'daily_report');
+    await post(`/automation/rules/${report._id}/run`).expect(201);
+    const saved = (await get('/reports').expect(200)).body;
+    const latest = (saved.items ?? saved).find((x: any) => x.type === 'daily' && x.data?.scanSummary);
+    expect(latest).toBeTruthy();
+    // Five runs today in the test above (1 full + 2 incremental... + breaker runs): all are reported, including failures.
+    expect(latest.data.scanSummary.scans.some((x: any) => x.status === 'failed')).toBe(true);
+    expect(latest.data.scanSummary.scans.some((x: any) => x.mode === 'incremental')).toBe(true);
+    expect(latest.data.scanSummary.sources).toBeTruthy();
+  });
+
+  it('v2 rule migration runs once: a deleted rule is not re-added on restart', async () => {
+    const rules = (await get('/automation/rules').expect(200)).body;
+    const report = rules.find((r: any) => r.task === 'daily_report');
+    await agent.delete(`/api/v1/automation/rules/${report._id}`).set('x-csrf-token', csrf).expect(200);
+    const svc: any = app.get(AutomationServiceClass);
+    await svc.migrateV2Rules();
+    const after = (await get('/automation/rules').expect(200)).body;
+    expect(after.some((r: any) => r.task === 'daily_report')).toBe(false);
   });
 
   it('custom sources refuse non-https and internal URLs', async () => {

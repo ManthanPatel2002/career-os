@@ -6,6 +6,35 @@ import { Badge, Card, Empty, Loading, MatchRing, Notice, PageHeader, Stat, Tabs 
 import { LOCATION_TIER_LABELS, fmtDate, fmtDateTime } from '@/lib/constants';
 import { useApi } from '@/lib/hooks';
 
+const SCAN_TONE: Record<string, 'green' | 'amber' | 'red' | 'default'> = { completed: 'green', partial: 'amber', failed: 'red', skipped: 'default', no_scans: 'default' };
+
+/** Scheduler v2: every scan of the day, per-source outcomes, and when the next full scan runs. Failures are shown, never hidden. */
+function ScanSummary({ s }: { s: any }) {
+  const sources = Object.entries(s.sources ?? {}) as [string, any][];
+  return (
+    <Card title={<span className="flex items-center gap-2">Scans today <Badge tone={SCAN_TONE[s.overall] ?? 'default'}>{s.overall === 'no_scans' ? 'no scans ran' : s.overall}</Badge></span>}>
+      <div className="mb-3 text-xs text-muted">{s.scans?.length ?? 0} scans · next full scan {s.nextFullScan ? fmtDateTime(s.nextFullScan) : 'not scheduled (no enabled full-scan rule)'}</div>
+      {s.scans?.length > 0 && (
+        <div className="mb-3 flex flex-wrap gap-1.5">
+          {s.scans.map((x: any) => (
+            <Badge key={x.executionId} tone={SCAN_TONE[x.status] ?? 'default'} title={`${x.trigger} · ${x.status}`}>{x.mode} {x.startedAt ? new Date(x.startedAt).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Kolkata' }) : ''} · {x.created} new</Badge>
+          ))}
+        </div>
+      )}
+      {sources.length > 0 && (
+        <table className="w-full text-left text-xs">
+          <thead className="text-muted"><tr><th className="py-1">Source</th><th>OK</th><th>Failed</th><th>Skipped</th><th>Retries</th><th>New</th><th>Last error</th></tr></thead>
+          <tbody className="divide-y divide-line">
+            {sources.map(([k, v]) => (
+              <tr key={k}><td className="py-1 font-medium" title={k}>{v.label ?? k}</td><td>{v.ok}</td><td className={v.failed ? 'text-red-300' : ''}>{v.failed}</td><td>{v.skipped}</td><td>{v.retries}</td><td>{v.created}</td><td className="max-w-xs truncate text-muted" title={v.lastError ?? ''}>{v.lastError ?? '—'}</td></tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+    </Card>
+  );
+}
+
 function ReportView({ r }: { r: any }) {
   return (
     <div className="space-y-4">
@@ -16,6 +45,7 @@ function ReportView({ r }: { r: any }) {
         <Stat label="Interviews next 7 days" value={r.upcomingInterviews} href="/interviews" />
         <Stat label="Follow-ups due" value={r.followUpsDue} href="/applications" />
       </div>
+      {r.scanSummary && <ScanSummary s={r.scanSummary} />}
       {r.funnel && <Notice>Week funnel: {r.funnel.applied} applied · {r.funnel.responded} responded · {r.funnel.interviewed} interviews · {r.funnel.offers} offers</Notice>}
       {r.search && <Notice tone={r.search.status === 'completed' ? 'brand' : 'amber'}>Research run: {r.search.status} · {r.search.totals?.fetched ?? 0} fetched · {r.search.totals?.created ?? 0} new</Notice>}
       {r.sourceFailures?.length > 0 && <Notice tone="red">Sources that failed in this period: {r.sourceFailures.map((f: any) => `${f._id} (${f.n}×)`).join(', ')}. See Integrations → Run history.</Notice>}
@@ -55,7 +85,7 @@ export default function Reports() {
       <Tabs value={tab} onChange={setTab} items={[{ value: 'daily', label: 'Today (live)' }, { value: 'weekly', label: 'This week (live)' }, { value: 'history', label: `Saved (${list.data?.length ?? 0})` }]} />
       <div className="mt-4">
         {tab !== 'history' ? (live.isLoading ? <Loading /> : live.data && <ReportView r={live.data} />) : list.isLoading ? <Loading /> : !list.data?.length ? (
-          <Empty title="No saved reports yet" body={<>Create a <Link className="text-brand-2" href="/automation">“Job research” or “Weekly report”</Link> automation rule to save them on a schedule.</>} />
+          <Empty title="No saved reports yet" body={<>Create a <Link className="text-brand-2" href="/automation">“Daily report” or “Weekly report”</Link> automation rule to save them on a schedule.</>} />
         ) : (
           <div className="space-y-2">
             {list.data.map((r) => (

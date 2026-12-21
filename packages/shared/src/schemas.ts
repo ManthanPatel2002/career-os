@@ -298,7 +298,7 @@ export const automationRuleSchema = z.object({
   /** cron in Asia/Kolkata */
   cron: z.string().trim().min(9).max(100),
   timezone: z.string().max(60).default('Asia/Kolkata'),
-  task: z.enum(['daily_research', 'match_refresh', 'expiry_check', 'follow_up_reminders', 'weekly_report']),
+  task: z.enum(['full_scan', 'incremental_scan', 'daily_report', 'daily_research', 'match_refresh', 'expiry_check', 'follow_up_reminders', 'weekly_report']),
   params: z
     .object({
       sources: z.array(z.string()).optional(),

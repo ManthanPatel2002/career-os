@@ -1,0 +1,38 @@
+# Automation and scheduling (v2)
+
+CareerOS runs job discovery on a schedule in your time zone (default **Asia/Kolkata**). Rules live in **Automation**; each is a cron expression with a time zone, and is run by a BullMQ worker (Redis) or, when Redis is not available, inline by an in-process scheduler.
+
+## Default schedule
+
+| Rule | Cron | What it does |
+| --- | --- | --- |
+| Full scan (`full_scan`) | `0 8 * * *` (08:00) | Calls every enabled source, normalizes and deduplicates, re-matches against your profile, notifies about strong matches. Updates each source's cursor. |
+| Incremental scan (`incremental_scan`) | `0 9-20 * * *` (hourly 09:00–20:00) | Calls only sources that are **due** (see pacing), keeps only jobs that are new or changed since the cursor, and re-matches only those. Outside 08:00–21:00 it does nothing. |
+| Daily report (`daily_report`) | `0 21 * * *` (21:00) | Saves a report with every scan of the day, per-source successes / failures / skips / retries / new jobs, top new matches, and the next full scan. Shown in **Reports**. |
+| Follow-up reminders, expiry check, weekly report | as in v1 | Unchanged. |
+
+Rules from v1 are migrated on start-up: the v1 `daily_research` rule at its default time becomes `full_scan`; the two new rules are added if missing. This runs once per user (recorded as `scheduleVersion: 2` in settings), so a rule you edit or delete later stays as you left it. Minimum interval for any rule is hourly.
+
+## Pacing, cursors, retries
+
+- **Pacing.** Each source has a minimum interval between calls (`MIN_INTERVAL_MINUTES` in `packages/integrations/src/registry.ts`, e.g. Remotive 360 min as its terms ask, HN 720, most others 60–240). An incremental scan skips a source that is not due and records the reason (“rate limit: next call allowed after N min”). Full scans and manual runs are not paced, but still skip sources whose circuit is open.
+- **Cursors** (`source_cursors` collection): per user and source, the signatures (hash of external id, title, company, description) of up to 3,000 recently seen listings, the newest posting date, and the times of the last full and incremental scans. Incremental scans drop listings already seen unchanged, and listings posted more than an hour before the newest seen one.
+- **Retries.** One retry for transient failures (network errors, HTTP 429 and 5xx). Errors that will not change on retry (401/403, bot-protection pages) are not retried.
+- **Circuit breaker.** After **3** consecutive failures a source is paused for **120 minutes** and you get a notification. Scans skip it with “circuit open until …”. Enabling the source again resets the breaker.
+
+## Honest status
+
+A scan's status is computed over the sources it actually called:
+
+| Status | Meaning |
+| --- | --- |
+| `completed` | Every called source succeeded |
+| `partial` | Some called sources failed |
+| `failed` | Every called source failed. The automation run is marked failed and retried per its policy; it is never reported as a successful search |
+| `skipped` | No source was due (pacing or open circuits); nothing was searched |
+
+## Verified on 2026-12-21 (cloud build)
+
+- Rule migration on the live database: `full_scan 0 8 * * *`, `incremental_scan 0 9-20 * * *`, `daily_report 0 21 * * *`, all Asia/Kolkata.
+- Live incremental scan over 8 enabled sources: 328 fetched, 3 new; Dice MCP returned its own rate-limit error (counted as one failure). Running again at once: all 8 skipped by pacing, status `skipped`.
+- E2E test (`apps/api/test/v2.e2e-spec.ts`, local MCP fixture server): incremental keeps only the new job; pacing skip; 3 failures open the breaker; re-enable resets it; the daily report lists failed and incremental scans.

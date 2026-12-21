@@ -7,6 +7,7 @@ import { Badge, Button, Card, ErrorBox, Field, Input, Loading, Modal, Notice, Pa
 import { api } from '@/lib/api';
 import { fmtDateTime } from '@/lib/constants';
 import { useAction, useApi } from '@/lib/hooks';
+import { BoardSuggestions, CustomSources } from '@/components/source-builder';
 
 const STATE: Record<string, { label: string; tone: 'green' | 'amber' | 'red' | 'default' | 'brand' }> = {
   connected: { label: 'Connected (health check passed)', tone: 'green' },
@@ -16,7 +17,7 @@ const STATE: Record<string, { label: string; tone: 'green' | 'amber' | 'red' | '
   error: { label: 'Error', tone: 'red' },
   manual_only: { label: 'Manual only', tone: 'brand' },
 };
-const ACCESS: Record<string, string> = { public_api: 'Public API', api_key: 'API key', company_board: 'Company job board API', feed: 'RSS / feed', manual: 'Manual (no permitted API)' };
+const ACCESS: Record<string, string> = { public_api: 'Public API', api_key: 'API key', company_board: 'Company job board API', feed: 'RSS / feed', mcp: 'MCP tool', manual: 'Manual (no permitted API)' };
 
 function SourceModal({ src, onClose }: { src: any; onClose: () => void }) {
   const [creds, setCreds] = useState<Record<string, string>>({});
@@ -50,7 +51,7 @@ function Sources() {
   const health = useAction((key: string) => api<{ ok: boolean; detail: string }>(`/job-sources/${key}/health`, { method: 'POST' }), { success: (r) => (r.ok ? `Healthy: ${r.detail}` : `Failed: ${r.detail}`), invalidate: [['sources']] });
   if (q.isLoading) return <Loading />;
   if (q.error) return <ErrorBox error={q.error} />;
-  const auto = q.data!.filter((s) => s.access !== 'manual');
+  const auto = q.data!.filter((s) => s.access !== 'manual' && !s.custom);
   return (
     <div className="space-y-3">
       <Notice>A source counts as <b>connected</b> only after its health check really reached the provider. Nothing is scraped: every automated source uses a documented API or feed, and its terms are shown below.</Notice>
@@ -193,12 +194,12 @@ function History() {
 }
 
 export default function Integrations() {
-  const [tab, setTab] = useState<'sources' | 'manual' | 'accounts' | 'history'>('sources');
+  const [tab, setTab] = useState<'sources' | 'custom' | 'boards' | 'manual' | 'accounts' | 'history'>('sources');
   return (
     <>
-      <PageHeader title="Integrations" subtitle="Job sources, accounts and AI providers, with each one's real verified status." />
-      <Tabs value={tab} onChange={setTab} items={[{ value: 'sources', label: 'Job sources' }, { value: 'manual', label: 'Manual platforms' }, { value: 'accounts', label: 'Accounts & AI' }, { value: 'history', label: 'Run history' }]} />
-      <div className="mt-4">{tab === 'sources' ? <Sources /> : tab === 'manual' ? <Manual /> : tab === 'accounts' ? <Accounts /> : <History />}</div>
+      <PageHeader title="Job Sources" subtitle="Built-in sources worldwide, your own feeds, careers pages and MCP tools, and company boards found in your listings. Each with its real verified status." />
+      <Tabs value={tab} onChange={setTab} items={[{ value: 'sources', label: 'Built-in sources' }, { value: 'custom', label: 'Your sources' }, { value: 'boards', label: 'Company boards found' }, { value: 'manual', label: 'Manual platforms' }, { value: 'accounts', label: 'Accounts & AI' }, { value: 'history', label: 'Run history' }]} />
+      <div className="mt-4">{tab === 'sources' ? <Sources /> : tab === 'custom' ? <CustomSources /> : tab === 'boards' ? <BoardSuggestions /> : tab === 'manual' ? <Manual /> : tab === 'accounts' ? <Accounts /> : <History />}</div>
     </>
   );
 }

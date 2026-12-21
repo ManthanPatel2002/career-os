@@ -72,7 +72,7 @@ export default function JobResearch() {
                 <li key={h._id} className="flex justify-between">
                   <span className="text-muted">{ago(h.startedAt)} · {h.trigger}</span>
                   <span>
-                    <Badge tone={h.status === 'completed' ? 'green' : h.status === 'partial' ? 'amber' : 'red'}>{h.status}</Badge> {h.totals?.created ?? 0} new
+                    <Badge tone={h.status === 'completed' ? 'green' : h.status === 'partial' ? 'amber' : h.status === 'skipped' ? 'default' : 'red'}>{h.status}</Badge> {h.totals?.created ?? 0} new
                   </span>
                 </li>
               ))}

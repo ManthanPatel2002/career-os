@@ -166,7 +166,9 @@ describe('CareerOS API (e2e)', () => {
 
   it('automation: default rules exist and "run now" works without queues', async () => {
     const rules = await get('/automation/rules').expect(200);
-    expect(rules.body.map((r: any) => r.task).sort()).toEqual(['daily_research', 'expiry_check', 'follow_up_reminders', 'weekly_report']);
+    expect(rules.body.map((r: any) => r.task).sort()).toEqual(['daily_report', 'expiry_check', 'follow_up_reminders', 'full_scan', 'incremental_scan', 'weekly_report']);
+    const inc = rules.body.find((r: any) => r.task === 'incremental_scan');
+    expect(inc).toMatchObject({ cron: '0 9-20 * * *', timezone: 'Asia/Kolkata' });
     const exp = rules.body.find((r: any) => r.task === 'expiry_check');
     const run = await post(`/automation/rules/${exp._id}/run`).expect(201);
     expect(run.body.queued).toBe(false);

@@ -50,7 +50,7 @@ SessionSchema.index({ expiresAt: 1 }, { expireAfterSeconds: 0 });
 
 export const CareerProfileSchema = new Schema(
   {
-    userId: uid,
+    userId: { ...uid, index: false }, // unique index declared below
     fullName: String,
     headline: String,
     summary: String,
@@ -222,11 +222,12 @@ export const JobSearchSchema = new Schema(
   {
     userId: uid,
     trigger: { type: String, enum: ['manual', 'automation'], default: 'manual' },
+    mode: { type: String, enum: ['full', 'incremental'], default: 'full' },
     params: Mixed,
-    status: { type: String, enum: ['running', 'completed', 'partial', 'failed'], default: 'running' },
+    status: { type: String, enum: ['running', 'completed', 'partial', 'failed', 'skipped'], default: 'running' },
     startedAt: Date,
     finishedAt: Date,
-    perSource: [{ source: String, fetched: Number, created: Number, updated: Number, duplicates: Number, skipped: Number, error: String, durationMs: Number }],
+    perSource: [{ source: String, fetched: Number, created: Number, updated: Number, duplicates: Number, skipped: Number, error: String, durationMs: Number, attempts: Number, skippedReason: String, olderThanCursor: Number, unchanged: Number, rematched: Number }],
     totals: { fetched: Number, created: Number, updated: Number, duplicates: Number },
     automationRunId: ObjectId,
   },
@@ -610,7 +611,9 @@ AuditLogSchema.index({ userId: 1, createdAt: -1 });
 
 export const SettingsSchema = new Schema(
   {
-    userId: uid,
+    userId: { ...uid, index: false }, // unique index declared below
+    /** Automation schedule version applied to this user (2 = scheduler v2 rules added once). */
+    scheduleVersion: { type: Number, default: 0 },
     ai: {
       providers: [
         {

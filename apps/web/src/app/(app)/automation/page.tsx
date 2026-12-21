@@ -8,6 +8,9 @@ import { fmtDateTime } from '@/lib/constants';
 import { useAction, useApi } from '@/lib/hooks';
 
 const TASKS: Record<string, string> = {
+  full_scan: 'Full scan: every enabled source, then match and notify (default 08:00)',
+  incremental_scan: 'Incremental scan: only sources due by their rate limit; only new or changed jobs (hourly 09:00-20:00)',
+  daily_report: 'Daily report: every scan today, per-source successes and failures, top matches, next run (21:00)',
   daily_research: 'Job research (enabled sources) + match refresh + notifications',
   match_refresh: 'Recompute match scores for active jobs',
   expiry_check: 'Mark stale listings as possibly expired',
@@ -16,6 +19,8 @@ const TASKS: Record<string, string> = {
 };
 const PRESETS = [
   { label: 'Every day at 08:00', cron: '0 8 * * *' },
+  { label: 'Hourly 09:00-20:00', cron: '0 9-20 * * *' },
+  { label: 'Every day at 21:00', cron: '0 21 * * *' },
   { label: 'Weekdays at 09:30', cron: '30 9 * * 1-5' },
   { label: 'Every 6 hours', cron: '0 */6 * * *' },
   { label: 'Mondays at 08:00', cron: '0 8 * * 1' },

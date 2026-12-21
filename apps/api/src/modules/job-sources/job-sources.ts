@@ -10,8 +10,9 @@ import { JobsModule, JobsService, guardedFetch } from '../jobs/jobs';
 import { MatchingModule, MatchingService } from '../matching/matching';
 import { NotificationsModule, NotificationsService } from '../notifications/notifications';
 import { ProfileModule, ProfileService } from '../profile/profile';
-import { ADAPTERS, ADAPTER_MAP, HttpError, buildCustomAdapter, customSourceDefSchema, type AdapterContext, type CustomSourceDef, type JobSourceAdapter } from '@careeros/integrations';
-import { randomBytes } from 'node:crypto';
+import { ADAPTERS, ADAPTER_MAP, BOARD_PROVIDERS, MIN_INTERVAL_MINUTES, type RawJob, HttpError, buildCustomAdapter, discoverBoards, customSourceDefSchema, type AdapterContext, type CustomSourceDef, type JobSourceAdapter } from '@careeros/integrations';
+import { createHash, randomBytes } from 'node:crypto';
+import { CIRCUIT_BREAKER_DEFAULTS, DEFAULT_MIN_INTERVAL_MINUTES } from '@careeros/config';
 import { config } from '../../config';
 
 /** Implemented by the MCP module; registered at runtime so job sources can use MCP tools without a module cycle. */
@@ -120,6 +121,38 @@ export class JobSourcesService {
     }
   }
 
+  /** Company job boards seen in your listings that you do not follow yet. */
+  async boardSuggestions(userId: string) {
+    const jobs: any[] = await this.db.jobs.find({ userId }).sort({ firstSeenAt: -1 }).limit(3000).select('url applyUrl description company').lean();
+    const docs: any[] = await this.db.sources.find({ userId, key: { $in: BOARD_PROVIDERS } }).lean();
+    const followed = new Set<string>();
+    for (const d of docs) {
+      for (const s of String(d.options?.companies ?? '').split(/[\s,]+/).filter(Boolean)) followed.add(`${d.key}:${s.toLowerCase()}`);
+      for (const s of d.options?.dismissed ?? []) followed.add(`${d.key}:${s}`);
+    }
+    return discoverBoards(jobs.map((j) => ({ url: j.url, applyUrl: j.applyUrl, description: (j.description ?? '').slice(0, 20000), company: j.company })))
+      .filter((b) => !followed.has(`${b.provider}:${b.slug}`))
+      .slice(0, 100);
+  }
+
+  async followBoard(userId: string, provider: string, slug: string, follow: boolean) {
+    if (!BOARD_PROVIDERS.includes(provider as never)) throw new BadRequestException('Unknown board provider');
+    const s = slug.toLowerCase();
+    if (!/^[a-z0-9._-]{1,80}$/.test(s)) throw new BadRequestException('Invalid company identifier');
+    const doc: any = await this.db.sources.findOne({ userId, key: provider }).lean();
+    const options = { ...(doc?.options ?? {}) };
+    if (follow) {
+      const list = String(options.companies ?? '').split(/[\s,]+/).filter(Boolean);
+      if (!list.includes(s)) list.push(s);
+      options.companies = list.slice(0, 50).join(', ');
+    } else {
+      options.dismissed = [...new Set([...(options.dismissed ?? []), s])].slice(-500);
+    }
+    await this.db.sources.updateOne({ userId, key: provider }, { $set: { options, ...(follow ? { enabled: true } : {}) }, $setOnInsert: { userId, key: provider } }, { upsert: true });
+    await this.audit.log({ userId, action: follow ? 'job_source.follow_board' : 'job_source.dismiss_board', entity: 'job_source', entityId: provider, meta: { slug: s } });
+    return { ok: true, provider, slug: s, followed: follow };
+  }
+
   async removeCustom(userId: string, key: string) {
     const r = await this.db.sources.deleteOne({ userId, key, custom: { $ne: null } });
     if (!r.deletedCount) throw new NotFoundException('Custom source not found');
@@ -134,6 +167,7 @@ export class JobSourcesService {
     if (a.info.access === 'manual' && input.enabled) throw new BadRequestException(`${a.info.label} is manual-only and cannot be enabled for automated search.`);
     const set: Record<string, unknown> = {};
     if (input.enabled !== undefined) set.enabled = input.enabled;
+    if (input.enabled) Object.assign(set, { consecutiveFailures: 0, circuitOpenUntil: null });
     if (input.options) set.options = input.options;
     if (input.credentials) {
       const current = (await this.ctx(userId, key)).credentials;
@@ -174,8 +208,16 @@ export class JobSourcesService {
     }));
   }
 
-  /** Run discovery across enabled sources; record results honestly per source. */
-  async run(userId: string, params: z.infer<typeof searchRunSchema>, trigger: 'manual' | 'automation' = 'manual', automationRunId?: string) {
+  /**
+   * Run discovery across enabled sources and record results honestly per source.
+   *
+   * full: every enabled source, cursors ignored (but updated).
+   * incremental: sources whose per-source interval has passed; listings older than the source's
+   *   cursor or already seen unchanged are skipped; only new or changed jobs are re-matched.
+   * Both: open circuit breakers are skipped, transient errors are retried once, and a run in which
+   * every attempted source failed is recorded as failed.
+   */
+  async run(userId: string, params: z.infer<typeof searchRunSchema>, trigger: 'manual' | 'automation' = 'manual', automationRunId?: string, mode: 'full' | 'incremental' = 'full') {
     const p: any = await this.profile.get(userId);
     const titles = params.titles?.length ? params.titles : (p.preferences?.jobTitles?.length ? p.preferences.jobTitles : DEFAULT_JOB_TITLES);
     const tiers: number[] = params.tiers?.length ? params.tiers : (p.preferences?.locationTiers ?? DEFAULT_LOCATION_TIERS);
@@ -186,37 +228,93 @@ export class JobSourcesService {
       const ad = ADAPTER_MAP.get(k) ?? (enabledDocs.get(k)?.custom ? this.adapterFromDoc(userId, k, enabledDocs.get(k)) : null);
       return !!ad && ad.info.access !== 'manual';
     });
-    const search = await this.db.searches.create({ userId, trigger, params: { titles, tiers, sources: keys, includeFreelance: params.includeFreelance ?? true }, status: 'running', startedAt: new Date(), automationRunId });
+    const search = await this.db.searches.create({ userId, trigger, mode, params: { titles, tiers, sources: keys, includeFreelance: params.includeFreelance ?? true }, status: 'running', startedAt: new Date(), automationRunId });
     const perSource: any[] = [];
+    const toMatch: string[] = [];
     const createdIds: string[] = [];
+    const now = Date.now();
     for (const key of keys) {
       const a = (await this.adapterFor(userId, key))!;
+      const doc: any = enabledDocs.get(key) ?? (await this.db.sources.findOne({ userId, key }).lean());
+      const base = { source: key, fetched: 0, created: 0, updated: 0, duplicates: 0, skipped: 0, durationMs: 0, attempts: 0 };
+      // Circuit breaker.
+      if (doc?.circuitOpenUntil && new Date(doc.circuitOpenUntil).getTime() > now) {
+        perSource.push({ ...base, skippedReason: `circuit open until ${new Date(doc.circuitOpenUntil).toISOString()} after ${doc.consecutiveFailures} failures` });
+        continue;
+      }
+      // Per-source pacing (incremental scans only; a manual or full run always goes through).
+      const minInterval = doc?.minIntervalMinutes ?? MIN_INTERVAL_MINUTES[key] ?? DEFAULT_MIN_INTERVAL_MINUTES;
+      if (mode === 'incremental' && doc?.lastFetchAt && now - new Date(doc.lastFetchAt).getTime() < minInterval * 60_000) {
+        perSource.push({ ...base, skippedReason: `rate limit: next call allowed after ${minInterval} min` });
+        continue;
+      }
       const t0 = Date.now();
       const ctx = await this.ctx(userId, key);
+      let attempts = 0;
       try {
-        const raws = await a.search({ titles, locations, remote: tiers.includes(4) || tiers.includes(6) || tiers.includes(7), limit: 50, includeFreelance: params.includeFreelance ?? true }, ctx);
-        const r = await this.jobs.ingest(userId, raws, key, a.info.label);
+        let raws: RawJob[] = [];
+        for (;;) {
+          attempts++;
+          try {
+            raws = await a.search({ titles, locations, remote: tiers.includes(4) || tiers.includes(6) || tiers.includes(7), limit: 50, includeFreelance: params.includeFreelance ?? true }, ctx);
+            break;
+          } catch (e) {
+            const transient = !(e instanceof HttpError) || e.status === 429 || e.status >= 500;
+            if (!transient || attempts >= 2) throw e;
+            await new Promise((r) => setTimeout(r, 1500));
+          }
+        }
+        // Cursor filtering.
+        const cursor: any = await this.db.cursors.findOne({ userId, key }).lean();
+        const seen = new Set<string>(cursor?.seen ?? []);
+        const sig = (r: RawJob) => createHash('sha1').update(`${r.externalId ?? r.url}|${r.title}|${(r.description ?? '').length}`).digest('hex').slice(0, 16);
+        let olderThanCursor = 0;
+        let unchanged = 0;
+        const fresh = mode === 'incremental'
+          ? raws.filter((r) => {
+              if (seen.has(sig(r))) return void unchanged++, false;
+              if (cursor?.lastPostedAt && r.postedAt && r.postedAt.getTime() < new Date(cursor.lastPostedAt).getTime() - 3600_000) return void olderThanCursor++, false;
+              return true;
+            })
+          : raws;
+        const r = await this.jobs.ingest(userId, fresh, key, a.info.label);
         createdIds.push(...r.createdIds);
-        perSource.push({ source: key, fetched: r.fetched, created: r.created, updated: r.updated, duplicates: r.duplicates, skipped: r.skipped, durationMs: Date.now() - t0 });
-        await this.db.sources.updateOne({ userId, key }, { $set: { lastRunAt: new Date(), lastStatus: 'ok', lastError: null, lastCount: r.fetched, health: { ok: true, detail: `Last run fetched ${r.fetched} listings`, checkedAt: new Date() } } });
+        toMatch.push(...r.createdIds, ...(r.changedIds ?? []));
+        const newest = raws.reduce<number>((m, x) => Math.max(m, x.postedAt?.getTime() ?? 0), cursor?.lastPostedAt ? new Date(cursor.lastPostedAt).getTime() : 0);
+        const allSigs = [...raws.map(sig), ...(cursor?.seen ?? [])];
+        await this.db.cursors.updateOne(
+          { userId, key },
+          { $set: { seen: [...new Set(allSigs)].slice(0, 3000), ...(newest ? { lastPostedAt: new Date(newest) } : {}), [mode === 'full' ? 'lastFullScanAt' : 'lastIncrementalAt']: new Date() }, $setOnInsert: { userId, key } },
+          { upsert: true },
+        );
+        perSource.push({ ...base, fetched: r.fetched + olderThanCursor + unchanged, created: r.created, updated: r.updated, duplicates: r.duplicates, skipped: r.skipped, olderThanCursor, unchanged, rematched: r.changedIds?.length ?? 0, durationMs: Date.now() - t0, attempts });
+        await this.db.sources.updateOne({ userId, key }, { $set: { lastRunAt: new Date(), lastFetchAt: new Date(), lastStatus: 'ok', lastError: null, lastCount: raws.length, consecutiveFailures: 0, circuitOpenUntil: null, health: { ok: true, detail: `Last run fetched ${raws.length} listings`, checkedAt: new Date() } }, $setOnInsert: { userId, key } }, { upsert: true });
       } catch (e) {
         const msg = (e as Error).message.slice(0, 300);
         const blocked = e instanceof HttpError && (e.status === 401 || e.status === 403);
-        perSource.push({ source: key, fetched: 0, created: 0, updated: 0, duplicates: 0, skipped: 0, error: msg, durationMs: Date.now() - t0 });
-        await this.db.sources.updateOne({ userId, key }, { $set: { lastRunAt: new Date(), lastStatus: blocked ? 'blocked' : 'error', lastError: msg, health: { ok: false, detail: msg, checkedAt: new Date() } } });
-        await this.notifications.notify(userId, { type: 'integration_failure', title: `${a.info.label} failed`, body: msg, link: '/integrations', dedupeKey: `source_fail:${key}:${new Date().toISOString().slice(0, 10)}` });
-        this.logger.warn(`source ${key} failed: ${msg}`);
+        const failures = (doc?.consecutiveFailures ?? 0) + 1;
+        const open = failures >= CIRCUIT_BREAKER_DEFAULTS.failureThreshold;
+        perSource.push({ ...base, error: msg, durationMs: Date.now() - t0, attempts });
+        await this.db.sources.updateOne(
+          { userId, key },
+          { $set: { lastRunAt: new Date(), lastFetchAt: new Date(), lastStatus: blocked ? 'blocked' : 'error', lastError: msg, consecutiveFailures: failures, ...(open ? { circuitOpenUntil: new Date(Date.now() + CIRCUIT_BREAKER_DEFAULTS.coolDownMinutes * 60_000) } : {}), health: { ok: false, detail: msg, checkedAt: new Date() } }, $setOnInsert: { userId, key } },
+          { upsert: true },
+        );
+        await this.notifications.notify(userId, { type: 'integration_failure', title: open ? `${a.info.label} paused after ${failures} failures` : `${a.info.label} failed`, body: open ? `${msg} CareerOS will retry after ${CIRCUIT_BREAKER_DEFAULTS.coolDownMinutes} minutes.` : msg, link: '/integrations', dedupeKey: `source_fail:${key}:${new Date().toISOString().slice(0, 10)}` });
+        this.logger.warn(`source ${key} failed (${failures}x): ${msg}`);
       }
     }
     const totals = perSource.reduce((acc, s) => ({ fetched: acc.fetched + s.fetched, created: acc.created + s.created, updated: acc.updated + s.updated, duplicates: acc.duplicates + s.duplicates }), { fetched: 0, created: 0, updated: 0, duplicates: 0 });
-    const errors = perSource.filter((s) => s.error).length;
-    const status = !keys.length ? 'completed' : errors === keys.length ? 'failed' : errors ? 'partial' : 'completed';
+    const attempted = perSource.filter((s) => !s.skippedReason);
+    const errors = attempted.filter((s) => s.error).length;
+    // 'skipped': nothing was due (pacing / open circuit). Never reported as a successful search.
+    const status = !keys.length ? 'completed' : !attempted.length ? 'skipped' : errors === attempted.length ? 'failed' : errors ? 'partial' : 'completed';
     await this.db.searches.updateOne({ _id: search._id }, { $set: { perSource, totals, status, finishedAt: new Date() } });
 
-    // Score new jobs and alert on high matches (once per job).
-    if (createdIds.length) await this.matching.matchJobs(userId, createdIds, { force: true });
+    // Score new and changed jobs; alert on high matches (once per job).
+    if (toMatch.length) await this.matching.matchJobs(userId, [...new Set(toMatch)], { force: true });
     const highAlerts = await this.alertHighMatches(userId, createdIds);
-    return { searchId: String(search._id), status, totals, perSource, highMatchAlerts: highAlerts, noSourcesEnabled: !keys.length };
+    return { searchId: String(search._id), mode, status, totals, perSource, highMatchAlerts: highAlerts, noSourcesEnabled: !keys.length, attemptedSources: attempted.length, skippedSources: perSource.length - attempted.length };
   }
 
   async alertHighMatches(userId: string, jobIds: string[]) {
@@ -271,6 +369,14 @@ export class JobSourcesController {
   removeCustom(@CurrentUser() u: AuthUser, @Param('key') key: string) {
     return this.svc.removeCustom(u.id, key);
   }
+  @Get('board-suggestions')
+  boardSuggestions(@CurrentUser() u: AuthUser) {
+    return this.svc.boardSuggestions(u.id);
+  }
+  @Post('follow-board')
+  followBoard(@CurrentUser() u: AuthUser, @Body(new ZodPipe(z.object({ provider: z.string().max(30), slug: z.string().max(80), follow: z.boolean().default(true) }))) b: { provider: string; slug: string; follow: boolean }) {
+    return this.svc.followBoard(u.id, b.provider, b.slug, b.follow);
+  }
   @Get('search-links')
   links(@CurrentUser() u: AuthUser) {
     return this.svc.searchLinks(u.id);
@@ -292,6 +398,10 @@ export class JobSearchController {
   @Post('run')
   run(@CurrentUser() u: AuthUser, @Body(new ZodPipe(searchRunSchema)) body: z.infer<typeof searchRunSchema>) {
     return this.svc.run(u.id, body, 'manual');
+  }
+  @Post('run-incremental')
+  runIncremental(@CurrentUser() u: AuthUser, @Body(new ZodPipe(searchRunSchema)) body: z.infer<typeof searchRunSchema>) {
+    return this.svc.run(u.id, body, 'manual', undefined, 'incremental');
   }
   @Get('history')
   history(@CurrentUser() u: AuthUser, @Query(new ZodPipe(historyQuery)) q: z.infer<typeof historyQuery>) {

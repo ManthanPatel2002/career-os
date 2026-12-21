@@ -3,7 +3,8 @@
  * They verify parsing/normalisation only; live connectivity is reported separately (docs/TEST_REPORT.md).
  */
 import { describe, expect, it } from 'vitest';
-import { ADAPTER_MAP, HttpError, MANUAL_SOURCES, parseHnComment, parseRss, remotive } from './adapters';
+import { HttpError, MANUAL_SOURCES, parseHnComment, parseRss, remotive } from './adapters';
+import { ADAPTER_MAP } from './registry';
 
 const ctx = (body: unknown, status = 200) => ({
   credentials: {},

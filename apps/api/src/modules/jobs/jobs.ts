@@ -40,6 +40,8 @@ import type { RawJob } from '@careeros/integrations';
 export const NO_FETCH_HOSTS = /(^|\.)(linkedin\.com|indeed\.(com|co\.in)|naukri\.com|glassdoor\.(com|co\.in)|foundit\.in|monsterindia\.com|instahyre\.com|cutshort\.io|hirist\.(tech|com)|internshala\.com|wellfound\.com|angel\.co|upwork\.com|fiverr\.com|freelancer\.com)$/i;
 
 export interface IngestResult {
+  /** Jobs whose description changed (re-matched); unchanged jobs are not re-scored. */
+  changedIds?: string[];
   fetched: number;
   created: number;
   updated: number;
@@ -117,7 +119,9 @@ export class JobsService {
     const requirements = extractRequirements(title, description);
     const employmentType = raw.kind === 'freelance' ? 'freelance' : raw.kind === 'contract' ? 'contract' : detectEmploymentType(`${raw.employmentType ?? ''} ${title} ${description.slice(0, 1500)}`);
     const kind = raw.kind ?? (employmentType === 'freelance' ? 'freelance' : employmentType === 'contract' ? 'contract' : 'job');
-    const loc = classifyLocation({ location: raw.location, remote: raw.remote, country: raw.country, description, kind });
+    // Some feeds put markup in location/company (seen: "Remote (HQ </strong> Remote - India)").
+    const rawLocation = raw.location ? stripHtml(raw.location).slice(0, 300) || null : null;
+    const loc = classifyLocation({ location: rawLocation, remote: raw.remote, country: raw.country, description, kind });
     const ageDays = raw.postedAt ? (now.getTime() - raw.postedAt.getTime()) / 86400_000 : null;
     return {
       kind,
@@ -130,7 +134,7 @@ export class JobsService {
       title,
       company: raw.company?.trim() || null,
       companyNorm: normalizeCompany(raw.company),
-      location: raw.location ?? null,
+      location: rawLocation,
       locationTier: loc.tier,
       city: loc.city,
       country: raw.country ?? null,
@@ -148,7 +152,7 @@ export class JobsService {
       expiresAt: raw.expiresAt ?? null,
       // Status from evidence only: a feed listing seen now is "active" if recent, else "possibly_active".
       status: (raw.postedAt == null ? 'possibly_active' : ageDays! > 45 ? 'possibly_active' : 'active') as (typeof JOB_STATUSES)[number],
-      fingerprint: jobFingerprint({ title, company: raw.company, location: raw.location }),
+      fingerprint: jobFingerprint({ title, company: raw.company, location: rawLocation }),
       requirements,
       authorName: raw.authorName ?? null,
       budget: raw.budget ?? null,
@@ -196,10 +200,13 @@ export class JobsService {
         const set: Record<string, unknown> = { sources, lastSeenAt: now };
         // A feed re-sighting refreshes status; a manual re-import never upgrades an unverified listing.
         if (!source.startsWith('manual') && !existing.importedManually && (existing.status === 'possibly_active' || existing.status === 'unverified')) set.status = n.status;
-        if (reason === 'source_id' && n.descriptionHash !== existing.descriptionHash) Object.assign(set, { description: n.description, descriptionHash: n.descriptionHash, requirements: n.requirements });
+        const changed = reason === 'source_id' && n.descriptionHash !== existing.descriptionHash;
+        if (changed) Object.assign(set, { description: n.description, descriptionHash: n.descriptionHash, requirements: n.requirements });
         await this.db.jobs.updateOne({ _id: existing._id }, { $set: set });
         if (reason === 'source_id') res.updated++;
         else res.duplicates++;
+        // Re-match only when the description really changed.
+        if (changed) (res.changedIds ??= []).push(String(existing._id));
         continue;
       }
       try {

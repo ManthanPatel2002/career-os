@@ -9,10 +9,33 @@ Each integration's status in the UI (**Integrations** page) is based on a real c
 | Remotive, Arbeitnow, Remote OK, Himalayas, Jobicy | **Live-verified** on 2026-12-21: health checks passed and a real run fetched 152 listings (126 new, 26 duplicates). Also unit-tested with labelled fixtures | Nothing. Enable in Integrations → Test. |
 | Greenhouse / Lever / Ashby boards, RSS, HN hiring | Implemented, fixture-tested; live not verified | Company board tokens / feed URLs |
 | Adzuna, Jooble, Google Programmable Search | Implemented; live not verified | Free API keys (below) |
+| **v2 (M4)** Working Nomads, We Work Remotely | **Live-verified** on 2026-12-21: health checks passed; a real run fetched 173 listings (170 new, 3 duplicates) | Nothing |
+| **v2 (M4)** Greenhouse (gitlab), Lever (palantir), Ashby (linear), SmartRecruiters (Visa) | **Live health checks passed** on 2026-12-21 with those public boards; the test slugs were then removed | Follow companies in Job Sources → Company boards found, or type slugs |
+| **v2 (M4)** Workable, Recruitee, Personio boards | Implemented, fixture-tested (Personio XML parser included); live not verified | Company slugs. Board suggestions are detected from apply URLs of jobs you already have |
+| **v2 (M4)** The Muse | **Blocked**: the API returned a Cloudflare bot-challenge page from this cloud network. CareerOS reports this and does not try to get around it | Try from your own network; optional API key |
+| **v2 (M4)** Bundesagentur für Arbeit (Germany) | **Refused** (HTTP 403, empty body) from this cloud network, even with plain curl | Try from your own network |
+| **v2 (M4)** Findwork, Reed (UK), USAJobs (US), Adzuna worldwide (`countries` option) | Implemented, fixture-tested; live not verified | Free API keys; USAJobs also needs the email you registered with (sent as its required User-Agent) |
+| **v2 (M3)** Dice official MCP (`mcp.dice.com`) | **Live-verified**: connected, 3 read tools, real search used as a custom source (30 jobs). On 2026-12-21 one call got Dice's own "rate limit exceeded for client anonymous" error; the circuit breaker counts such failures | Nothing (no sign-in) |
 | Gmail (send-only) | Implemented with OAuth, token encryption, refresh, revoke. Preview, approval-token checks and the not-connected refusal are tested; a real send has not been verified (no OAuth client in the build environment) | Google OAuth client (below) |
 | GitHub | Implemented (public repos; optional token for private repos/higher limits) | Optional personal access token |
 | Ollama / OpenAI-compatible / Anthropic | Implemented, router unit-tested with mocks; no live model available in the build environment | Ollama running locally, or an API key + consent |
 | LinkedIn, Naukri, Indeed, Wellfound, Glassdoor, Foundit, Cutshort, Instahyre, Hirist, Internshala, Upwork, Freelancer, Fiverr | **Manual only**, by design: no permitted personal-use API | Use deep links, Import job, Hiring posts |
+
+## Worldwide sources (v2)
+
+Every source is data in the registry (`packages/integrations/src/registry.ts`): you can add RSS/JSON feeds, career pages (schema.org JobPosting) and read-only MCP tools as **Your sources** without code. Each source has a minimum interval between calls (`MIN_INTERVAL_MINUTES`, default 60). After 3 consecutive failures, a circuit breaker pauses the source for 120 minutes and sends a notification; re-enabling the source resets it. See [AUTOMATION.md](AUTOMATION.md).
+
+| Source | Key | Access | Coverage |
+| --- | --- | --- | --- |
+| Working Nomads | `workingnomads` | Public JSON, no key | Remote, worldwide |
+| We Work Remotely | `weworkremotely` | Public RSS (programming, devops, full-stack) | Remote, worldwide |
+| The Muse | `themuse` | Public API, optional key | US/worldwide |
+| Bundesagentur für Arbeit | `bundesagentur` | Public API (documented public client key) | Germany |
+| Findwork | `findwork` | Free API token | Remote/worldwide tech |
+| Reed | `reed` | Free API key (Basic auth) | UK |
+| USAJobs | `usajobs` | Free API key + registered email | US federal |
+| Adzuna | `adzuna` | Free app id/key; `countries` option (in, gb, us, de, …) | 19 countries |
+| Workable / SmartRecruiters / Recruitee / Personio | `workable` … | Public company boards | Companies you follow |
 
 ## LinkedIn
 

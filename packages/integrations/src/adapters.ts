@@ -74,19 +74,29 @@ class HttpError extends Error {
   }
 }
 
+/** A readable reason for a failed request. Bot-protection pages are named, never worked around. */
+export async function describeFailure(res: Response, url: string): Promise<string> {
+  const host = new URL(url).host;
+  const body = (await res.text().catch(() => '')).slice(0, 2000);
+  if (/just a moment|cf-challenge|captcha|attention required/i.test(body) || res.headers.get('cf-mitigated')) return `HTTP ${res.status} from ${host}: blocked by the site's bot protection. CareerOS does not bypass it; use the site manually or another source.`;
+  if (res.status === 429) return `HTTP 429 from ${host}: rate limited. The source will be retried later.`;
+  if (res.status === 403 && !body.trim()) return `HTTP 403 from ${host}: access refused (the provider may block this server's network).`;
+  return `HTTP ${res.status} from ${host}: ${body.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 160)}`;
+}
+
 export async function getJson(ctx: AdapterContext, url: string, init: RequestInit = {}): Promise<any> {
   const res = await ctx.fetch(url, {
     ...init,
     headers: { 'user-agent': ctx.userAgent ?? DEFAULT_USER_AGENT, accept: 'application/json', ...(init.headers ?? {}) },
     signal: AbortSignal.timeout(20000),
   });
-  if (!res.ok) throw new HttpError(res.status, `HTTP ${res.status} from ${new URL(url).host}: ${(await res.text()).slice(0, 160)}`);
+  if (!res.ok) throw new HttpError(res.status, await describeFailure(res, url));
   return res.json();
 }
 
 export async function getText(ctx: AdapterContext, url: string): Promise<string> {
   const res = await ctx.fetch(url, { headers: { 'user-agent': ctx.userAgent ?? DEFAULT_USER_AGENT, accept: 'application/rss+xml, application/xml, text/xml, */*' }, signal: AbortSignal.timeout(20000) });
-  if (!res.ok) throw new HttpError(res.status, `HTTP ${res.status} from ${new URL(url).host}`);
+  if (!res.ok) throw new HttpError(res.status, await describeFailure(res, url));
   return res.text();
 }
 
@@ -317,10 +327,13 @@ export const jobicy: JobSourceAdapter = {
 // Keyed APIs
 // ---------------------------------------------------------------------------------------------
 
+const ADZUNA_COUNTRIES = ['in', 'gb', 'us', 'ca', 'au', 'nz', 'sg', 'de', 'nl', 'fr', 'at', 'ch', 'be', 'es', 'it', 'pl', 'br', 'mx', 'za'];
+const ADZUNA_CURRENCY: Record<string, string> = { in: 'INR', gb: 'GBP', us: 'USD', ca: 'CAD', au: 'AUD', nz: 'NZD', sg: 'SGD', de: 'EUR', nl: 'EUR', fr: 'EUR', at: 'EUR', be: 'EUR', es: 'EUR', it: 'EUR', ch: 'CHF', pl: 'PLN', br: 'BRL', mx: 'MXN', za: 'ZAR' };
+
 export const adzuna: JobSourceAdapter = {
   info: {
     key: 'adzuna',
-    label: 'Adzuna (India)',
+    label: 'Adzuna (India + worldwide)',
     access: 'api_key',
     website: 'https://developer.adzuna.com',
     description: 'Job search aggregator with an India endpoint and location search (Ahmedabad, Gandhinagar, Gujarat).',
@@ -332,31 +345,41 @@ export const adzuna: JobSourceAdapter = {
     rateLimit: 'Free developer tier: limited calls per day/month (see your Adzuna dashboard).',
     freeTier: 'Free registration at developer.adzuna.com.',
     terms: 'Adzuna terms require attribution ("Jobs by Adzuna") and linking to Adzuna redirect URLs.',
-    coverage: 'Ahmedabad, Gandhinagar, Gujarat and all-India (tiers 1-4).',
+    coverage: 'India by city (tiers 1-5) plus up to 8 other countries you choose.',
+    options: [{ key: 'countries', label: 'Countries', help: `Comma-separated Adzuna country codes (default "in"). Available: ${'in, gb, us, ca, au, nz, sg, de, nl, fr, at, ch, be, es, it, pl, br, mx, za'}` }],
   },
   async search(q, ctx) {
     const { appId, appKey } = ctx.credentials;
     if (!appId || !appKey) throw new HttpError(401, 'Adzuna credentials missing');
     const out: RawJob[] = [];
-    const locs = q.locations.length ? q.locations : ['Ahmedabad'];
-    for (const where of locs.slice(0, 4)) {
-      for (const what of keywords(q.titles).slice(0, 3)) {
-        const url = `https://api.adzuna.com/v1/api/jobs/in/search/1?app_id=${encodeURIComponent(appId)}&app_key=${encodeURIComponent(appKey)}&results_per_page=${Math.min(q.limit, 50)}&what=${encodeURIComponent(what + ' developer')}&where=${encodeURIComponent(where)}&content-type=application/json&max_days_old=30`;
-        const data = await getJson(ctx, url);
-        for (const j of data.results ?? []) {
-          out.push({
-            externalId: String(j.id),
-            url: j.redirect_url,
-            title: stripHtml(j.title),
-            company: j.company?.display_name ?? null,
-            location: j.location?.display_name ?? where,
-            remote: /remote/i.test(`${j.title} ${j.description}`) ? true : null,
-            country: 'in',
-            description: stripHtml(j.description),
-            employmentType: j.contract_time ?? j.contract_type ?? null,
-            salaryText: j.salary_min ? `INR ${Math.round(j.salary_min)}-${Math.round(j.salary_max)} / year${j.salary_is_predicted === '1' ? ' (estimated by Adzuna)' : ''}` : null,
-            postedAt: dateOrNull(j.created),
-          });
+    const countries = String(ctx.options.countries || 'in')
+      .toLowerCase()
+      .split(/[\s,]+/)
+      .filter((c) => ADZUNA_COUNTRIES.includes(c))
+      .slice(0, 8);
+    for (const country of countries) {
+      // India: one query per priority location. Elsewhere: remote-friendly keyword search only.
+      const locs: Array<string | null> = country === 'in' ? (q.locations.length ? q.locations : ['Ahmedabad']).slice(0, 4) : [null];
+      for (const where of locs) {
+        for (const what of keywords(q.titles).slice(0, country === 'in' ? 3 : 2)) {
+          const url = `https://api.adzuna.com/v1/api/jobs/${country}/search/1?app_id=${encodeURIComponent(appId)}&app_key=${encodeURIComponent(appKey)}&results_per_page=${Math.min(q.limit, 50)}&what=${encodeURIComponent(what + (country === 'in' ? ' developer' : ' developer remote'))}${where ? `&where=${encodeURIComponent(where)}` : ''}&content-type=application/json&max_days_old=30`;
+          const data = await getJson(ctx, url);
+          for (const j of data.results ?? []) {
+            const cur = ADZUNA_CURRENCY[country] ?? '';
+            out.push({
+              externalId: `${country}:${j.id}`,
+              url: j.redirect_url,
+              title: stripHtml(j.title),
+              company: j.company?.display_name ?? null,
+              location: j.location?.display_name ?? where,
+              remote: /\bremote\b/i.test(`${j.title} ${j.description}`) ? true : null,
+              country,
+              description: stripHtml(j.description),
+              employmentType: j.contract_time ?? j.contract_type ?? null,
+              salaryText: j.salary_min ? `${cur} ${Math.round(j.salary_min)}-${Math.round(j.salary_max)} / year${j.salary_is_predicted === '1' ? ' (estimated by Adzuna)' : ''}` : null,
+              postedAt: dateOrNull(j.created),
+            });
+          }
         }
       }
     }
@@ -450,7 +473,7 @@ export const googleCse: JobSourceAdapter = {
 // Company boards (public per-company APIs)
 // ---------------------------------------------------------------------------------------------
 
-const companyList = (ctx: AdapterContext): string[] =>
+export const companyList = (ctx: AdapterContext): string[] =>
   String(ctx.options.companies ?? '')
     .split(/[\s,]+/)
     .map((s) => s.trim())
@@ -724,6 +747,6 @@ export const MANUAL_SOURCES: JobSourceAdapter[] = [
   manual('fiverr', 'Fiverr', 'https://www.fiverr.com', 'Fiverr is a gig marketplace with no public buyer-request API.', (t) => `https://www.fiverr.com/search/gigs?query=${enc(t)}`),
 ];
 
-export const ADAPTERS: JobSourceAdapter[] = [remotive, arbeitnow, remoteok, himalayas, jobicy, hackerNews, rss, greenhouse, lever, ashby, adzuna, jooble, googleCse, ...MANUAL_SOURCES];
-export const ADAPTER_MAP = new Map(ADAPTERS.map((a) => [a.info.key, a]));
+/** v1 adapters; the full registry (with worldwide sources) is in registry.ts. */
+export const CORE_ADAPTERS: JobSourceAdapter[] = [remotive, arbeitnow, remoteok, himalayas, jobicy, hackerNews, rss, greenhouse, lever, ashby, adzuna, jooble, googleCse];
 export { HttpError };

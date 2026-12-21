@@ -12,6 +12,8 @@ import { JobSourcesModule, JobSourcesService } from '../job-sources/job-sources'
 import { JobsModule, JobsService } from '../jobs/jobs';
 import { MatchingModule, MatchingService } from '../matching/matching';
 import { NotificationsModule, NotificationsService } from '../notifications/notifications';
+import { V2_SCHEDULE_RULES } from '../auth/bootstrap.service';
+import { SCHEDULE_DEFAULTS } from '@careeros/config';
 
 export const QUEUE = 'careeros-automation';
 export const DLQ = 'careeros-automation-dlq';
@@ -45,6 +47,14 @@ export function previousOccurrence(cron: string, tz: string, now = new Date()): 
   } catch {
     return null;
   }
+}
+
+/** Midnight today in the given IANA time zone, as a UTC Date (no fixed offset). */
+export function startOfDayIn(tz: string, now = new Date()): Date {
+  const p = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone: tz, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' }).formatToParts(now).map((x) => [x.type, x.value]));
+  const wall = Date.UTC(+p.year, +p.month - 1, +p.day, +p.hour, +p.minute, +p.second);
+  const offset = wall - Math.floor(now.getTime() / 1000) * 1000;
+  return new Date(Date.UTC(+p.year, +p.month - 1, +p.day) - offset);
 }
 
 export function nextOccurrence(cron: string, tz: string, now = new Date()): Date | null {
@@ -99,8 +109,20 @@ export class AutomationRunner {
   private async perform(userId: string, rule: any): Promise<unknown> {
     const p = rule.params ?? {};
     switch (rule.task) {
+      case 'incremental_scan': {
+        // Only inside the daily window (default 08:00-21:00 local), whatever the cron says.
+        const hm = new Intl.DateTimeFormat('en-GB', { timeZone: rule.timezone || config().TZ_DEFAULT, hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date());
+        if (hm < SCHEDULE_DEFAULTS.incrementalFrom || hm > SCHEDULE_DEFAULTS.incrementalUntil) return { skipped: `outside the ${SCHEDULE_DEFAULTS.incrementalFrom}-${SCHEDULE_DEFAULTS.incrementalUntil} window` };
+        const r = await this.sources.run(userId, { sources: p.sources, titles: p.titles, tiers: p.tiers, includeFreelance: p.includeFreelance }, 'automation', undefined, 'incremental');
+        if (r.status === 'failed') throw new Error(`All ${r.attemptedSources} attempted sources failed`);
+        return { mode: 'incremental', status: r.status, search: r.totals, attempted: r.attemptedSources, skipped: r.skippedSources, failedSources: r.perSource.filter((s: any) => s.error).map((s: any) => s.source) };
+      }
+      case 'daily_report':
+        return this.dailyReport(userId, rule);
+      case 'full_scan':
       case 'daily_research': {
-        const r = await this.sources.run(userId, { sources: p.sources, titles: p.titles, tiers: p.tiers, includeFreelance: p.includeFreelance }, 'automation');
+        const r = await this.sources.run(userId, { sources: p.sources, titles: p.titles, tiers: p.tiers, includeFreelance: p.includeFreelance }, 'automation', undefined, 'full');
+        if (r.status === 'failed') throw new Error(`Full scan failed: all ${r.attemptedSources} attempted sources failed`);
         const report = await this.analytics.report(userId, 'daily');
         await this.db.reports.create({ userId, type: 'daily', periodStart: report.periodStart, periodEnd: report.periodEnd, data: { ...report, search: r } });
         const top = (report.topNew as any[]).filter((m) => m.score >= (p.minMatchScore ?? 60));
@@ -129,6 +151,52 @@ export class AutomationRunner {
       default:
         throw new Error(`Unknown task ${rule.task}`);
     }
+  }
+
+  /**
+   * End-of-day report: every scan today with its execution id, scheduled/actual times, per-source
+   * successes, failures, retries and skips, new jobs and top matches, and the next scheduled scan.
+   */
+  async dailyReport(userId: string, rule: any) {
+    const labels = new Map<string, string>(((await this.sources.list(userId)) as any[]).map((s) => [s.key, s.label]));
+    const tz = rule.timezone || config().TZ_DEFAULT;
+    const today = new Intl.DateTimeFormat('en-CA', { timeZone: tz }).format(new Date());
+    const start = startOfDayIn(tz);
+    const searches: any[] = await this.db.searches.find({ userId, startedAt: { $gte: start } }).sort({ startedAt: 1 }).lean();
+    const runs: any[] = await this.db.runs.find({ userId, scheduledFor: { $gte: start }, task: { $in: ['full_scan', 'incremental_scan', 'daily_research'] } }).sort({ scheduledFor: 1 }).lean();
+    const sources: Record<string, { label: string; ok: number; failed: number; skipped: number; retries: number; created: number; lastError: string | null }> = {};
+    for (const s of searches) {
+      for (const ps of s.perSource ?? []) {
+        const e = (sources[ps.source] ??= { label: labels.get(ps.source) ?? ps.source, ok: 0, failed: 0, skipped: 0, retries: 0, created: 0, lastError: null });
+        if (ps.skippedReason) e.skipped++;
+        else if (ps.error) {
+          e.failed++;
+          e.lastError = ps.error;
+        } else e.ok++;
+        e.retries += Math.max(0, (ps.attempts ?? 1) - 1);
+        e.created += ps.created ?? 0;
+      }
+    }
+    const scans = searches.map((s) => ({ executionId: String(s._id), mode: s.mode ?? 'full', trigger: s.trigger, startedAt: s.startedAt, finishedAt: s.finishedAt, status: s.status, created: s.totals?.created ?? 0 }));
+    const attempted = scans.filter((s) => s.status !== 'running');
+    const overall = !attempted.length ? 'no_scans' : attempted.every((s) => s.status === 'failed') ? 'failed' : attempted.some((s) => s.status === 'failed' || s.status === 'partial') ? 'partial' : 'completed';
+    const report = await this.analytics.report(userId, 'daily');
+    const fullRule: any = await this.db.rules.findOne({ userId, task: { $in: ['full_scan', 'daily_research'] }, enabled: true }).lean();
+    const nextFullScan = fullRule ? nextOccurrence(fullRule.cron, fullRule.timezone || tz) : null;
+    const data = {
+      ...report,
+      scanSummary: { date: today, overall, scans, schedule: runs.map((r) => ({ runId: String(r._id), task: r.task, scheduledFor: r.scheduledFor, startedAt: r.startedAt ?? null, status: r.status, attempts: r.attempts ?? 0, error: r.error ?? null })), sources, nextFullScan },
+    };
+    await this.db.reports.create({ userId, type: 'daily', periodStart: report.periodStart, periodEnd: report.periodEnd, data });
+    const failedSources = Object.entries(sources).filter(([, v]) => v.failed && !v.ok).map(([k]) => k);
+    await this.notifications.notify(userId, {
+      type: 'daily_report',
+      title: overall === 'failed' ? 'Daily report: every scan failed today' : overall === 'no_scans' ? 'Daily report: no scans ran today' : `Daily report: ${scans.reduce((n, s) => n + s.created, 0)} new listings in ${scans.length} scans`,
+      body: `${(report.topNew as any[]).length} top new matches. ${failedSources.length ? `Failing all day: ${failedSources.join(', ')}.` : 'No source failed all day.'} Next full scan: ${nextFullScan ? nextFullScan.toISOString() : 'not scheduled'}.`,
+      link: '/reports',
+      dedupeKey: `daily_v2:${today}`,
+    });
+    return { overall, scans: scans.length, newListings: scans.reduce((n, s) => n + s.created, 0), failedSources };
   }
 
   async followUps(userId: string) {
@@ -181,6 +249,7 @@ export class AutomationScheduler implements OnApplicationShutdown {
       this.queue = new Queue(QUEUE, { connection: this.connection() });
       this.dlq = new Queue(DLQ, { connection: this.connection() });
       await this.queue.waitUntilReady();
+      await this.migrateV2Rules();
       if (opts.worker) this.startWorker();
       await this.syncAll();
       await this.catchUp();
@@ -192,6 +261,21 @@ export class AutomationScheduler implements OnApplicationShutdown {
       this.readyState = 'error';
       this.lastError = (e as Error).message;
       this.log.error(`Automation failed to start: ${this.lastError}`);
+    }
+  }
+
+  /** Move users from the v1 "daily research at 08:15" rule to the v2 schedule (once; edits are kept). */
+  async migrateV2Rules() {
+    const users: any[] = await this.db.rules.distinct('userId');
+    for (const userId of users) {
+      // Once per user: a rule the user deletes later must not come back on restart.
+      if (await this.db.settings.exists({ userId, scheduleVersion: { $gte: 2 } })) continue;
+      await this.db.rules.updateOne({ userId, task: 'daily_research', cron: '15 8 * * *' }, { $set: { task: 'full_scan', cron: '0 8 * * *', name: 'Full scan (08:00)' } });
+      for (const r of V2_SCHEDULE_RULES) {
+        if (r.task === 'full_scan' && (await this.db.rules.exists({ userId, task: { $in: ['full_scan', 'daily_research'] } }))) continue;
+        await this.db.rules.updateOne({ userId, task: r.task }, { $setOnInsert: { userId, enabled: true, timezone: config().TZ_DEFAULT, ...r } }, { upsert: true });
+      }
+      await this.db.settings.updateOne({ userId }, { $set: { scheduleVersion: 2 } }, { upsert: true });
     }
   }
 
