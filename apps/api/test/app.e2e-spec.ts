@@ -125,14 +125,23 @@ describe('CareerOS API (e2e)', () => {
     expect(d.headers['content-type']).toContain('wordprocessingml');
   });
 
-  it('email requires preview → approval token → identical payload; fails clearly without Gmail', async () => {
+  it('email: preview opens a central approval; only the human decision gives a token; content is locked; fails clearly without Gmail', async () => {
     const msg = { to: 'recruiter@example.com', subject: 'FIXTURE subject', body: 'FIXTURE body', applicationId: appId };
     const p = await post('/email/preview', msg).expect(201);
     expect(p.body.canSend).toBe(false);
-    await post('/email/send', { ...msg, body: 'changed', approvalToken: p.body.approvalToken }).expect(403);
-    await post('/email/send', { ...msg, approvalToken: 'x'.repeat(32) }).expect(403);
-    const s = await post('/email/send', { ...msg, approvalToken: p.body.approvalToken }).expect(400);
+    expect(p.body.approvalToken).toBeUndefined();
+    expect(p.body.approval).toMatchObject({ action: 'email.send', tier: 'external', platform: 'gmail', status: 'pending' });
+    const approvalId = p.body.approval.id;
+    // Not approved yet: refused.
+    await post('/email/send', { ...msg, approvalId, approvalToken: 'x'.repeat(32) }).expect(403);
+    const d = await post(`/approvals/${approvalId}/decision`, { approve: true }).expect(201);
+    const approvalToken = d.body.approvalToken;
+    await post('/email/send', { ...msg, body: 'changed', approvalId, approvalToken }).expect(403);
+    await post('/email/send', { ...msg, approvalId, approvalToken: 'x'.repeat(32) }).expect(403);
+    const s = await post('/email/send', { ...msg, approvalId, approvalToken }).expect(400);
     expect(s.body.code ?? s.body.message).toMatch(/GMAIL_NOT_CONNECTED|not connected/i);
+    // The failed connection check did not use the approval up.
+    expect((await get(`/approvals/${approvalId}`).expect(200)).body.status).toBe('approved');
   });
 
   it('recruiter CRM: duplicate detection and manual LinkedIn send flow', async () => {

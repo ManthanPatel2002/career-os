@@ -212,6 +212,36 @@ describe('CareerOS v2 (e2e)', () => {
     expect(after.some((r: any) => r.task === 'daily_report')).toBe(false);
   });
 
+  it('accounts: one honest card per connection, assisted mode for LinkedIn/Naukri, no secrets', async () => {
+    await agent.put('/api/v1/job-sources/reed').set('x-csrf-token', csrf).send({ credentials: { apiKey: 'FIXTURE-SECRET-KEY-123456' } }).expect(200);
+    const r = await get('/accounts').expect(200);
+    const byId = Object.fromEntries(r.body.accounts.map((a: any) => [a.id, a]));
+    expect(byId.gmail.state).toMatch(/not_configured|not_connected/);
+    expect(byId.linkedin).toMatchObject({ state: 'assisted', mode: 'assisted' });
+    expect(byId.linkedin.note).toMatch(/No official access: assisted mode/);
+    expect(byId.naukri.state).toBe('assisted');
+    expect(byId.google_calendar.note).toMatch(/not built yet/);
+    // Upwork's server address is not confirmed: its capabilities are shown as not working today.
+    expect(byId.upwork.canCondition).toMatch(/Not available yet/);
+    expect(byId.linkedin.canCondition).toBeNull();
+    expect(byId['source:reed']).toMatchObject({ mode: 'api_key', actions: { revoke: true } });
+    expect(byId['source:adzuna'].state).toBe('not_configured');
+    const fixture = r.body.accounts.find((a: any) => a.group === 'mcp');
+    expect(fixture).toBeTruthy();
+    expect(r.body.capabilities.find((c: any) => c.key === 'linkedin').assistedFill).toBe(false);
+    expect(JSON.stringify(r.body)).not.toContain('FIXTURE-SECRET-KEY');
+    // Revoke needs an explicit confirm, then deletes the key and disables the source.
+    await post('/accounts/source:reed/revoke', {}).expect(400);
+    const rv = await post('/accounts/source:reed/revoke', { confirm: true }).expect(201);
+    expect(rv.body.ok).toBe(true);
+    const after = (await get('/accounts').expect(200)).body.accounts.find((a: any) => a.id === 'source:reed');
+    expect(after.state).toBe('not_configured');
+    await post('/accounts/linkedin/revoke', { confirm: true }).expect(400);
+    // Revoking an MCP server drops its stored credentials and disconnects it.
+    const m = await post(`/accounts/${fixture.id}/revoke`, { confirm: true }).expect(201);
+    expect(m.body.revoked).toBe(true);
+  });
+
   it('custom sources refuse non-https and internal URLs', async () => {
     await post('/job-sources/custom/preview', { type: 'rss', label: 'Bad feed', url: 'http://example.com/feed' }).expect(400);
     const r = await post('/job-sources/custom/preview', { type: 'rss', label: 'Internal feed', url: 'https://127.0.0.1/feed' }).expect(201);

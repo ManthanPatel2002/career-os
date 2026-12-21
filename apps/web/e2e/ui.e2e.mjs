@@ -190,4 +190,29 @@ describe('CareerOS UI', () => {
     await toast('Provider saved').waitFor();
     await page.getByText('no personal data').first().waitFor();
   });
+
+  test('accounts page: honest per-platform status and a capability matrix', async () => {
+    await page.goto(`${WEB}/accounts`);
+    await page.getByRole('heading', { name: 'Accounts & Integrations' }).waitFor();
+    const li = page.getByTestId('account-linkedin');
+    await li.getByText('Assisted mode', { exact: true }).waitFor();
+    await li.getByText(/No official access: assisted mode/).waitFor();
+    await page.getByTestId('account-gmail').getByText(/Not configured|Not connected/).waitFor();
+    await page.getByText('What CareerOS can do per platform').click();
+    const row = page.locator('tr', { hasText: 'Greenhouse (company boards)' });
+    await row.getByText('yes, you submit').waitFor();
+    assert.equal(await page.locator('tr', { hasText: /^LinkedIn/ }).getByText('yes, you submit').count(), 0);
+  });
+
+  test('an email is sent only after the approval dialog; rejecting it sends nothing', async () => {
+    await page.goto(`${WEB}/email`);
+    await page.getByLabel('To').fill('recruiter@example.com');
+    await page.getByLabel('Subject').fill('FIXTURE hello');
+    await page.getByLabel('Message').fill('FIXTURE body');
+    await page.getByRole('button', { name: 'Preview' }).click();
+    // Without Gmail the send button is disabled: nothing can leave CareerOS.
+    assert.equal(await page.getByRole('button', { name: /Review approval/ }).isDisabled(), true);
+    await page.goto(`${WEB}/approvals`);
+    await page.getByText(/Send an email to recruiter@example.com/).first().waitFor();
+  });
 });

@@ -27,6 +27,7 @@ import {
   Search,
   Sparkles,
   Target,
+  KeyRound,
   User,
   Users,
   Workflow,
@@ -73,6 +74,7 @@ export const NAV = [
   ] },
   { group: 'System', items: [
     { href: '/integrations', label: 'Job Sources', icon: Plug },
+    { href: '/accounts', label: 'Accounts & Integrations', icon: KeyRound },
     { href: '/mcp', label: 'MCP Manager', icon: Network },
     { href: '/approvals', label: 'Approvals', icon: ShieldCheck },
     { href: '/automation', label: 'Automation', icon: Workflow },

@@ -11,13 +11,14 @@ import { AuditService } from '../../database/audit.service';
 import { config } from '../../config';
 import { DocumentsModule, DocumentsService } from '../documents/documents';
 import { ResumeModule, ResumeService } from '../resume/resume';
+import { ApprovalsModule, ApprovalsService } from '../approvals/approvals';
 
 /** Minimum scopes: send only (no inbox read access) + the account's email address for display. */
 export const GMAIL_SCOPES = ['https://www.googleapis.com/auth/gmail.send', 'openid', 'email'];
 const APPROVAL_TTL_MS = 15 * 60_000;
 
 type SendInput = z.infer<typeof emailSendSchema>;
-const previewSchema = emailSendSchema.omit({ approvalToken: true });
+const previewSchema = emailSendSchema.omit({ approvalId: true, approvalToken: true });
 type PreviewInput = z.infer<typeof previewSchema>;
 
 export function payloadHash(p: { to: string; subject: string; body: string; attachmentIds?: string[] | null }) {
@@ -53,6 +54,7 @@ export class EmailService {
     private readonly audit: AuditService,
     private readonly resumes: ResumeService,
     private readonly docs: DocumentsService,
+    private readonly approvals: ApprovalsService,
   ) {}
 
   configured() {
@@ -167,13 +169,17 @@ export class EmailService {
     if (rec?.status === 'do_not_contact') throw new BadRequestException('This recruiter is marked Do Not Contact.');
   }
 
+  /** Exactly what the user approves: recipient, subject, body and attachments of one stored email. */
+  private approvalPayload(emailId: string, p: { to: string; subject: string; body: string; attachmentIds?: string[] | null }) {
+    return { emailId, from: 'your connected Gmail account', to: p.to.trim().toLowerCase(), subject: p.subject, body: p.body, attachments: [...(p.attachmentIds ?? [])].sort() };
+  }
+
   /**
-   * Step 1 of 2: store the exact message and return a single-use approval token.
-   * Sending requires that token AND an identical payload, so nothing is ever sent without the user seeing it.
+   * Step 1: store the exact message and open a central approval request for it (tier: external).
+   * No token is returned here: only the user's decision on the confirmation screen issues one.
    */
-  async preview(userId: string, p: PreviewInput) {
+  async preview(userId: string, p: PreviewInput, requestedBy: 'user' | 'ai' | 'automation' = 'user') {
     await this.validateRefs(userId, p);
-    const token = this.crypto.token(24);
     const msg = await this.db.emails.create({
       userId,
       direction: 'outbound',
@@ -182,27 +188,40 @@ export class EmailService {
       body: p.body,
       attachmentIds: p.attachmentIds ?? [],
       status: 'pending_approval',
-      approvalTokenHash: this.crypto.hash(token),
       payloadHash: payloadHash(p),
       approvalExpiresAt: new Date(Date.now() + APPROVAL_TTL_MS),
       applicationId: p.applicationId || undefined,
       recruiterId: p.recruiterId || undefined,
       outreachId: p.outreachId || undefined,
     });
+    const approval = await this.approvals.request(userId, {
+      action: 'email.send',
+      tier: 'external',
+      platform: 'gmail',
+      target: p.to,
+      summary: `Send an email to ${p.to}: “${p.subject}”${p.attachmentIds?.length ? ` with ${p.attachmentIds.length} attachment(s)` : ''}`,
+      payload: this.approvalPayload(String(msg._id), p),
+      requestedBy,
+    });
+    await this.db.emails.updateOne({ _id: msg._id }, { $set: { approvalId: approval.id } });
     const st = await this.status(userId);
-    return { id: String(msg._id), approvalToken: token, expiresAt: msg.approvalExpiresAt, preview: { from: st.account?.email ?? null, to: p.to, subject: p.subject, body: p.body, attachments: p.attachmentIds ?? [] }, canSend: st.connected };
+    return { id: String(msg._id), approval, expiresAt: approval.expiresAt, preview: { from: st.account?.email ?? null, to: p.to, subject: p.subject, body: p.body, attachments: p.attachmentIds ?? [] }, canSend: st.connected };
   }
 
-  /** Step 2 of 2: send exactly what was previewed. */
+  /** Step 2 (after the user approved): send exactly what was approved, once. */
   async send(userId: string, input: SendInput) {
-    const msg: any = await this.db.emails.findOne({ userId, approvalTokenHash: this.crypto.hash(input.approvalToken), status: 'pending_approval' }).select('+approvalTokenHash').lean();
-    if (!msg) throw new ForbiddenException({ message: 'Approval token is invalid or already used. Preview the email again.', code: 'APPROVAL_INVALID' });
-    if (msg.approvalExpiresAt < new Date()) throw new ForbiddenException({ message: 'Approval expired. Preview the email again.', code: 'APPROVAL_EXPIRED' });
-    if (msg.payloadHash !== payloadHash(input)) throw new ForbiddenException({ message: 'The email changed after preview. Preview it again before sending.', code: 'APPROVAL_PAYLOAD_MISMATCH' });
-    // Check the account before consuming the token, so a missing connection doesn't waste the approval.
+    const msg: any = await this.db.emails.findOne({ userId, approvalId: input.approvalId, status: 'pending_approval' }).lean();
+    if (!msg) throw new ForbiddenException({ message: 'No pending email for this approval. Preview the email again.', code: 'APPROVAL_INVALID' });
+    const payload = this.approvalPayload(String(msg._id), input);
+    try {
+      await this.approvals.verify(userId, input.approvalId, input.approvalToken, payload, 'email.send');
+    } catch (e) {
+      throw new ForbiddenException({ message: (e as Error).message, code: /changed/.test((e as Error).message) ? 'APPROVAL_PAYLOAD_MISMATCH' : 'APPROVAL_INVALID' });
+    }
+    // Check the account before consuming the approval, so a missing connection doesn't waste it.
     const { token, email } = await this.accessToken(userId);
-    // Consume the token (single use, prevents double-send on retries).
-    const claimed = await this.db.emails.updateOne({ _id: msg._id, status: 'pending_approval' }, { $set: { status: 'sending', approvalTokenHash: null } });
+    await this.approvals.consume(userId, input.approvalId, input.approvalToken, payload, 'email.send');
+    const claimed = await this.db.emails.updateOne({ _id: msg._id, status: 'pending_approval' }, { $set: { status: 'sending' } });
     if (!claimed.modifiedCount) throw new ForbiddenException('This email is already being sent.');
     try {
       const attachments = await Promise.all(
@@ -222,12 +241,14 @@ export class EmailService {
       if (!r.ok) throw new Error(`Gmail API ${r.status}: ${j?.error?.message ?? 'send failed'}`);
       const now = new Date();
       await this.db.emails.updateOne({ _id: msg._id }, { status: 'sent', gmailId: j.id, threadId: j.threadId, sentAt: now, from: email });
+      await this.approvals.recordResult(userId, input.approvalId, true, { gmailId: j.id });
       await this.afterSent(userId, msg, now);
-      await this.audit.log({ userId, action: 'email.sent', entity: 'email_message', entityId: String(msg._id), meta: { to: msg.to, attachments: (msg.attachmentIds ?? []).length } });
+      await this.audit.log({ userId, action: 'email.sent', entity: 'email_message', entityId: String(msg._id), meta: { to: msg.to, attachments: (msg.attachmentIds ?? []).length, approvalId: input.approvalId } });
       return { ok: true, id: String(msg._id), gmailId: j.id };
     } catch (e) {
       const err = (e as Error).message.slice(0, 300);
       await this.db.emails.updateOne({ _id: msg._id }, { status: 'failed', error: err });
+      await this.approvals.recordResult(userId, input.approvalId, false, { error: err });
       this.log.warn(`send failed: ${err}`);
       if (e instanceof BadRequestException) throw e;
       throw new BadRequestException({ message: `Email was not sent: ${err}`, code: 'SEND_FAILED' });
@@ -295,7 +316,7 @@ export class EmailController {
   }
 }
 
-@Module({ imports: [ResumeModule, DocumentsModule], providers: [EmailService], controllers: [EmailController], exports: [EmailService] })
+@Module({ imports: [ResumeModule, DocumentsModule, ApprovalsModule], providers: [EmailService], controllers: [EmailController], exports: [EmailService] })
 export class EmailModule {}
 
 export { NotFoundException };

@@ -4,6 +4,7 @@ import { Send, ShieldCheck } from 'lucide-react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { Suspense, useEffect, useState } from 'react';
+import { ApprovalDialog } from '@/components/approval';
 import { Badge, Button, Card, Field, Input, Notice, PageHeader, Textarea } from '@/components/ui';
 import { api } from '@/lib/api';
 import { fmtDateTime } from '@/lib/constants';
@@ -19,6 +20,7 @@ function Composer() {
   const [f, setF] = useState({ to: '', subject: '', body: '' });
   const [attach, setAttach] = useState<string[]>([]);
   const [preview, setPreview] = useState<any>(null);
+  const [approving, setApproving] = useState(false);
   const refs = { applicationId: params.get('applicationId') || null, outreachId: params.get('outreachId') || null, recruiterId: null as string | null };
   const o = outreach.data?.find((x) => x._id === refs.outreachId);
   if (o) refs.recruiterId = o.recruiterId ?? null;
@@ -27,7 +29,7 @@ function Composer() {
   }, [o]);
   const payload = { ...f, attachmentIds: attach, ...refs };
   const doPreview = useAction(() => api('/email/preview', { body: payload }), { onSuccess: (r: any) => setPreview(r) });
-  const send = useAction(() => api('/email/send', { body: { ...payload, approvalToken: preview.approvalToken } }), { success: 'Email sent via Gmail', invalidate: [['email-messages']], onSuccess: () => { setPreview(null); setF({ to: '', subject: '', body: '' }); setAttach([]); } });
+  const send = useAction((approvalToken: string) => api('/email/send', { body: { ...payload, approvalId: preview.approval.id, approvalToken } }), { success: 'Email sent via Gmail', invalidate: [['email-messages']], onSuccess: () => { setApproving(false); setPreview(null); setF({ to: '', subject: '', body: '' }); setAttach([]); } });
   const connect = useAction(() => api('/email/gmail/connect', { method: 'POST' }), { onSuccess: (r: any) => { location.href = r.url; } });
   const toggle = (id: string) => setAttach(attach.includes(id) ? attach.filter((x) => x !== id) : [...attach, id]);
   const st = status.data;
@@ -62,8 +64,9 @@ function Composer() {
               <pre className="whitespace-pre-wrap rounded-lg border border-line bg-panel-2 p-3 font-sans">{preview.preview.body}</pre>
               <div className="flex gap-2">
                 <Button variant="ghost" onClick={() => setPreview(null)}>Back to edit</Button>
-                <Button variant="primary" disabled={!preview.canSend} onClick={() => send.mutate(undefined)} loading={send.isPending}><ShieldCheck className="size-4" /> Approve &amp; send</Button>
+                <Button variant="primary" disabled={!preview.canSend} onClick={() => setApproving(true)} loading={send.isPending}><ShieldCheck className="size-4" /> Review approval &amp; send</Button>
               </div>
+              {approving && <ApprovalDialog approval={preview.approval} onClose={() => { setApproving(false); setPreview(null); }} onApproved={(token) => { setApproving(false); send.mutate(token); }} />}
               {!preview.canSend && <p className="text-xs text-muted">Sending is blocked until Gmail is connected. You can copy the text into your mail client instead.</p>}
             </div>
           </Card>

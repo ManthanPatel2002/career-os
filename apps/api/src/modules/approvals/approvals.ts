@@ -95,6 +95,15 @@ export class ApprovalsService {
    * The payload must be byte-for-byte the one the user saw.
    */
   async consume(userId: string, id: string, token: string, payload: unknown, action: string) {
+    const doc = await this.verify(userId, id, token, payload, action);
+    const r = await this.db.approvals.updateOne({ _id: id, status: 'approved' }, { $set: { status: 'executed', executedAt: new Date() }, $unset: { tokenHash: 1 } });
+    if (!r.modifiedCount) throw new ForbiddenException('Approval already used');
+    return doc;
+  }
+
+  /** The same checks as consume(), without using the approval up (e.g. to check a connection first). */
+  async verify(userId: string, id: string, token: string, payload: unknown, action: string) {
+    if (!/^[a-f0-9]{24}$/.test(String(id ?? ''))) throw new ForbiddenException('No approval for this action');
     const doc: any = await this.db.approvals.findOne({ _id: id, userId }).select('+tokenHash').lean();
     if (!doc) throw new ForbiddenException('No approval for this action');
     if (doc.action !== action) throw new ForbiddenException('This approval is for a different action');
@@ -102,8 +111,6 @@ export class ApprovalsService {
     if (doc.expiresAt && doc.expiresAt < new Date()) throw new ForbiddenException('Approval expired');
     if (!token || !doc.tokenHash || !this.crypto.safeEqual(this.crypto.hash(token), doc.tokenHash)) throw new ForbiddenException('Invalid approval token');
     if (doc.payloadHash !== payloadHash(payload)) throw new ForbiddenException('The content changed after you approved it. Review and approve again.');
-    const r = await this.db.approvals.updateOne({ _id: id, status: 'approved' }, { $set: { status: 'executed', executedAt: new Date() }, $unset: { tokenHash: 1 } });
-    if (!r.modifiedCount) throw new ForbiddenException('Approval already used');
     return doc;
   }
 

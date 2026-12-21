@@ -230,7 +230,8 @@ export const emailSendSchema = z.object({
   applicationId: z.string().max(40).optional().nullable(),
   recruiterId: z.string().max(40).optional().nullable(),
   outreachId: z.string().max(40).optional().nullable(),
-  /** Must be the confirmation token returned by the preview endpoint. */
+  /** The approval created by the preview endpoint, and the one-time token the user got by approving it. */
+  approvalId: z.string().regex(/^[a-f0-9]{24}$/),
   approvalToken: z.string().min(10).max(200),
 });
 

@@ -442,6 +442,8 @@ export const EmailMessageSchema = new Schema(
     attachmentIds: [String],
     status: { type: String, enum: ['pending_approval', 'sending', 'sent', 'failed', 'draft_saved', 'received'], default: 'pending_approval' },
     approvalTokenHash: { type: String, select: false },
+    /** v2: the central approval (integration_permissions) for this email. */
+    approvalId: ObjectId,
     payloadHash: String,
     approvalExpiresAt: Date,
     gmailId: String,

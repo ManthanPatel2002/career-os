@@ -70,3 +70,24 @@ labelled "country not stated" and are **not** treated as open to India (tier 6, 
 | `apps/api/test/v2.e2e-spec.ts` | API + MongoDB + real local MCP server: register, connect, tiers, read call, logs redaction, approval flow (payload change refused, one-time token, reject), MCP tool as job source, URL guards, revoke | 9/9 pass |
 | Dice live | Live, external | Connected, 3 tools, search returned real jobs, 30 imported |
 | Indeed live | Live, external | Registration + PKCE sign-in link OK; sign-in itself not done |
+
+
+## Accounts & Integrations page (v2 M6)
+
+`/accounts` shows one card per connection, computed live on every visit (`GET /api/v1/accounts`):
+
+- **Job platforms.** LinkedIn, Naukri and Wellfound say *No official access: assisted mode* and show what CareerOS tracks (jobs, applications, LinkedIn hiring posts). Indeed, Dice and Upwork are connected only through their official MCP servers. When a server is not connected, or its address is not confirmed (Upwork), the card says its capabilities **do not work yet** and greys them out.
+- **Gmail** (send-only scope), **GitHub** (username, optional token), **portfolio link**, **other MCP servers**, **job APIs with keys**, and **Google Calendar** (shown as not built).
+- Each card lists the identifier you connected (never a token), scopes, health, last sync, token lifetime, and what CareerOS can do there (discover / apply / message / email) from the capability matrix. A second tab shows the full matrix.
+- **Revoke** (`POST /api/v1/accounts/:id/revoke` with `{ "confirm": true }`, browser session + CSRF): Gmail tokens are revoked at Google; MCP credentials are deleted and the server disconnected; job-API keys are deleted and the source disabled; a GitHub token is deleted from CareerOS (GitHub has no API for a client to revoke a personal access token, so the page tells you to delete it on GitHub).
+- A snapshot without secrets is stored in `connected_accounts` for export.
+
+## One approval service for every external action
+
+Gmail now uses the same central approval service as MCP tools (`integration_permissions`):
+
+1. `POST /email/preview` stores the exact email and opens an approval (`email.send`, tier `external`). It returns **no** token.
+2. The confirmation dialog shows recipient, subject, body and attachments. Only `POST /approvals/:id/decision` (browser session + CSRF; no agent tool calls it) returns a one-time token.
+3. `POST /email/send` with `approvalId` + `approvalToken` + the same content. The service verifies the token and the content hash, checks that Gmail is connected **before** using the approval up, then consumes it once and records the result.
+
+Verified by tests: unapproved, wrong-token and changed-content sends are refused (403); without Gmail the send fails clearly and the approval stays usable.
