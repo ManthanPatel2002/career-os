@@ -22,7 +22,7 @@ const contextSchema = z.object({
   jobId: oid.optional(),
   extraContext: z.string().max(1000).optional(),
 });
-const composeSchema = contextSchema.extend({ useAi: z.boolean().default(true) });
+export const composeSchema = contextSchema.extend({ useAi: z.boolean().default(true) });
 const checkSchema = contextSchema.extend({ subject: z.string().max(300).nullable().optional(), body: z.string().max(20000) });
 const draftSchema = checkSchema.extend({ variant: z.enum(MESSAGE_VARIANTS).default('recommended'), generatedBy: z.string().max(60).optional() });
 const sendSchema = z.object({ attachResume: z.boolean().default(false) });
@@ -121,9 +121,11 @@ export class MessagesService {
     return { facts, channel, job, rec, profileText: block.text };
   }
 
-  async compose(userId: string, input: z.infer<typeof composeSchema>) {
+  /** `jobOverride`: a project the user entered by hand (freelance pipeline) when there is no stored job. */
+  async compose(userId: string, input: z.infer<typeof composeSchema>, jobOverride?: MessageFacts['job']) {
     const def = messageType(input.type)!;
     const { facts, channel, job, rec, profileText } = await this.facts(userId, input);
+    if (!facts.job && jobOverride) facts.job = jobOverride;
     const missing = missingFor(input.type, facts);
     if (missing) throw new BadRequestException({ message: missing, code: 'MISSING_CONTEXT' });
 
@@ -168,7 +170,7 @@ export class MessagesService {
       aiNote,
       warnings,
       recipient: facts.recipient,
-      job: job ? { id: String(job._id), title: job.title, company: job.company, url: job.url } : null,
+      job: job ? { id: String(job._id), title: job.title, company: job.company, url: job.url } : facts.job,
       used: { skills: facts.skills, projects: facts.projects.map((x) => x.name), links: facts.links, thread: facts.thread.length, resumeAvailable: facts.resumeAvailable, applied: facts.applied },
       variants: variants.map((v) => ({ ...v, issues: checkMessage(v, facts, channel, def) })),
       // How the user can send it: Gmail (with approval) only for email with a known address and a connected account.

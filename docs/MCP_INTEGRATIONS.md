@@ -11,7 +11,7 @@ Streamable HTTP + STDIO). This page records what was **actually tested**, from w
 | **Dice** | `https://mcp.dice.com/mcp` | none | **Live and working.** Connected, 3 tools discovered (`search_jobs`, `get_job_details`, `get_company`, all classified *read*). `search_jobs` returned real listings (≈10 s). Used as a job source (see below). | 2026-12-21, from the CareerOS API in the cloud build container |
 | **Indeed** | `https://mcp.indeed.com/claude/mcp` | OAuth 2.1 + PKCE (`secure.indeed.com`) | **Sign-in reachable; not yet signed in.** CareerOS registers itself as an OAuth client (dynamic registration) and builds a PKCE sign-in link asking only for `job_seeker.jobs.search job_seeker.company.details.read offline_access` (no profile access). The last step needs you to sign in to Indeed in a browser on the machine where CareerOS runs. Tools are unknown until then. | 2026-12-21 |
 | ZipRecruiter | not published as a URL CareerOS can verify | — | Not added. | — |
-| Upwork | URL not confirmed | OAuth | Not added; planned for the freelance milestone after its endpoint and terms are confirmed. | — |
+| Upwork | `https://mcp.upwork.com/mcp` | OAuth 2.1 (PKCE, dynamic client registration) | In the catalog. Checked 2026-12-21: OAuth metadata and client registration work, and CareerOS's own client reaches Upwork's sign-in page. **Tools not verified yet:** they are listed only after you sign in. | Needs your Upwork sign-in |
 | LinkedIn, Naukri | **No official job-seeker API or MCP exists.** | — | Not connected. Assisted mode only (saved searches, pasted posts, drafts, tracking). Community "LinkedIn MCP" servers use your cookies or scraping and are not used. | — |
 
 ### Indeed: what was learned
@@ -76,7 +76,7 @@ labelled "country not stated" and are **not** treated as open to India (tier 6, 
 
 `/accounts` shows one card per connection, computed live on every visit (`GET /api/v1/accounts`):
 
-- **Job platforms.** LinkedIn, Naukri and Wellfound say *No official access: assisted mode* and show what CareerOS tracks (jobs, applications, LinkedIn hiring posts). Indeed, Dice and Upwork are connected only through their official MCP servers. When a server is not connected, or its address is not confirmed (Upwork), the card says its capabilities **do not work yet** and greys them out.
+- **Job platforms.** LinkedIn, Naukri and Wellfound say *No official access: assisted mode* and show what CareerOS tracks (jobs, applications, LinkedIn hiring posts). Indeed, Dice and Upwork are connected only through their official MCP servers. When a server is not connected, the card says its capabilities **do not work yet** and greys them out.
 - **Gmail** (send-only scope), **GitHub** (username, optional token), **portfolio link**, **other MCP servers**, **job APIs with keys**, and **Google Calendar** (shown as not built).
 - Each card lists the identifier you connected (never a token), scopes, health, last sync, token lifetime, and what CareerOS can do there (discover / apply / message / email) from the capability matrix. A second tab shows the full matrix.
 - **Revoke** (`POST /api/v1/accounts/:id/revoke` with `{ "confirm": true }`, browser session + CSRF): Gmail tokens are revoked at Google; MCP credentials are deleted and the server disconnected; job-API keys are deleted and the source disabled; a GitHub token is deleted from CareerOS (GitHub has no API for a client to revoke a personal access token, so the page tells you to delete it on GitHub).

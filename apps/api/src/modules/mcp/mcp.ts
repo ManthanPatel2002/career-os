@@ -51,6 +51,17 @@ export const MCP_CATALOG = [
     publisher: 'Indeed',
     purpose: 'Search jobs and read job details with your Indeed account (beta). The endpoint is published for Claude; CareerOS tests whether it accepts other MCP clients before using it.',
   },
+  {
+    key: 'upwork',
+    name: 'Upwork',
+    // Checked 2026-12-21: OAuth protected-resource and authorization-server metadata served by this host;
+    // authorization at upwork.com; dynamic client registration accepted. Tools need a signed-in user.
+    url: 'https://mcp.upwork.com/mcp',
+    auth: 'oauth' as const,
+    trust: 'official' as const,
+    publisher: 'Upwork',
+    purpose: 'Freelance projects and proposals with your Upwork account. Tools are listed after you sign in; read tools are on by default, anything that submits or messages stays off until you enable it and approves each call.',
+  },
 ];
 
 const registerSchema = z.object({

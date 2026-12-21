@@ -14,6 +14,8 @@ const STATUS_LABEL: Record<string, string> = { active: 'Active', possibly_active
 export function JobCard({ job }: { job: any }) {
   const save = useAction((saved: boolean) => api(`/jobs/${job._id}`, { method: 'PATCH', body: { saved } }), { invalidate: [['jobs']] });
   const hide = useAction(() => api(`/jobs/${job._id}`, { method: 'PATCH', body: { hidden: true } }), { success: 'Hidden', invalidate: [['jobs']] });
+  const track = useAction(() => api<any>('/freelance', { body: { jobId: job._id } }), { success: (r: any) => (r.duplicate ? 'Already in your freelance pipeline' : 'Added to your freelance pipeline'), invalidate: [['freelance']] });
+  const gig = ['freelance', 'contract'].includes(job.kind) || ['freelance', 'contract'].includes(job.employmentType);
   return (
     <article className="flex gap-4 rounded-xl border border-line bg-panel p-4 transition hover:border-brand/40">
       <MatchRing score={job.match?.score} />
@@ -37,6 +39,11 @@ export function JobCard({ job }: { job: any }) {
             <Link href={`/apply?jobId=${job._id}`} className="rounded-lg border border-brand/40 px-2 py-1 text-xs text-brand-2 hover:bg-brand/15">Apply with assistant</Link>
             <Link href={`/messages?jobId=${job._id}&type=linkedin_recruiter`} className="rounded-lg border border-line px-2 py-1 text-xs text-muted hover:text-text">Draft message</Link>
             <Link href={`/messages?jobId=${job._id}&type=recruiter_email`} className="rounded-lg border border-line px-2 py-1 text-xs text-muted hover:text-text">Draft email</Link>
+            {gig && (
+              <button onClick={() => track.mutate(undefined)} disabled={track.isPending} className="rounded-lg border border-line px-2 py-1 text-xs text-muted hover:text-text">
+                Add to freelance pipeline
+              </button>
+            )}
             {job.url && (
               <a href={job.url} target="_blank" rel="noopener noreferrer nofollow" className="rounded-lg p-2 text-muted hover:text-text" aria-label="Open original listing">
                 <ExternalLink className="size-4" />

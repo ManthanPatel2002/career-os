@@ -257,4 +257,27 @@ describe('CareerOS UI', () => {
     await page.getByLabel('recommended subject').waitFor();
     await page.getByText('No email address on record for this recipient.').waitFor();
   });
+
+  test('freelance pipeline: add, draft a proposal, and record it as sent only on confirmation', async () => {
+    await page.goto(`${WEB}/freelance`);
+    await page.getByText(/Add Upwork in the MCP Manager/).waitFor();
+    await page.getByRole('button', { name: 'Add project' }).click();
+    await page.getByLabel('Title', { exact: true }).fill('FIXTURE Landing page with AI chat');
+    await page.getByLabel('Client', { exact: true }).fill('FIXTURE Client');
+    await page.getByLabel(/^Budget/).fill('$300 fixed');
+    await page.getByRole('button', { name: 'Add', exact: true }).click();
+    await toast('Added').waitFor();
+    await page.getByRole('button', { name: /FIXTURE Landing page with AI chat/ }).click();
+    // Not ready yet: "submitted" is not offered until the proposal passes its checks.
+    assert.equal(await page.getByRole('button', { name: 'I submitted this proposal' }).count(), 0);
+    await page.getByRole('button', { name: 'Write 3 versions' }).click();
+    await page.getByRole('button', { name: /^recommended/ }).click();
+    assert.match(await page.getByLabel('Proposal text').inputValue(), /FIXTURE Landing page with AI chat/);
+    await page.getByRole('button', { name: 'Proposal ready', exact: true }).click();
+    await page.getByRole('button', { name: 'I submitted this proposal' }).click();
+    await page.getByRole('button', { name: 'Yes, I submitted it' }).click();
+    await toast('Recorded as submitted by you').waitFor();
+    await page.locator('textarea[aria-label="Proposal text"][disabled]').waitFor();
+    await page.getByText('Sent proposals are locked.').waitFor();
+  });
 });

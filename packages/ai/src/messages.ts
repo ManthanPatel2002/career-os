@@ -190,7 +190,7 @@ const T: Record<MessageTypeKey, Builder> = {
     if (v === 'concise') return { body: para(greet(f, v), join(`${whoAmI(f, true)}.`, `I can help with ${what}${sk ? ` using ${sk}` : ''}.`), 'Could you share the main deliverable and your timeline? I will reply with a plan and an estimate.', f.me.name ?? ''), why: 'Short opener that asks for the details needed to quote properly.' };
     const plan = ['1. Confirm requirements and acceptance criteria with you.', '2. Build in small milestones you can review.', '3. Hand over code, setup notes and a short walkthrough.'].join('\n');
     if (v === 'formal') return { body: para(greet(f, v), join(`${whoAmI(f)}.`, `I have read the brief${f.job ? ` for “${title}”` : ''} and would like to submit a proposal.`), sk ? `Relevant skills: ${sk}.` : null, pr ? `Relevant work: ${pr.name}${pr.url ? ` (${pr.url})` : ''}.` : null, `Proposed approach:\n${plan}`, 'I will confirm price and timeline once we agree on scope.', links.length ? linksBlock({ ...f, links }) : null, sign(f, true)), why: `Structured proposal with approach${pr ? ' and evidence' : ''}; price left for you to set.` };
-    return { body: para(greet(f, v), join(`${whoAmI(f)}.`, `I read your post${f.job ? ` “${title}”` : ''} and it's a good fit for my experience.`), join(sk ? `I'd build it with ${sk}.` : null, pr ? `Similar work: ${pr.name}${pr.url ? ` — ${pr.url}` : ''}.` : null), `How I'd approach it:\n${plan}`, 'A couple of questions before I estimate: what is the deadline, and is there existing code to build on?', sign(f)), why: `Shows a plan${pr ? ' and relevant proof' : ''}, and asks the questions that decide the estimate. No price is invented.` };
+    return { body: para(greet(f, v), join(`${whoAmI(f)}.`, `I read your post${f.job ? ` “${title}”` : ''} and would like to help.`), join(sk ? `I'd build it with ${sk}.` : null, pr ? `Similar work: ${pr.name}${pr.url ? ` — ${pr.url}` : ''}.` : null), `How I'd approach it:\n${plan}`, 'A couple of questions before I estimate: what is the deadline, and is there existing code to build on?', sign(f)), why: `Shows a plan${pr ? ' and relevant proof' : ''}, and asks the questions that decide the estimate. No price is invented.` };
   },
   recruiter_email: (f, v) => {
     const role = roleAt(f);
@@ -249,7 +249,7 @@ export function missingFor(type: MessageTypeKey, facts: Pick<MessageFacts, 'job'
 
 const URL_RE = /\bhttps?:\/\/[^\s<>()"']+/gi;
 const EMAIL_RE = /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g;
-const METRIC_RE = /(?:[$₹€£]\s?\d[\d,.]*\s?(?:k|m|cr|lpa|lakh)?|\b\d[\d,.]*\s?(?:%|x\b|\+|k\+|\s?(?:users|customers|clients|requests|ms|million|lakh)\b))/gi;
+const METRIC_RE = /(?:[$₹€£]\s?\d[\d,.]*\s?(?:k|m|cr|lpa|lakh)?|\b\d[\d,.]*\s?(?:%|x\b|\+|k\+|\s?(?:users|customers|clients|requests|ms|million|lakh|projects|apps|applications|products|companies|teams|engineers|developers|people|countries|downloads|installs|hours|years|months)\b))/gi;
 const normUrl = (u: string) => u.replace(/[.,;:!?)]+$/, '').replace(/^https?:\/\/(www\.)?/i, '').replace(/\/+$/, '').toLowerCase();
 
 export function checkMessage(d: { subject?: string | null; body: string }, facts: MessageFacts, channel: MessageChannel, typeDef?: MessageTypeDef): MessageIssue[] {

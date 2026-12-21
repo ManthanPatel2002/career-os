@@ -76,6 +76,7 @@ describe('checkMessage', () => {
   });
   it('accepts numbers that are in the profile', () => {
     expect(checkMessage({ body: 'Hi Priya, I reduced latency by 30%.' }, facts, 'linkedin_message', def)).toEqual([]);
+    expect(checkMessage({ body: 'Hi Priya, I shipped 40 projects in 4 years.' }, facts, 'linkedin_message', def).map((i) => i.message).join(' ')).toMatch(/40 projects/);
   });
   it('enforces the channel limit and email subject', () => {
     expect(checkMessage({ body: 'x'.repeat(301) }, facts, 'linkedin_connection').map((i) => i.code)).toContain('too_long');

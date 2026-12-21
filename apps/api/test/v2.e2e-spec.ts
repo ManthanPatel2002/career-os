@@ -221,8 +221,9 @@ describe('CareerOS v2 (e2e)', () => {
     expect(byId.linkedin.note).toMatch(/No official access: assisted mode/);
     expect(byId.naukri.state).toBe('assisted');
     expect(byId.google_calendar.note).toMatch(/not built yet/);
-    // Upwork's server address is not confirmed: its capabilities are shown as not working today.
-    expect(byId.upwork.canCondition).toMatch(/Not available yet/);
+    // Upwork is in the catalog but not connected: its capabilities are shown as conditional.
+    expect(byId.upwork.canCondition).toMatch(/Possible once you connect/);
+    expect(byId.upwork.actions.connectHref).toBe('/mcp');
     expect(byId.linkedin.canCondition).toBeNull();
     expect(byId['source:reed']).toMatchObject({ mode: 'api_key', actions: { revoke: true } });
     expect(byId['source:adzuna'].state).toBe('not_configured');
@@ -383,6 +384,56 @@ describe('CareerOS v2 (e2e)', () => {
     // Do Not Contact is respected.
     await patch(`/recruiters/${recId}`, { status: 'do_not_contact' }).expect(200);
     await post('/messages/compose', { type: 'linkedin_recruiter', recruiterId: recId }).expect(400);
+  });
+
+  it('freelance pipeline: statuses move in order, proposals from verified facts, sent only on the user’s confirmation', async () => {
+    const up = (await get('/freelance/upwork').expect(200)).body;
+    expect(up).toMatchObject({ url: 'https://mcp.upwork.com/mcp', state: 'not_added', tools: [] });
+    expect(up.message).toMatch(/MCP Manager/);
+
+    await post('/freelance', {}).expect(400);
+    await post('/freelance', { title: 'FIXTURE x', url: 'http://insecure.example' }).expect(400);
+    const a = (await post('/freelance', { title: 'FIXTURE RAG chatbot', client: 'FIXTURE Client', platform: 'Upwork', url: 'https://www.upwork.com/jobs/~fixture', budget: '$500 fixed', deadline: '2026-01-15' }).expect(201)).body;
+    expect(a.status).toBe('discovered');
+    const imp = await post('/jobs/import', { url: 'https://freelance.fixture.invalid/p/1', title: 'FIXTURE Node API contract', company: 'FIXTURE Startup', description: 'Build a Node.js API.' }).expect(201);
+    const b = (await post('/freelance', { jobId: imp.body.id }).expect(201)).body;
+    expect(b).toMatchObject({ title: 'FIXTURE Node API contract', client: 'FIXTURE Startup', url: 'https://freelance.fixture.invalid/p/1' });
+    expect((await post('/freelance', { jobId: imp.body.id }).expect(201)).body.duplicate).toBe(true);
+
+    const l = (await get('/freelance').expect(200)).body;
+    expect(l.counts.discovered).toBe(2);
+    expect(l.items.find((x: any) => x._id === a._id).overdue).toBe(true);
+
+    // No skipping: "sent" only through the confirmation, "won" only after talks.
+    await patch(`/freelance/${a._id}`, { status: 'proposal_sent' }).expect(400);
+    await patch(`/freelance/${a._id}`, { status: 'won' }).expect(400);
+
+    // Proposal: three versions from verified facts, no price, and drafting moves it to "preparing".
+    const p = (await post(`/freelance/${a._id}/proposal`, { useAi: false }).expect(201)).body;
+    expect(p.variants).toHaveLength(3);
+    for (const v of p.variants) {
+      expect(v.issues).toEqual([]);
+      expect(v.body).toContain('FIXTURE RAG chatbot');
+      expect(v.body).not.toMatch(/\$\s?\d/);
+    }
+    expect((await get(`/freelance/${a._id}`).expect(200)).body.status).toBe('proposal_preparing');
+    const chk = (await post(`/freelance/${a._id}/check`, { body: 'Hello, I delivered 40 projects for [Client].' }).expect(201)).body;
+    expect(chk.issues.map((i: any) => i.code)).toEqual(expect.arrayContaining(['unsupported_number', 'placeholder']));
+    await patch(`/freelance/${a._id}`, { proposal: 'Hello [Client], ready to start.', status: 'proposal_ready' }).expect(400);
+    await post(`/freelance/${a._id}/mark-sent`, { confirmSentByUser: true }).expect(400);
+    const ready = (await patch(`/freelance/${a._id}`, { proposal: p.variants[0].body, status: 'proposal_ready' }).expect(200)).body;
+    expect(ready.status).toBe('proposal_ready');
+
+    // Recorded as sent only with the user's explicit confirmation; then it is locked.
+    await post(`/freelance/${a._id}/mark-sent`, {}).expect(400);
+    const sent = (await post(`/freelance/${a._id}/mark-sent`, { confirmSentByUser: true }).expect(201)).body;
+    expect(sent.status).toBe('proposal_sent');
+    expect(sent.sentAt).toBeTruthy();
+    await patch(`/freelance/${a._id}`, { proposal: 'changed' }).expect(400);
+    await patch(`/freelance/${a._id}`, { status: 'discussion' }).expect(200);
+    const won = (await patch(`/freelance/${a._id}`, { status: 'won', note: 'Contract started' }).expect(200)).body;
+    expect(won.history.map((h: any) => h.status)).toEqual(['discovered', 'proposal_preparing', 'proposal_ready', 'proposal_sent', 'discussion', 'won']);
+    await agent.delete(`/api/v1/freelance/${b._id}`).set('x-csrf-token', csrf).expect(200);
   });
 
   it('custom sources refuse non-https and internal URLs', async () => {
