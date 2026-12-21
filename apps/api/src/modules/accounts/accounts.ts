@@ -114,7 +114,7 @@ export class AccountsService {
       lastSyncAt: lastRepo?.updatedAt ?? null,
       tokenExpiry: tokenSet ? 'Set on GitHub when the token was created' : null,
       stats: { repositories: repoCount },
-      actions: { connectHref: '/portfolio', revoke: tokenSet, revokeNote: 'Removes the token from CareerOS. GitHub has no API to revoke a personal access token for you: delete it at github.com/settings/tokens too.' },
+      actions: { connectHref: '/github', revoke: tokenSet, revokeNote: 'Removes the token from CareerOS. GitHub has no API to revoke a personal access token for you: delete it at github.com/settings/tokens too.' },
     });
 
     // Portfolio website (a link; publishing happens only through an approved pull request, M11).

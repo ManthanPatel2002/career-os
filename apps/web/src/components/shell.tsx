@@ -34,6 +34,7 @@ import {
   User,
   Users,
   Workflow,
+  GitBranch,
 } from 'lucide-react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
@@ -76,6 +77,7 @@ export const NAV = [
   { group: 'Me', items: [
     { href: '/profile', label: 'Career Profile', icon: User },
     { href: '/resume-studio', label: 'Resume Studio', icon: FileText },
+    { href: '/github', label: 'GitHub', icon: GitBranch },
     { href: '/portfolio', label: 'Portfolio', icon: FolderGit2 },
   ] },
   { group: 'System', items: [

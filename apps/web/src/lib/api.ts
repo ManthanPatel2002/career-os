@@ -21,7 +21,10 @@ async function handle(res: Response) {
   const body = type.includes('json') ? await res.json().catch(() => null) : await res.text();
   if (!res.ok) {
     if (res.status === 401 && typeof window !== 'undefined' && !location.pathname.startsWith('/login')) location.href = `/login?next=${encodeURIComponent(location.pathname)}`;
-    const msg = (body && typeof body === 'object' && (Array.isArray(body.message) ? body.message.join(', ') : body.message)) || `Request failed (${res.status})`;
+    let msg = (body && typeof body === 'object' && (Array.isArray(body.message) ? body.message.join(', ') : body.message)) || `Request failed (${res.status})`;
+    // Say which field failed and why, not only "Validation failed".
+    const issue = body && typeof body === 'object' && Array.isArray(body.issues) ? body.issues[0] : null;
+    if (issue?.message) msg = `${msg}: ${issue.path ? `${issue.path}: ` : ''}${issue.message}`;
     throw new ApiError(res.status, msg, body);
   }
   return body;

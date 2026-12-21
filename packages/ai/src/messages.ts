@@ -249,7 +249,7 @@ export function missingFor(type: MessageTypeKey, facts: Pick<MessageFacts, 'job'
 
 const URL_RE = /\bhttps?:\/\/[^\s<>()"']+/gi;
 const EMAIL_RE = /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g;
-const METRIC_RE = /(?:[$₹€£]\s?\d[\d,.]*\s?(?:k|m|cr|lpa|lakh)?|\b\d[\d,.]*\s?(?:%|x\b|\+|k\+|\s?(?:users|customers|clients|requests|ms|million|lakh|projects|apps|applications|products|companies|teams|engineers|developers|people|countries|downloads|installs|hours|years|months)\b))/gi;
+export const METRIC_RE = /(?:[$₹€£]\s?\d[\d,.]*\s?(?:k|m|cr|lpa|lakh)?|\b\d[\d,.]*\s?(?:%|x\b|\+|k\+|\s?(?:users|customers|clients|requests|ms|million|lakh|projects|apps|applications|products|companies|teams|engineers|developers|people|countries|downloads|installs|hours|years|months)\b))/gi;
 const normUrl = (u: string) => u.replace(/[.,;:!?)]+$/, '').replace(/^https?:\/\/(www\.)?/i, '').replace(/\/+$/, '').toLowerCase();
 
 export function checkMessage(d: { subject?: string | null; body: string }, facts: MessageFacts, channel: MessageChannel, typeDef?: MessageTypeDef): MessageIssue[] {

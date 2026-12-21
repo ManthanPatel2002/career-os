@@ -11,6 +11,7 @@ import { AccountsModule } from './modules/accounts/accounts';
 import { ApplyModule } from './modules/apply/apply';
 import { MessagesModule } from './modules/messages/messages';
 import { FreelanceModule } from './modules/freelance/freelance';
+import { PortfolioModule } from './modules/portfolio/portfolio';
 import { McpModule } from './modules/mcp/mcp';
 import { ApplicationsModule } from './modules/applications/applications';
 import { AuthGuard, AuthModule } from './modules/auth/auth';
@@ -55,6 +56,7 @@ export const DOMAIN_MODULES = [
   ApplyModule,
   MessagesModule,
   FreelanceModule,
+  PortfolioModule,
   McpModule,
   SystemModule,
 ];

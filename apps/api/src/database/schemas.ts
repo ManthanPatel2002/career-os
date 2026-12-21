@@ -668,6 +668,8 @@ export const SettingsSchema = new Schema(
     notifications: { type: Mixed, default: { inApp: true, browser: false, highMatchThreshold: 75, types: {} } },
     githubTokenEnc: { type: String, select: false },
     githubUsername: String,
+    /** Where approved portfolio entries are proposed (as a pull request). */
+    portfolio: { repo: String, branch: String, path: String, format: { type: String, enum: ['json', 'markdown'] } },
   },
   { ...opts, collection: 'settings' },
 );
@@ -839,6 +841,10 @@ export const PortfolioItemSchema = new Schema(
   {
     userId: uid,
     repoFullName: String,
+    /** The synced repository or verified profile project this entry was built from. */
+    sourceType: { type: String, enum: ['github', 'profile'], default: 'github' },
+    sourceId: ObjectId,
+    slug: String,
     title: { type: String, required: true },
     summary: String,
     highlights: [String],
@@ -848,7 +854,13 @@ export const PortfolioItemSchema = new Schema(
     evidence: [String],
     status: { type: String, enum: ['draft', 'reviewed', 'pr_requested', 'pr_open', 'published', 'archived'], default: 'draft' },
     prUrl: String,
+    prNumber: Number,
+    prRepo: String,
     approvalId: ObjectId,
+    issues: Mixed,
+    reviewedAt: Date,
+    publishedAt: Date,
+    note: String,
   },
   { ...opts, collection: 'portfolio_items' },
 );

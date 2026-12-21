@@ -520,6 +520,121 @@ describe('CareerOS v2 (e2e)', () => {
     await t.get('/jobs').expect(401);
   });
 
+  it('portfolio: entries from repo facts, checked and reviewed, published only as an approved pull request (FAKE GitHub API, mocked)', async () => {
+    // A fake GitHub API (mocked, in-process): records every call. No real GitHub request is made.
+    const calls: { method: string; path: string; body?: any }[] = [];
+    const files: Record<string, string> = { 'data/projects.json': JSON.stringify([{ slug: 'manual', title: 'Hand-written entry' }], null, 2) };
+    let merged = false;
+    const realFetch = globalThis.fetch;
+    const json = (status: number, data: unknown) => new Response(JSON.stringify(data), { status, headers: { 'content-type': 'application/json' } });
+    globalThis.fetch = (async (input: any, init?: any) => {
+      const url = String(input?.url ?? input);
+      if (!url.startsWith('https://api.github.com/')) return realFetch(input, init);
+      const u = new URL(url);
+      const method = init?.method ?? 'GET';
+      const body = init?.body ? JSON.parse(init.body) : undefined;
+      calls.push({ method, path: u.pathname, body });
+      if (init?.headers?.authorization !== 'Bearer ghp_FIXTURE_write_token_000000000000') return json(401, { message: 'Bad credentials' });
+      if (u.pathname === '/repos/fixture-user/portfolio') return json(200, { default_branch: 'main', archived: false, private: false, permissions: { push: true } });
+      if (u.pathname === '/repos/fixture-user/readonly') return json(200, { default_branch: 'main', archived: false, permissions: { push: false } });
+      if (u.pathname === '/repos/fixture-user/portfolio/git/ref/heads/main') return json(200, { object: { sha: 'base000sha' } });
+      if (u.pathname === '/repos/fixture-user/portfolio/contents/data/projects.json' && method === 'GET') return json(200, { type: 'file', sha: 'file000sha', content: Buffer.from(files['data/projects.json']).toString('base64') });
+      if (u.pathname === '/repos/fixture-user/portfolio/git/refs' && method === 'POST') return json(201, { ref: body.ref });
+      if (u.pathname === '/repos/fixture-user/portfolio/contents/data/projects.json' && method === 'PUT') return json(200, { commit: { sha: 'commit111' } });
+      if (u.pathname === '/repos/fixture-user/portfolio/pulls' && method === 'POST') return json(201, { number: 7, html_url: 'https://github.com/fixture-user/portfolio/pull/7' });
+      if (u.pathname === '/repos/fixture-user/portfolio/pulls/7') return json(200, { state: merged ? 'closed' : 'open', merged, merged_at: merged ? '2026-12-21T10:00:00Z' : null });
+      return json(404, { message: 'Not Found' });
+    }) as typeof fetch;
+    try {
+      const c = await mongoose.createConnection(MONGO).asPromise();
+      const user: any = await c.collection('users').findOne({ email: 'v2@example.com' });
+      const { insertedId: repoId } = await c.collection('github_repositories').insertOne({ userId: user._id, repoId: 4242, fullName: 'fixture-user/fixture-hospital_app', name: 'fixture-hospital_app', description: 'A hospital management system for appointments and billing.', htmlUrl: 'https://github.com/fixture-user/fixture-hospital_app', homepage: null, private: false, languages: { TypeScript: 90, CSS: 10 }, topics: ['nestjs'], readmeExcerpt: 'Supports 3 roles.', detectedSkills: ['NestJS', 'MongoDB'], included: false });
+      const { insertedId: unverified } = await c.collection('profile_items').insertOne({ userId: user._id, type: 'project', title: 'FIXTURE unreviewed project', verification: 'extracted', deletedAt: null });
+      await c.close();
+
+      // Target settings are validated (no path traversal, format matches extension).
+      await agent.put('/api/v1/portfolio/settings').set('x-csrf-token', csrf).send({ repo: 'fixture-user/portfolio', path: '../secrets.json', format: 'json' }).expect(400);
+      await agent.put('/api/v1/portfolio/settings').set('x-csrf-token', csrf).send({ repo: 'fixture-user/portfolio', path: 'data/projects.md', format: 'json' }).expect(400);
+      expect((await get('/portfolio/target').expect(200)).body).toMatchObject({ ok: false, reason: expect.stringMatching(/portfolio repository/) });
+      await agent.put('/api/v1/portfolio/settings').set('x-csrf-token', csrf).send({ repo: 'fixture-user/readonly', path: 'data/projects.json', format: 'json' }).expect(200);
+      expect((await get('/portfolio/target').expect(200)).body.reason).toMatch(/GitHub token/);
+      await agent.put('/api/v1/github/settings').set('x-csrf-token', csrf).send({ username: 'fixture-user', token: 'ghp_FIXTURE_write_token_000000000000' }).expect(200);
+      expect((await get('/portfolio/target').expect(200)).body.reason).toMatch(/cannot push/);
+      await agent.put('/api/v1/portfolio/settings').set('x-csrf-token', csrf).send({ repo: 'fixture-user/portfolio', path: 'data/projects.json', format: 'json' }).expect(200);
+      const target = (await get('/portfolio/target').expect(200)).body;
+      expect(target).toMatchObject({ ok: true, branch: 'main', baseSha: 'base000sha' });
+      expect(JSON.stringify(target)).not.toContain('ghp_');
+      expect(JSON.stringify((await get('/portfolio/settings').expect(200)).body)).not.toContain('ghp_');
+
+      // Draft from repository facts only.
+      await post('/portfolio/items', { profileItemId: String(unverified) }).expect(400);
+      const item = (await post('/portfolio/items', { repoId: String(repoId) }).expect(201)).body;
+      expect(item).toMatchObject({ title: 'Fixture Hospital App', summary: 'A hospital management system for appointments and billing.', status: 'draft' });
+      expect(item.issues.filter((i: any) => i.level === 'error')).toEqual([]);
+      await post('/portfolio/items', { repoId: String(repoId) }).expect(409);
+      const id = item._id;
+
+      // An unsupported metric or unknown link blocks review.
+      const bad = (await patch(`/portfolio/items/${id}`, { highlights: ['Served 10,000 users.'], links: [{ label: 'Demo', url: 'https://unknown.example.com' }] }).expect(200)).body;
+      expect(bad.issues.map((i: any) => i.code)).toEqual(expect.arrayContaining(['unsupported_number', 'unknown_link']));
+      await post(`/portfolio/items/${id}/review`).expect(400);
+      await patch(`/portfolio/items/${id}`, { highlights: ['Supports 3 roles.'], links: [{ label: 'Source code', url: 'https://github.com/fixture-user/fixture-hospital_app' }] }).expect(200);
+      await post('/portfolio/publish', { itemIds: [id] }).expect(400); // not reviewed yet
+      expect((await post(`/portfolio/items/${id}/review`).expect(201)).body.status).toBe('reviewed');
+
+      // Publishing only opens an approval with the exact new file. Nothing is written on GitHub.
+      const prep = (await post('/portfolio/publish', { itemIds: [id] }).expect(201)).body;
+      expect(prep.approval.status).toBe('pending');
+      expect(calls.filter((x) => x.method !== 'GET')).toEqual([]);
+      const after = JSON.parse(prep.after);
+      expect(after.map((x: any) => x.slug)).toEqual(['manual', 'fixture-hospital-app']);
+      expect(after[0]).toEqual({ slug: 'manual', title: 'Hand-written entry' });
+      expect(prep.added).toEqual(['fixture-hospital-app']);
+      await patch(`/portfolio/items/${id}`, { title: 'Changed while waiting' }).expect(409);
+
+      // A token can prepare but can never review or execute.
+      const tok = (await post('/mcp-tokens', { name: 'FIXTURE portfolio', scopes: ['read', 'prepare', 'send_approved'], expiresInDays: 7 }).expect(201)).body;
+      const bare = request(app.getHttpServer());
+      await bare.post(`/api/v1/portfolio/items/${id}/review`).set('authorization', `Bearer ${tok.token}`).expect(403);
+      await bare.post('/api/v1/portfolio/publish/execute').set('authorization', `Bearer ${tok.token}`).send({ approvalId: prep.approval.id, approvalToken: 'x'.repeat(32) }).expect(403);
+      await bare.post(`/api/v1/approvals/${prep.approval.id}/decision`).set('authorization', `Bearer ${tok.token}`).send({ approve: true }).expect(403);
+      await agent.delete(`/api/v1/mcp-tokens/${tok.id ?? tok._id}`).set('x-csrf-token', csrf).expect(200);
+
+      // Without the approval code nothing runs.
+      await post('/portfolio/publish/execute', { approvalId: prep.approval.id, approvalToken: 'x'.repeat(32) }).expect(403);
+      expect(calls.filter((x) => x.method !== 'GET')).toEqual([]);
+
+      const decision = (await post(`/approvals/${prep.approval.id}/decision`, { approve: true }).expect(201)).body;
+      const done = (await post('/portfolio/publish/execute', { approvalId: prep.approval.id, approvalToken: decision.approvalToken }).expect(201)).body;
+      expect(done).toMatchObject({ status: 'pr_open', prNumber: 7, prUrl: 'https://github.com/fixture-user/portfolio/pull/7' });
+      const writes = calls.filter((x) => x.method !== 'GET');
+      expect(writes.map((x) => `${x.method} ${x.path}`)).toEqual(['POST /repos/fixture-user/portfolio/git/refs', 'PUT /repos/fixture-user/portfolio/contents/data/projects.json', 'POST /repos/fixture-user/portfolio/pulls']);
+      expect(writes[0].body).toEqual({ ref: expect.stringMatching(/^refs\/heads\/careeros\/portfolio-/), sha: 'base000sha' });
+      expect(Buffer.from(writes[1].body.content, 'base64').toString('utf8')).toBe(prep.after); // exactly what was approved
+      expect(writes[1].body.sha).toBe('file000sha');
+      expect(writes[2].body.body).toContain('never merges');
+      expect(calls.some((x) => /merge/.test(x.path))).toBe(false); // CareerOS never merges
+      await post('/portfolio/publish/execute', { approvalId: prep.approval.id, approvalToken: decision.approvalToken }).expect(403); // one time
+
+      expect((await post('/portfolio/refresh').expect(201)).body).toMatchObject({ checked: 1, published: 0 });
+      merged = true;
+      files['data/projects.json'] = prep.after; // the merge lands on main in the fake
+      expect((await post('/portfolio/refresh').expect(201)).body).toMatchObject({ published: 1 });
+      expect((await get(`/portfolio/items/${id}`).expect(200)).body.status).toBe('published');
+
+      // A rejected publish returns the entry to "reviewed".
+      await patch(`/portfolio/items/${id}`, { summary: 'A hospital management system for appointments and billing, updated.' }).expect(200);
+      await post(`/portfolio/items/${id}/review`).expect(201);
+      const prep2 = (await post('/portfolio/publish', { itemIds: [id] }).expect(201)).body;
+      expect(prep2.updated).toEqual(['fixture-hospital-app']);
+      await post(`/approvals/${prep2.approval.id}/decision`, { approve: false }).expect(201);
+      const listed = (await get('/portfolio/items').expect(200)).body;
+      expect(listed.items[0]).toMatchObject({ status: 'reviewed', note: expect.stringMatching(/not approved/) });
+    } finally {
+      globalThis.fetch = realFetch;
+    }
+  });
+
   it('custom sources refuse non-https and internal URLs', async () => {
     await post('/job-sources/custom/preview', { type: 'rss', label: 'Bad feed', url: 'http://example.com/feed' }).expect(400);
     const r = await post('/job-sources/custom/preview', { type: 'rss', label: 'Internal feed', url: 'https://127.0.0.1/feed' }).expect(201);

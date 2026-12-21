@@ -305,4 +305,41 @@ describe('CareerOS UI', () => {
     assert.ok(code.length >= 20);
     await page.getByRole('button', { name: 'Done' }).click();
   });
+  test('portfolio: entry from a verified project, checks block invented numbers, nothing reaches GitHub without a token and an approval', async () => {
+    await page.goto(`${WEB}/portfolio`);
+    // A project the user entered themselves (verification "user").
+    const created = await page.evaluate(async () => {
+      const csrf = document.cookie.split('; ').find((c) => c.startsWith('cos_csrf='))?.slice(9) ?? '';
+      const r = await fetch('/api/v1/profile/items', { method: 'POST', headers: { 'content-type': 'application/json', 'x-csrf-token': csrf }, body: JSON.stringify({ type: 'project', title: 'FIXTURE Invoice Tracker', description: 'A dashboard that tracks invoices for small shops.', skills: ['React.js', 'NestJS'] }) });
+      return r.status;
+    });
+    assert.equal(created, 201);
+    await page.reload();
+    await page.getByLabel('Create from').selectOption({ label: 'FIXTURE Invoice Tracker' });
+    await page.getByRole('button', { name: 'Create draft' }).click();
+    await toast('Draft created from facts').waitFor();
+    await page.getByLabel(/^Highlights/).fill('Used by 5,000 shops.');
+    await page.getByRole('dialog').getByRole('button', { name: 'Save', exact: true }).click();
+    await page.getByText(/“5,000 shops” is not in the repository or your profile/).waitFor();
+    assert.equal(await page.getByRole('button', { name: 'I reviewed this entry' }).isDisabled(), true);
+    await page.getByLabel(/^Highlights/).fill('Built with React.js and NestJS.');
+    await page.getByRole('dialog').getByRole('button', { name: 'Save', exact: true }).click();
+    await page.getByRole('button', { name: 'I reviewed this entry' }).click();
+    await toast('Marked as reviewed').waitFor();
+
+    // Target: path traversal is refused; without a GitHub token publishing stops before GitHub.
+    await page.getByLabel(/^Repository/).fill('fixture-user/portfolio');
+    await page.getByLabel(/^File path/).fill('../secrets.json');
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
+    await page.locator('[data-sonner-toast]', { hasText: /relative path/ }).first().waitFor();
+    await page.getByLabel(/^File path/).fill('data/projects.json');
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
+    await toast('Saved').waitFor();
+    await page.getByRole('button', { name: 'Check access' }).click();
+    await page.getByText(/Save a GitHub token in GitHub settings first/).waitFor();
+    await page.getByLabel('Select FIXTURE Invoice Tracker').check();
+    await page.getByRole('button', { name: 'Propose as pull request' }).click();
+    await page.locator('[data-sonner-toast]', { hasText: /Save a GitHub token/ }).first().waitFor();
+    assert.equal(await page.getByText('Approve this external action?').count(), 0);
+  });
 });

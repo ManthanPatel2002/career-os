@@ -114,6 +114,33 @@ export class GithubService {
     return accept.includes('raw') ? res.text() : res.json();
   }
 
+  /** The user's own saved token only (never the server's fallback): used for anything that writes. */
+  async userToken(userId: string): Promise<string | null> {
+    const s: any = await this.db.settings.findOne({ userId }).select('+githubTokenEnc').lean();
+    return this.crypto.decrypt(s?.githubTokenEnc) ?? null;
+  }
+
+  /**
+   * A GitHub API call for an approved action. Returns { status, data } and never throws on a
+   * GitHub error, so the caller can report exactly what GitHub said. The token is never logged.
+   */
+  async call(token: string, method: 'GET' | 'POST' | 'PUT' | 'PATCH', path: string, body?: unknown): Promise<{ status: number; data: any }> {
+    const res = await fetch(`https://api.github.com${path}`, {
+      method,
+      headers: { accept: 'application/vnd.github+json', 'user-agent': config().HTTP_USER_AGENT, 'x-github-api-version': '2022-11-28', authorization: `Bearer ${token}`, ...(body ? { 'content-type': 'application/json' } : {}) },
+      body: body ? JSON.stringify(body) : undefined,
+      signal: AbortSignal.timeout(20000),
+    });
+    const text = await res.text();
+    let data: any = text;
+    try {
+      data = text ? JSON.parse(text) : null;
+    } catch {
+      /* keep text */
+    }
+    return { status: res.status, data };
+  }
+
   async saveSettings(userId: string, input: z.infer<typeof settingsSchema>) {
     const set: Record<string, unknown> = { githubUsername: input.username };
     if (input.token !== undefined) set.githubTokenEnc = input.token ? this.crypto.encrypt(input.token) : null;

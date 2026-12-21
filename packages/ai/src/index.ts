@@ -4,3 +4,4 @@ export * from './router';
 export * from './safety';
 export * from './prompts';
 export * from './messages';
+export * from './portfolio';

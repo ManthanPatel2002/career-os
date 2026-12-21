@@ -147,7 +147,7 @@ function Accounts() {
               <Row ok={gh.data.tokenConfigured}>{gh.data.tokenConfigured ? 'Personal access token saved (encrypted)' : 'No token: public repositories only, 60 requests/hour'}</Row>
               <Row ok={gh.data.repos > 0}>{gh.data.repos} repositories synced, {gh.data.included} included in your profile</Row>
             </ul>
-            <Link href="/portfolio"><Button size="sm">Open Portfolio & GitHub</Button></Link>
+            <Link href="/github"><Button size="sm">Open GitHub</Button></Link>
           </>
         )}
       </Card>
