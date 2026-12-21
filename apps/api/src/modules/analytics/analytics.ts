@@ -1,4 +1,5 @@
 import { Controller, Get, Injectable, Module, Query } from '@nestjs/common';
+import { ADAPTER_MAP } from '@careeros/integrations';
 import { ApiTags } from '@nestjs/swagger';
 import { APPLICATION_STATUSES } from '@careeros/shared';
 import { z } from 'zod';
@@ -117,7 +118,7 @@ export class AnalyticsService {
       this.matching.skillGaps(userId),
       this.db.searches.aggregate([{ $match: { userId: uid, createdAt: { $gte: start } } }, { $unwind: '$perSource' }, { $match: { 'perSource.error': { $type: 'string' } } }, { $group: { _id: '$perSource.source', n: { $sum: 1 } } }]),
     ]);
-    return { type, periodStart: start, periodEnd: end, newJobs, topNew, applied, upcomingInterviews: interviews, followUpsDue: followUps, topSkillGaps: gaps.slice(0, 8), sourceFailures: failures };
+    return { type, periodStart: start, periodEnd: end, newJobs, topNew, applied, upcomingInterviews: interviews, followUpsDue: followUps, topSkillGaps: gaps.slice(0, 8), sourceFailures: (failures as any[]).map((f) => ({ ...f, label: ADAPTER_MAP.get(f._id)?.info.label ?? (String(f._id).startsWith('custom:') ? `Custom source (${String(f._id).slice(7)})` : f._id) })) };
   }
 
   reports(userId: string) {

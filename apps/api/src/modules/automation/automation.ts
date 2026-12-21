@@ -188,7 +188,7 @@ export class AutomationRunner {
       scanSummary: { date: today, overall, scans, schedule: runs.map((r) => ({ runId: String(r._id), task: r.task, scheduledFor: r.scheduledFor, startedAt: r.startedAt ?? null, status: r.status, attempts: r.attempts ?? 0, error: r.error ?? null })), sources, nextFullScan },
     };
     await this.db.reports.create({ userId, type: 'daily', periodStart: report.periodStart, periodEnd: report.periodEnd, data });
-    const failedSources = Object.entries(sources).filter(([, v]) => v.failed && !v.ok).map(([k]) => k);
+    const failedSources = Object.entries(sources).filter(([, v]) => v.failed && !v.ok).map(([k, v]) => (v as any).label ?? k);
     await this.notifications.notify(userId, {
       type: 'daily_report',
       title: overall === 'failed' ? 'Daily report: every scan failed today' : overall === 'no_scans' ? 'Daily report: no scans ran today' : `Daily report: ${scans.reduce((n, s) => n + s.created, 0)} new listings in ${scans.length} scans`,

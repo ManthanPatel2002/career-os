@@ -1,60 +1,56 @@
-# Implementation status
+# Implementation status (v2)
 
-Legend: ✅ implemented and verified by tests or live run · 🟡 implemented, needs your credentials or hardware to verify live · ⛔ intentionally not automated.
+Legend: ✅ implemented and verified by tests or a live run · 🟡 implemented, needs your credentials, sign-in or machine to verify live · ⛔ intentionally not automated.
 
-_Last updated: 2026-12-21._
+_Last updated: 2026-12-21. Plan: [PLAN_V2.md](PLAN_V2.md); all milestones M1–M12 are done. Tests: [TEST_REPORT.md](TEST_REPORT.md)._
 
 ## Feature matrix
 
-| Area | Status | Notes |
+| Area | Status | Notes / doc |
 | --- | --- | --- |
-| Monorepo, build, Docker images | ✅ | `pnpm build`; API and web images built and smoke-tested (health, registration through the proxy, non-root) |
-| Auth (argon2id, sessions, CSRF, lockout, session revoke, password change) | ✅ | API E2E + browser E2E |
-| Career profile with verification states, completeness | ✅ | |
-| Resume upload + heuristic parsing (PDF/DOCX) | ✅ | Your CV imported: items marked *extracted* until you verify them |
-| LLM resume parsing | 🟡 | Needs an LLM provider |
-| GitHub import | 🟡 | Code complete; live sync could not run in the build environment (its GitHub access was limited to configured repositories). Your 4 public repos were added manually as *extracted* projects |
-| Job sources: Remotive, Arbeitnow, Remote OK, Himalayas, Jobicy | ✅ | **Live-verified**: health checks passed, first real run fetched 152 listings → 126 new, 26 duplicates removed |
-| Job sources: Adzuna, Jooble, Google CSE | 🟡 | Need free API keys; Adzuna/Jooble are the main source of India on-site (Ahmedabad/Gandhinagar) listings |
-| Company boards (Greenhouse, Lever, Ashby), RSS, HN hiring | 🟡 | Fixture-tested; need board tokens / feeds you choose |
-| LinkedIn, Naukri, Indeed, Wellfound, Upwork … | ⛔ | No permitted API. Deep links + Import job + Hiring posts parser + Recruiter CRM |
-| Location tiers (Ahmedabad → … → international remote), separate sections | ✅ | Unit + browser E2E |
-| De-duplication | ✅ | Unit tests + live run (26 duplicates across sources) |
-| Deterministic match score + explanation | ✅ | v2 adds evidence weighting and role fit, fixed after live data showed an off-field job ranked first |
-| AI narrative / refinement of matches | 🟡 | Needs an LLM |
-| Resume Studio: versions, compare, approve, DOCX/PDF export | ✅ | |
-| Tailored resume, cover letter, answers | ✅ templates / 🟡 LLM | Grounding check flags facts not in your profile |
-| Application tracker, Kanban, calendar, follow-ups, duplicate detection, confirm-before-Applied | ✅ | |
-| Recruiter CRM + outreach drafts with channel limits | ✅ | Never sends; *Mark sent* after you send it |
-| Gmail send-only OAuth, preview + single-use approval | 🟡 | Approval logic tested; real send needs your Google OAuth client |
-| Interview prep: bank, profile questions, practice scoring, weak areas | ✅ offline / 🟡 LLM feedback | |
-| Career AI assistant (orchestrator + 9 agents), RAG with sources, injection warnings | ✅ offline / 🟡 LLM | Offline answers built from your data; LLM answers need a provider |
-| Embeddings for RAG | 🟡 | Text search works now; dense retrieval needs an embedding model (Ollama `nomic-embed-text`) |
-| Automation (BullMQ schedules, retries, dead-letter, catch-up) | ✅ | Unit + E2E (inline mode); scheduler ran against Redis in development |
-| Notifications (in-app, browser) | ✅ | |
-| Analytics, daily/weekly reports | ✅ | Rates are labelled as not meaningful under 10 applications |
-| Data export / delete / audit log | ✅ | |
-| Backups | ✅ scripts | `infrastructure/scripts/backup.sh` / `restore.sh` (not run against a production database) |
+| Auth: argon2id, sessions, CSRF, lockout, session revoke | ✅ | |
+| MCP access tokens (hashed, scoped, expiring, revocable, allowlist) | ✅ | [MCP_SERVERS.md](MCP_SERVERS.md) |
+| Career profile with verification states | ✅ | |
+| Resume upload + heuristic extraction (PDF/DOCX) | ✅ | Round trip tested; LLM parsing 🟡 |
+| GitHub sync → projects + skills | ✅ tested / 🟡 live | Fake GitHub API in tests; the cloud sandbox cannot reach your repos |
+| **Portfolio entries → pull request you approve** | ✅ tested / 🟡 live | [PORTFOLIO.md](PORTFOLIO.md); needs a fine-grained token for your portfolio repo |
+| Job sources: Remotive, Arbeitnow, Remote OK, Himalayas, Jobicy, Working Nomads, We Work Remotely | ✅ live | 286 fetched in today's scan |
+| The Muse, Bundesagentur | ⛔ from this server | HTTP 403 (bot protection / access refused). Disabled; CareerOS does not bypass it |
+| Adzuna, Jooble, Findwork, Reed, USAJobs, Google CSE | 🟡 | Need free keys. These are the main source of Ahmedabad/Gandhinagar on-site jobs |
+| ATS boards (Greenhouse, Lever, Ashby, Workable, SmartRecruiters, Recruitee, Personio), RSS, custom pages | ✅ code / 🟡 | Need the companies you choose |
+| Dice MCP | ✅ live | Connected; used as a source |
+| Indeed MCP, Upwork MCP | 🟡 | OAuth registration verified; needs your sign-in |
+| LinkedIn, Naukri, Wellfound | ⛔ | No permitted API or official MCP. Assisted mode: deep links, import, hiring-post parser, drafts, tracking |
+| Location tiers v2, separate sections, international onsite off by default | ✅ | |
+| De-duplication, deterministic match v2 with explanation | ✅ | |
+| Scheduler v2: 08:00 full, hourly incremental until 21:00, cursors, pacing, circuit breaker, daily report | ✅ | BullMQ path tested with real Redis; [AUTOMATION.md](AUTOMATION.md) |
+| Accounts & Integrations, three-tier approvals | ✅ | |
+| Application Assistant (10 steps, modes A–D, ATS questions, assisted fill on company ATS pages) | ✅ / 🟡 headed browser | [APPLICATION_ASSISTANT.md](APPLICATION_ASSISTANT.md) |
+| Message generator A–H × 3 variants | ✅ templates / 🟡 LLM | [MESSAGE_GENERATOR.md](MESSAGE_GENERATOR.md) |
+| Freelance pipeline | ✅ | [FREELANCE.md](FREELANCE.md) |
+| CareerOS MCP servers (6 servers, 36 tools) | ✅ | Live STDIO check against your API |
+| Gmail send with approval | ✅ logic / 🟡 live | Needs a Google OAuth client |
+| Resume Studio, tracker, recruiter CRM, interview prep, analytics, reports | ✅ | |
+| Career AI assistant + RAG | ✅ offline / 🟡 LLM | Needs Ollama or a consented provider |
+| Frontend component tests (Vitest + Testing Library) | ✅ | 10 tests |
 
-## Your data in this instance
+## Your data in this instance (cloud build database)
 
-- Owner account created; CV uploaded and parsed; headline "Full Stack AI Engineer", 4 years, NestJS/LangChain/LangGraph/RAG added as *user* skills, HMS project linked to Esparkbiz, 4 GitHub projects added.
-- Profile completeness 64%; about 59 extracted items are waiting for your review (Career Profile → verify).
-- 126 real remote listings from the first research run, scored with algorithm v2.
-- Automation rules: none yet. Add "Every day at 08:00 → Job research".
+- **339 jobs:** 30 Remote India, 273 international remote, 32 freelance/contract, and 4 international onsite (that section is hidden by default). **None in Ahmedabad, Gandhinagar or Gujarat yet:** the free sources are remote boards.
+- **Profile:** 4 skills you entered, plus 51 skills, 6 projects, 1 experience and 1 education entry **extracted from your CV and not yet verified**. Unverified items are never used as facts in messages, proposals or portfolio entries.
+- **Automation:**
+  - full scan at 08:00;
+  - incremental scans hourly 09:00–20:00;
+  - daily report at 21:00;
+  - follow-up reminders 09:45;
+  - expiry check 13:30;
+  - weekly report on Sundays at 18:20 (Asia/Kolkata).
+- **MCP:** Dice connected; Indeed and Upwork registered and waiting for your sign-in.
+- No applications, recruiters or MCP tokens yet.
 
 ## Known limitations
 
-- The free sources are remote-focused, so Ahmedabad/Gandhinagar/Gujarat sections stay empty until you add Adzuna/Jooble keys, company boards, or import jobs manually.
-- Heuristic resume parsing is approximate; verify every extracted item (an LLM improves it).
-- No MFA yet; single-node rate limiting.
-- When a corporate/sandbox HTTP proxy is required for outbound calls, start Node with `NODE_USE_ENV_PROXY=1` (Node ≥ 22.21) and `NODE_EXTRA_CA_CERTS` if it uses its own CA.
-- A Mongoose "duplicate schema index on {userId:1}" warning is printed at start; it is harmless.
-
-## Next steps (suggested)
-
-1. Verify extracted profile items; set preferences (titles, tiers, salary) in Career Profile.
-2. Add Adzuna and Jooble keys for India coverage; add Greenhouse/Lever boards for target companies.
-3. Install Ollama and add it as a provider; reindex the knowledge base.
-4. Create the daily research automation rule.
-5. Optional: Gmail OAuth client for sending approved emails.
+- Heuristic resume parsing is approximate. Verify every extracted item; an LLM improves parsing.
+- No MFA yet, and rate limiting is per node (300 requests/min per IP; 5 failed logins lock an account for 15 min).
+- Behind an HTTP proxy, start Node with `NODE_USE_ENV_PROXY=1` and `NODE_EXTRA_CA_CERTS`.
+- The repository is public. Docs and screenshots use fixture accounts, but `docs/PLAN.md` describes your career history.

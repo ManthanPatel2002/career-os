@@ -1,58 +1,95 @@
-# Test report
+# Test report (v2)
 
-_Run on 2026-12-21 in a Linux container (Node 22.23.5, MongoDB 7 in Docker, Redis 7, Chromium via Playwright). Every number below comes from a run made that day; nothing is estimated._
+_Run on 2026-12-21 in a Linux cloud container: Node 22.23.5, MongoDB 7 in Docker, Redis 7, Chromium via Playwright. Every number below comes from a run made that day; nothing is estimated._
 
 ## Summary
 
 | Suite | Command | Result |
 | --- | --- | --- |
-| `@careeros/shared` unit | `pnpm --filter @careeros/shared test` | **17 / 17 passed** |
-| `@careeros/ai` unit | `pnpm --filter @careeros/ai test` | **8 / 8 passed** |
-| `@careeros/document-engine` unit | `pnpm --filter @careeros/document-engine test` | **8 / 8 passed** |
-| API unit + E2E (vitest, real MongoDB) | `pnpm --filter @careeros/api test` | **30 / 30 passed** (12 unit, 18 E2E) |
-| Web browser E2E (Playwright Chromium, isolated API + DB) | `pnpm --filter @careeros/web test:e2e` | **10 / 10 passed** |
-| TypeScript | `tsc --noEmit` (web), `tsc` build (API, packages) | clean |
-| Next.js production build | `next build` | 21 pages + API proxy route built |
-| **Total automated tests** | | **73 / 73 passed** |
+| `@careeros/config` | `pnpm --filter @careeros/config test` | **1 / 1** |
+| `@careeros/shared` | `pnpm --filter @careeros/shared test` | **17 / 17** |
+| `@careeros/ai` (incl. messages, portfolio) | `pnpm --filter @careeros/ai test` | **28 / 28** |
+| `@careeros/document-engine` | `pnpm --filter @careeros/document-engine test` | **8 / 8** |
+| `@careeros/integrations` (adapters, apply) | `pnpm --filter @careeros/integrations test` | **27 / 27** |
+| `@careeros/mcp-client` | `pnpm --filter @careeros/mcp-client test` | **4 / 4** |
+| `@careeros/mcp-servers` | `pnpm --filter @careeros/mcp-servers test` | **7 / 7** |
+| API unit + E2E (real MongoDB; the workflows file uses real Redis/BullMQ) | `cd apps/api && npx vitest run` | **49 / 49** (8 unit; E2E: 18 v1, 18 v2, 5 workflows) |
+| Web component tests (Vitest + Testing Library, jsdom) | `cd apps/web && npx vitest run` | **10 / 10** |
+| Web browser E2E (Playwright Chromium, isolated API + DB) | `pnpm --filter @careeros/web test:e2e` | **17 / 17** |
+| TypeScript / production builds | `tsc` (packages, API, web), `next build` | clean |
+| **Total automated tests** | | **168 / 168 passed** |
 
-## What the suites cover
+Before the API E2E tests, rebuild with `pnpm -r --filter "./packages/*" run build && (cd apps/api && npx tsc -p tsconfig.build.json)`: those tests load `apps/api/dist`.
 
-**shared:** location tier classification (Ahmedabad, Gandhinagar, Gujarat, India, Remote India, international), skill aliases (React/ReactJS → React.js), requirement extraction (years, seniority, required vs preferred), de-duplication and fingerprints, deterministic match score (strong vs weak fit, weights sum to 100, unverified skills flagged), and a **regression test from live data**: an off-field "Customer Service Representative" job must score below 50 and well below a full-stack job.
+**Mocked, and marked as such in each test:**
 
-**ai:** personal-data gate (hosted provider excluded without consent), fallback to the next provider with usage and cost recorded, structured output validation with retry, neutralising tag injection in untrusted text, injection phrase detection, grounding check (invented numbers, unverified skills), loose JSON parsing, deterministic hashing embeddings. Provider HTTP calls are mocked in these unit tests, clearly labelled.
+- LLM provider HTTP calls (`ai` unit);
+- the GitHub API in the portfolio and GitHub-import E2E tests (an in-process fake);
+- the CareerOS API in `mcp-servers` unit tests and web component tests (fake fetch);
+- local MCP fixture servers in the MCP E2E tests.
 
-**document-engine:** resume header/summary parsing, experience vs. project separation, skills and education extraction, month-typo tolerance, PDF and DOCX rendering that parse back correctly, letter rendering, rejection of non-documents.
+None of these is evidence of a live integration. The live checks are listed separately below.
 
-**API (unit):** job-source adapters normalising labelled fixture payloads (Remotive, Arbeitnow, Remote OK, Himalayas, Jobicy); cron validation (rejects more often than hourly) and previous/next occurrence; MIME header injection stripping and payload hashing for email; SSRF guard (loopback, RFC 1918, link-local/metadata, CGNAT, IPv6 ULA/link-local and unresolvable names rejected).
+## The 22 end-to-end workflows
 
-**API (E2E, 18 tests):** health; 401 without session; register sets an httpOnly cookie; CSRF 403; profile update; job import + duplicate detection + tiering; deterministic match; application confirm-before-Applied; template cover letter, version increment, PDF export; resume DOCX export; email approval (403 on payload mismatch, 400 when Gmail is not connected); recruiter duplicates and outreach draft → approve → mark sent; interview prep offline; assistant offline; automation rules, run now, cron rejection; dashboard and analytics; export scrubbing secrets; **isolation between two users**.
+| # | Workflow | Covered by | Kind |
+| --- | --- | --- | --- |
+| 1 | Register and log in | `app.e2e` register / CSRF / 401; browser "first run creates the owner account" | real |
+| 2 | Upload resume | `workflows.e2e` 2–4: a DOCX rendered by CareerOS is uploaded | real |
+| 3 | Extract resume data | same: heuristic extraction finds skills and employer; your own CV was imported in v1 | real |
+| 4 | Verify career profile | same: imported items are *extracted* until you verify them; `app.e2e` profile items | real |
+| 5 | Import GitHub projects | `workflows.e2e` 5: sync, then add to profile as an *extracted* project | **GitHub API mocked** (sandbox) |
+| 6 | Configure job sources | `workflows.e2e` 6: enable/disable, credentials masked, manual-only refused; `v2.e2e` custom sources | real |
+| 7 | Discover real jobs | Live run below (286 fetched from 6 boards); `v2.e2e` scheduler v2 with an MCP source | **live** + real |
+| 8 | Search Ahmedabad jobs | `workflows.e2e` 8–11 (`tier=1`); `app.e2e` tiering | real |
+| 9 | Search Gandhinagar jobs | `workflows.e2e` 8–11 (`tier=2`) | real |
+| 10 | Search remote jobs | `workflows.e2e` 8–11 (`workMode=remote`; a missing location is **not** remote) | real |
+| 11 | Discover freelance opportunities | `workflows.e2e` 8–11 (`kind=freelance`); `v2.e2e` and browser freelance pipeline | real |
+| 12 | Calculate job match scores | `app.e2e` deterministic match; browser match explanation and weights | real |
+| 13 | Generate a tailored resume | `v2.e2e` application assistant (tailored resume from verified items); `app.e2e` version + DOCX | real (templates) |
+| 14 | Generate a cover letter | `app.e2e` fact-only cover letter, version on edit, PDF export | real (templates) |
+| 15 | Create an application | `app.e2e`, `v2.e2e` assistant, browser tracker | real |
+| 16 | Update application status | same: "Applied" only after you confirm; tokens cannot set applied | real |
+| 17 | Create recruiter records | `app.e2e` recruiter CRM with duplicate detection | real |
+| 18 | Generate outreach messages | `v2.e2e` and browser message generator (A–H × 3) | real (templates) |
+| 19 | Connect Gmail when credentials are available | Approval flow tested; **no Google OAuth client available**, so no live connection | not run live |
+| 20 | Generate interview preparation | `app.e2e` interview prep offline and mock-answer scoring | real |
+| 21 | Execute background jobs | `workflows.e2e` 21–22: "run now" goes through **Redis + BullMQ** (`queued: true`) and finishes `succeeded`; `v2.e2e` scheduler | real |
+| 22 | Generate daily reports | same, plus `v2.e2e` "daily report summarises today's scans honestly" | real |
 
-**Web (browser E2E, 10 tests):** redirect to login; first-run owner registration (httpOnly cookie); all 23 navigation pages render with no page errors; add skills + import a job + open its match explanation (no "hiring probability" wording); application status "Applied" disabled until "I submitted this application myself" is ticked; assistant answers offline and shows the agents used; automation rejects `*/5 * * * *` and saves a daily rule; match weights default 30/20/15/15/10/5/5; data deletion needs the word DELETE; hosted AI provider defaults to no personal-data consent.
+"Templates" means the deterministic, fact-only generators. No LLM was available in the build environment (see below).
 
 ## Live verification (not mocked)
 
 | Check | Result |
 | --- | --- |
-| Remotive, Arbeitnow, Remote OK, Himalayas, Jobicy health checks | All passed (e.g. "API reachable (300 jobs on page 1)") |
-| First real research run | 152 fetched → 126 new, 26 cross-source duplicates removed, 0 source errors, 4.6 s |
-| Docker images | API and web images built; API container healthy, web container proxied `/api/v1/health` and a registration to it |
-| Manual smoke test of all pages | 24 routes loaded with no console errors or failed API calls |
+| Incremental scan on your account, 9 sources (2026-12-21) | Status **partial** (reported honestly). Fetched: Arbeitnow 14, Himalayas 60, Jobicy 2, Remote OK 37, Working Nomads 23, We Work Remotely 150, giving 286 fetched and 9 new. Remotive was skipped by its own 6-hour pacing. The Muse and Bundesagentur returned HTTP 403 (bot protection / access refused); CareerOS does not bypass either. |
+| Earlier runs (v1, M4–M5) | 152 fetched → 126 new on the first run; 328 fetched over 8 sources in M5 |
+| Dice MCP | Connected, 3 read tools, real results imported |
+| Indeed / Upwork MCP | OAuth discovery, dynamic client registration and PKCE sign-in links work; tools need your sign-in |
+| `careeros-mcp` over STDIO | Against the running API with a read token: search 330 jobs, profile without email or phone, skill gaps; prepare tools refused (403); token revoked → 401 |
+| Docker images (v1) | API and web images built and smoke-tested |
 
-## Defects found by testing and fixed
+## Defects found by testing and fixed in v2
 
-1. Application document version did not increase on edit (API E2E).
-2. Re-importing an unverified listing manually upgraded its status (API E2E).
-3. Assistant page crashed after a reply: `scrollIntoView()` returns a Promise in current Chromium and was returned from a React effect (browser E2E).
-4. `next.config` rewrites were fixed at build time, so the web app could not point at another API without rebuilding; replaced by a runtime proxy route (browser E2E).
-5. Unquoted `./packages/**` glob built only one package in Docker and in root scripts (Docker build).
-6. URL preview SSRF guard only checked literal hostnames; now resolves DNS and re-checks redirects (review).
-7. Off-field jobs ranked highest on real data (a customer-service role scored 81); matching v2 adds role fit and evidence weighting (live data).
-8. Form labels were not associated with inputs (accessibility; found while writing browser tests).
+1. Resume import rejected requests without a `parsed` body (`z.any()` is required in zod v4). Found by the workflows E2E; now optional, as the service expects.
+2. Portfolio branch names could contain `..`, which could step out of the GitHub API path. Now refused, and branch segments are encoded.
+3. Portfolio publishing would have treated a GitHub file over 1 MB (returned without content) as empty and overwritten it. It is now refused.
+4. "5,000 shops" passed the metric check (unknown noun). Portfolio checks now block any unsupported number of three or more characters.
+5. Validation errors showed only "Validation failed". Toasts now name the field and the reason.
+6. The Reports "Sources that failed" banner and the daily notification showed source keys. They now show source names.
+7. Messages claimed "I've applied" without evidence, and "why" text mentioned projects when none were verified (M8).
+8. The freelance metric check missed "40 projects" (M9).
+9. A decorator placement error in notifications (M10).
 
-## Not verified (needs credentials or hardware)
+v1 defects are listed in git history (commit messages) and in the v1 report.
 
-- Adzuna, Jooble, Google CSE (API keys), company boards (your chosen companies), RSS feeds.
-- Gmail OAuth and a real send (Google OAuth client).
-- Live GitHub sync (the build environment's GitHub access was restricted to configured repositories).
-- Any LLM-backed feature with a real model (no Ollama or API key in the build environment): LLM parsing, narratives, generated documents, LLM chat, embeddings.
-- `docker compose up` of the full stack with its own Mongo/Redis containers, and backup/restore scripts against real data.
+## Not verified (needs your credentials, sign-in or machine)
+
+- **Gmail:** a real send needs a Google OAuth client and your sign-in.
+- **Indeed and Upwork:** their MCP tools need your sign-in from a browser that can reach CareerOS.
+- **Adzuna, Jooble, Findwork, Reed, USAJobs, Google CSE:** need free API keys. These sources give the best Ahmedabad and Gandhinagar on-site coverage.
+- **GitHub:** a live sync and a real portfolio pull request. The cloud sandbox can reach only its attached repositories; you need a fine-grained token for your portfolio repository.
+- **Any LLM-backed feature:** no Ollama or API key was available, and no hosted provider has your consent for personal data.
+- **Assisted form filling in a real (headed) browser** on your machine.
+- **`docker compose up`** of the full stack, and backup/restore against real data.

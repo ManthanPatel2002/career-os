@@ -36,3 +36,9 @@ A scan's status is computed over the sources it actually called:
 - Rule migration on the live database: `full_scan 0 8 * * *`, `incremental_scan 0 9-20 * * *`, `daily_report 0 21 * * *`, all Asia/Kolkata.
 - Live incremental scan over 8 enabled sources: 328 fetched, 3 new; Dice MCP returned its own rate-limit error (counted as one failure). Running again at once: all 8 skipped by pacing, status `skipped`.
 - E2E test (`apps/api/test/v2.e2e-spec.ts`, local MCP fixture server): incremental keeps only the new job; pacing skip; 3 failures open the breaker; re-enable resets it; the daily report lists failed and incremental scans.
+
+## Verified again in M12 (2026-12-21)
+
+- `apps/api/test/workflows.e2e-spec.ts` starts the scheduler against **real Redis + BullMQ** (an isolated Redis database). "Run now" on the daily report rule is queued (`queued: true`), the worker runs it, the run is recorded as `succeeded`, and a report is saved.
+- Live incremental scan on the owner account over 9 sources: 286 fetched, 9 new, status `partial`. Remotive was skipped by pacing; The Muse and Bundesagentur returned 403 and were counted as failures, not hidden.
+- The daily notification and the Reports banner now name failed sources by label (e.g. "The Muse"), not by key.

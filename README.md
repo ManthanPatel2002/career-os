@@ -9,8 +9,8 @@ A private, self-hosted workspace for one person's job search: research jobs from
 | Area | Highlights |
 | --- | --- |
 | Career profile | Resume upload (PDF/DOCX), heuristic or LLM parsing, every fact labelled *verified / extracted / user / missing*, GitHub import |
-| Job research | 10 automated sources with official APIs or feeds (Remotive, Arbeitnow, Remote OK, Himalayas, Jobicy, Adzuna, Jooble, Google CSE, Greenhouse/Lever/Ashby boards, RSS, HN hiring) + manual deep links for LinkedIn, Naukri, Indeed, Wellfound, Upwork… |
-| Location priority | Ahmedabad → Gandhinagar → Gujarat → India → Remote India → International remote, each a separate section |
+| Job research | Worldwide sources with official APIs or feeds (Remotive, Arbeitnow, Remote OK, Himalayas, Jobicy, Working Nomads, We Work Remotely, Adzuna, Jooble, Findwork, Reed, USAJobs, ATS boards such as Greenhouse/Lever/Ashby/Workable/SmartRecruiters, RSS, custom pages) and official MCP servers (Dice; Indeed and Upwork after your sign-in). LinkedIn and Naukri are assisted only: deep links, import, hiring-post parser |
+| Location priority | Ahmedabad → Gandhinagar → Gujarat → Remote India → Other India → International remote → Freelance/contract (international onsite opt-in), each a separate section; a missing location is never treated as remote |
 | Matching | Weighted 30/20/15/15/10/5/5 (skills, experience, projects, responsibilities, seniority, location, other), with matched/missing skills and reasons |
 | Resume Studio | Versions, compare, ATS-safe DOCX/PDF export, tailored resumes, cover letters, application answers (draft → approve) |
 | Pipeline | Kanban tracker with duplicate detection; "Applied" requires you to confirm you submitted it yourself |
@@ -18,7 +18,13 @@ A private, self-hosted workspace for one person's job search: research jobs from
 | Email | Gmail send-only OAuth; every message needs a preview and a single-use approval token |
 | Interviews | Question bank + profile-based questions, practice with key-point feedback, weak areas |
 | AI assistant | Orchestrator + 9 specialist agents, RAG over your own documents with sources and prompt-injection warnings |
-| Automation | BullMQ schedules (min. hourly), retries, dead-letter queue, catch-up of missed runs |
+| Automation | 08:00 full scan, hourly incremental scans until 21:00 (Asia/Kolkata), cursors, pacing, circuit breakers, daily report; BullMQ with retries and dead-letter queue |
+| Application Assistant | 10 steps per job: open check, evidence, method (official API → verified MCP → assisted fill on company ATS forms → manual), documents, answers, validation; you submit and confirm |
+| Message generator | Types A–H × 3 versions (recommended, formal, concise) from verified facts, checked for invented numbers, links and names |
+| Freelance pipeline | Leads → proposal → ready → sent (only when you confirm) → won/lost |
+| MCP | MCP Manager for official servers (tiers, logs, approvals), and CareerOS's own 6 MCP servers for Claude Desktop / Claude Code with scoped tokens — [docs/MCP_ARCHITECTURE.md](docs/MCP_ARCHITECTURE.md) |
+| Portfolio | Entries from your repos and verified projects, published only as a GitHub pull request you approve — [docs/PORTFOLIO.md](docs/PORTFOLIO.md) |
+| Approvals | Every external action (send, publish, external MCP tool) shows its exact content and runs once, only after you approve |
 | Analytics | Funnel, rates, sources, score vs. response, skill gaps, AI usage — all counted from your records |
 
 ## Quick start (development)
@@ -40,7 +46,7 @@ Open http://localhost:3000; the first account you create becomes the owner. Full
 
 ```
 apps/api               NestJS 11 API + BullMQ worker (MongoDB, Redis)
-apps/web               Next.js 16 / React 19 / Tailwind 4 UI (23 pages)
+apps/web               Next.js 16 / React 19 / Tailwind 4 UI (32 navigation items)
 packages/shared        Types, zod schemas, matching, location tiers, dedup, interview bank
 packages/ai            LLM providers (Ollama, OpenAI-compatible, Anthropic), router, safety, prompts
 packages/document-engine  Resume extraction (PDF/DOCX) and DOCX/PDF rendering
@@ -54,6 +60,7 @@ docs/                  Architecture, API, schema, integrations, security, test r
 ```bash
 pnpm test                                  # unit tests (packages + API)
 pnpm --filter @careeros/api test:e2e       # API end-to-end against MongoDB
+pnpm --filter @careeros/web test           # web component tests (Vitest + Testing Library)
 pnpm --filter @careeros/web test:e2e       # browser end-to-end (Playwright/Chromium)
 ```
 

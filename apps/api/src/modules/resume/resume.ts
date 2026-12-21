@@ -41,7 +41,7 @@ import { ProfileModule, ProfileService } from '../profile/profile';
 import { StorageService } from '../storage/storage.service';
 
 const importSchema = z.object({
-  parsed: z.any(),
+  parsed: z.any().optional(),
   profileFields: z.array(z.enum(['fullName', 'headline', 'summary', 'email', 'phone', 'location'])).default([]),
   experiences: z.array(z.number().int().min(0)).default([]),
   projects: z.array(z.number().int().min(0)).default([]),

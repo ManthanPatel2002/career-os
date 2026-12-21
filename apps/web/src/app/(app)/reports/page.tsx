@@ -48,7 +48,7 @@ function ReportView({ r }: { r: any }) {
       {r.scanSummary && <ScanSummary s={r.scanSummary} />}
       {r.funnel && <Notice>Week funnel: {r.funnel.applied} applied · {r.funnel.responded} responded · {r.funnel.interviewed} interviews · {r.funnel.offers} offers</Notice>}
       {r.search && <Notice tone={r.search.status === 'completed' ? 'brand' : 'amber'}>Research run: {r.search.status} · {r.search.totals?.fetched ?? 0} fetched · {r.search.totals?.created ?? 0} new</Notice>}
-      {r.sourceFailures?.length > 0 && <Notice tone="red">Sources that failed in this period: {r.sourceFailures.map((f: any) => `${f._id} (${f.n}×)`).join(', ')}. See Integrations → Run history.</Notice>}
+      {r.sourceFailures?.length > 0 && <Notice tone="red">Sources that failed in this period: {r.sourceFailures.map((f: any) => `${f.label ?? r.scanSummary?.sources?.[f._id]?.label ?? f._id} (${f.n}×)`).join(', ')}. See Integrations → Run history.</Notice>}
       <div className="grid gap-4 lg:grid-cols-3">
         <Card title="Top new matches" className="lg:col-span-2">
           {!r.topNew?.length ? <p className="text-sm text-muted">No new matched jobs in this period.</p> : (

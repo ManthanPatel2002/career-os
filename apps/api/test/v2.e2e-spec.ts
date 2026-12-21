@@ -538,7 +538,8 @@ describe('CareerOS v2 (e2e)', () => {
       if (u.pathname === '/repos/fixture-user/portfolio') return json(200, { default_branch: 'main', archived: false, private: false, permissions: { push: true } });
       if (u.pathname === '/repos/fixture-user/readonly') return json(200, { default_branch: 'main', archived: false, permissions: { push: false } });
       if (u.pathname === '/repos/fixture-user/portfolio/git/ref/heads/main') return json(200, { object: { sha: 'base000sha' } });
-      if (u.pathname === '/repos/fixture-user/portfolio/contents/data/projects.json' && method === 'GET') return json(200, { type: 'file', sha: 'file000sha', content: Buffer.from(files['data/projects.json']).toString('base64') });
+      if (u.pathname === '/repos/fixture-user/portfolio/contents/data/projects.json' && method === 'GET') return json(200, { type: 'file', sha: 'file000sha', encoding: 'base64', size: files['data/projects.json'].length, content: Buffer.from(files['data/projects.json']).toString('base64') });
+      if (u.pathname === '/repos/fixture-user/portfolio/contents/data/big.json') return json(200, { type: 'file', sha: 'big', encoding: 'none', size: 5_000_000, content: '' });
       if (u.pathname === '/repos/fixture-user/portfolio/git/refs' && method === 'POST') return json(201, { ref: body.ref });
       if (u.pathname === '/repos/fixture-user/portfolio/contents/data/projects.json' && method === 'PUT') return json(200, { commit: { sha: 'commit111' } });
       if (u.pathname === '/repos/fixture-user/portfolio/pulls' && method === 'POST') return json(201, { number: 7, html_url: 'https://github.com/fixture-user/portfolio/pull/7' });
@@ -555,6 +556,7 @@ describe('CareerOS v2 (e2e)', () => {
       // Target settings are validated (no path traversal, format matches extension).
       await agent.put('/api/v1/portfolio/settings').set('x-csrf-token', csrf).send({ repo: 'fixture-user/portfolio', path: '../secrets.json', format: 'json' }).expect(400);
       await agent.put('/api/v1/portfolio/settings').set('x-csrf-token', csrf).send({ repo: 'fixture-user/portfolio', path: 'data/projects.md', format: 'json' }).expect(400);
+      await agent.put('/api/v1/portfolio/settings').set('x-csrf-token', csrf).send({ repo: 'fixture-user/portfolio', branch: '../../../user', path: 'data/projects.json', format: 'json' }).expect(400);
       expect((await get('/portfolio/target').expect(200)).body).toMatchObject({ ok: false, reason: expect.stringMatching(/portfolio repository/) });
       await agent.put('/api/v1/portfolio/settings').set('x-csrf-token', csrf).send({ repo: 'fixture-user/readonly', path: 'data/projects.json', format: 'json' }).expect(200);
       expect((await get('/portfolio/target').expect(200)).body.reason).toMatch(/GitHub token/);
@@ -625,6 +627,10 @@ describe('CareerOS v2 (e2e)', () => {
       // A rejected publish returns the entry to "reviewed".
       await patch(`/portfolio/items/${id}`, { summary: 'A hospital management system for appointments and billing, updated.' }).expect(200);
       await post(`/portfolio/items/${id}/review`).expect(201);
+      // A file GitHub returns without content (over 1 MB) is refused, never overwritten.
+      await agent.put('/api/v1/portfolio/settings').set('x-csrf-token', csrf).send({ repo: 'fixture-user/portfolio', path: 'data/big.json', format: 'json' }).expect(200);
+      expect((await post('/portfolio/publish', { itemIds: [id] }).expect(400)).body.message).toMatch(/too large/);
+      await agent.put('/api/v1/portfolio/settings').set('x-csrf-token', csrf).send({ repo: 'fixture-user/portfolio', path: 'data/projects.json', format: 'json' }).expect(200);
       const prep2 = (await post('/portfolio/publish', { itemIds: [id] }).expect(201)).body;
       expect(prep2.updated).toEqual(['fixture-hospital-app']);
       await post(`/approvals/${prep2.approval.id}/decision`, { approve: false }).expect(201);

@@ -27,12 +27,14 @@ export const PUBLISH_ACTION = 'portfolio.open_pr';
 const LOCKED = ['pr_requested', 'pr_open'];
 
 const REPO_RE = /^[A-Za-z0-9-]{1,39}\/[A-Za-z0-9._-]{1,100}$/;
+/** Git branch names that cannot step out of the API path (no "..", no leading/trailing slash, no "//"). */
+const BRANCH_RE = /^(?!\/)(?!.*\.\.)(?!.*\/\/)(?!.*\/$)[A-Za-z0-9._\-/]{1,100}$/;
 const PATH_RE = /^(?!\/)(?!.*\.\.)(?!\.git\/)[A-Za-z0-9._\-/]{1,200}\.(json|md|mdx|markdown)$/;
 
 export const portfolioSettingsSchema = z
   .object({
     repo: z.string().trim().regex(REPO_RE, 'Use owner/repository'),
-    branch: z.string().trim().regex(/^[A-Za-z0-9._\-/]{1,100}$/).optional().nullable(),
+    branch: z.string().trim().regex(BRANCH_RE, 'A branch name (letters, digits, . _ - /), without ".."').optional().nullable(),
     path: z.string().trim().regex(PATH_RE, 'A relative path ending in .json, .md, .mdx or .markdown, without ".."'),
     format: z.enum(PORTFOLIO_FORMATS),
   })
@@ -90,7 +92,8 @@ export class PortfolioService {
     if (repo.data.archived) return { ok: false, reason: 'This repository is archived.' };
     if (!repo.data.permissions?.push) return { ok: false, reason: 'The saved token cannot push to this repository. Give it Contents and Pull requests write access to it.' };
     const branch = st.branch || repo.data.default_branch;
-    const ref = await this.github.call(token, 'GET', `/repos/${st.repo}/git/ref/heads/${encodeURIComponent(branch).replace(/%2F/g, '/')}`);
+    if (!BRANCH_RE.test(branch)) return { ok: false, reason: `Branch name ${branch} is not supported.` };
+    const ref = await this.github.call(token, 'GET', `/repos/${st.repo}/git/ref/heads/${branch.split('/').map(encodeURIComponent).join('/')}`);
     if (ref.status !== 200) return { ok: false, reason: `Branch ${branch} was not found.` };
     return { ok: true, repo: st.repo, branch, baseSha: ref.data.object.sha as string, path: st.path, format: st.format, private: !!repo.data.private, token };
   }
@@ -218,6 +221,8 @@ export class PortfolioService {
     const file = await this.github.call(t.token!, 'GET', `/repos/${t.repo}/contents/${t.path}?ref=${encodeURIComponent(t.branch!)}`);
     if (file.status !== 200 && file.status !== 404) throw new BadRequestException(`Could not read ${t.path} (GitHub ${file.status}).`);
     if (file.status === 200 && (Array.isArray(file.data) || file.data.type !== 'file')) throw new BadRequestException(`${t.path} is not a file.`);
+    // GitHub returns no content for files over 1 MB: never treat that as an empty file.
+    if (file.status === 200 && (file.data.encoding !== 'base64' || typeof file.data.content !== 'string' || (file.data.size ?? 0) > 1_000_000)) throw new BadRequestException(`${t.path} is too large for CareerOS to edit safely (over 1 MB). Choose a smaller file.`);
     const existing = file.status === 200 ? Buffer.from(String(file.data.content ?? ''), 'base64').toString('utf8') : null;
     const entries: PortfolioEntry[] = items.map((i) => ({ slug: i.slug, title: i.title, summary: i.summary, highlights: i.highlights ?? [], techStack: i.techStack ?? [], links: (i.links ?? []).map((l: any) => ({ label: l.label, url: l.url })), repo: i.sourceType === 'github' ? (i.repoFullName ?? null) : null }));
     let rendered;
