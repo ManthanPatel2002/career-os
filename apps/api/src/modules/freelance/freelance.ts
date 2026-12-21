@@ -2,7 +2,7 @@ import { BadRequestException, Body, Controller, Delete, Get, Injectable, Module,
 import { ApiTags } from '@nestjs/swagger';
 import { checkMessage, messageType, type MessageFacts } from '@careeros/ai';
 import { z } from 'zod';
-import { AuthUser, CurrentUser, ObjectIdPipe, ZodPipe } from '../../common/common';
+import { AuthUser, CurrentUser, ObjectIdPipe, ZodPipe, TokenScope } from '../../common/common';
 import { AuditService } from '../../database/audit.service';
 import { DbService } from '../../database/database.module';
 import { FREELANCE_STATUSES } from '../../database/schemas';
@@ -217,6 +217,7 @@ export class FreelanceService {
 @Controller('freelance')
 export class FreelanceController {
   constructor(private readonly svc: FreelanceService) {}
+  @TokenScope('read')
   @Get()
   list(@CurrentUser() u: AuthUser, @Query(new ZodPipe(listQuery)) q: z.infer<typeof listQuery>) {
     return this.svc.list(u.id, q);
@@ -229,6 +230,7 @@ export class FreelanceController {
   create(@CurrentUser() u: AuthUser, @Body(new ZodPipe(createSchema)) b: z.infer<typeof createSchema>) {
     return this.svc.create(u.id, b);
   }
+  @TokenScope('read')
   @Get(':id')
   get(@CurrentUser() u: AuthUser, @Param('id', ObjectIdPipe) id: string) {
     return this.svc.get(u.id, id);

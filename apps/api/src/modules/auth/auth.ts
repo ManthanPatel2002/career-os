@@ -9,6 +9,7 @@ import {
   HttpCode,
   Injectable,
   Module,
+  NotFoundException,
   Param,
   Post,
   Req,
@@ -21,7 +22,8 @@ import * as argon2 from 'argon2';
 import type { Request, Response } from 'express';
 import { changePasswordSchema, loginSchema, registerSchema, type LoginInput, type RegisterInput } from '@careeros/shared';
 import { config } from '../../config';
-import { AuthUser, CurrentUser, IS_PUBLIC, ObjectIdPipe, Public, ZodPipe } from '../../common/common';
+import { AuthUser, CurrentUser, IS_PUBLIC, ObjectIdPipe, Public, TOKEN_SCOPE, ZodPipe, type TokenScopeName } from '../../common/common';
+import { z } from 'zod';
 import { CryptoService } from '../../common/crypto.service';
 import { DbService } from '../../database/database.module';
 import { AuditService } from '../../database/audit.service';
@@ -118,19 +120,89 @@ export function setAuthCookies(res: Response, s: { token: string; csrfToken: str
   res.cookie(CSRF_COOKIE, s.csrfToken, { httpOnly: false, sameSite: 'strict', secure, expires: s.expiresAt, path: '/' });
 }
 
-/** Global guard: session auth + CSRF double-submit check on state-changing requests. */
+export const TOKEN_PREFIX = 'cos_pat_';
+const tokenCreateSchema = z.object({
+  name: z.string().trim().min(2).max(60),
+  scopes: z.array(z.enum(['read', 'prepare', 'send_approved'])).min(1).max(3).default(['read']),
+  expiresInDays: z.union([z.literal(7), z.literal(30), z.literal(90), z.literal(365)]).default(90),
+});
+
+/**
+ * v2 M10: MCP access tokens. A token reaches only endpoints marked with @TokenScope, and only with the
+ * scope it was given. Approving an action, confirming a submission, marking a message sent, settings,
+ * accounts and token management stay session-only, so an MCP client can never approve its own actions.
+ */
+@Injectable()
+export class AccessTokenService {
+  constructor(
+    private readonly db: DbService,
+    private readonly crypto: CryptoService,
+    private readonly audit: AuditService,
+  ) {}
+
+  list(userId: string) {
+    return this.db.apiTokens.find({ userId }).sort({ createdAt: -1 }).limit(50).lean();
+  }
+
+  async create(userId: string, input: z.infer<typeof tokenCreateSchema>) {
+    const active = await this.db.apiTokens.countDocuments({ userId, revokedAt: null, expiresAt: { $gt: new Date() } });
+    if (active >= 10) throw new ForbiddenException('You already have 10 active tokens. Revoke one first.');
+    const token = TOKEN_PREFIX + this.crypto.token(32);
+    const scopes = [...new Set(input.scopes)];
+    const doc = await this.db.apiTokens.create({ userId, name: input.name, prefix: token.slice(0, 14), tokenHash: this.crypto.hash(token), scopes, expiresAt: new Date(Date.now() + input.expiresInDays * 86400_000) });
+    await this.audit.log({ userId, action: 'api_token.created', entity: 'api_token', entityId: String(doc._id), meta: { scopes, expiresInDays: input.expiresInDays } });
+    const { tokenHash: _h, ...rest } = doc.toObject();
+    return { ...rest, token, note: 'Copy this token now. CareerOS stores only a hash and cannot show it again.' };
+  }
+
+  async revoke(userId: string, id: string) {
+    const r = await this.db.apiTokens.updateOne({ _id: id, userId, revokedAt: null }, { revokedAt: new Date() });
+    if (!r.matchedCount) throw new NotFoundException('Token not found or already revoked');
+    await this.audit.log({ userId, action: 'api_token.revoked', entity: 'api_token', entityId: id });
+    return { ok: true };
+  }
+
+  async resolve(raw: string): Promise<{ user: AuthUser; scopes: TokenScopeName[] } | null> {
+    if (!raw.startsWith(TOKEN_PREFIX) || raw.length > 200) return null;
+    const t: any = await this.db.apiTokens.findOne({ tokenHash: this.crypto.hash(raw), revokedAt: null, expiresAt: { $gt: new Date() } }).lean();
+    if (!t) return null;
+    const u = await this.db.users.findOne({ _id: t.userId, deletedAt: null });
+    if (!u) return null;
+    if (!t.lastUsedAt || Date.now() - new Date(t.lastUsedAt).getTime() > 60_000) await this.db.apiTokens.updateOne({ _id: t._id }, { lastUsedAt: new Date() });
+    return { user: { id: String(u._id), email: u.email, name: u.name, sessionId: `token:${t._id}`, via: 'token', tokenId: String(t._id) }, scopes: t.scopes };
+  }
+}
+
+/**
+ * Global guard: session auth + CSRF double-submit check on state-changing requests, or an MCP access
+ * token (Authorization: Bearer cos_pat_…) on endpoints that allow it. Browsers never attach that header
+ * on their own, so token requests need no CSRF token.
+ */
 @Injectable()
 export class AuthGuard implements CanActivate {
   constructor(
     private readonly reflector: Reflector,
     private readonly auth: AuthService,
+    private readonly tokens: AccessTokenService,
   ) {}
   async canActivate(ctx: ExecutionContext): Promise<boolean> {
     const isPublic = this.reflector.getAllAndOverride<boolean>(IS_PUBLIC, [ctx.getHandler(), ctx.getClass()]);
     const req = ctx.switchToHttp().getRequest<Request & { user?: AuthUser }>();
+    const authz = req.headers.authorization;
+    if (typeof authz === 'string' && /^Bearer\s+/i.test(authz)) {
+      const raw = authz.replace(/^Bearer\s+/i, '').trim();
+      const t = await this.tokens.resolve(raw);
+      if (isPublic) return true;
+      if (!t) throw new UnauthorizedException({ message: 'Invalid, expired or revoked access token', code: 'TOKEN_INVALID' });
+      const need = this.reflector.getAllAndOverride<TokenScopeName | undefined>(TOKEN_SCOPE, [ctx.getHandler(), ctx.getClass()]);
+      if (!need) throw new ForbiddenException({ message: 'This action is not available to MCP access tokens. Do it in the CareerOS web app.', code: 'TOKEN_NOT_ALLOWED' });
+      if (!t.scopes.includes(need)) throw new ForbiddenException({ message: `This access token does not have the “${need}” scope.`, code: 'TOKEN_SCOPE_MISSING' });
+      req.user = t.user;
+      return true;
+    }
     const token = req.cookies?.[SESSION_COOKIE] as string | undefined;
     const resolved = await this.auth.resolve(token);
-    if (resolved) req.user = resolved.user;
+    if (resolved) req.user = { ...resolved.user, via: 'session' };
     if (isPublic) return true;
     if (!resolved) throw new UnauthorizedException('Not signed in');
     if (!SAFE_METHODS.has(req.method)) {
@@ -138,6 +210,24 @@ export class AuthGuard implements CanActivate {
       if (typeof header !== 'string' || header !== resolved.csrfToken) throw new ForbiddenException('Missing or invalid CSRF token');
     }
     return true;
+  }
+}
+
+@ApiTags('mcp-tokens')
+@Controller('mcp-tokens')
+export class AccessTokenController {
+  constructor(private readonly svc: AccessTokenService) {}
+  @Get()
+  list(@CurrentUser() u: AuthUser) {
+    return this.svc.list(u.id);
+  }
+  @Post()
+  create(@CurrentUser() u: AuthUser, @Body(new ZodPipe(tokenCreateSchema)) b: z.infer<typeof tokenCreateSchema>) {
+    return this.svc.create(u.id, b);
+  }
+  @Delete(':id')
+  revoke(@CurrentUser() u: AuthUser, @Param('id', ObjectIdPipe) id: string) {
+    return this.svc.revoke(u.id, id);
   }
 }
 
@@ -207,8 +297,8 @@ export class AuthController {
 }
 
 @Module({
-  providers: [AuthService, BootstrapService, AuthGuard],
-  controllers: [AuthController],
-  exports: [AuthService, AuthGuard, BootstrapService],
+  providers: [AuthService, BootstrapService, AccessTokenService, AuthGuard],
+  controllers: [AuthController, AccessTokenController],
+  exports: [AuthService, AuthGuard, BootstrapService, AccessTokenService],
 })
 export class AuthModule {}

@@ -44,6 +44,7 @@ export class DbService {
   get mcpLogs() { return this.m('McpExecutionLog'); }
   get accounts() { return this.m('ConnectedAccount'); }
   get applySessions() { return this.m('ApplySession'); }
+  get apiTokens() { return this.m('ApiToken'); }
   get approvals() { return this.m('IntegrationPermission'); }
   get portfolio() { return this.m('PortfolioItem'); }
   get freelance() { return this.m('FreelanceProposal'); }

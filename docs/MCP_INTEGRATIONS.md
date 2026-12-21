@@ -4,6 +4,8 @@ CareerOS uses the Model Context Protocol through `packages/mcp-client` (official
 Streamable HTTP + STDIO). This page records what was **actually tested**, from where, and when.
 "Mocked" and "live" results are kept apart.
 
+This page covers external MCP servers that CareerOS connects to as a client. For CareerOS's own MCP servers, which other agents can use, see [MCP_SERVERS.md](MCP_SERVERS.md).
+
 ## Official servers
 
 | Server | Endpoint | Auth | Status | Verified on |

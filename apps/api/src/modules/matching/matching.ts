@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto';
 import { MATCH_ALGORITHM_VERSION, computeMatch, cosine, extractRequirements, type MatchProfileInput, type MatchWeights } from '@careeros/shared';
 import { jobExtractionPrompt, jobExtractionSchema } from '@careeros/ai';
 import { z } from 'zod';
-import { AuthUser, CurrentUser, ObjectIdPipe, ZodPipe, oid, paged } from '../../common/common';
+import { AuthUser, CurrentUser, ObjectIdPipe, ZodPipe, oid, paged, TokenScope } from '../../common/common';
 import { DbService } from '../../database/database.module';
 import { AiModule, AiService, LOCAL_EMBEDDING_MODEL } from '../ai/ai';
 import { ProfileModule, ProfileService } from '../profile/profile';
@@ -156,6 +156,7 @@ const recomputeSchema = z.object({ force: z.boolean().default(false) });
 @Controller('job-matches')
 export class MatchingController {
   constructor(private readonly svc: MatchingService) {}
+  @TokenScope('read')
   @Get()
   list(@CurrentUser() u: AuthUser, @Query(new ZodPipe(listSchema)) q: z.infer<typeof listSchema>) {
     return this.svc.list(u.id, q);
@@ -164,18 +165,22 @@ export class MatchingController {
   distribution(@CurrentUser() u: AuthUser) {
     return this.svc.distribution(u.id);
   }
+  @TokenScope('read')
   @Get('skill-gaps')
   gaps(@CurrentUser() u: AuthUser) {
     return this.svc.skillGaps(u.id);
   }
+  @TokenScope('prepare')
   @Post('recompute')
   recompute(@CurrentUser() u: AuthUser, @Body(new ZodPipe(recomputeSchema)) body: z.infer<typeof recomputeSchema>) {
     return this.svc.matchJobs(u.id, undefined, { force: body.force });
   }
+  @TokenScope('read')
   @Get(':jobId')
   get(@CurrentUser() u: AuthUser, @Param('jobId', ObjectIdPipe) id: string) {
     return this.svc.get(u.id, id);
   }
+  @TokenScope('prepare')
   @Post(':jobId/explain')
   explain(@CurrentUser() u: AuthUser, @Param('jobId', ObjectIdPipe) id: string) {
     return this.svc.explain(u.id, id);

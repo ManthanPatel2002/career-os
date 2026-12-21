@@ -44,6 +44,7 @@ apps/web               Next.js 16 / React 19 / Tailwind 4 UI (23 pages)
 packages/shared        Types, zod schemas, matching, location tiers, dedup, interview bank
 packages/ai            LLM providers (Ollama, OpenAI-compatible, Anthropic), router, safety, prompts
 packages/document-engine  Resume extraction (PDF/DOCX) and DOCX/PDF rendering
+packages/mcp-servers   CareerOS MCP servers (jobs, profile, match, apply, outreach, notify): see docs/MCP_SERVERS.md
 infrastructure/        Dockerfiles, backup/restore scripts
 docs/                  Architecture, API, schema, integrations, security, test report
 ```

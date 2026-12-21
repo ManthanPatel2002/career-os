@@ -32,7 +32,7 @@ import {
 } from '@careeros/document-engine';
 import { resumeExtractionPrompt, resumeExtractionSchema } from '@careeros/ai';
 import { normalizeSkill, resumeVersionSchema, skillCategory, type ResumeVersionInput } from '@careeros/shared';
-import { AuthUser, CurrentUser, ObjectIdPipe, ZodPipe } from '../../common/common';
+import { AuthUser, CurrentUser, ObjectIdPipe, ZodPipe, TokenScope } from '../../common/common';
 import { config } from '../../config';
 import { DbService } from '../../database/database.module';
 import { AuditService } from '../../database/audit.service';
@@ -336,6 +336,7 @@ export class ResumeController {
   upload(@CurrentUser() u: AuthUser, @UploadedFile() file: Express.Multer.File, @Query(new ZodPipe(uploadQuery)) q: { useAi?: string }) {
     return this.svc.upload(u.id, file, q.useAi !== 'false');
   }
+  @TokenScope('read')
   @Get()
   list(@CurrentUser() u: AuthUser, @Query('kind') kind?: string) {
     return this.svc.list(u.id, kind === 'upload' || kind === 'version' ? kind : undefined);
@@ -375,6 +376,7 @@ export class ResumeController {
     res.set({ 'Content-Type': f.mime, 'Content-Disposition': `attachment; filename="${f.name}"` });
     return new StreamableFile(f.buf);
   }
+  @TokenScope('read')
   @Get(':id')
   get(@CurrentUser() u: AuthUser, @Param('id', ObjectIdPipe) id: string) {
     return this.svc.get(u.id, id);

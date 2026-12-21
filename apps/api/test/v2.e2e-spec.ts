@@ -436,6 +436,90 @@ describe('CareerOS v2 (e2e)', () => {
     await agent.delete(`/api/v1/freelance/${b._id}`).set('x-csrf-token', csrf).expect(200);
   });
 
+  it('MCP access tokens: explicit allowlist and scopes; CareerOS MCP servers drive the real API', async () => {
+    // Create a token in the (session-authenticated) web app; the raw token is returned once.
+    const created = (await post('/mcp-tokens', { name: 'FIXTURE client', scopes: ['read', 'prepare'], expiresInDays: 7 }).expect(201)).body;
+    expect(created.token).toMatch(/^cos_pat_/);
+    const list = (await get('/mcp-tokens').expect(200)).body;
+    expect(JSON.stringify(list)).not.toContain(created.token);
+    expect(list[0].tokenHash).toBeUndefined();
+    const readOnly = (await post('/mcp-tokens', { name: 'FIXTURE read', scopes: ['read'] }).expect(201)).body.token;
+
+    const bare = request(app.getHttpServer());
+    const as = (tok: string) => ({
+      get: (u: string) => bare.get(`/api/v1${u}`).set('authorization', `Bearer ${tok}`),
+      post: (u: string, b: object = {}) => bare.post(`/api/v1${u}`).set('authorization', `Bearer ${tok}`).send(b),
+    });
+    const t = as(created.token);
+    // Allowed endpoints work without CSRF; everything else is refused.
+    await t.get('/jobs').expect(200);
+    await bare.get('/api/v1/jobs').set('authorization', 'Bearer cos_pat_invalid_token_value_xxxxxxxxxx').expect(401);
+    expect((await t.get('/mcp-tokens').expect(403)).body.code).toBe('TOKEN_NOT_ALLOWED');
+    expect((await t.get('/settings').expect(403)).body.code).toBe('TOKEN_NOT_ALLOWED');
+    const appr = (await get('/approvals').expect(200)).body.items[0];
+    if (appr) await t.post(`/approvals/${appr.id}/decision`, { approve: true }).expect(403);
+    expect((await t.post('/email/send', {}).expect(403)).body.code).toBe('TOKEN_SCOPE_MISSING');
+    expect((await as(readOnly).post('/messages/compose', { type: 'connection_note' }).expect(403)).body.code).toBe('TOKEN_SCOPE_MISSING');
+    const apps = (await get('/applications').expect(200)).body.items;
+    const appId = apps[0]._id;
+    expect((await t.post(`/applications/${appId}/status`, { status: 'applied', confirmSubmittedByUser: true }).expect(403)).body.code).toBe('TOKEN_NOT_ALLOWED');
+    await bare.patch(`/api/v1/applications/${appId}`).set('authorization', `Bearer ${created.token}`).send({ appliedAt: new Date().toISOString() }).expect(403);
+
+    // The MCP servers, over real HTTP to this API.
+    const srv = app.getHttpServer();
+    if (!srv.listening) await new Promise<void>((r) => srv.listen(0, '127.0.0.1', () => r()));
+    const base = `http://127.0.0.1:${srv.address().port}/api/v1`;
+    const pkg = createRequire(__filename)('../../../packages/mcp-servers/dist/index.js');
+    const { Client } = await import('@modelcontextprotocol/sdk/client/index.js');
+    const { InMemoryTransport } = await import('@modelcontextprotocol/sdk/inMemory.js');
+    const api = new pkg.CareerOSClient({ baseUrl: base, token: created.token });
+    const open = async (which: string) => {
+      const [x, y] = InMemoryTransport.createLinkedPair();
+      const c = new Client({ name: 'e2e', version: '1' });
+      await Promise.all([pkg.buildServer(which, api).connect(x), c.connect(y)]);
+      return c;
+    };
+    const call = async (c: any, name: string, args: object = {}) => {
+      const r = await c.callTool({ name, arguments: args });
+      return { error: !!r.isError, data: JSON.parse(r.content[0].text) };
+    };
+    const jobsC = await open('jobs');
+    const found = await call(jobsC, 'search_jobs', { query: 'FIXTURE Node', limit: 5 });
+    expect(found.error).toBe(false);
+    const jobId = found.data.jobs.find((j: any) => j.title === 'FIXTURE Node Engineer').id;
+    const det = await call(jobsC, 'get_job_details', { jobId });
+    expect(det.data.description).toMatch(/^<UNTRUSTED_JOB_DESCRIPTION>/);
+    const prof = await call(await open('profile'), 'get_career_profile');
+    expect(prof.data.fullName).toBe('Asha FIXTURE Rao');
+    expect(JSON.stringify(prof.data)).not.toContain('asha@example.com');
+    const m = await call(await open('match'), 'calculate_job_match', { jobId });
+    expect(typeof m.data.score).toBe('number');
+    const rr = await call(await open('match'), 'recommend_resume_version', { jobId });
+    expect(rr.data.recommended).toBeTruthy();
+    const applyC = await open('apply');
+    const cap = await call(applyC, 'check_application_capability', { jobId });
+    expect(cap.data).toMatchObject({ letter: 'D', submitsForYou: false });
+    const sess = await call(applyC, 'prepare_application', { jobId });
+    expect(sess.error).toBe(false);
+    const sub = await call(applyC, 'submit_application_if_authorized', { sessionId: sess.data.sessionId });
+    expect(sub.data).toMatchObject({ submitted: false, status: 'not_available' });
+    const st = await call(applyC, 'update_application_status', { applicationId: appId, status: 'archived' });
+    expect(st.error).toBe(false);
+    const draft = await call(await open('outreach'), 'draft_connection_note', { jobId });
+    expect(draft.data.variants).toHaveLength(3);
+    const sendTry = await call(await open('outreach'), 'send_approved_email', { approvalId: 'a'.repeat(24), approvalCode: 'x'.repeat(20) });
+    expect(sendTry.error).toBe(true);
+    const n = await call(await open('notify'), 'create_notification', { title: 'FIXTURE follow up with Priya', link: '/recruiters' });
+    expect(n.error).toBe(false);
+    expect((await call(await open('notify'), 'create_notification', { title: 'FIXTURE bad link', link: 'https://evil.example' })).error).toBe(true);
+    const rep = await call(await open('notify'), 'generate_daily_report');
+    expect(rep.error).toBe(false);
+
+    // Revoked tokens stop working at once.
+    await agent.delete(`/api/v1/mcp-tokens/${created._id}`).set('x-csrf-token', csrf).expect(200);
+    await t.get('/jobs').expect(401);
+  });
+
   it('custom sources refuse non-https and internal URLs', async () => {
     await post('/job-sources/custom/preview', { type: 'rss', label: 'Bad feed', url: 'http://example.com/feed' }).expect(400);
     const r = await post('/job-sources/custom/preview', { type: 'rss', label: 'Internal feed', url: 'https://127.0.0.1/feed' }).expect(201);

@@ -1,8 +1,8 @@
-import { Controller, Get, Injectable, Module, Param, Post, Query } from '@nestjs/common';
+import { Body, Controller, Get, Injectable, Module, Param, Post, Query } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import type { NotificationType } from '@careeros/shared';
 import { z } from 'zod';
-import { AuthUser, CurrentUser, ObjectIdPipe, ZodPipe, paged } from '../../common/common';
+import { AuthUser, CurrentUser, ObjectIdPipe, ZodPipe, paged, TokenScope } from '../../common/common';
 import { DbService } from '../../database/database.module';
 
 @Injectable()
@@ -38,6 +38,13 @@ export class NotificationsService {
 
 const listQuery = z.object({ page: z.coerce.number().int().min(1).default(1), limit: z.coerce.number().int().min(1).max(100).default(20), unread: z.enum(['true', 'false']).optional(), since: z.string().datetime().optional() });
 
+const createSchema = z.object({
+  type: z.enum(['follow_up', 'system']).default('system'),
+  title: z.string().trim().min(2).max(120),
+  body: z.string().trim().max(1000).nullable().optional(),
+  link: z.string().regex(/^\/[a-z0-9][a-z0-9/_?=&.-]*$/i, 'Links must be a CareerOS path such as /applications').max(200).nullable().optional(),
+});
+
 @ApiTags('notifications')
 @Controller('notifications')
 export class NotificationsController {
@@ -45,9 +52,16 @@ export class NotificationsController {
     private readonly svc: NotificationsService,
     private readonly db: DbService,
   ) {}
+  @TokenScope('read')
   @Get()
   list(@CurrentUser() u: AuthUser, @Query(new ZodPipe(listQuery)) q: z.infer<typeof listQuery>) {
     return this.svc.list(u.id, q.page, q.limit, q.unread === 'true');
+  }
+  /** v2 M10: a reminder created by you or an MCP client. Links stay inside CareerOS. */
+  @TokenScope('prepare')
+  @Post()
+  create(@CurrentUser() u: AuthUser, @Body(new ZodPipe(createSchema)) b: z.infer<typeof createSchema>) {
+    return this.svc.notify(u.id, { type: b.type, title: b.title, body: b.body ?? undefined, link: b.link ?? undefined, data: { createdVia: u.via === 'token' ? 'mcp' : 'user' } });
   }
   /** Lightweight poll used by the web app for browser notifications. */
   @Get('poll')

@@ -1,0 +1,23 @@
+{
+  "name": "@careeros/mcp-servers",
+  "version": "0.1.0",
+  "private": true,
+  "description": "CareerOS's own MCP servers (jobs, profile, match, apply, outreach, notify) over STDIO or local Streamable HTTP.",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "bin": { "careeros-mcp": "dist/bin.js" },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run",
+    "lint": "tsc -p tsconfig.json --noEmit"
+  },
+  "dependencies": {
+    "@careeros/ai": "workspace:*",
+    "@modelcontextprotocol/sdk": "^1.32.3",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "vitest": "^3.2.7"
+  }
+}

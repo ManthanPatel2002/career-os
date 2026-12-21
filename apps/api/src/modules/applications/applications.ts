@@ -1,8 +1,8 @@
-import { BadRequestException, Body, ConflictException, Controller, Delete, Get, Injectable, Module, NotFoundException, Param, Patch, Post, Query } from '@nestjs/common';
+import { ForbiddenException, BadRequestException, Body, ConflictException, Controller, Delete, Get, Injectable, Module, NotFoundException, Param, Patch, Post, Query } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import { APPLICATION_STATUSES, applicationSchema, applicationStatusSchema, applicationUpdateSchema, normalizeCompany, normalizeTitle, paginationSchema } from '@careeros/shared';
 import { z } from 'zod';
-import { AuthUser, CurrentUser, ObjectIdPipe, ZodPipe, escapeRegex, oid, paged, parseSort, toDate } from '../../common/common';
+import { AuthUser, CurrentUser, ObjectIdPipe, ZodPipe, escapeRegex, oid, paged, parseSort, toDate, TokenScope } from '../../common/common';
 import { DbService } from '../../database/database.module';
 import { AuditService } from '../../database/audit.service';
 
@@ -183,10 +183,14 @@ const reorderSchema = z.object({ status: z.enum(APPLICATION_STATUSES), ids: z.ar
 const noteSchema = z.object({ note: z.string().trim().min(1).max(4000) });
 const calQuery = z.object({ from: z.string().datetime(), to: z.string().datetime() });
 
+/** Statuses an MCP access token may set: preparation steps and withdrawing/archiving only. */
+export const TOKEN_SETTABLE_STATUSES: string[] = ['discovered', 'shortlisted', 'preparing', 'ready_for_review', 'withdrawn', 'archived'];
+
 @ApiTags('applications')
 @Controller('applications')
 export class ApplicationsController {
   constructor(private readonly svc: ApplicationsService) {}
+  @TokenScope('read')
   @Get()
   list(@CurrentUser() u: AuthUser, @Query(new ZodPipe(listQuery)) q: z.infer<typeof listQuery>) {
     return this.svc.list(u.id, q);
@@ -202,6 +206,7 @@ export class ApplicationsController {
     if (+to - +from > 100 * 86400_000) throw new BadRequestException('Range too large (max 100 days)');
     return this.svc.calendar(u.id, from, to);
   }
+  @TokenScope('read')
   @Get('follow-ups')
   followUps(@CurrentUser() u: AuthUser) {
     return this.svc.followUpsDue(u.id);
@@ -210,6 +215,7 @@ export class ApplicationsController {
   create(@CurrentUser() u: AuthUser, @Body(new ZodPipe(applicationSchema)) body: AppInput, @Query(new ZodPipe(forceQuery)) q: { force?: string }) {
     return this.svc.create(u.id, body, q.force === 'true');
   }
+  @TokenScope('prepare')
   @Post('from-job/:jobId')
   fromJob(@CurrentUser() u: AuthUser, @Param('jobId', ObjectIdPipe) jobId: string, @Query(new ZodPipe(forceQuery)) q: { force?: string }) {
     return this.svc.fromJob(u.id, jobId, q.force === 'true');
@@ -218,6 +224,7 @@ export class ApplicationsController {
   reorder(@CurrentUser() u: AuthUser, @Body(new ZodPipe(reorderSchema)) b: z.infer<typeof reorderSchema>) {
     return this.svc.reorder(u.id, b.status, b.ids);
   }
+  @TokenScope('read')
   @Get(':id')
   get(@CurrentUser() u: AuthUser, @Param('id', ObjectIdPipe) id: string) {
     return this.svc.get(u.id, id);
@@ -226,14 +233,21 @@ export class ApplicationsController {
   kit(@CurrentUser() u: AuthUser, @Param('id', ObjectIdPipe) id: string) {
     return this.svc.applyKit(u.id, id);
   }
+  @TokenScope('prepare')
   @Patch(':id')
   update(@CurrentUser() u: AuthUser, @Param('id', ObjectIdPipe) id: string, @Body(new ZodPipe(applicationUpdateSchema)) body: Partial<AppInput>) {
+    if (u.via === 'token' && (body.status !== undefined || body.appliedAt !== undefined)) throw new ForbiddenException({ message: 'Change the status with the status action; MCP clients cannot set appliedAt.', code: 'TOKEN_NOT_ALLOWED' });
     return this.svc.update(u.id, id, body);
   }
+  @TokenScope('prepare')
   @Post(':id/status')
   status(@CurrentUser() u: AuthUser, @Param('id', ObjectIdPipe) id: string, @Body(new ZodPipe(applicationStatusSchema)) body: z.infer<typeof applicationStatusSchema>) {
+    // An MCP client cannot know that an application was submitted or what an employer decided:
+    // those statuses are recorded only by the user in the web app.
+    if (u.via === 'token' && !TOKEN_SETTABLE_STATUSES.includes(body.status)) throw new ForbiddenException({ message: `Only you can record “${body.status}”, in the CareerOS web app. MCP clients can set: ${TOKEN_SETTABLE_STATUSES.join(', ')}.`, code: 'TOKEN_NOT_ALLOWED' });
     return this.svc.setStatus(u.id, id, body);
   }
+  @TokenScope('prepare')
   @Post(':id/notes')
   note(@CurrentUser() u: AuthUser, @Param('id', ObjectIdPipe) id: string, @Body(new ZodPipe(noteSchema)) b: z.infer<typeof noteSchema>) {
     return this.svc.addNote(u.id, id, b.note);

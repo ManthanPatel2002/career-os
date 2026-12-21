@@ -19,12 +19,22 @@ import { z, ZodError } from 'zod';
 
 export const IS_PUBLIC = 'isPublic';
 export const Public = () => SetMetadata(IS_PUBLIC, true);
+/**
+ * Marks an endpoint as reachable with an MCP access token, and the scope it needs. Endpoints without it
+ * are session-only: approving actions, confirming submissions, settings, accounts and token management.
+ */
+export const TOKEN_SCOPE = 'tokenScope';
+export type TokenScopeName = 'read' | 'prepare' | 'send_approved';
+export const TokenScope = (scope: TokenScopeName) => SetMetadata(TOKEN_SCOPE, scope);
 
 export interface AuthUser {
   id: string;
   email: string;
   name: string;
   sessionId: string;
+  /** Set when the request was made with an MCP access token instead of a browser session. */
+  via?: 'session' | 'token';
+  tokenId?: string;
 }
 
 export const CurrentUser = createParamDecorator((_d: unknown, ctx: ExecutionContext): AuthUser => {

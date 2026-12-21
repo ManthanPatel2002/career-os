@@ -23,7 +23,7 @@ import { ApiTags } from '@nestjs/swagger';
 import { recommendationFor } from '@careeros/config';
 import { answerFromProfile, applyEmailFrom, assistedFillAllowed, atsRefFor, buildFillBookmarklet, checkJobOpen, chooseApplyMethod, fetchGreenhouseQuestions, standardQuestions, type FormQuestion } from '@careeros/integrations';
 import { z } from 'zod';
-import { AuthUser, CurrentUser, ObjectIdPipe, ZodPipe } from '../../common/common';
+import { AuthUser, CurrentUser, ObjectIdPipe, ZodPipe, TokenScope } from '../../common/common';
 import { config } from '../../config';
 import { AuditService } from '../../database/audit.service';
 import { DbService } from '../../database/database.module';
@@ -274,7 +274,7 @@ export class ApplyService {
    * Step 9: the confirmation screen. Lists everything that will be shared. For method A (email)
    * it opens an approval for the exact email; for C it returns the fill bookmarklet; for D the link.
    */
-  async prepare(userId: string, id: string) {
+  async prepare(userId: string, id: string, requestedBy: 'user' | 'ai' = 'user') {
     await this.chooseMethod(userId, id);
     const v = await this.validate(userId, id);
     if (!v.ok) throw new BadRequestException({ message: 'Fix the blocking issues first (step 7).', code: 'VALIDATION_FAILED', issues: v.issues });
@@ -297,7 +297,7 @@ export class ApplyService {
     let bookmarklet: string | null = null;
     if (s.method.letter === 'A' && s.method.platform === 'email') {
       const body = typeof cover?.content === 'string' ? cover.content : `Dear Hiring Team,\n\nPlease find my resume attached for the ${job.title} position${job.company ? ` at ${job.company}` : ''}.\n\nKind regards`;
-      const pv: any = await this.email.preview(userId, { to: s.method.applyEmail, subject: `Application: ${job.title}${job.company ? ` — ${job.company}` : ''}`.slice(0, 300), body, attachmentIds: [`resume:${resume._id}`], applicationId: s.applicationId ? String(s.applicationId) : null, recruiterId: null, outreachId: null });
+      const pv: any = await this.email.preview(userId, { to: s.method.applyEmail, subject: `Application: ${job.title}${job.company ? ` — ${job.company}` : ''}`.slice(0, 300), body, attachmentIds: [`resume:${resume._id}`], applicationId: s.applicationId ? String(s.applicationId) : null, recruiterId: null, outreachId: null }, requestedBy);
       approval = { ...pv.approval, emailPreview: pv.preview, canSend: pv.canSend };
       await this.set(id, { emailApprovalId: pv.approval.id, status: 'awaiting_approval' });
     } else if (s.method.assistedFill) {
@@ -383,24 +383,29 @@ export class ApplyController {
   list(@CurrentUser() u: AuthUser) {
     return this.svc.list(u.id);
   }
+  @TokenScope('prepare')
   @Post()
   start(@CurrentUser() u: AuthUser, @Body(new ZodPipe(startSchema)) b: z.infer<typeof startSchema>) {
     return this.svc.start(u.id, b.jobId);
   }
+  @TokenScope('read')
   @Get(':id')
   get(@CurrentUser() u: AuthUser, @Param('id', ObjectIdPipe) id: string) {
     return this.svc.get(u.id, id);
   }
+  @TokenScope('prepare')
   @Post(':id/refresh')
   async refresh(@CurrentUser() u: AuthUser, @Param('id', ObjectIdPipe) id: string) {
     await this.svc.refresh(u.id, id);
     await this.svc.recommend(u.id, id);
     return this.svc.get(u.id, id);
   }
+  @TokenScope('prepare')
   @Post(':id/resume')
   resume(@CurrentUser() u: AuthUser, @Param('id', ObjectIdPipe) id: string, @Body(new ZodPipe(resumeStep)) b: z.infer<typeof resumeStep>) {
     return this.svc.resume(u.id, id, b);
   }
+  @TokenScope('prepare')
   @Post(':id/documents')
   documents(@CurrentUser() u: AuthUser, @Param('id', ObjectIdPipe) id: string, @Body(new ZodPipe(docsStep)) b: z.infer<typeof docsStep>) {
     return this.svc.documents(u.id, id, b);
@@ -409,10 +414,12 @@ export class ApplyController {
   answers(@CurrentUser() u: AuthUser, @Param('id', ObjectIdPipe) id: string, @Body(new ZodPipe(answersStep)) b: z.infer<typeof answersStep>) {
     return this.svc.saveAnswers(u.id, id, b.answers);
   }
+  @TokenScope('prepare')
   @Post(':id/message')
   message(@CurrentUser() u: AuthUser, @Param('id', ObjectIdPipe) id: string, @Body(new ZodPipe(messageStep)) b: z.infer<typeof messageStep>) {
     return this.svc.message(u.id, id, b.channel, b.recruiterId);
   }
+  @TokenScope('prepare')
   @Post(':id/validate')
   validate(@CurrentUser() u: AuthUser, @Param('id', ObjectIdPipe) id: string) {
     return this.svc.validate(u.id, id);
@@ -421,9 +428,10 @@ export class ApplyController {
   ack(@CurrentUser() u: AuthUser, @Param('id', ObjectIdPipe) id: string) {
     return this.svc.acknowledgeDuplicate(u.id, id);
   }
+  @TokenScope('prepare')
   @Post(':id/prepare')
   prepare(@CurrentUser() u: AuthUser, @Param('id', ObjectIdPipe) id: string) {
-    return this.svc.prepare(u.id, id);
+    return this.svc.prepare(u.id, id, u.via === 'token' ? 'ai' : 'user');
   }
   @Post(':id/confirm')
   confirm(@CurrentUser() u: AuthUser, @Param('id', ObjectIdPipe) id: string, @Body(new ZodPipe(confirmStep)) b: z.infer<typeof confirmStep>) {
@@ -435,9 +443,48 @@ export class ApplyController {
   }
 }
 
+/**
+ * v2 M10: job checks without starting an application session (used by the careeros-jobs and
+ * careeros-apply MCP servers). Nothing here applies or contacts anyone.
+ */
+@ApiTags('job-status')
+@Controller('job-status')
+export class JobStatusController {
+  constructor(
+    private readonly db: DbService,
+    private readonly email: EmailService,
+  ) {}
+  private async job(userId: string, id: string) {
+    const j: any = await this.db.jobs.findOne({ _id: id, userId }).lean();
+    if (!j) throw new NotFoundException('Job not found');
+    return j;
+  }
+  /** Is the job still open? Asks the ATS API where one exists; otherwise only checks the page loads. */
+  @TokenScope('read')
+  @Post(':jobId/verify')
+  async verify(@CurrentUser() u: AuthUser, @Param('jobId', ObjectIdPipe) jobId: string) {
+    const job = await this.job(u.id, jobId);
+    const r = await checkJobOpen(guardedFetch, job, config().HTTP_USER_AGENT);
+    if (r.state === 'closed') await this.db.jobs.updateOne({ _id: job._id }, { $set: { status: 'closed', lastVerifiedAt: new Date() } });
+    if (r.state === 'open') await this.db.jobs.updateOne({ _id: job._id }, { $set: { lastVerifiedAt: new Date() } });
+    return { jobId, ...r, checkedAt: new Date().toISOString(), meaning: { open: 'Confirmed open by the ATS', closed: 'Closed', reachable: 'The page loads; that does not prove the job is open', unknown: 'Could not be checked' }[r.state as string] ?? r.state };
+  }
+  /** How CareerOS would apply (A official API, B verified MCP tool, C assisted, D manual) and why. */
+  @TokenScope('read')
+  @Get(':jobId/method')
+  async method(@CurrentUser() u: AuthUser, @Param('jobId', ObjectIdPipe) jobId: string) {
+    const job = await this.job(u.id, jobId);
+    const gmail = await this.email.status(u.id);
+    const url = job.applyUrl ?? job.url ?? null;
+    const em = applyEmailFrom(job);
+    const plan = chooseApplyMethod(url, { email: em?.email ?? null, gmailConnected: gmail.connected });
+    return { jobId, letter: plan.letter, method: plan.method, platform: plan.platform.key, platformLabel: plan.platform.label, why: plan.why, url, applyEmail: em?.email ?? null, assistedFill: plan.method === 'assisted' && assistedFillAllowed(url), submitsForYou: false };
+  }
+}
+
 @Module({
   imports: [MatchingModule, DocumentsModule, ResumeModule, ProfileModule, ApplicationsModule, EmailModule, RecruitersModule],
   providers: [ApplyService],
-  controllers: [ApplyController],
+  controllers: [ApplyController, JobStatusController],
 })
 export class ApplyModule {}

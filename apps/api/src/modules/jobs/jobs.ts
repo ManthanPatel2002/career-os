@@ -28,7 +28,7 @@ import {
 } from '@careeros/shared';
 import { detectInjection, hiringPostPrompt, hiringPostSchema } from '@careeros/ai';
 import { z } from 'zod';
-import { AuthUser, CurrentUser, ObjectIdPipe, ZodPipe, escapeRegex, oid, paged, toDate } from '../../common/common';
+import { AuthUser, CurrentUser, ObjectIdPipe, ZodPipe, escapeRegex, oid, paged, toDate, TokenScope } from '../../common/common';
 import { config } from '../../config';
 import { DbService } from '../../database/database.module';
 import { AuditService } from '../../database/audit.service';
@@ -467,18 +467,22 @@ const urlSchema = z.object({ url: z.string().url().max(2000) });
 @Controller('jobs')
 export class JobsController {
   constructor(private readonly svc: JobsService) {}
+  @TokenScope('read')
   @Get()
   list(@CurrentUser() u: AuthUser, @Query(new ZodPipe(jobQuerySchema)) q: JobQuery) {
     return this.svc.list(u.id, q);
   }
+  @TokenScope('read')
   @Get('stats')
   stats(@CurrentUser() u: AuthUser) {
     return this.svc.stats(u.id);
   }
+  @TokenScope('prepare')
   @Post('import')
   import(@CurrentUser() u: AuthUser, @Body(new ZodPipe(jobImportSchema)) body: JobImportInput) {
     return this.svc.importManual(u.id, body);
   }
+  @TokenScope('prepare')
   @Post('import-url/preview')
   preview(@Body(new ZodPipe(urlSchema)) body: z.infer<typeof urlSchema>) {
     return this.svc.previewUrl(body.url);
@@ -491,6 +495,7 @@ export class JobsController {
   expiry(@CurrentUser() u: AuthUser) {
     return this.svc.expiryCheck(u.id);
   }
+  @TokenScope('read')
   @Get(':id')
   get(@CurrentUser() u: AuthUser, @Param('id', ObjectIdPipe) id: string) {
     return this.svc.get(u.id, id);

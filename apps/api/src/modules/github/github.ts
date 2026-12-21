@@ -2,7 +2,7 @@ import { BadRequestException, Body, Controller, Get, Injectable, Logger, Module,
 import { ApiTags } from '@nestjs/swagger';
 import { extractRequirements, extractSkills, normalizeSkill, skillKey, stripHtml } from '@careeros/shared';
 import { z } from 'zod';
-import { AuthUser, CurrentUser, ObjectIdPipe, ZodPipe } from '../../common/common';
+import { AuthUser, CurrentUser, ObjectIdPipe, ZodPipe, TokenScope } from '../../common/common';
 import { CryptoService } from '../../common/crypto.service';
 import { config } from '../../config';
 import { DbService } from '../../database/database.module';
@@ -263,6 +263,7 @@ export class GithubController {
     private readonly svc: GithubService,
     private readonly db: DbService,
   ) {}
+  @TokenScope('read')
   @Get('status')
   async status(@CurrentUser() u: AuthUser) {
     const s: any = await this.db.settings.findOne({ userId: u.id }).select('+githubTokenEnc').lean();
@@ -276,6 +277,7 @@ export class GithubController {
   sync(@CurrentUser() u: AuthUser, @Body(new ZodPipe(syncSchema)) body: z.infer<typeof syncSchema>) {
     return this.svc.sync(u.id, body.includePrivate);
   }
+  @TokenScope('read')
   @Get('repos')
   list(@CurrentUser() u: AuthUser) {
     return this.svc.list(u.id);

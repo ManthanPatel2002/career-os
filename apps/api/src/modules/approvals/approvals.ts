@@ -16,7 +16,7 @@ import { ApiTags } from '@nestjs/swagger';
 import { APPROVAL_TTL_MINUTES, type PermissionTierKey } from '@careeros/config';
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
-import { AuthUser, CurrentUser, ObjectIdPipe, ZodPipe, paged } from '../../common/common';
+import { AuthUser, CurrentUser, ObjectIdPipe, ZodPipe, paged, TokenScope } from '../../common/common';
 import { CryptoService } from '../../common/crypto.service';
 import { AuditService } from '../../database/audit.service';
 import { DbService } from '../../database/database.module';
@@ -149,6 +149,7 @@ export class ApprovalsController {
   list(@CurrentUser() u: AuthUser, @Query(new ZodPipe(listQuery)) q: z.infer<typeof listQuery>) {
     return this.svc.list(u.id, q.status, q.page, q.limit);
   }
+  @TokenScope('read')
   @Get(':id')
   get(@CurrentUser() u: AuthUser, @Param('id', ObjectIdPipe) id: string) {
     return this.svc.get(u.id, id);

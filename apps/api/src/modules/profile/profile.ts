@@ -18,7 +18,7 @@ import {
   DEFAULT_LOCATION_TIERS,
 } from '@careeros/shared';
 import { z } from 'zod';
-import { AuthUser, CurrentUser, ObjectIdPipe, ZodPipe } from '../../common/common';
+import { AuthUser, CurrentUser, ObjectIdPipe, ZodPipe, TokenScope } from '../../common/common';
 import { DbService } from '../../database/database.module';
 import { AuditService } from '../../database/audit.service';
 
@@ -228,6 +228,8 @@ const typeQuery = z.object({ type: z.enum(PROFILE_ITEM_TYPES).optional() });
 export class ProfileController {
   constructor(private readonly svc: ProfileService) {}
 
+  @TokenScope('read')
+
   @Get()
   get(@CurrentUser() u: AuthUser) {
     return this.svc.get(u.id);
@@ -236,15 +238,18 @@ export class ProfileController {
   update(@CurrentUser() u: AuthUser, @Body(new ZodPipe(profileSchema)) body: ProfileInput) {
     return this.svc.update(u.id, body);
   }
+  @TokenScope('read')
   @Get('completeness')
   completeness(@CurrentUser() u: AuthUser) {
     return this.svc.completeness(u.id);
   }
+  @TokenScope('read')
   @Get('summary')
   async summary(@CurrentUser() u: AuthUser) {
     const m = await this.svc.matchInput(u.id);
     return { totalYears: m.totalYears, seniority: m.seniority, skills: m.skills.length, verifiedSkills: m.skills.filter((s) => s.verified).length, projects: m.projects.length, experiences: m.experienceTexts.length };
   }
+  @TokenScope('read')
   @Get('items')
   items(@CurrentUser() u: AuthUser, @Query(new ZodPipe(typeQuery)) q: { type?: ProfileItemType }) {
     return this.svc.listItems(u.id, q.type);

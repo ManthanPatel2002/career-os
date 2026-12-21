@@ -280,4 +280,29 @@ describe('CareerOS UI', () => {
     await page.locator('textarea[aria-label="Proposal text"][disabled]').waitFor();
     await page.getByText('Sent proposals are locked.').waitFor();
   });
+  test('MCP access token: shown once, limited to its allowlist, revoked from settings; approvals give a one-time code', async () => {
+    await page.goto(`${WEB}/settings?tab=mcp`);
+    await page.getByLabel(/^Name/).fill('FIXTURE e2e client');
+    await page.getByRole('button', { name: 'Create token' }).click();
+    const raw = (await page.getByTestId('new-token').textContent()).trim();
+    assert.match(raw, /^cos_pat_/);
+    await page.getByRole('button', { name: 'I have copied it' }).click();
+    await page.getByText('FIXTURE e2e client').waitFor();
+    // The page never shows the token again.
+    assert.equal(await page.getByText(raw).count(), 0);
+    const call = (path) => fetch(`${API}/api/v1${path}`, { headers: { authorization: `Bearer ${raw}` } }).then((r) => r.status);
+    assert.equal(await call('/jobs'), 200);
+    assert.equal(await call('/settings'), 403);
+    assert.equal(await call('/mcp-tokens'), 403);
+    await page.getByRole('button', { name: 'Revoke FIXTURE e2e client' }).click();
+    await toast('Token revoked').waitFor();
+    assert.equal(await call('/jobs'), 401);
+
+    await page.goto(`${WEB}/approvals`);
+    await page.getByRole('button', { name: 'Review and decide' }).first().click();
+    await page.getByRole('button', { name: /Approve and run/ }).click();
+    const code = (await page.getByTestId('approval-code').textContent()).trim();
+    assert.ok(code.length >= 20);
+    await page.getByRole('button', { name: 'Done' }).click();
+  });
 });

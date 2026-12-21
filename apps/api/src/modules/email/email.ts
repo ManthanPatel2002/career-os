@@ -4,7 +4,7 @@ import type { Response } from 'express';
 import { emailSendSchema } from '@careeros/shared';
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
-import { AuthUser, CurrentUser, ZodPipe } from '../../common/common';
+import { AuthUser, CurrentUser, ZodPipe, TokenScope } from '../../common/common';
 import { CryptoService } from '../../common/crypto.service';
 import { DbService } from '../../database/database.module';
 import { AuditService } from '../../database/audit.service';
@@ -278,6 +278,7 @@ const callbackQuery = z.object({ code: z.string().max(2000).optional(), state: z
 @Controller('email')
 export class EmailController {
   constructor(private readonly svc: EmailService) {}
+  @TokenScope('read')
   @Get('status')
   status(@CurrentUser() u: AuthUser) {
     return this.svc.status(u.id);
@@ -306,6 +307,7 @@ export class EmailController {
   preview(@CurrentUser() u: AuthUser, @Body(new ZodPipe(previewSchema)) b: PreviewInput) {
     return this.svc.preview(u.id, b);
   }
+  @TokenScope('send_approved')
   @Post('send')
   send(@CurrentUser() u: AuthUser, @Body(new ZodPipe(emailSendSchema)) b: SendInput) {
     return this.svc.send(u.id, b);

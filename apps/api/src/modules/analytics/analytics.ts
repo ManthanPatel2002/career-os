@@ -2,7 +2,7 @@ import { Controller, Get, Injectable, Module, Query } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import { APPLICATION_STATUSES } from '@careeros/shared';
 import { z } from 'zod';
-import { AuthUser, CurrentUser, ZodPipe, oid } from '../../common/common';
+import { AuthUser, CurrentUser, ZodPipe, oid, TokenScope } from '../../common/common';
 import { DbService } from '../../database/database.module';
 import { MatchingModule, MatchingService } from '../matching/matching';
 import { ProfileModule, ProfileService } from '../profile/profile';
@@ -140,10 +140,12 @@ export class AnalyticsController {
   overview(@CurrentUser() u: AuthUser, @Query(new ZodPipe(q)) query: z.infer<typeof q>) {
     return this.svc.overview(u.id, query.days);
   }
+  @TokenScope('read')
   @Get('reports/preview')
   preview(@CurrentUser() u: AuthUser, @Query(new ZodPipe(previewQ)) query: z.infer<typeof previewQ>) {
     return this.svc.report(u.id, query.type);
   }
+  @TokenScope('read')
   @Get('reports')
   reports(@CurrentUser() u: AuthUser) {
     return this.svc.reports(u.id);

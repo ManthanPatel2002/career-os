@@ -46,6 +46,26 @@ export const SessionSchema = new Schema(
   { ...opts, collection: 'sessions' },
 );
 SessionSchema.index({ tokenHash: 1 }, { unique: true });
+
+/**
+ * v2 M10: MCP access tokens. Let CareerOS's own MCP servers (or another MCP client) call an explicit
+ * allowlist of API endpoints on the user's behalf. Only a hash is stored; the token is shown once.
+ */
+export const API_TOKEN_SCOPES = ['read', 'prepare', 'send_approved'] as const;
+export const ApiTokenSchema = new Schema(
+  {
+    userId: uid,
+    name: { type: String, required: true },
+    prefix: String,
+    tokenHash: { type: String, required: true, select: false },
+    scopes: [{ type: String, enum: API_TOKEN_SCOPES }],
+    expiresAt: { type: Date, required: true },
+    lastUsedAt: Date,
+    revokedAt: Date,
+  },
+  { ...opts, collection: 'api_tokens' },
+);
+ApiTokenSchema.index({ tokenHash: 1 }, { unique: true });
 SessionSchema.index({ expiresAt: 1 }, { expireAfterSeconds: 0 });
 
 export const CareerProfileSchema = new Schema(
@@ -892,6 +912,7 @@ export const MODELS = [
   { name: 'McpExecutionLog', schema: McpExecutionLogSchema },
   { name: 'ConnectedAccount', schema: ConnectedAccountSchema },
   { name: 'ApplySession', schema: ApplySessionSchema },
+  { name: 'ApiToken', schema: ApiTokenSchema },
   { name: 'IntegrationPermission', schema: IntegrationPermissionSchema },
   { name: 'PortfolioItem', schema: PortfolioItemSchema },
   { name: 'FreelanceProposal', schema: FreelanceProposalSchema },

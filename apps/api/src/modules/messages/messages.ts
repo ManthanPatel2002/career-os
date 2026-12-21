@@ -3,7 +3,7 @@ import { ApiTags } from '@nestjs/swagger';
 import { MESSAGE_CHANNELS, MESSAGE_TYPES, MESSAGE_TYPE_KEYS, MESSAGE_VARIANTS, checkMessage, messageType, messageVariantsPrompt, messageVariantsSchema, missingFor, templateVariants, type DraftVariant, type MessageChannel, type MessageFacts, type MessageTypeKey } from '@careeros/ai';
 import { applyEmailFrom } from '@careeros/integrations';
 import { z } from 'zod';
-import { AuthUser, CurrentUser, ObjectIdPipe, ZodPipe } from '../../common/common';
+import { AuthUser, CurrentUser, ObjectIdPipe, ZodPipe, TokenScope } from '../../common/common';
 import { AuditService } from '../../database/audit.service';
 import { DbService } from '../../database/database.module';
 import { AiModule, AiService } from '../ai/ai';
@@ -214,7 +214,7 @@ export class MessagesService {
    * Email drafts: open the central approval for exactly this email. The user approves on the confirmation
    * screen and the Email service sends it once; afterSent() marks the draft sent and logs it in the CRM.
    */
-  async sendEmail(userId: string, id: string, input: z.infer<typeof sendSchema>) {
+  async sendEmail(userId: string, id: string, input: z.infer<typeof sendSchema>, requestedBy: 'user' | 'ai' = 'user') {
     const o: any = await this.db.outreach.findOne({ _id: id, userId }).lean();
     if (!o) throw new NotFoundException('Message not found');
     if (o.channel !== 'email') throw new BadRequestException('Only email messages can be sent from CareerOS. Copy LinkedIn and other messages and send them yourself.');
@@ -235,7 +235,7 @@ export class MessagesService {
       if (!r) throw new BadRequestException('No approved resume version to attach. Approve one in Resume Studio first.');
       attachmentIds = [`resume:${r._id}`];
     }
-    const pv = await this.email.preview(userId, { to, subject: o.subject, body: o.body, attachmentIds, recruiterId: o.recruiterId ? String(o.recruiterId) : undefined, outreachId: String(o._id) } as any);
+    const pv = await this.email.preview(userId, { to, subject: o.subject, body: o.body, attachmentIds, recruiterId: o.recruiterId ? String(o.recruiterId) : undefined, outreachId: String(o._id) } as any, requestedBy);
     await this.db.outreach.updateOne({ _id: o._id }, { $set: { recipient: to, approvedAt: null } });
     return { ...pv, warnings: issues.filter((i) => i.level === 'warning') };
   }
@@ -245,25 +245,30 @@ export class MessagesService {
 @Controller('messages')
 export class MessagesController {
   constructor(private readonly svc: MessagesService) {}
+  @TokenScope('read')
   @Get('types')
   types(@CurrentUser() u: AuthUser) {
     return this.svc.types(u.id);
   }
+  @TokenScope('prepare')
   @Post('compose')
   compose(@CurrentUser() u: AuthUser, @Body(new ZodPipe(composeSchema)) b: z.infer<typeof composeSchema>) {
     return this.svc.compose(u.id, b);
   }
+  @TokenScope('prepare')
   @Post('check')
   check(@CurrentUser() u: AuthUser, @Body(new ZodPipe(checkSchema)) b: z.infer<typeof checkSchema>) {
     return this.svc.check(u.id, b);
   }
+  @TokenScope('prepare')
   @Post('drafts')
   save(@CurrentUser() u: AuthUser, @Body(new ZodPipe(draftSchema)) b: z.infer<typeof draftSchema>) {
     return this.svc.saveDraft(u.id, b);
   }
+  @TokenScope('prepare')
   @Post('drafts/:id/send-email')
   send(@CurrentUser() u: AuthUser, @Param('id', ObjectIdPipe) id: string, @Body(new ZodPipe(sendSchema)) b: z.infer<typeof sendSchema>) {
-    return this.svc.sendEmail(u.id, id, b);
+    return this.svc.sendEmail(u.id, id, b, u.via === 'token' ? 'ai' : 'user');
   }
 }
 
