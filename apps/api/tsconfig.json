@@ -1,5 +1,5 @@
 {
   "extends": "../../tsconfig.base.json",
-  "compilerOptions": { "outDir": "dist", "rootDir": "src", "strictPropertyInitialization": false, "isolatedModules": true },
+  "compilerOptions": { "outDir": "dist", "rootDir": "src", "strictPropertyInitialization": false, "isolatedModules": true, "types": ["node", "multer", "vitest/globals"] },
   "include": ["src"]
 }

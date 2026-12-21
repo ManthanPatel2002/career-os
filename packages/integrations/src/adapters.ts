@@ -1,5 +1,4 @@
 import { stripHtml } from '@careeros/shared';
-import { config } from '../../config';
 
 /** Normalised result every adapter returns. Missing data stays null; nothing is invented. */
 export interface RawJob {
@@ -30,7 +29,7 @@ export interface SearchQuery {
   includeFreelance: boolean;
 }
 
-export type SourceAccess = 'public_api' | 'api_key' | 'company_board' | 'feed' | 'manual';
+export type SourceAccess = 'public_api' | 'api_key' | 'company_board' | 'feed' | 'mcp' | 'manual';
 
 export interface SourceInfo {
   key: string;
@@ -54,7 +53,11 @@ export interface AdapterContext {
   credentials: Record<string, string>;
   options: Record<string, any>;
   fetch: typeof fetch;
+  /** Honest, identifying user agent configured by the deployment. */
+  userAgent?: string;
 }
+
+export const DEFAULT_USER_AGENT = 'CareerOS/0.2 (personal job search assistant)';
 
 export interface JobSourceAdapter {
   info: SourceInfo;
@@ -71,31 +74,31 @@ class HttpError extends Error {
   }
 }
 
-async function getJson(ctx: AdapterContext, url: string, init: RequestInit = {}): Promise<any> {
+export async function getJson(ctx: AdapterContext, url: string, init: RequestInit = {}): Promise<any> {
   const res = await ctx.fetch(url, {
     ...init,
-    headers: { 'user-agent': config().HTTP_USER_AGENT, accept: 'application/json', ...(init.headers ?? {}) },
+    headers: { 'user-agent': ctx.userAgent ?? DEFAULT_USER_AGENT, accept: 'application/json', ...(init.headers ?? {}) },
     signal: AbortSignal.timeout(20000),
   });
   if (!res.ok) throw new HttpError(res.status, `HTTP ${res.status} from ${new URL(url).host}: ${(await res.text()).slice(0, 160)}`);
   return res.json();
 }
 
-async function getText(ctx: AdapterContext, url: string): Promise<string> {
-  const res = await ctx.fetch(url, { headers: { 'user-agent': config().HTTP_USER_AGENT, accept: 'application/rss+xml, application/xml, text/xml, */*' }, signal: AbortSignal.timeout(20000) });
+export async function getText(ctx: AdapterContext, url: string): Promise<string> {
+  const res = await ctx.fetch(url, { headers: { 'user-agent': ctx.userAgent ?? DEFAULT_USER_AGENT, accept: 'application/rss+xml, application/xml, text/xml, */*' }, signal: AbortSignal.timeout(20000) });
   if (!res.ok) throw new HttpError(res.status, `HTTP ${res.status} from ${new URL(url).host}`);
   return res.text();
 }
 
-const dateOrNull = (v: unknown): Date | null => {
+export const dateOrNull = (v: unknown): Date | null => {
   if (v === null || v === undefined || v === '') return null;
   const d = typeof v === 'number' ? new Date(v < 1e12 ? v * 1000 : v) : new Date(String(v));
   return isNaN(d.getTime()) ? null : d;
 };
 
 const RELEVANT = /(full[\s-]?stack|front[\s-]?end|back[\s-]?end|react|node|javascript|typescript|software|developer|engineer|mern|nest|api|web|ai|ml|llm|saas)/i;
-const titleRelevant = (t: string) => RELEVANT.test(t);
-const keywords = (titles: string[]) => {
+export const titleRelevant = (t: string) => RELEVANT.test(t);
+export const keywords = (titles: string[]) => {
   const words = new Set<string>();
   for (const t of titles) {
     const l = t.toLowerCase();

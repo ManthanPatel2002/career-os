@@ -112,8 +112,8 @@ export class CareerDocumentsController {
 }
 
 /** Collections exported / deleted per user (data portability + "delete my data"). */
-const USER_COLLECTIONS = ['profiles', 'items', 'resumes', 'documents', 'repos', 'sources', 'searches', 'jobs', 'matches', 'applications', 'appDocs', 'recruiters', 'outreach', 'emails', 'interviews', 'preps', 'conversations', 'aiUsage', 'chunks', 'rules', 'runs', 'notifications', 'reports', 'settings'] as const;
-const SECRET_FIELDS = ['storagePath', 'tokenEnc', 'apiKeyEnc', 'credentialsEnc', 'approvalTokenHash', 'embedding', 'oauthState'];
+const USER_COLLECTIONS = ['profiles', 'items', 'resumes', 'documents', 'repos', 'sources', 'searches', 'jobs', 'matches', 'applications', 'appDocs', 'recruiters', 'outreach', 'emails', 'interviews', 'preps', 'conversations', 'aiUsage', 'chunks', 'rules', 'runs', 'notifications', 'reports', 'settings', 'cursors', 'mcpServers', 'mcpTools', 'mcpLogs', 'accounts', 'approvals', 'portfolio', 'freelance'] as const;
+const SECRET_FIELDS = ['storagePath', 'tokenEnc', 'apiKeyEnc', 'credentialsEnc', 'approvalTokenHash', 'embedding', 'oauthState', 'authEnc', 'headersEnc', 'tokenHash', 'githubTokenEnc'];
 
 function scrub(v: any): any {
   if (Array.isArray(v)) return v.map(scrub);

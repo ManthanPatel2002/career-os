@@ -38,6 +38,14 @@ export class DbService {
   get rules() { return this.m('AutomationRule'); }
   get runs() { return this.m('AutomationRun'); }
   get notifications() { return this.m('Notification'); }
+  get cursors() { return this.m('SourceCursor'); }
+  get mcpServers() { return this.m('McpServer'); }
+  get mcpTools() { return this.m('McpTool'); }
+  get mcpLogs() { return this.m('McpExecutionLog'); }
+  get accounts() { return this.m('ConnectedAccount'); }
+  get approvals() { return this.m('IntegrationPermission'); }
+  get portfolio() { return this.m('PortfolioItem'); }
+  get freelance() { return this.m('FreelanceProposal'); }
   get reports() { return this.m('Report'); }
   get audit() { return this.m('AuditLog'); }
   get settings() { return this.m('Settings'); }

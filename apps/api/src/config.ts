@@ -47,6 +47,12 @@ const schema = z.object({
   OLLAMA_URL: z.string().default('http://127.0.0.1:11434'),
   HTTP_USER_AGENT: z.string().default('CareerOS/0.1 (personal job research; respects robots.txt)'),
   TZ_DEFAULT: z.string().default('Asia/Kolkata'),
+  /** Allow local STDIO MCP servers (runs programs on this machine). Off by default. */
+  MCP_ALLOW_STDIO: z
+    .string()
+    .default('false')
+    .transform((v) => v === 'true'),
+  MCP_OAUTH_REDIRECT_URI: z.string().default('http://localhost:3000/api/v1/mcp/oauth/callback'),
 });
 
 export type AppConfig = z.infer<typeof schema>;

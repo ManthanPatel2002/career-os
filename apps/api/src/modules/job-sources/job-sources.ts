@@ -1,18 +1,26 @@
-import { BadRequestException, Body, Controller, Get, Injectable, Logger, Module, NotFoundException, Param, Post, Put, Query } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Delete, Get, Injectable, Logger, Module, NotFoundException, Param, Post, Put, Query } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
-import { DEFAULT_JOB_TITLES, LOCATION_TIER_LABELS, jobSourceConfigSchema, searchRunSchema } from '@careeros/shared';
+import { DEFAULT_JOB_TITLES, DEFAULT_LOCATION_TIERS, LOCATION_TIER_LABELS, jobSourceConfigSchema, searchRunSchema } from '@careeros/shared';
 import { z } from 'zod';
 import { AuthUser, CurrentUser, ZodPipe, paged } from '../../common/common';
 import { CryptoService } from '../../common/crypto.service';
 import { DbService } from '../../database/database.module';
 import { AuditService } from '../../database/audit.service';
-import { JobsModule, JobsService } from '../jobs/jobs';
+import { JobsModule, JobsService, guardedFetch } from '../jobs/jobs';
 import { MatchingModule, MatchingService } from '../matching/matching';
 import { NotificationsModule, NotificationsService } from '../notifications/notifications';
 import { ProfileModule, ProfileService } from '../profile/profile';
-import { ADAPTERS, ADAPTER_MAP, HttpError, type AdapterContext } from './adapters';
+import { ADAPTERS, ADAPTER_MAP, HttpError, buildCustomAdapter, customSourceDefSchema, type AdapterContext, type CustomSourceDef, type JobSourceAdapter } from '@careeros/integrations';
+import { randomBytes } from 'node:crypto';
+import { config } from '../../config';
 
-const TIER_LOCATIONS: Record<number, string[]> = { 1: ['Ahmedabad'], 2: ['Gandhinagar'], 3: ['Gujarat', 'Vadodara', 'Surat', 'Rajkot'], 4: ['India', 'Bengaluru', 'Pune', 'Hyderabad', 'Mumbai'], 5: ['Remote India'], 6: [] };
+/** Implemented by the MCP module; registered at runtime so job sources can use MCP tools without a module cycle. */
+export interface McpToolCaller {
+  callForSource(userId: string, serverId: string, tool: string, args: Record<string, unknown>): Promise<{ structured: unknown; text: string }>;
+}
+export const MCP_CALLER: { current: McpToolCaller | null } = { current: null };
+
+const TIER_LOCATIONS: Record<number, string[]> = { 1: ['Ahmedabad'], 2: ['Gandhinagar'], 3: ['Gujarat', 'Vadodara', 'Surat', 'Rajkot'], 4: ['Remote India'], 5: ['India', 'Bengaluru', 'Pune', 'Hyderabad', 'Mumbai'], 6: [], 7: [], 8: [] };
 
 @Injectable()
 export class JobSourcesService {
@@ -30,13 +38,30 @@ export class JobSourcesService {
   private async ctx(userId: string, key: string): Promise<AdapterContext & { doc: any }> {
     const doc: any = await this.db.sources.findOne({ userId, key }).select('+credentialsEnc').lean();
     const creds = doc?.credentialsEnc ? JSON.parse(this.crypto.decrypt(doc.credentialsEnc) ?? '{}') : {};
-    return { credentials: creds, options: doc?.options ?? {}, fetch, doc };
+    return { credentials: creds, options: doc?.options ?? {}, fetch: doc?.custom ? guardedFetch : fetch, userAgent: config().HTTP_USER_AGENT, doc };
+  }
+
+  /** Build the adapter for a key: built-in from code, custom from its stored definition. */
+  adapterFromDoc(userId: string, key: string, doc: any): JobSourceAdapter | null {
+    const builtIn = ADAPTER_MAP.get(key);
+    if (builtIn) return builtIn;
+    if (!doc?.custom) return null;
+    const def = customSourceDefSchema.safeParse(doc.custom);
+    if (!def.success) return null;
+    return buildCustomAdapter(key, def.data, { callMcpTool: MCP_CALLER.current ? (sid, tool, args) => MCP_CALLER.current!.callForSource(userId, sid, tool, args) : undefined });
+  }
+
+  async adapterFor(userId: string, key: string): Promise<JobSourceAdapter | null> {
+    if (ADAPTER_MAP.has(key)) return ADAPTER_MAP.get(key)!;
+    const doc: any = await this.db.sources.findOne({ userId, key }).lean();
+    return this.adapterFromDoc(userId, key, doc);
   }
 
   async list(userId: string) {
     const docs: any[] = await this.db.sources.find({ userId }).select('+credentialsEnc').lean();
     const byKey = new Map(docs.map((d) => [d.key, d]));
-    return ADAPTERS.map((a) => {
+    const custom = docs.filter((d) => d.custom).map((d) => this.adapterFromDoc(userId, d.key, d)).filter((a): a is JobSourceAdapter => !!a);
+    return [...ADAPTERS, ...custom].map((a) => {
       const d = byKey.get(a.info.key);
       const creds = d?.credentialsEnc ? JSON.parse(this.crypto.decrypt(d.credentialsEnc) ?? '{}') : {};
       const missing = a.info.credentials.filter((c) => !creds[c.key]).map((c) => c.label);
@@ -62,12 +87,49 @@ export class JobSourcesService {
         lastCount: d?.lastCount ?? null,
         hasSearchUrl: !!searchUrl,
         optionDefs: optionDefs ?? [],
+        custom: d?.custom ?? null,
+        discoveredFrom: d?.discoveredFrom ?? null,
+        consecutiveFailures: d?.consecutiveFailures ?? 0,
+        circuitOpenUntil: d?.circuitOpenUntil ?? null,
+        minIntervalMinutes: d?.minIntervalMinutes ?? null,
       };
     });
   }
 
+  /** Add a user-defined source. It starts disabled until a test succeeds or the user enables it. */
+  async addCustom(userId: string, def: CustomSourceDef) {
+    if (def.type === 'mcp_tool') {
+      const tool: any = await this.db.mcpTools.findOne({ userId, serverId: def.serverId, name: def.tool }).lean();
+      if (!tool) throw new BadRequestException('That MCP tool is not registered. Connect the server and refresh its tools first.');
+      if (tool.tier !== 'read') throw new BadRequestException('Only read-tier MCP tools can be used as job sources.');
+    }
+    const key = `custom_${randomBytes(5).toString('hex')}`;
+    await this.db.sources.create({ userId, key, enabled: false, custom: def, label: def.label });
+    await this.audit.log({ userId, action: 'job_source.custom_add', entity: 'job_source', entityId: key, meta: { type: def.type } });
+    return (await this.list(userId)).find((s) => s.key === key);
+  }
+
+  /** Try a definition without saving it: returns the first listings exactly as they would be stored. */
+  async previewCustom(userId: string, def: CustomSourceDef) {
+    const a = buildCustomAdapter('preview', def, { callMcpTool: MCP_CALLER.current ? (sid, tool, args) => MCP_CALLER.current!.callForSource(userId, sid, tool, args) : undefined });
+    try {
+      const jobs = await a.search({ titles: [], locations: [], remote: false, limit: 10, includeFreelance: true }, { credentials: {}, options: {}, fetch: guardedFetch, userAgent: config().HTTP_USER_AGENT });
+      return { ok: true, count: jobs.length, sample: jobs.slice(0, 5) };
+    } catch (e) {
+      return { ok: false, count: 0, sample: [], error: (e as Error).message.slice(0, 300) };
+    }
+  }
+
+  async removeCustom(userId: string, key: string) {
+    const r = await this.db.sources.deleteOne({ userId, key, custom: { $ne: null } });
+    if (!r.deletedCount) throw new NotFoundException('Custom source not found');
+    await this.db.cursors.deleteOne({ userId, key });
+    await this.audit.log({ userId, action: 'job_source.custom_remove', entity: 'job_source', entityId: key });
+    return { ok: true };
+  }
+
   async configure(userId: string, key: string, input: z.infer<typeof jobSourceConfigSchema>) {
-    const a = ADAPTER_MAP.get(key);
+    const a = await this.adapterFor(userId, key);
     if (!a) throw new NotFoundException('Unknown source');
     if (a.info.access === 'manual' && input.enabled) throw new BadRequestException(`${a.info.label} is manual-only and cannot be enabled for automated search.`);
     const set: Record<string, unknown> = {};
@@ -87,7 +149,7 @@ export class JobSourcesService {
   }
 
   async health(userId: string, key: string) {
-    const a = ADAPTER_MAP.get(key);
+    const a = await this.adapterFor(userId, key);
     if (!a) throw new NotFoundException('Unknown source');
     const ctx = await this.ctx(userId, key);
     let result: { ok: boolean; detail: string };
@@ -116,19 +178,23 @@ export class JobSourcesService {
   async run(userId: string, params: z.infer<typeof searchRunSchema>, trigger: 'manual' | 'automation' = 'manual', automationRunId?: string) {
     const p: any = await this.profile.get(userId);
     const titles = params.titles?.length ? params.titles : (p.preferences?.jobTitles?.length ? p.preferences.jobTitles : DEFAULT_JOB_TITLES);
-    const tiers: number[] = params.tiers?.length ? params.tiers : (p.preferences?.locationTiers ?? [1, 2, 3, 4, 5, 6]);
+    const tiers: number[] = params.tiers?.length ? params.tiers : (p.preferences?.locationTiers ?? DEFAULT_LOCATION_TIERS);
     const locations = [...new Set(tiers.flatMap((t) => TIER_LOCATIONS[t] ?? []))];
     const enabled: any[] = await this.db.sources.find({ userId, enabled: true }).lean();
-    const keys = (params.sources?.length ? params.sources : enabled.map((s) => s.key)).filter((k) => ADAPTER_MAP.get(k)?.info.access !== 'manual');
+    const enabledDocs = new Map(enabled.map((d) => [d.key, d]));
+    const keys = (params.sources?.length ? params.sources : enabled.map((s) => s.key)).filter((k) => {
+      const ad = ADAPTER_MAP.get(k) ?? (enabledDocs.get(k)?.custom ? this.adapterFromDoc(userId, k, enabledDocs.get(k)) : null);
+      return !!ad && ad.info.access !== 'manual';
+    });
     const search = await this.db.searches.create({ userId, trigger, params: { titles, tiers, sources: keys, includeFreelance: params.includeFreelance ?? true }, status: 'running', startedAt: new Date(), automationRunId });
     const perSource: any[] = [];
     const createdIds: string[] = [];
     for (const key of keys) {
-      const a = ADAPTER_MAP.get(key)!;
+      const a = (await this.adapterFor(userId, key))!;
       const t0 = Date.now();
       const ctx = await this.ctx(userId, key);
       try {
-        const raws = await a.search({ titles, locations, remote: tiers.includes(5) || tiers.includes(6), limit: 50, includeFreelance: params.includeFreelance ?? true }, ctx);
+        const raws = await a.search({ titles, locations, remote: tiers.includes(4) || tiers.includes(6) || tiers.includes(7), limit: 50, includeFreelance: params.includeFreelance ?? true }, ctx);
         const r = await this.jobs.ingest(userId, raws, key, a.info.label);
         createdIds.push(...r.createdIds);
         perSource.push({ source: key, fetched: r.fetched, created: r.created, updated: r.updated, duplicates: r.duplicates, skipped: r.skipped, durationMs: Date.now() - t0 });
@@ -192,6 +258,18 @@ export class JobSourcesController {
   @Get()
   list(@CurrentUser() u: AuthUser) {
     return this.svc.list(u.id);
+  }
+  @Post('custom')
+  addCustom(@CurrentUser() u: AuthUser, @Body(new ZodPipe(customSourceDefSchema)) body: CustomSourceDef) {
+    return this.svc.addCustom(u.id, body);
+  }
+  @Post('custom/preview')
+  previewCustom(@CurrentUser() u: AuthUser, @Body(new ZodPipe(customSourceDefSchema)) body: CustomSourceDef) {
+    return this.svc.previewCustom(u.id, body);
+  }
+  @Delete('custom/:key')
+  removeCustom(@CurrentUser() u: AuthUser, @Param('key') key: string) {
+    return this.svc.removeCustom(u.id, key);
   }
   @Get('search-links')
   links(@CurrentUser() u: AuthUser) {

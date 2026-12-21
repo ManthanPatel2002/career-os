@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { DEFAULT_JOB_TITLES, DEFAULT_MATCH_WEIGHTS } from '@careeros/shared';
+import { DEFAULT_JOB_TITLES, DEFAULT_LOCATION_TIERS, DEFAULT_MATCH_WEIGHTS, LOCATION_MODEL_VERSION } from '@careeros/shared';
 import { config } from '../../config';
 import { DbService } from '../../database/database.module';
 
@@ -11,7 +11,7 @@ export class BootstrapService {
   async initUser(userId: string, name: string, email: string) {
     await this.db.profiles.updateOne(
       { userId },
-      { $setOnInsert: { userId, fullName: name, email, preferences: { locationTiers: [1, 2, 3, 4, 5, 6], jobTitles: DEFAULT_JOB_TITLES, employmentTypes: ['full_time', 'contract', 'freelance'], workModes: ['onsite', 'hybrid', 'remote'], salaryCurrency: 'INR', openToRelocation: false, minMatchScore: 60 } } },
+      { $setOnInsert: { userId, fullName: name, email, preferences: { locationTiers: [...DEFAULT_LOCATION_TIERS], locationModelVersion: LOCATION_MODEL_VERSION, includeInternationalOnsite: false, jobTitles: DEFAULT_JOB_TITLES, employmentTypes: ['full_time', 'contract', 'freelance'], workModes: ['onsite', 'hybrid', 'remote'], salaryCurrency: 'INR', openToRelocation: false, minMatchScore: 60 } } },
       { upsert: true },
     );
     await this.db.settings.updateOne(

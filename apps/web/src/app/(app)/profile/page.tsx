@@ -4,7 +4,7 @@ import { CheckCheck, Pencil, Plus, Trash2, Upload } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { Badge, Button, Card, Empty, ErrorBox, Field, Input, Loading, Modal, Notice, PageHeader, Select, Tabs, Textarea, VerificationBadge } from '@/components/ui';
 import { api } from '@/lib/api';
-import { EMPLOYMENT_TYPES, LOCATION_TIER_LABELS, WORK_MODES } from '@/lib/constants';
+import { EMPLOYMENT_TYPES, LOCATION_TIER_LABELS, TIER_CHOICES, WORK_MODES } from '@/lib/constants';
 import { useAction, useApi } from '@/lib/hooks';
 
 type Tab = 'overview' | 'experience' | 'skill' | 'project' | 'education' | 'certification' | 'achievement' | 'import';
@@ -74,7 +74,7 @@ function Overview() {
           <div className="space-y-3">
             <Field label="Location priority">
               <div className="flex flex-wrap gap-1.5">
-                {[1, 2, 3, 4, 5, 6].map((t) => (
+                {TIER_CHOICES.map((t) => (
                   <button key={t} type="button" onClick={() => toggle('locationTiers', t)} className={`rounded-md border px-2 py-1 text-xs ${(pref.locationTiers ?? []).includes(t) ? 'border-brand/50 bg-brand/15 text-brand-2' : 'border-line text-muted'}`}>
                     {t}. {LOCATION_TIER_LABELS[t as 1]}
                   </button>

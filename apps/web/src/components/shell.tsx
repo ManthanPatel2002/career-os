@@ -11,6 +11,9 @@ import {
   Cog,
   FileText,
   FolderGit2,
+  Network,
+  Rocket,
+  ShieldCheck,
   Globe2,
   Handshake,
   LayoutDashboard,
@@ -36,37 +39,42 @@ import { ago } from '@/lib/constants';
 import { useApi } from '@/lib/hooks';
 import { Badge, cn, Input } from './ui';
 
+/** Every section of the v2 spec, plus Job Sources and Settings. */
 export const NAV = [
   { group: 'Overview', items: [
     { href: '/dashboard', label: 'Dashboard', icon: LayoutDashboard },
     { href: '/assistant', label: 'Career AI Assistant', icon: Bot },
-    { href: '/analytics', label: 'Analytics', icon: BarChart3 },
+    { href: '/analytics', label: 'Analytics & Reports', icon: BarChart3 },
   ] },
   { group: 'Discover', items: [
     { href: '/jobs', label: 'Job Research', icon: Search },
     { href: '/jobs/ahmedabad', label: 'Ahmedabad Jobs', icon: MapPin },
     { href: '/jobs/gandhinagar', label: 'Gandhinagar Jobs', icon: MapPin },
     { href: '/jobs/gujarat', label: 'Gujarat Jobs', icon: Building2 },
-    { href: '/jobs/india', label: 'India Jobs', icon: Globe2 },
-    { href: '/jobs/remote', label: 'Remote Jobs', icon: Globe2 },
-    { href: '/jobs/freelance', label: 'Freelance', icon: Handshake },
+    { href: '/jobs/remote-india', label: 'Remote India Jobs', icon: Globe2 },
+    { href: '/jobs/other-india', label: 'Other India Jobs', icon: Globe2 },
+    { href: '/jobs/international', label: 'International Remote', icon: Globe2 },
+    { href: '/jobs/freelance', label: 'Freelance Projects', icon: Handshake },
     { href: '/jobs/contract', label: 'Contract Jobs', icon: Briefcase },
+    { href: '/jobs/startup', label: 'Startup Opportunities', icon: Rocket },
     { href: '/hiring-posts', label: 'LinkedIn Hiring Posts', icon: Megaphone },
     { href: '/matches', label: 'AI Job Matches', icon: Target },
   ] },
-  { group: 'Me', items: [
-    { href: '/profile', label: 'Career Profile', icon: User },
-    { href: '/resume-studio', label: 'Resume Studio', icon: FileText },
-    { href: '/portfolio', label: 'Portfolio & GitHub', icon: FolderGit2 },
-  ] },
-  { group: 'Pipeline', items: [
+  { group: 'Apply', items: [
     { href: '/applications', label: 'Applications', icon: CalendarClock },
     { href: '/recruiters', label: 'Recruiter CRM', icon: Users },
     { href: '/email', label: 'Email Center', icon: Mail },
     { href: '/interviews', label: 'Interview Prep', icon: Mic },
   ] },
+  { group: 'Me', items: [
+    { href: '/profile', label: 'Career Profile', icon: User },
+    { href: '/resume-studio', label: 'Resume Studio', icon: FileText },
+    { href: '/portfolio', label: 'Portfolio', icon: FolderGit2 },
+  ] },
   { group: 'System', items: [
-    { href: '/integrations', label: 'Integrations', icon: Plug },
+    { href: '/integrations', label: 'Job Sources', icon: Plug },
+    { href: '/mcp', label: 'MCP Manager', icon: Network },
+    { href: '/approvals', label: 'Approvals', icon: ShieldCheck },
     { href: '/automation', label: 'Automation', icon: Workflow },
     { href: '/settings', label: 'Settings', icon: Cog },
   ] },

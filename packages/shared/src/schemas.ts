@@ -72,7 +72,11 @@ export const profileSchema = z.object({
   totalYearsExperience: z.number().min(0).max(60).optional().nullable(),
   preferences: z
     .object({
-      locationTiers: z.array(z.number().int().min(0).max(6)).max(7),
+      locationTiers: z.array(z.number().int().min(0).max(8)).max(9),
+      includeInternationalOnsite: z.boolean().optional(),
+      countries: z.array(z.string().trim().max(60)).max(30).optional(),
+      radiusKm: z.number().int().min(0).max(500).nullable().optional(),
+      remoteTimezones: z.array(z.string().trim().max(40)).max(20).optional(),
       jobTitles: z.array(z.string().trim().min(1).max(120)).max(60),
       employmentTypes: z.array(z.enum(EMPLOYMENT_TYPES)).max(7),
       workModes: z.array(z.enum(WORK_MODES)).max(4),
@@ -135,7 +139,7 @@ export const hiringPostSchema = z.object({
 });
 
 export const jobQuerySchema = paginationSchema.extend({
-  tier: z.coerce.number().int().min(0).max(6).optional(),
+  tier: z.coerce.number().int().min(0).max(8).optional(),
   kind: z.enum(OPPORTUNITY_KINDS).optional(),
   kinds: z.string().max(100).optional(),
   status: z.enum(JOB_STATUSES).optional(),
@@ -143,7 +147,8 @@ export const jobQuerySchema = paginationSchema.extend({
   minScore: z.coerce.number().min(0).max(100).optional(),
   workMode: z.enum(WORK_MODES).optional(),
   employmentType: z.enum(EMPLOYMENT_TYPES).optional(),
-  saved: z.coerce.boolean().optional(),
+  saved: z.enum(['true', 'false']).transform((v) => v === 'true').optional(),
+  startup: z.enum(['true', 'false']).transform((v) => v === 'true').optional(),
   postedWithinDays: z.coerce.number().int().min(1).max(365).optional(),
 });
 export type JobQuery = z.infer<typeof jobQuerySchema>;
@@ -151,7 +156,7 @@ export type JobQuery = z.infer<typeof jobQuerySchema>;
 export const searchRunSchema = z.object({
   sources: z.array(z.string().max(60)).max(30).optional(),
   titles: z.array(z.string().trim().max(120)).max(30).optional(),
-  tiers: z.array(z.number().int().min(1).max(6)).max(6).optional(),
+  tiers: z.array(z.number().int().min(1).max(8)).max(8).optional(),
   includeFreelance: z.boolean().optional(),
 });
 

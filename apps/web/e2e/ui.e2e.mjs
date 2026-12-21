@@ -91,12 +91,12 @@ describe('CareerOS UI', () => {
     assert.ok(session?.httpOnly, 'session cookie must be httpOnly');
   });
 
-  test('all 23 navigation items open a page without errors', async () => {
+  test('every navigation item opens a page without errors', async () => {
     const errors = [];
     page.on('pageerror', (e) => errors.push(e.message));
     const links = page.locator('nav a');
     const hrefs = await links.evaluateAll((as) => as.map((a) => a.getAttribute('href')));
-    assert.equal(hrefs.length, 23);
+    assert.ok(hrefs.length >= 27, `expected at least 27 nav items, got ${hrefs.length}`);
     for (const href of hrefs) {
       await page.goto(`${WEB}${href}`, { waitUntil: 'networkidle' });
       await page.locator('h1').first().waitFor();

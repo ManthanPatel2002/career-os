@@ -1,0 +1,157 @@
+/**
+ * Central approval service (three tiers).
+ *
+ *   read     — runs freely.
+ *   prepare  — runs freely; creates drafts/local records only.
+ *   external — sends, submits, publishes or changes something outside CareerOS. Needs a human
+ *              decision every time.
+ *
+ * Flow: a module calls request() with the exact payload → the user sees it on the confirmation
+ * screen and approves through an authenticated, CSRF-protected browser request → they receive a
+ * one-time token → the module calls consume() with the token and the SAME payload (hash checked),
+ * then reports the result. An AI agent can create a request but has no route to approve one.
+ */
+import { BadRequestException, Body, Controller, ForbiddenException, Get, Injectable, Module, NotFoundException, Param, Post, Query } from '@nestjs/common';
+import { ApiTags } from '@nestjs/swagger';
+import { APPROVAL_TTL_MINUTES, type PermissionTierKey } from '@careeros/config';
+import { createHash } from 'node:crypto';
+import { z } from 'zod';
+import { AuthUser, CurrentUser, ObjectIdPipe, ZodPipe, paged } from '../../common/common';
+import { CryptoService } from '../../common/crypto.service';
+import { AuditService } from '../../database/audit.service';
+import { DbService } from '../../database/database.module';
+
+export interface ApprovalRequest {
+  action: string;
+  tier: PermissionTierKey;
+  platform?: string | null;
+  target?: string | null;
+  summary: string;
+  payload: unknown;
+  requestedBy?: 'user' | 'ai' | 'automation';
+}
+
+/** Stable hash of a payload (key order independent). */
+export function payloadHash(payload: unknown): string {
+  const norm = (v: any): any => (Array.isArray(v) ? v.map(norm) : v && typeof v === 'object' && !(v instanceof Date) ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, norm(v[k])])) : v);
+  return createHash('sha256').update(JSON.stringify(norm(payload ?? null))).digest('hex');
+}
+
+@Injectable()
+export class ApprovalsService {
+  constructor(
+    private readonly db: DbService,
+    private readonly crypto: CryptoService,
+    private readonly audit: AuditService,
+  ) {}
+
+  /** read/prepare never need approval; external always does. */
+  needsApproval(tier: PermissionTierKey) {
+    return tier === 'external';
+  }
+
+  async request(userId: string, r: ApprovalRequest) {
+    if (!this.needsApproval(r.tier)) throw new BadRequestException('Only external actions need approval');
+    const doc = await this.db.approvals.create({
+      userId,
+      action: r.action,
+      tier: r.tier,
+      platform: r.platform ?? null,
+      target: r.target ?? null,
+      summary: r.summary.slice(0, 500),
+      payload: r.payload,
+      payloadHash: payloadHash(r.payload),
+      requestedBy: r.requestedBy ?? 'user',
+      status: 'pending',
+      expiresAt: new Date(Date.now() + APPROVAL_TTL_MINUTES * 60_000),
+    });
+    await this.audit.log({ userId, action: 'approval.requested', entity: 'approval', entityId: String(doc._id), meta: { action: r.action, platform: r.platform, requestedBy: r.requestedBy ?? 'user' } });
+    return this.view(doc.toObject());
+  }
+
+  /** Human decision. Called only from the browser route below (session cookie + CSRF). */
+  async decide(userId: string, id: string, approve: boolean) {
+    const doc: any = await this.db.approvals.findOne({ _id: id, userId }).lean();
+    if (!doc) throw new NotFoundException('Approval not found');
+    if (doc.status !== 'pending') throw new BadRequestException(`This request is already ${doc.status}`);
+    if (doc.expiresAt && doc.expiresAt < new Date()) {
+      await this.db.approvals.updateOne({ _id: id }, { $set: { status: 'expired' } });
+      throw new BadRequestException('This request expired. Prepare it again.');
+    }
+    if (!approve) {
+      await this.db.approvals.updateOne({ _id: id }, { $set: { status: 'rejected', decidedAt: new Date() } });
+      await this.audit.log({ userId, action: 'approval.rejected', entity: 'approval', entityId: id });
+      return { status: 'rejected' as const };
+    }
+    const token = this.crypto.token(24);
+    // A fresh validity window starts at approval, so the action can run right after.
+    await this.db.approvals.updateOne({ _id: id }, { $set: { status: 'approved', decidedAt: new Date(), tokenHash: this.crypto.hash(token), expiresAt: new Date(Date.now() + APPROVAL_TTL_MINUTES * 60_000) } });
+    await this.audit.log({ userId, action: 'approval.approved', entity: 'approval', entityId: id, meta: { action: doc.action } });
+    return { status: 'approved' as const, approvalToken: token };
+  }
+
+  /**
+   * Check an approval right before the external action runs and mark it used (one time only).
+   * The payload must be byte-for-byte the one the user saw.
+   */
+  async consume(userId: string, id: string, token: string, payload: unknown, action: string) {
+    const doc: any = await this.db.approvals.findOne({ _id: id, userId }).select('+tokenHash').lean();
+    if (!doc) throw new ForbiddenException('No approval for this action');
+    if (doc.action !== action) throw new ForbiddenException('This approval is for a different action');
+    if (doc.status !== 'approved') throw new ForbiddenException(`Approval is ${doc.status}`);
+    if (doc.expiresAt && doc.expiresAt < new Date()) throw new ForbiddenException('Approval expired');
+    if (!token || !doc.tokenHash || !this.crypto.safeEqual(this.crypto.hash(token), doc.tokenHash)) throw new ForbiddenException('Invalid approval token');
+    if (doc.payloadHash !== payloadHash(payload)) throw new ForbiddenException('The content changed after you approved it. Review and approve again.');
+    const r = await this.db.approvals.updateOne({ _id: id, status: 'approved' }, { $set: { status: 'executed', executedAt: new Date() }, $unset: { tokenHash: 1 } });
+    if (!r.modifiedCount) throw new ForbiddenException('Approval already used');
+    return doc;
+  }
+
+  async recordResult(userId: string, id: string, ok: boolean, result: unknown) {
+    await this.db.approvals.updateOne({ _id: id, userId }, { $set: { status: ok ? 'executed' : 'failed', result } });
+    await this.audit.log({ userId, action: ok ? 'approval.executed' : 'approval.failed', entity: 'approval', entityId: id });
+  }
+
+  async get(userId: string, id: string) {
+    const doc: any = await this.db.approvals.findOne({ _id: id, userId }).lean();
+    if (!doc) throw new NotFoundException('Approval not found');
+    return this.view(doc);
+  }
+
+  async list(userId: string, status: string | undefined, page: number, limit: number) {
+    const q: Record<string, unknown> = { userId };
+    if (status) q.status = status;
+    await this.db.approvals.updateMany({ userId, status: { $in: ['pending', 'approved'] }, expiresAt: { $lt: new Date() } }, { $set: { status: 'expired' }, $unset: { tokenHash: 1 } });
+    const [items, total] = await Promise.all([this.db.approvals.find(q).sort({ createdAt: -1 }).skip((page - 1) * limit).limit(limit).lean(), this.db.approvals.countDocuments(q)]);
+    return paged(items.map((d: any) => this.view(d)), total, page, limit);
+  }
+
+  private view(d: any) {
+    const { tokenHash: _t, ...rest } = d;
+    return { ...rest, id: String(d._id) };
+  }
+}
+
+const listQuery = z.object({ status: z.enum(['pending', 'approved', 'rejected', 'expired', 'executed', 'failed']).optional(), page: z.coerce.number().int().min(1).default(1), limit: z.coerce.number().int().min(1).max(100).default(20) });
+
+@ApiTags('approvals')
+@Controller('approvals')
+export class ApprovalsController {
+  constructor(private readonly svc: ApprovalsService) {}
+  @Get()
+  list(@CurrentUser() u: AuthUser, @Query(new ZodPipe(listQuery)) q: z.infer<typeof listQuery>) {
+    return this.svc.list(u.id, q.status, q.page, q.limit);
+  }
+  @Get(':id')
+  get(@CurrentUser() u: AuthUser, @Param('id', ObjectIdPipe) id: string) {
+    return this.svc.get(u.id, id);
+  }
+  /** Human-only: requires the browser session and CSRF token. Agents have no tool that calls this. */
+  @Post(':id/decision')
+  decide(@CurrentUser() u: AuthUser, @Param('id', ObjectIdPipe) id: string, @Body(new ZodPipe(z.object({ approve: z.boolean() }))) b: { approve: boolean }) {
+    return this.svc.decide(u.id, id, b.approve);
+  }
+}
+
+@Module({ providers: [ApprovalsService], controllers: [ApprovalsController], exports: [ApprovalsService] })
+export class ApprovalsModule {}

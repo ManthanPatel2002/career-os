@@ -11,7 +11,12 @@ export {
   WORK_MODES,
   DEFAULT_MATCH_WEIGHTS,
   NOTIFICATION_TYPES,
+  DEFAULT_LOCATION_TIERS,
 } from '@careeros/shared/dist/constants';
+export { recommendationFor, RECOMMENDATION_BANDS } from '@careeros/config';
+
+/** Tiers shown as choices (8 = international onsite is opt-in). */
+export const TIER_CHOICES = [1, 2, 3, 4, 5, 6, 7, 8] as const;
 export type { ApplicationStatus } from '@careeros/shared/dist/constants';
 
 export const fmtDate = (d?: string | Date | null) => (d ? new Date(d).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Asia/Kolkata' }) : '—');

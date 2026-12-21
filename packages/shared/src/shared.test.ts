@@ -22,10 +22,10 @@ describe('location tiers', () => {
     expect(classifyLocation({ location: 'Ahmedabad, Gujarat, India' }).tier).toBe(1);
     expect(classifyLocation({ location: 'GIFT City, Gandhinagar' }).tier).toBe(2);
     expect(classifyLocation({ location: 'Surat, Gujarat' }).tier).toBe(3);
-    expect(classifyLocation({ location: 'Bengaluru, Karnataka' }).tier).toBe(4);
+    expect(classifyLocation({ location: 'Bengaluru, Karnataka' }).tier).toBe(5);
   });
   it('separates remote India from international remote', () => {
-    expect(classifyLocation({ location: 'Remote - India' }).tier).toBe(5);
+    expect(classifyLocation({ location: 'Remote - India' }).tier).toBe(4);
     expect(classifyLocation({ location: 'Remote', remote: true }).tier).toBe(6);
     expect(classifyLocation({ location: 'USA only', remote: true }).indiaEligible).toBe(false);
     expect(classifyLocation({ location: 'Worldwide', remote: true }).indiaEligible).toBe(true);
@@ -37,7 +37,15 @@ describe('location tiers', () => {
   });
   it('does not confuse similar words', () => {
     expect(classifyLocation({ location: 'Anand, Gujarat' }).tier).toBe(3);
-    expect(classifyLocation({ location: 'London, UK' }).tier).toBe(0);
+    expect(classifyLocation({ location: 'London, UK' }).tier).toBe(8);
+    expect(classifyLocation({ location: 'EMEA', remote: true }).tier).toBe(6);
+    expect(classifyLocation({ location: 'Remote - APAC', remote: true }).tier).toBe(4);
+    expect(classifyLocation({ location: 'Berlin', description: 'We offer relocation support and visa sponsorship' }).relocation).toBe(true);
+    expect(classifyLocation({ location: null }).tier).toBe(0);
+    expect(classifyLocation({ location: '' }).workMode).toBe('unknown');
+    expect(classifyLocation({ location: null, kind: 'freelance' }).tier).toBe(7);
+    expect(classifyLocation({ location: 'Ahmedabad', kind: 'contract' }).tier).toBe(1);
+    expect(classifyLocation({ location: 'Remote', remote: true, kind: 'freelance' }).tier).toBe(7);
   });
 });
 

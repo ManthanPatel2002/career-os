@@ -2,6 +2,7 @@
  * Adapter tests use SYNTHETIC FIXTURES (clearly fake companies on example.com) and a mocked fetch.
  * They verify parsing/normalisation only; live connectivity is reported separately (docs/TEST_REPORT.md).
  */
+import { describe, expect, it } from 'vitest';
 import { ADAPTER_MAP, HttpError, MANUAL_SOURCES, parseHnComment, parseRss, remotive } from './adapters';
 
 const ctx = (body: unknown, status = 200) => ({

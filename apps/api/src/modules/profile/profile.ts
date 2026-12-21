@@ -15,6 +15,7 @@ import {
   type ProfileItemInput,
   type ProfileItemType,
   type WorkMode,
+  DEFAULT_LOCATION_TIERS,
 } from '@careeros/shared';
 import { z } from 'zod';
 import { AuthUser, CurrentUser, ObjectIdPipe, ZodPipe } from '../../common/common';
@@ -156,7 +157,7 @@ export class ProfileService {
       seniority: seniorityFromYears(years),
       experienceTexts: exps.map((e) => ({ id: String(e._id), label: `${e.title}${e.organization ? ` @ ${e.organization}` : ''}`, text: [e.title, e.description, ...(e.bullets ?? [])].join('\n') })),
       projects: projects.map((pr) => ({ id: String(pr._id), name: pr.title, text: [pr.title, pr.description, ...(pr.bullets ?? [])].join('\n'), skills: pr.skills ?? [] })),
-      preferredTiers: (p.preferences?.locationTiers ?? [1, 2, 3, 4, 5, 6]) as LocationTier[],
+      preferredTiers: (p.preferences?.locationTiers ?? DEFAULT_LOCATION_TIERS) as LocationTier[],
       preferredWorkModes: (p.preferences?.workModes ?? []) as WorkMode[],
       hasDegree: items.some((i) => i.type === 'education' && /bachelor|master|b\.?e|b\.?tech|m\.?tech|degree|mca|bca/i.test(i.title)),
       certifications: items.filter((i) => i.type === 'certification').map((c) => c.title),

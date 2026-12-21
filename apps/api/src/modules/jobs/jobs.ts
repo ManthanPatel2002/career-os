@@ -1,6 +1,6 @@
 import { lookup } from 'node:dns/promises';
 import { isIP } from 'node:net';
-import { BadRequestException, Body, Controller, Delete, Get, Injectable, Logger, Module, NotFoundException, Param, Patch, Post, Query } from '@nestjs/common';
+import { OnApplicationBootstrap, BadRequestException, Body, Controller, Delete, Get, Injectable, Logger, Module, NotFoundException, Param, Patch, Post, Query } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import { createHash } from 'node:crypto';
 import {
@@ -8,6 +8,10 @@ import {
   OPPORTUNITY_KINDS,
   canonicalizeUrl,
   classifyLocation,
+  looksLikeStartup,
+  migrateTierV1,
+  LOCATION_MODEL_VERSION,
+  DEFAULT_LOCATION_TIERS,
   detectEmploymentType,
   extractRequirements,
   extractSalary,
@@ -30,7 +34,7 @@ import { DbService } from '../../database/database.module';
 import { AuditService } from '../../database/audit.service';
 import { AiModule, AiService } from '../ai/ai';
 import { MatchingModule, MatchingService } from '../matching/matching';
-import type { RawJob } from '../job-sources/adapters';
+import type { RawJob } from '@careeros/integrations';
 
 /** Hosts whose pages CareerOS will not fetch (login walls / ToS forbid automated access). */
 export const NO_FETCH_HOSTS = /(^|\.)(linkedin\.com|indeed\.(com|co\.in)|naukri\.com|glassdoor\.(com|co\.in)|foundit\.in|monsterindia\.com|instahyre\.com|cutshort\.io|hirist\.(tech|com)|internshala\.com|wellfound\.com|angel\.co|upwork\.com|fiverr\.com|freelancer\.com)$/i;
@@ -79,6 +83,23 @@ async function fetchPublic(url: string, headers: Record<string, string>): Promis
   throw new Error('too many redirects');
 }
 
+/**
+ * fetch() for URLs the user typed (custom feeds, careers pages): refuses private/internal
+ * addresses on the first request and on every redirect hop.
+ */
+export const guardedFetch: typeof fetch = async (input, init = {}) => {
+  let current = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+  for (let hop = 0; hop < 5; hop++) {
+    const u = new URL(current);
+    if (u.protocol !== 'https:' || !(await isPublicHost(u.hostname))) throw new Error('This address is not a public https:// URL');
+    const res = await fetch(current, { ...init, redirect: 'manual' });
+    const loc = res.headers.get('location');
+    if (res.status < 300 || res.status >= 400 || !loc) return res;
+    current = new URL(loc, current).toString();
+  }
+  throw new Error('too many redirects');
+};
+
 @Injectable()
 export class JobsService {
   private readonly logger = new Logger('Jobs');
@@ -93,10 +114,10 @@ export class JobsService {
   normalize(raw: RawJob, source: string, sourceLabel: string, now = new Date()) {
     const description = stripHtml(raw.description ?? '').slice(0, 50000);
     const title = stripHtml(raw.title).slice(0, 300);
-    const loc = classifyLocation({ location: raw.location, remote: raw.remote, country: raw.country, description });
     const requirements = extractRequirements(title, description);
     const employmentType = raw.kind === 'freelance' ? 'freelance' : raw.kind === 'contract' ? 'contract' : detectEmploymentType(`${raw.employmentType ?? ''} ${title} ${description.slice(0, 1500)}`);
     const kind = raw.kind ?? (employmentType === 'freelance' ? 'freelance' : employmentType === 'contract' ? 'contract' : 'job');
+    const loc = classifyLocation({ location: raw.location, remote: raw.remote, country: raw.country, description, kind });
     const ageDays = raw.postedAt ? (now.getTime() - raw.postedAt.getTime()) / 86400_000 : null;
     return {
       kind,
@@ -115,6 +136,8 @@ export class JobsService {
       country: raw.country ?? null,
       workMode: loc.workMode,
       indiaEligible: loc.indiaEligible,
+      relocation: loc.relocation,
+      startup: looksLikeStartup(`${title}\n${description}`, source),
       description,
       descriptionHash: createHash('sha1').update(description).digest('hex'),
       employmentType,
@@ -202,6 +225,7 @@ export class JobsService {
     if (q.workMode) filter.workMode = q.workMode;
     if (q.employmentType) filter.employmentType = q.employmentType;
     if (q.saved) filter.saved = true;
+    if (q.startup) filter.startup = true;
     if (q.postedWithinDays) filter.$or = [{ postedAt: { $gte: new Date(Date.now() - q.postedWithinDays * 86400_000) } }, { postedAt: null, firstSeenAt: { $gte: new Date(Date.now() - q.postedWithinDays * 86400_000) } }];
     if (q.q) {
       const rx = new RegExp(escapeRegex(q.q), 'i');
@@ -474,5 +498,39 @@ export class JobsController {
   }
 }
 
-@Module({ imports: [AiModule, MatchingModule], providers: [JobsService], controllers: [JobsController], exports: [JobsService] })
+/**
+ * One-time migration to the v2 location model: remaps saved tier preferences (4<->5) and
+ * re-classifies stored jobs. Idempotent per user (preferences.locationModelVersion).
+ */
+@Injectable()
+export class LocationMigration implements OnApplicationBootstrap {
+  private readonly logger = new Logger('LocationMigration');
+  constructor(private readonly db: DbService) {}
+  async onApplicationBootstrap() {
+    try {
+      const profiles: any[] = await this.db.profiles.find({ 'preferences.locationModelVersion': { $ne: LOCATION_MODEL_VERSION } }).select('userId preferences').lean();
+      for (const p of profiles) {
+        const old: number[] = p.preferences?.locationTiers ?? [];
+        const fromV1 = !p.preferences?.locationModelVersion || p.preferences.locationModelVersion < 2;
+        const isV1Default = old.length === 6 && [1, 2, 3, 4, 5, 6].every((t) => old.includes(t));
+        const tiers = !fromV1 ? old : isV1Default ? [...DEFAULT_LOCATION_TIERS] : [...new Set(old.map(migrateTierV1))].sort((a, b) => a - b);
+        let n = 0;
+        const cursor = this.db.jobs.find({ userId: p.userId }).select('location country description kind source title workMode').lean().cursor();
+        for await (const j of cursor as AsyncIterable<any>) {
+          // Keep an explicit remote flag from the source; otherwise derive only from the text.
+          const loc = classifyLocation({ location: j.location, country: j.country, description: j.description, kind: j.kind, remote: j.workMode === 'remote' ? true : null });
+          await this.db.jobs.updateOne({ _id: j._id }, { $set: { locationTier: loc.tier, workMode: loc.workMode, indiaEligible: loc.indiaEligible, city: loc.city, relocation: loc.relocation, startup: looksLikeStartup(`${j.title}\n${j.description ?? ''}`, j.source) } });
+          n++;
+        }
+        await this.db.profiles.updateOne({ _id: p._id }, { $set: { 'preferences.locationTiers': tiers, 'preferences.locationModelVersion': LOCATION_MODEL_VERSION } });
+        await this.db.matches.updateMany({ userId: p.userId }, { $set: { weightsHash: 'stale-location-v2' } });
+        this.logger.log(`Migrated user ${p.userId}: ${n} jobs, tiers ${old.join(',')} -> ${tiers.join(',')}`);
+      }
+    } catch (e) {
+      this.logger.error(`Location migration failed: ${(e as Error).message}`);
+    }
+  }
+}
+
+@Module({ imports: [AiModule, MatchingModule], providers: [JobsService, LocationMigration], controllers: [JobsController], exports: [JobsService] })
 export class JobsModule {}

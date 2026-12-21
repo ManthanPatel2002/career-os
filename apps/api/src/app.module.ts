@@ -6,6 +6,8 @@ import { DatabaseModule } from './database/database.module';
 import { AgentsModule } from './modules/agents/agents';
 import { AiModule } from './modules/ai/ai';
 import { AnalyticsModule } from './modules/analytics/analytics';
+import { ApprovalsModule } from './modules/approvals/approvals';
+import { McpModule } from './modules/mcp/mcp';
 import { ApplicationsModule } from './modules/applications/applications';
 import { AuthGuard, AuthModule } from './modules/auth/auth';
 import { AutomationModule } from './modules/automation/automation';
@@ -44,6 +46,8 @@ export const DOMAIN_MODULES = [
   AnalyticsModule,
   AgentsModule,
   AutomationModule,
+  ApprovalsModule,
+  McpModule,
   SystemModule,
 ];
 

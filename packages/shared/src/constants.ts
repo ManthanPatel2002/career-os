@@ -47,27 +47,39 @@ export type EmploymentType = (typeof EMPLOYMENT_TYPES)[number];
 export const WORK_MODES = ['onsite', 'hybrid', 'remote', 'unknown'] as const;
 export type WorkMode = (typeof WORK_MODES)[number];
 
-/** 1 Ahmedabad, 2 Gandhinagar, 3 Gujarat, 4 India, 5 Remote India, 6 International remote, 0 other/unknown */
-export const LOCATION_TIERS = [1, 2, 3, 4, 5, 6, 0] as const;
+/**
+ * Location priority (v2): 1 Ahmedabad, 2 Gandhinagar, 3 other Gujarat, 4 Remote India,
+ * 5 other India, 6 international remote, 7 freelance/contract (no local tier),
+ * 8 international onsite (opt-in, off by default), 0 unknown.
+ * A job is remote only when the source flags it or the text says so; a missing location is 0.
+ */
+export const LOCATION_TIERS = [1, 2, 3, 4, 5, 6, 7, 8, 0] as const;
 export type LocationTier = (typeof LOCATION_TIERS)[number];
+/** 2: v2 tier order. 3: EMEA no longer counts as India-eligible (re-classify only). */
+export const LOCATION_MODEL_VERSION = 3;
+export const DEFAULT_LOCATION_TIERS: LocationTier[] = [1, 2, 3, 4, 5, 6, 7];
 
 export const LOCATION_TIER_LABELS: Record<LocationTier, string> = {
   1: 'Ahmedabad',
   2: 'Gandhinagar',
   3: 'Gujarat',
-  4: 'Other India',
-  5: 'Remote India',
+  4: 'Remote India',
+  5: 'Other India',
   6: 'International Remote',
-  0: 'Other / Unknown',
+  7: 'Freelance / Contract',
+  8: 'International Onsite',
+  0: 'Unknown location',
 };
 
 export const LOCATION_TIER_SLUGS: Record<string, LocationTier> = {
   ahmedabad: 1,
   gandhinagar: 2,
   gujarat: 3,
-  india: 4,
-  'remote-india': 5,
+  'remote-india': 4,
+  'other-india': 5,
   'remote-international': 6,
+  freelance: 7,
+  'international-onsite': 8,
 };
 
 export const VERIFICATION_STATES = ['verified', 'extracted', 'user', 'missing'] as const;

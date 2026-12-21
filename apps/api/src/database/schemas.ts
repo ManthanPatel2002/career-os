@@ -61,7 +61,12 @@ export const CareerProfileSchema = new Schema(
     softSkills: [String],
     totalYearsExperience: Number,
     preferences: {
-      locationTiers: { type: [Number], default: [1, 2, 3, 4, 5, 6] },
+      locationTiers: { type: [Number], default: [1, 2, 3, 4, 5, 6, 7] },
+      locationModelVersion: Number,
+      includeInternationalOnsite: { type: Boolean, default: false },
+      countries: [String],
+      radiusKm: Number,
+      remoteTimezones: [String],
       jobTitles: [String],
       employmentTypes: { type: [String], default: ['full_time', 'contract', 'freelance'] },
       workModes: { type: [String], default: ['onsite', 'hybrid', 'remote'] },
@@ -199,6 +204,15 @@ export const JobSourceSchema = new Schema(
     lastError: String,
     lastCount: Number,
     health: { ok: Boolean, detail: String, checkedAt: Date },
+    /** v2: user-defined source (feed, JSON feed, careers page, MCP tool). Built-ins have no definition. */
+    custom: { type: Mixed, default: null },
+    label: String,
+    /** v2: per-source pacing and circuit breaker. */
+    minIntervalMinutes: Number,
+    consecutiveFailures: { type: Number, default: 0 },
+    circuitOpenUntil: Date,
+    lastFetchAt: Date,
+    discoveredFrom: String,
   },
   { ...opts, collection: 'job_sources' },
 );
@@ -240,6 +254,8 @@ export const JobSchema = new Schema(
     country: String,
     workMode: { type: String, enum: WORK_MODES, default: 'unknown' },
     indiaEligible: Boolean,
+    relocation: Boolean,
+    startup: { type: Boolean, default: false },
     description: String,
     descriptionHash: String,
     employmentType: { type: String, enum: EMPLOYMENT_TYPES, default: 'unknown' },
@@ -628,6 +644,181 @@ export const SettingsSchema = new Schema(
 );
 SettingsSchema.index({ userId: 1 }, { unique: true });
 
+// ------------------------------------------------------------------------------------------
+// v2 collections
+// ------------------------------------------------------------------------------------------
+
+export const SourceCursorSchema = new Schema(
+  {
+    userId: uid,
+    key: { type: String, required: true },
+    /** Newest postedAt seen; incremental scans skip older listings. */
+    lastPostedAt: Date,
+    etag: String,
+    lastModified: String,
+    /** Hashes of recently seen listings (bounded) so unchanged jobs are skipped. */
+    seen: { type: [String], default: [] },
+    lastFullScanAt: Date,
+    lastIncrementalAt: Date,
+  },
+  { ...opts, collection: 'source_cursors' },
+);
+SourceCursorSchema.index({ userId: 1, key: 1 }, { unique: true });
+
+export const McpServerSchema = new Schema(
+  {
+    userId: uid,
+    name: { type: String, required: true },
+    catalogKey: String,
+    transport: { type: String, enum: ['streamable_http', 'stdio'], required: true },
+    url: String,
+    command: String,
+    args: [String],
+    trust: { type: String, enum: ['official', 'verified', 'untrusted'], default: 'untrusted' },
+    auth: { type: String, enum: ['none', 'oauth', 'api_key'], default: 'none' },
+    status: { type: String, enum: ['registered', 'connected', 'needs_auth', 'error', 'disconnected'], default: 'registered' },
+    /** Encrypted OAuth state and tokens / API-key headers. Never returned to clients. */
+    authEnc: { type: String, select: false },
+    headersEnc: { type: String, select: false },
+    oauthState: { type: String, select: false },
+    serverInfo: Mixed,
+    instructions: String,
+    capabilities: Mixed,
+    resources: Mixed,
+    prompts: Mixed,
+    toolsCount: { type: Number, default: 0 },
+    lastConnectedAt: Date,
+    lastSuccessAt: Date,
+    lastError: String,
+    lastErrorAt: Date,
+    approvedByUserAt: Date,
+  },
+  { ...opts, collection: 'mcp_servers' },
+);
+McpServerSchema.index({ userId: 1, name: 1 }, { unique: true });
+
+export const McpToolSchema = new Schema(
+  {
+    userId: uid,
+    serverId: { type: ObjectId, required: true, index: true },
+    name: { type: String, required: true },
+    title: String,
+    description: String,
+    inputSchema: Mixed,
+    outputSchema: Mixed,
+    annotations: Mixed,
+    tier: { type: String, enum: ['read', 'prepare', 'external'], required: true },
+    enabled: { type: Boolean, default: false },
+    lastCalledAt: Date,
+    lastOutcome: String,
+  },
+  { ...opts, collection: 'mcp_tools' },
+);
+McpToolSchema.index({ userId: 1, serverId: 1, name: 1 }, { unique: true });
+
+export const McpExecutionLogSchema = new Schema(
+  {
+    userId: uid,
+    serverId: ObjectId,
+    serverName: String,
+    tool: String,
+    tier: String,
+    caller: { type: String, enum: ['user', 'source', 'agent', 'automation'], default: 'user' },
+    args: Mixed,
+    outcome: { type: String, enum: ['ok', 'error', 'denied', 'needs_approval'], required: true },
+    error: String,
+    durationMs: Number,
+    resultBytes: Number,
+    flags: [String],
+    approvalId: ObjectId,
+    at: { type: Date, default: () => new Date() },
+  },
+  { ...opts, collection: 'mcp_execution_logs' },
+);
+McpExecutionLogSchema.index({ userId: 1, at: -1 });
+
+export const ConnectedAccountSchema = new Schema(
+  {
+    userId: uid,
+    platform: { type: String, required: true },
+    mode: { type: String, enum: ['oauth', 'api_key', 'mcp', 'assisted'], required: true },
+    identifier: String,
+    scopes: [String],
+    status: { type: String, enum: ['connected', 'expired', 'error', 'revoked', 'assisted'], default: 'connected' },
+    tokenExpiresAt: Date,
+    lastSyncAt: Date,
+    meta: Mixed,
+  },
+  { ...opts, collection: 'connected_accounts' },
+);
+ConnectedAccountSchema.index({ userId: 1, platform: 1 }, { unique: true });
+
+/** Approval requests for external actions (three tiers; only `external` needs a decision). */
+export const IntegrationPermissionSchema = new Schema(
+  {
+    userId: uid,
+    action: { type: String, required: true },
+    tier: { type: String, enum: ['read', 'prepare', 'external'], required: true },
+    platform: String,
+    target: String,
+    summary: String,
+    /** Exactly what will be shared/sent. Shown on the confirmation screen. */
+    payload: Mixed,
+    payloadHash: String,
+    requestedBy: { type: String, enum: ['user', 'ai', 'automation'], default: 'user' },
+    status: { type: String, enum: ['pending', 'approved', 'rejected', 'expired', 'executed', 'failed'], default: 'pending' },
+    tokenHash: { type: String, select: false },
+    decidedAt: Date,
+    expiresAt: Date,
+    executedAt: Date,
+    result: Mixed,
+  },
+  { ...opts, collection: 'integration_permissions' },
+);
+IntegrationPermissionSchema.index({ userId: 1, createdAt: -1 });
+
+export const PortfolioItemSchema = new Schema(
+  {
+    userId: uid,
+    repoFullName: String,
+    title: { type: String, required: true },
+    summary: String,
+    highlights: [String],
+    techStack: [String],
+    links: [{ label: String, url: String }],
+    /** Facts the text is based on (repo fields, README lines). Nothing outside these is claimed. */
+    evidence: [String],
+    status: { type: String, enum: ['draft', 'reviewed', 'pr_requested', 'pr_open', 'published', 'archived'], default: 'draft' },
+    prUrl: String,
+    approvalId: ObjectId,
+  },
+  { ...opts, collection: 'portfolio_items' },
+);
+PortfolioItemSchema.index({ userId: 1, updatedAt: -1 });
+
+export const FREELANCE_STATUSES = ['discovered', 'interested', 'proposal_preparing', 'proposal_ready', 'proposal_sent', 'discussion', 'negotiation', 'won', 'lost', 'archived'] as const;
+export const FreelanceProposalSchema = new Schema(
+  {
+    userId: uid,
+    jobId: { type: ObjectId, index: true },
+    title: { type: String, required: true },
+    client: String,
+    platform: String,
+    url: String,
+    budget: String,
+    duration: String,
+    deadline: Date,
+    status: { type: String, enum: FREELANCE_STATUSES, default: 'discovered' },
+    proposal: String,
+    rate: String,
+    notes: String,
+    sentAt: Date,
+    history: [{ status: String, at: Date, note: String }],
+  },
+  { ...opts, collection: 'freelance_proposals' },
+);
+FreelanceProposalSchema.index({ userId: 1, status: 1, updatedAt: -1 });
+
 export const MODELS = [
   { name: 'User', schema: UserSchema },
   { name: 'Session', schema: SessionSchema },
@@ -657,6 +848,14 @@ export const MODELS = [
   { name: 'Report', schema: ReportSchema },
   { name: 'AuditLog', schema: AuditLogSchema },
   { name: 'Settings', schema: SettingsSchema },
+  { name: 'SourceCursor', schema: SourceCursorSchema },
+  { name: 'McpServer', schema: McpServerSchema },
+  { name: 'McpTool', schema: McpToolSchema },
+  { name: 'McpExecutionLog', schema: McpExecutionLogSchema },
+  { name: 'ConnectedAccount', schema: ConnectedAccountSchema },
+  { name: 'IntegrationPermission', schema: IntegrationPermissionSchema },
+  { name: 'PortfolioItem', schema: PortfolioItemSchema },
+  { name: 'FreelanceProposal', schema: FreelanceProposalSchema },
 ] as const;
 
 export type ModelName = (typeof MODELS)[number]['name'];

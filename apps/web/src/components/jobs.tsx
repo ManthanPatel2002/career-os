@@ -4,7 +4,7 @@ import { Bookmark, BookmarkCheck, ExternalLink, EyeOff, Play } from 'lucide-reac
 import Link from 'next/link';
 import { useState } from 'react';
 import { api, qs } from '@/lib/api';
-import { LOCATION_TIER_LABELS, ago, fmtDate } from '@/lib/constants';
+import { LOCATION_TIER_LABELS, ago, fmtDate, recommendationFor } from '@/lib/constants';
 import { useAction, useApi } from '@/lib/hooks';
 import { Badge, Button, Card, Empty, ErrorBox, Input, Loading, MatchRing, Pager, Select } from './ui';
 
@@ -24,7 +24,7 @@ export function JobCard({ job }: { job: any }) {
               {job.title}
             </Link>
             <div className="text-sm text-muted">
-              {job.company ?? 'Company not listed'} · {job.location ?? 'Location not listed'}
+              {job.company ?? 'Company not listed'} · <span title={job.location ?? ''}>{job.location ? (job.location.length > 90 ? `${job.location.slice(0, 90)}…` : job.location) : 'Location not listed'}</span>
             </div>
           </div>
           <div className="flex items-center gap-1">
@@ -42,10 +42,16 @@ export function JobCard({ job }: { job: any }) {
           </div>
         </div>
         <div className="mt-2 flex flex-wrap gap-1.5">
+          {(() => {
+            const r = recommendationFor(job.match?.score);
+            return r ? <Badge tone={r.key === 'excellent' || r.key === 'strong' ? 'green' : r.key === 'possible' ? 'amber' : 'default'} title="Recommendation from the deterministic match score">{r.label}</Badge> : null;
+          })()}
           <Badge tone="brand">{LOCATION_TIER_LABELS[job.locationTier as keyof typeof LOCATION_TIER_LABELS] ?? 'Unknown'}</Badge>
+          {job.startup && <Badge tone="amber">startup</Badge>}
+          {job.locationTier === 8 && <Badge tone={job.relocation ? 'green' : 'default'}>{job.relocation ? 'relocation / visa mentioned' : 'no relocation mentioned'}</Badge>}
           {job.workMode && job.workMode !== 'unknown' && <Badge>{job.workMode}</Badge>}
           {job.kind && job.kind !== 'job' && <Badge tone="red">{job.kind.replace('_', ' ')}</Badge>}
-          {job.employmentType && <Badge>{job.employmentType.replace('_', ' ')}</Badge>}
+          {job.employmentType && job.employmentType !== job.kind && <Badge>{job.employmentType.replace('_', ' ')}</Badge>}
           <Badge tone={STATUS_TONE[job.status] ?? 'default'}>{STATUS_LABEL[job.status] ?? job.status}</Badge>
           <Badge title="Source">{job.sourceLabel ?? job.source}{job.sources?.length > 1 ? ` +${job.sources.length - 1}` : ''}</Badge>
           {job.salaryText && <Badge tone="green">{job.salaryText}</Badge>}
@@ -73,6 +79,7 @@ export interface JobFilters {
   kinds?: string;
   minScore?: number;
   saved?: boolean;
+  startup?: boolean;
 }
 
 export function JobList({ preset, title, emptyHint }: { preset: JobFilters; title?: string; emptyHint?: React.ReactNode }) {

@@ -7,14 +7,14 @@ import { useState } from 'react';
 import { JobList } from '@/components/jobs';
 import { Badge, Button, Card, PageHeader, Select } from '@/components/ui';
 import { api } from '@/lib/api';
-import { LOCATION_TIER_LABELS, ago } from '@/lib/constants';
+import { LOCATION_TIER_LABELS, TIER_CHOICES, DEFAULT_LOCATION_TIERS, ago } from '@/lib/constants';
 import { useAction, useApi } from '@/lib/hooks';
 
 export default function JobResearch() {
   const sources = useApi<any[]>(['job-sources'], '/job-sources');
   const history = useApi<any>(['search-history'], '/job-search/history?limit=5');
   const links = useApi<any[]>(['search-links'], '/job-sources/search-links');
-  const [tiers, setTiers] = useState<number[]>([1, 2, 3, 4, 5, 6]);
+  const [tiers, setTiers] = useState<number[]>([...DEFAULT_LOCATION_TIERS]);
   const [importOpen, setImportOpen] = useState(false);
   const [linkKey, setLinkKey] = useState('linkedin');
   const [lastRun, setLastRun] = useState<any>(null);
@@ -45,8 +45,8 @@ export default function JobResearch() {
         <Card title="Search scope">
           <div className="mb-2 text-xs text-muted">Location priority (each tier is a separate section)</div>
           <div className="flex flex-wrap gap-1.5">
-            {[1, 2, 3, 4, 5, 6].map((t) => (
-              <button key={t} onClick={() => setTiers(tiers.includes(t) ? tiers.filter((x) => x !== t) : [...tiers, t].sort())} className={`rounded-md border px-2 py-1 text-xs ${tiers.includes(t) ? 'border-brand/50 bg-brand/15 text-brand-2' : 'border-line text-muted'}`}>
+            {TIER_CHOICES.map((t) => (
+              <button key={t} onClick={() => setTiers(tiers.includes(t) ? tiers.filter((x) => x !== t) : [...tiers, t].sort((a, b) => a - b))} className={`rounded-md border px-2 py-1 text-xs ${tiers.includes(t) ? 'border-brand/50 bg-brand/15 text-brand-2' : 'border-line text-muted'}`}>
                 {t}. {LOCATION_TIER_LABELS[t as 1]}
               </button>
             ))}
