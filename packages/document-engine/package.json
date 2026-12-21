@@ -1,0 +1,24 @@
+{
+  "name": "@careeros/document-engine",
+  "version": "0.1.0",
+  "private": true,
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run",
+    "lint": "tsc -p tsconfig.json --noEmit"
+  },
+  "dependencies": {
+    "@careeros/shared": "workspace:*",
+    "docx": "^9.18.0",
+    "mammoth": "^1.13.1",
+    "pdfkit": "^0.21.0",
+    "unpdf": "^3.1.0"
+  },
+  "devDependencies": {
+    "@types/pdfkit": "^0.17.7",
+    "vitest": "^3.2.7"
+  }
+}

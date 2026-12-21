@@ -1,0 +1,126 @@
+import {
+  ArgumentsHost,
+  BadRequestException,
+  Catch,
+  createParamDecorator,
+  ExceptionFilter,
+  ExecutionContext,
+  HttpException,
+  HttpStatus,
+  Injectable,
+  Logger,
+  PipeTransform,
+  SetMetadata,
+} from '@nestjs/common';
+import { NoProviderError, LlmError } from '@careeros/ai';
+import { Types } from 'mongoose';
+import type { Request, Response } from 'express';
+import { z, ZodError } from 'zod';
+
+export const IS_PUBLIC = 'isPublic';
+export const Public = () => SetMetadata(IS_PUBLIC, true);
+
+export interface AuthUser {
+  id: string;
+  email: string;
+  name: string;
+  sessionId: string;
+}
+
+export const CurrentUser = createParamDecorator((_d: unknown, ctx: ExecutionContext): AuthUser => {
+  const req = ctx.switchToHttp().getRequest<Request & { user?: AuthUser }>();
+  return req.user as AuthUser;
+});
+
+@Injectable()
+export class ZodPipe<T extends z.ZodTypeAny> implements PipeTransform {
+  constructor(private readonly schema: T) {}
+  transform(value: unknown): z.infer<T> {
+    const r = this.schema.safeParse(value ?? {});
+    if (!r.success) {
+      throw new BadRequestException({
+        message: 'Validation failed',
+        issues: r.error.issues.map((i) => ({ path: i.path.join('.'), message: i.message })),
+      });
+    }
+    return r.data;
+  }
+}
+
+/** Validate a Mongo ObjectId route param. */
+@Injectable()
+export class ObjectIdPipe implements PipeTransform {
+  transform(value: string) {
+    if (!Types.ObjectId.isValid(value)) throw new BadRequestException('Invalid id');
+    return value;
+  }
+}
+
+export function oid(id: string | Types.ObjectId): Types.ObjectId {
+  return typeof id === 'string' ? new Types.ObjectId(id) : id;
+}
+
+export interface Paged<T> {
+  items: T[];
+  total: number;
+  page: number;
+  limit: number;
+  pages: number;
+}
+
+export function paged<T>(items: T[], total: number, page: number, limit: number): Paged<T> {
+  return { items, total, page, limit, pages: Math.max(1, Math.ceil(total / limit)) };
+}
+
+export function parseSort(sort: string | undefined, allowed: string[], fallback: Record<string, 1 | -1>): Record<string, 1 | -1> {
+  if (!sort) return fallback;
+  const desc = sort.startsWith('-');
+  const key = desc ? sort.slice(1) : sort;
+  if (!allowed.includes(key)) return fallback;
+  return { [key]: desc ? -1 : 1, _id: -1 };
+}
+
+@Catch()
+export class AllExceptionsFilter implements ExceptionFilter {
+  private readonly logger = new Logger('Exceptions');
+  catch(exception: unknown, host: ArgumentsHost) {
+    const ctx = host.switchToHttp();
+    const res = ctx.getResponse<Response>();
+    const req = ctx.getRequest<Request>();
+    let status = HttpStatus.INTERNAL_SERVER_ERROR;
+    let body: Record<string, unknown> = { message: 'Internal server error' };
+    if (exception instanceof HttpException) {
+      status = exception.getStatus();
+      const r = exception.getResponse();
+      body = typeof r === 'string' ? { message: r } : (r as Record<string, unknown>);
+    } else if (exception instanceof ZodError) {
+      status = 400;
+      body = { message: 'Validation failed', issues: exception.issues };
+    } else if (exception instanceof NoProviderError) {
+      status = HttpStatus.FAILED_DEPENDENCY;
+      body = { message: exception.message, code: 'NO_AI_PROVIDER' };
+    } else if (exception instanceof LlmError) {
+      status = HttpStatus.BAD_GATEWAY;
+      body = { message: `AI provider error: ${exception.message}`, code: 'AI_PROVIDER_ERROR' };
+    } else if ((exception as { code?: number })?.code === 11000) {
+      status = HttpStatus.CONFLICT;
+      body = { message: 'Duplicate record', code: 'DUPLICATE' };
+    } else if ((exception as Error)?.name === 'CastError') {
+      status = 400;
+      body = { message: 'Invalid identifier' };
+    } else {
+      this.logger.error(`${req.method} ${req.url}: ${(exception as Error)?.stack ?? exception}`);
+    }
+    res.status(status).json({ statusCode: status, path: req.url, ...body });
+  }
+}
+
+export function escapeRegex(s: string): string {
+  return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+export function toDate(v: string | null | undefined): Date | null {
+  if (!v) return null;
+  const d = new Date(v.length === 7 ? `${v}-01` : v);
+  return isNaN(d.getTime()) ? null : d;
+}

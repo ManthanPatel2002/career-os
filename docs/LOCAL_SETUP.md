@@ -1,0 +1,83 @@
+# Local setup (Ubuntu)
+
+Tested with Node 22, pnpm 10.28, MongoDB 7 and Redis 7 on Linux.
+
+## 1. Prerequisites
+
+```bash
+sudo apt-get update && sudo apt-get install -y git curl ca-certificates
+curl -fsSL https://deb.nodesource.com/setup_22.x | sudo -E bash - && sudo apt-get install -y nodejs
+sudo corepack enable && corepack prepare pnpm@10.28.0 --activate
+```
+
+Docker (for MongoDB and Redis): https://docs.docker.com/engine/install/ubuntu/
+
+## 2. Install and configure
+
+```bash
+git clone <your-repo-url> career-os && cd career-os
+pnpm install
+cp .env.example .env
+sed -i "s/^CAREEROS_MASTER_KEY=.*/CAREEROS_MASTER_KEY=$(openssl rand -hex 32)/" .env
+```
+
+Keep `CAREEROS_MASTER_KEY` safe: it decrypts stored API keys and OAuth tokens.
+
+## 3. Start MongoDB and Redis
+
+```bash
+docker compose up -d mongo redis
+```
+
+(Or install them natively; the defaults are `mongodb://127.0.0.1:27017/careeros` and `redis://127.0.0.1:6379`. Without Redis the app still works; schedules pause and "Run now" runs inline.)
+
+## 4. Build and run
+
+```bash
+pnpm build
+pnpm --filter @careeros/api start     # API on http://127.0.0.1:4000 (Swagger: /api/docs)
+pnpm --filter @careeros/web start     # Web on http://localhost:3000
+```
+
+For development with reload: `pnpm dev`.
+
+Open http://localhost:3000 and create your account (the first account is the owner). Then set `ALLOW_REGISTRATION=false` in `.env` and restart the API.
+
+## 5. First steps in the app
+
+1. **Career Profile → Upload resume** (PDF/DOCX). Review every *extracted* item and verify it.
+2. **Portfolio & GitHub**: set your GitHub username → Sync → include projects.
+3. **Integrations → Job sources**: enable Remotive, Arbeitnow, Remote OK, Himalayas, Jobicy (no keys), click *Test*. Add free keys for Adzuna/Jooble for India coverage.
+4. **Job Research → Run search**, then browse Ahmedabad / Gandhinagar / Gujarat / India / Remote sections.
+5. **Automation → New rule**: "Every day at 08:00 → Job research".
+6. Optional: **Settings → AI providers → Add Ollama** (see below), and Gmail (see INTEGRATIONS.md).
+
+## 6. Optional: local AI with Ollama
+
+```bash
+curl -fsSL https://ollama.com/install.sh | sh
+ollama pull qwen2.5:7b-instruct      # 16 GB RAM; use qwen2.5:3b on 8 GB
+ollama pull nomic-embed-text
+```
+
+Settings → AI providers → Add → Ollama, base URL `http://127.0.0.1:11434`, model `qwen2.5:7b-instruct`, embedding model `nomic-embed-text` → Test. Then **Assistant** and document generation use it; click *Reindex* on the **Portfolio & GitHub** page (knowledge base) to build embeddings.
+
+## 7. Tests
+
+```bash
+pnpm test                                  # unit tests
+pnpm --filter @careeros/api test:e2e       # needs MongoDB
+pnpm --filter @careeros/web test:e2e       # needs MongoDB + `pnpm build`; uses Playwright Chromium
+```
+
+The browser suite uses `require('playwright')`; install it once with `pnpm dlx playwright install chromium` if it is not available.
+
+## Troubleshooting
+
+| Symptom | Fix |
+| --- | --- |
+| API exits with "Invalid environment" | Check `.env`; `CAREEROS_MASTER_KEY` needs 32+ characters |
+| "AI offline mode" badge | No working LLM provider; everything still works with templates |
+| A source shows *Error* | Open Integrations → Run history for the message; check its key or rate limit |
+| Login loops back to /login | Over plain HTTP on a LAN IP in production mode, set `COOKIE_SECURE=false` (trusted networks only) or use HTTPS |
+| Automation shows "Scheduler: unavailable" | Redis is not reachable at `REDIS_URL` |

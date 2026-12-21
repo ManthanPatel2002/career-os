@@ -1,0 +1,24 @@
+{
+  "name": "career-os",
+  "private": true,
+  "version": "0.1.0",
+  "packageManager": "pnpm@10.28.0",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "build": "pnpm -r --filter \"./packages/*\" run build && pnpm --filter @careeros/api run build && pnpm --filter @careeros/web run build",
+    "build:packages": "pnpm -r --filter \"./packages/*\" run build",
+    "dev": "pnpm build:packages && pnpm -r --parallel --filter @careeros/api --filter @careeros/web run dev",
+    "test": "pnpm -r run test",
+    "lint": "pnpm -r run lint",
+    "typecheck": "pnpm -r run typecheck",
+    "format": "prettier --write .",
+    "test:e2e": "pnpm --filter @careeros/api run test:e2e && pnpm --filter @careeros/web run test:e2e"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.8",
+    "prettier": "^3.10.3",
+    "typescript": "~5.9.3"
+  }
+}

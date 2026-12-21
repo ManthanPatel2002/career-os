@@ -1,0 +1,353 @@
+import { z } from 'zod';
+import {
+  APPLICATION_STATUSES,
+  EMPLOYMENT_TYPES,
+  INTERVIEW_TYPES,
+  JOB_STATUSES,
+  OPPORTUNITY_KINDS,
+  OUTREACH_CHANNELS,
+  OUTREACH_STATUSES,
+  PROFILE_ITEM_TYPES,
+  RECRUITER_STATUSES,
+  VERIFICATION_STATES,
+  WORK_MODES,
+} from './constants';
+
+const optStr = (max = 500) => z.string().trim().max(max).optional().nullable();
+const url = z
+  .string()
+  .trim()
+  .max(2000)
+  .refine((v) => v === '' || /^https?:\/\//i.test(v), 'Must start with http:// or https://')
+  .optional()
+  .nullable();
+const isoDate = z
+  .string()
+  .regex(/^\d{4}-\d{2}(-\d{2})?([T ].*)?$/, 'Use YYYY-MM or YYYY-MM-DD')
+  .optional()
+  .nullable();
+
+export const registerSchema = z.object({
+  name: z.string().trim().min(1).max(120),
+  email: z.string().trim().toLowerCase().email().max(200),
+  password: z
+    .string()
+    .min(10, 'At least 10 characters')
+    .max(200)
+    .refine((p) => /[a-z]/i.test(p) && /\d/.test(p), 'Use letters and at least one number'),
+});
+export type RegisterInput = z.infer<typeof registerSchema>;
+
+export const loginSchema = z.object({
+  email: z.string().trim().toLowerCase().email(),
+  password: z.string().min(1).max(200),
+});
+export type LoginInput = z.infer<typeof loginSchema>;
+
+export const changePasswordSchema = z.object({
+  currentPassword: z.string().min(1),
+  newPassword: registerSchema.shape.password,
+});
+
+export const paginationSchema = z.object({
+  page: z.coerce.number().int().min(1).max(10000).default(1),
+  limit: z.coerce.number().int().min(1).max(100).default(20),
+  sort: z.string().max(40).optional(),
+  q: z.string().trim().max(200).optional(),
+});
+export type Pagination = z.infer<typeof paginationSchema>;
+
+export const profileSchema = z.object({
+  fullName: optStr(120),
+  headline: optStr(200),
+  summary: optStr(4000),
+  email: z.string().trim().email().max(200).optional().nullable().or(z.literal('')),
+  phone: optStr(40),
+  location: optStr(200),
+  links: z
+    .object({ github: url, linkedin: url, portfolio: url, website: url })
+    .partial()
+    .optional(),
+  softSkills: z.array(z.string().trim().max(80)).max(50).optional(),
+  totalYearsExperience: z.number().min(0).max(60).optional().nullable(),
+  preferences: z
+    .object({
+      locationTiers: z.array(z.number().int().min(0).max(6)).max(7),
+      jobTitles: z.array(z.string().trim().min(1).max(120)).max(60),
+      employmentTypes: z.array(z.enum(EMPLOYMENT_TYPES)).max(7),
+      workModes: z.array(z.enum(WORK_MODES)).max(4),
+      expectedSalaryMin: z.number().min(0).max(1e9).nullable(),
+      expectedSalaryMax: z.number().min(0).max(1e9).nullable(),
+      currentSalary: z.number().min(0).max(1e9).nullable(),
+      salaryCurrency: z.string().trim().max(5),
+      noticePeriodDays: z.number().int().min(0).max(365).nullable(),
+      openToRelocation: z.boolean(),
+      minMatchScore: z.number().int().min(0).max(100),
+    })
+    .partial()
+    .optional(),
+});
+export type ProfileInput = z.infer<typeof profileSchema>;
+
+export const profileItemSchema = z.object({
+  type: z.enum(PROFILE_ITEM_TYPES),
+  title: z.string().trim().min(1).max(200),
+  organization: optStr(200),
+  location: optStr(200),
+  startDate: isoDate,
+  endDate: isoDate,
+  current: z.boolean().optional(),
+  description: optStr(6000),
+  bullets: z.array(z.string().trim().max(1000)).max(40).optional(),
+  skills: z.array(z.string().trim().max(80)).max(80).optional(),
+  url: url,
+  level: optStr(60),
+  category: optStr(80),
+  verification: z.enum(VERIFICATION_STATES).optional(),
+  evidence: z.array(z.string().trim().max(500)).max(30).optional(),
+  order: z.number().int().optional(),
+});
+export type ProfileItemInput = z.infer<typeof profileItemSchema>;
+export const profileItemUpdateSchema = profileItemSchema.partial();
+
+export const jobImportSchema = z.object({
+  url: url,
+  title: z.string().trim().min(2).max(300),
+  company: optStr(200),
+  location: optStr(300),
+  description: z.string().trim().min(20, 'Paste the full description').max(60000),
+  kind: z.enum(OPPORTUNITY_KINDS).default('job'),
+  employmentType: z.enum(EMPLOYMENT_TYPES).optional(),
+  remote: z.boolean().optional(),
+  postedAt: isoDate,
+  sourceName: optStr(80),
+  authorName: optStr(200),
+  contact: optStr(300),
+  budget: optStr(120),
+  deadline: isoDate,
+});
+export type JobImportInput = z.infer<typeof jobImportSchema>;
+
+export const hiringPostSchema = z.object({
+  url: url,
+  text: z.string().trim().min(20).max(20000),
+  sourceName: optStr(80),
+});
+
+export const jobQuerySchema = paginationSchema.extend({
+  tier: z.coerce.number().int().min(0).max(6).optional(),
+  kind: z.enum(OPPORTUNITY_KINDS).optional(),
+  kinds: z.string().max(100).optional(),
+  status: z.enum(JOB_STATUSES).optional(),
+  source: z.string().max(60).optional(),
+  minScore: z.coerce.number().min(0).max(100).optional(),
+  workMode: z.enum(WORK_MODES).optional(),
+  employmentType: z.enum(EMPLOYMENT_TYPES).optional(),
+  saved: z.coerce.boolean().optional(),
+  postedWithinDays: z.coerce.number().int().min(1).max(365).optional(),
+});
+export type JobQuery = z.infer<typeof jobQuerySchema>;
+
+export const searchRunSchema = z.object({
+  sources: z.array(z.string().max(60)).max(30).optional(),
+  titles: z.array(z.string().trim().max(120)).max(30).optional(),
+  tiers: z.array(z.number().int().min(1).max(6)).max(6).optional(),
+  includeFreelance: z.boolean().optional(),
+});
+
+export const applicationSchema = z.object({
+  jobId: z.string().max(40).optional().nullable(),
+  title: z.string().trim().min(1).max(300),
+  company: z.string().trim().min(1).max(200),
+  url: url,
+  source: optStr(80),
+  status: z.enum(APPLICATION_STATUSES).default('discovered'),
+  appliedAt: isoDate,
+  followUpAt: isoDate,
+  resumeVersionId: z.string().max(40).optional().nullable(),
+  coverLetterId: z.string().max(40).optional().nullable(),
+  recruiterIds: z.array(z.string().max(40)).max(20).optional(),
+  notes: optStr(10000),
+  salary: optStr(120),
+  location: optStr(200),
+  mode: z.enum(['assisted', 'api', 'external']).optional(),
+});
+export const applicationUpdateSchema = applicationSchema.partial();
+export const applicationStatusSchema = z.object({
+  status: z.enum(APPLICATION_STATUSES),
+  note: optStr(2000),
+  /** Required when moving to "applied": the user confirms THEY submitted it. */
+  confirmSubmittedByUser: z.boolean().optional(),
+});
+
+export const recruiterSchema = z.object({
+  name: z.string().trim().min(1).max(160),
+  company: optStr(200),
+  role: optStr(160),
+  linkedinUrl: url,
+  email: z.string().trim().email().max(200).optional().nullable().or(z.literal('')),
+  phone: optStr(40),
+  publicInfo: optStr(4000),
+  sourceUrl: url,
+  status: z.enum(RECRUITER_STATUSES).default('new'),
+  nextFollowUpAt: isoDate,
+  notes: optStr(10000),
+  jobIds: z.array(z.string().max(40)).max(50).optional(),
+});
+export const recruiterUpdateSchema = recruiterSchema.partial();
+
+export const communicationSchema = z.object({
+  channel: z.enum(OUTREACH_CHANNELS),
+  direction: z.enum(['outbound', 'inbound']),
+  summary: z.string().trim().min(1).max(5000),
+  occurredAt: isoDate,
+});
+
+export const outreachGenerateSchema = z.object({
+  channel: z.enum(OUTREACH_CHANNELS),
+  jobId: z.string().max(40).optional().nullable(),
+  recruiterId: z.string().max(40).optional().nullable(),
+  purpose: z.enum(['introduction', 'application', 'follow_up', 'thank_you', 'freelance_pitch']).default('introduction'),
+  extraContext: optStr(2000),
+});
+export const outreachUpdateSchema = z.object({
+  subject: optStr(300),
+  body: z.string().trim().max(10000).optional(),
+  status: z.enum(OUTREACH_STATUSES).optional(),
+  recipient: optStr(300),
+});
+
+export const emailSendSchema = z.object({
+  to: z.string().trim().email().max(200),
+  subject: z.string().trim().min(1).max(300),
+  body: z.string().trim().min(1).max(20000),
+  attachmentIds: z.array(z.string().max(40)).max(5).optional(),
+  applicationId: z.string().max(40).optional().nullable(),
+  recruiterId: z.string().max(40).optional().nullable(),
+  outreachId: z.string().max(40).optional().nullable(),
+  /** Must be the confirmation token returned by the preview endpoint. */
+  approvalToken: z.string().min(10).max(200),
+});
+
+export const interviewSchema = z.object({
+  applicationId: z.string().max(40).optional().nullable(),
+  jobId: z.string().max(40).optional().nullable(),
+  company: optStr(200),
+  title: optStr(200),
+  type: z.enum(INTERVIEW_TYPES).default('technical'),
+  scheduledAt: isoDate,
+  durationMinutes: z.number().int().min(5).max(600).optional().nullable(),
+  location: optStr(300),
+  meetingUrl: url,
+  interviewers: optStr(500),
+  notes: optStr(10000),
+  outcome: z.enum(['pending', 'passed', 'failed', 'cancelled']).optional(),
+});
+export const interviewUpdateSchema = interviewSchema.partial();
+
+export const llmProviderSchema = z.object({
+  id: z.string().trim().min(1).max(40).regex(/^[a-z0-9-]+$/),
+  kind: z.enum(['ollama', 'openai_compatible', 'anthropic']),
+  label: z.string().trim().min(1).max(80),
+  baseUrl: z.string().trim().max(300).optional().nullable(),
+  apiKey: z.string().trim().max(400).optional().nullable(),
+  model: z.string().trim().min(1).max(120),
+  embeddingModel: z.string().trim().max(120).optional().nullable(),
+  enabled: z.boolean().default(true),
+  /** User consent to send personal profile data to this provider. Required for hosted providers. */
+  allowPersonalData: z.boolean().default(false),
+  temperature: z.number().min(0).max(2).default(0.3),
+  maxTokens: z.number().int().min(64).max(32000).default(1500),
+  timeoutMs: z.number().int().min(1000).max(300000).default(60000),
+  inputCostPerMTok: z.number().min(0).max(1000).default(0),
+  outputCostPerMTok: z.number().min(0).max(1000).default(0),
+});
+export type LlmProviderInput = z.infer<typeof llmProviderSchema>;
+
+export const aiSettingsSchema = z.object({
+  defaultProviderId: z.string().max(40).nullable().optional(),
+  fallbackProviderIds: z.array(z.string().max(40)).max(5).optional(),
+  taskRouting: z.record(z.string(), z.string().max(40)).optional(),
+  matchWeights: z
+    .object({
+      skills: z.number().min(0).max(100),
+      experience: z.number().min(0).max(100),
+      projects: z.number().min(0).max(100),
+      responsibilities: z.number().min(0).max(100),
+      seniority: z.number().min(0).max(100),
+      location: z.number().min(0).max(100),
+      other: z.number().min(0).max(100),
+    })
+    .optional(),
+});
+
+export const jobSourceConfigSchema = z.object({
+  enabled: z.boolean().optional(),
+  credentials: z.record(z.string(), z.string().max(400)).optional(),
+  options: z.record(z.string(), z.unknown()).optional(),
+});
+
+export const automationRuleSchema = z.object({
+  name: z.string().trim().min(1).max(120),
+  enabled: z.boolean().default(true),
+  /** cron in Asia/Kolkata */
+  cron: z.string().trim().min(9).max(100),
+  timezone: z.string().max(60).default('Asia/Kolkata'),
+  task: z.enum(['daily_research', 'match_refresh', 'expiry_check', 'follow_up_reminders', 'weekly_report']),
+  params: z
+    .object({
+      sources: z.array(z.string()).optional(),
+      titles: z.array(z.string()).optional(),
+      tiers: z.array(z.number().int()).optional(),
+      minMatchScore: z.number().min(0).max(100).optional(),
+      includeFreelance: z.boolean().optional(),
+      employmentTypes: z.array(z.string()).optional(),
+      remoteOnly: z.boolean().optional(),
+      minSalary: z.number().optional(),
+    })
+    .optional(),
+});
+
+export const notificationPrefsSchema = z.object({
+  inApp: z.boolean(),
+  browser: z.boolean(),
+  highMatchThreshold: z.number().int().min(0).max(100),
+  types: z.record(z.string(), z.boolean()),
+});
+
+export const chatSchema = z.object({
+  conversationId: z.string().max(40).optional().nullable(),
+  message: z.string().trim().min(1).max(8000),
+});
+
+export const generateDocSchema = z.object({
+  jobId: z.string().max(40),
+  baseResumeVersionId: z.string().max(40).optional().nullable(),
+  tone: z.enum(['professional', 'warm', 'concise']).default('professional'),
+});
+
+export const resumeVersionSchema = z.object({
+  name: z.string().trim().min(1).max(160),
+  headline: optStr(200),
+  summary: optStr(4000),
+  skills: z.array(z.string().trim().max(80)).max(80),
+  experienceIds: z.array(z.string().max(40)).max(30),
+  projectIds: z.array(z.string().max(40)).max(30),
+  educationIds: z.array(z.string().max(40)).max(10),
+  certificationIds: z.array(z.string().max(40)).max(20).optional(),
+  bulletOverrides: z.record(z.string(), z.array(z.string().max(1000)).max(20)).optional(),
+  jobId: z.string().max(40).optional().nullable(),
+  notes: optStr(4000),
+});
+export type ResumeVersionInput = z.infer<typeof resumeVersionSchema>;
+
+export const mockAnswerSchema = z.object({
+  questionIndex: z.number().int().min(0).max(200),
+  answer: z.string().trim().min(1).max(10000),
+});
+
+export const interviewPrepSchema = z.object({
+  jobId: z.string().max(40).optional().nullable(),
+  topics: z.array(z.string().max(60)).max(20).optional(),
+  count: z.number().int().min(3).max(40).default(12),
+});

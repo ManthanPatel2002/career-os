@@ -1,0 +1,60 @@
+import { Injectable } from '@nestjs/common';
+import { DEFAULT_JOB_TITLES, DEFAULT_MATCH_WEIGHTS } from '@careeros/shared';
+import { config } from '../../config';
+import { DbService } from '../../database/database.module';
+
+/** Creates the per-user defaults: empty profile, settings, automation rules. No fake data. */
+@Injectable()
+export class BootstrapService {
+  constructor(private readonly db: DbService) {}
+
+  async initUser(userId: string, name: string, email: string) {
+    await this.db.profiles.updateOne(
+      { userId },
+      { $setOnInsert: { userId, fullName: name, email, preferences: { locationTiers: [1, 2, 3, 4, 5, 6], jobTitles: DEFAULT_JOB_TITLES, employmentTypes: ['full_time', 'contract', 'freelance'], workModes: ['onsite', 'hybrid', 'remote'], salaryCurrency: 'INR', openToRelocation: false, minMatchScore: 60 } } },
+      { upsert: true },
+    );
+    await this.db.settings.updateOne(
+      { userId },
+      {
+        $setOnInsert: {
+          userId,
+          ai: {
+            providers: [
+              {
+                id: 'ollama-local',
+                kind: 'ollama',
+                label: 'Ollama (local)',
+                baseUrl: config().OLLAMA_URL,
+                model: 'qwen2.5:3b',
+                embeddingModel: 'nomic-embed-text',
+                enabled: false,
+                allowPersonalData: true,
+                temperature: 0.3,
+                maxTokens: 1500,
+                timeoutMs: 120000,
+                inputCostPerMTok: 0,
+                outputCostPerMTok: 0,
+              },
+            ],
+            defaultProviderId: 'ollama-local',
+            fallbackProviderIds: [],
+            taskRouting: {},
+          },
+          matchWeights: { ...DEFAULT_MATCH_WEIGHTS },
+          notifications: { inApp: true, browser: false, highMatchThreshold: 75, types: {} },
+        },
+      },
+      { upsert: true },
+    );
+    const rules = [
+      { name: 'Daily job research', cron: '15 8 * * *', task: 'daily_research', params: { includeFreelance: true, minMatchScore: 60 } },
+      { name: 'Follow-up reminders', cron: '45 9 * * *', task: 'follow_up_reminders', params: {} },
+      { name: 'Job expiry check', cron: '30 13 * * *', task: 'expiry_check', params: {} },
+      { name: 'Weekly career report', cron: '20 18 * * 0', task: 'weekly_report', params: {} },
+    ];
+    for (const r of rules) {
+      await this.db.rules.updateOne({ userId, task: r.task }, { $setOnInsert: { userId, enabled: true, timezone: config().TZ_DEFAULT, ...r } }, { upsert: true });
+    }
+  }
+}

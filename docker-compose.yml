@@ -1,0 +1,85 @@
+# CareerOS: local, private deployment. Ports bind to 127.0.0.1 only.
+#   cp .env.example .env   # then set CAREEROS_MASTER_KEY (openssl rand -hex 32)
+#   docker compose up -d --build
+#   docker compose --profile ollama up -d   # also run a local Ollama container
+name: careeros
+
+x-api-env: &api-env
+  NODE_ENV: production
+  MONGODB_URI: mongodb://mongo:27017/careeros
+  REDIS_URL: redis://redis:6379
+  OLLAMA_URL: ${OLLAMA_URL:-http://ollama:11434}
+  WEB_ORIGIN: ${WEB_ORIGIN:-http://localhost:3000}
+  CAREEROS_MASTER_KEY: ${CAREEROS_MASTER_KEY:?Set CAREEROS_MASTER_KEY in .env}
+  ALLOW_REGISTRATION: ${ALLOW_REGISTRATION:-true}
+  COOKIE_SECURE: ${COOKIE_SECURE:-auto}
+  GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+  GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
+  GOOGLE_REDIRECT_URI: ${GOOGLE_REDIRECT_URI:-http://localhost:3000/api/v1/email/gmail/callback}
+  GITHUB_TOKEN: ${GITHUB_TOKEN:-}
+  STORAGE_DIR: /data/storage
+
+services:
+  mongo:
+    image: mongo:7
+    restart: unless-stopped
+    volumes: [mongo-data:/data/db]
+    ports: ["127.0.0.1:27017:27017"]
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping').ok"]
+      interval: 10s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes: [redis-data:/data]
+    ports: ["127.0.0.1:6379:6379"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      retries: 10
+
+  ollama:
+    image: ollama/ollama:latest
+    profiles: [ollama]
+    restart: unless-stopped
+    volumes: [ollama-data:/root/.ollama]
+    ports: ["127.0.0.1:11434:11434"]
+
+  api:
+    build: { context: ., dockerfile: infrastructure/docker/api.Dockerfile }
+    restart: unless-stopped
+    environment:
+      <<: *api-env
+      RUN_WORKER_IN_API: "false"
+    volumes: [storage:/data/storage]
+    ports: ["127.0.0.1:4000:4000"]
+    depends_on:
+      mongo: { condition: service_healthy }
+      redis: { condition: service_healthy }
+
+  worker:
+    build: { context: ., dockerfile: infrastructure/docker/api.Dockerfile }
+    restart: unless-stopped
+    command: ["node", "dist/worker.js"]
+    environment: *api-env
+    volumes: [storage:/data/storage]
+    depends_on:
+      mongo: { condition: service_healthy }
+      redis: { condition: service_healthy }
+
+  web:
+    build: { context: ., dockerfile: infrastructure/docker/web.Dockerfile }
+    restart: unless-stopped
+    environment:
+      API_INTERNAL_URL: http://api:4000
+    ports: ["127.0.0.1:3000:3000"]
+    depends_on: [api]
+
+volumes:
+  mongo-data:
+  redis-data:
+  ollama-data:
+  storage:

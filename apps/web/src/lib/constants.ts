@@ -1,0 +1,25 @@
+// Import only the browser-safe constants module from the shared package.
+export {
+  APPLICATION_STATUSES,
+  APPLICATION_STATUS_LABELS,
+  EMPLOYMENT_TYPES,
+  INTERVIEW_TYPES,
+  LOCATION_TIER_LABELS,
+  OPPORTUNITY_KINDS,
+  OUTREACH_CHANNELS,
+  RECRUITER_STATUSES,
+  WORK_MODES,
+  DEFAULT_MATCH_WEIGHTS,
+  NOTIFICATION_TYPES,
+} from '@careeros/shared/dist/constants';
+export type { ApplicationStatus } from '@careeros/shared/dist/constants';
+
+export const fmtDate = (d?: string | Date | null) => (d ? new Date(d).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Asia/Kolkata' }) : '—');
+export const fmtDateTime = (d?: string | Date | null) => (d ? new Date(d).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Kolkata' }) : '—');
+export const ago = (d?: string | Date | null) => {
+  if (!d) return '—';
+  const s = (Date.now() - +new Date(d)) / 1000;
+  if (s < 3600) return `${Math.max(1, Math.round(s / 60))}m ago`;
+  if (s < 86400) return `${Math.round(s / 3600)}h ago`;
+  return `${Math.round(s / 86400)}d ago`;
+};

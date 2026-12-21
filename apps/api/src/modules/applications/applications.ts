@@ -1,0 +1,250 @@
+import { BadRequestException, Body, ConflictException, Controller, Delete, Get, Injectable, Module, NotFoundException, Param, Patch, Post, Query } from '@nestjs/common';
+import { ApiTags } from '@nestjs/swagger';
+import { APPLICATION_STATUSES, applicationSchema, applicationStatusSchema, applicationUpdateSchema, normalizeCompany, normalizeTitle, paginationSchema } from '@careeros/shared';
+import { z } from 'zod';
+import { AuthUser, CurrentUser, ObjectIdPipe, ZodPipe, escapeRegex, oid, paged, parseSort, toDate } from '../../common/common';
+import { DbService } from '../../database/database.module';
+import { AuditService } from '../../database/audit.service';
+
+type AppInput = z.infer<typeof applicationSchema>;
+
+@Injectable()
+export class ApplicationsService {
+  constructor(
+    private readonly db: DbService,
+    private readonly audit: AuditService,
+  ) {}
+
+  async findDuplicate(userId: string, a: { jobId?: string | null; company: string; title: string }, excludeId?: string) {
+    const or: any[] = [{ companyNorm: normalizeCompany(a.company), titleNorm: normalizeTitle(a.title) }];
+    if (a.jobId) or.push({ jobId: a.jobId });
+    return this.db.applications.findOne({ userId, deletedAt: null, $or: or, ...(excludeId ? { _id: { $ne: excludeId } } : {}) }).select('title company status').lean();
+  }
+
+  async create(userId: string, input: AppInput, force = false) {
+    if (input.jobId && !(await this.db.jobs.exists({ _id: input.jobId, userId }))) throw new BadRequestException('Job not found');
+    const dup: any = await this.findDuplicate(userId, input);
+    if (dup && !force) throw new ConflictException({ message: `You already track an application for ${dup.title} at ${dup.company} (${dup.status}).`, code: 'DUPLICATE_APPLICATION', existingId: String(dup._id) });
+    if (input.status === 'applied') throw new BadRequestException('Create the application first, then confirm submission with the status action.');
+    const doc = await this.db.applications.create({
+      userId,
+      ...input,
+      appliedAt: toDate(input.appliedAt),
+      followUpAt: toDate(input.followUpAt),
+      companyNorm: normalizeCompany(input.company),
+      titleNorm: normalizeTitle(input.title),
+      activity: [{ at: new Date(), type: 'created', to: input.status, note: dup ? 'Created despite duplicate warning' : undefined }],
+    });
+    await this.audit.log({ userId, action: 'application.create', entity: 'application', entityId: String(doc._id) });
+    return doc.toObject();
+  }
+
+  async fromJob(userId: string, jobId: string, force = false) {
+    const job: any = await this.db.jobs.findOne({ _id: jobId, userId }).lean();
+    if (!job) throw new NotFoundException('Job not found');
+    return this.create(userId, { jobId, title: job.title, company: job.company ?? 'Unknown company', url: job.applyUrl ?? job.url, source: job.sourceLabel ?? job.source, status: 'shortlisted', location: job.location, salary: job.salaryText } as AppInput, force);
+  }
+
+  async list(userId: string, q: z.infer<typeof listQuery>) {
+    const f: Record<string, unknown> = { userId, deletedAt: null };
+    if (q.status) f.status = { $in: q.status.split(',').filter((s) => (APPLICATION_STATUSES as readonly string[]).includes(s)) };
+    if (q.q) {
+      const rx = new RegExp(escapeRegex(q.q), 'i');
+      f.$or = [{ title: rx }, { company: rx }, { notes: rx }];
+    }
+    if (q.followUpDue === 'true') f.followUpAt = { $lte: new Date() };
+    const sort = parseSort(q.sort, ['updatedAt', 'appliedAt', 'followUpAt', 'company', 'status', 'createdAt'], { updatedAt: -1 });
+    const [items, total] = await Promise.all([this.db.applications.find(f).sort(sort).skip((q.page - 1) * q.limit).limit(q.limit).select('-activity').lean(), this.db.applications.countDocuments(f)]);
+    return paged(items, total, q.page, q.limit);
+  }
+
+  async board(userId: string) {
+    const apps: any[] = await this.db.applications.find({ userId, deletedAt: null, status: { $ne: 'archived' } }).select('-activity').sort({ order: 1, updatedAt: -1 }).limit(500).lean();
+    const jobIds = apps.map((a) => a.jobId).filter(Boolean);
+    const matches = new Map((await this.db.matches.find({ userId, jobId: { $in: jobIds } }).select('jobId score').lean()).map((m: any) => [String(m.jobId), m.score]));
+    return Object.fromEntries(APPLICATION_STATUSES.filter((s) => s !== 'archived').map((s) => [s, apps.filter((a) => a.status === s).map((a) => ({ ...a, matchScore: a.jobId ? (matches.get(String(a.jobId)) ?? null) : null }))]));
+  }
+
+  async get(userId: string, id: string) {
+    const a: any = await this.db.applications.findOne({ _id: id, userId, deletedAt: null }).lean();
+    if (!a) throw new NotFoundException('Application not found');
+    const [job, docs, interviews, recruiters, resume, emails] = await Promise.all([
+      a.jobId ? this.db.jobs.findOne({ _id: a.jobId, userId }).lean() : null,
+      this.db.appDocs.find({ userId, deletedAt: null, $or: [{ applicationId: a._id }, ...(a.jobId ? [{ jobId: a.jobId }] : [])] }).sort({ updatedAt: -1 }).lean(),
+      this.db.interviews.find({ userId, applicationId: a._id }).sort({ scheduledAt: 1 }).lean(),
+      this.db.recruiters.find({ userId, _id: { $in: a.recruiterIds ?? [] } }).select('name company role email linkedinUrl').lean(),
+      a.resumeVersionId ? this.db.resumes.findOne({ _id: a.resumeVersionId, userId }).select('name status version').lean() : null,
+      this.db.emails.find({ userId, applicationId: a._id }).sort({ createdAt: -1 }).limit(20).lean(),
+    ]);
+    return { ...a, job, documents: docs, interviews, recruiters, resume, emails };
+  }
+
+  async update(userId: string, id: string, input: Partial<AppInput>) {
+    const cur: any = await this.db.applications.findOne({ _id: id, userId, deletedAt: null }).lean();
+    if (!cur) throw new NotFoundException('Application not found');
+    if (input.status && input.status !== cur.status) throw new BadRequestException('Use the status endpoint to change status');
+    const set: Record<string, unknown> = { ...input };
+    delete set.status;
+    if (input.appliedAt !== undefined) set.appliedAt = toDate(input.appliedAt);
+    if (input.followUpAt !== undefined) set.followUpAt = toDate(input.followUpAt);
+    if (input.company) set.companyNorm = normalizeCompany(input.company);
+    if (input.title) set.titleNorm = normalizeTitle(input.title);
+    const changes = Object.keys(input).filter((k) => k !== 'notes');
+    return this.db.applications.findOneAndUpdate({ _id: id, userId }, { $set: set, ...(changes.length ? { $push: { activity: { at: new Date(), type: 'updated', note: changes.join(', ') } } } : {}) }, { new: true }).lean();
+  }
+
+  /**
+   * Status transitions. "applied" is only recorded when the user confirms THEY submitted it;
+   * CareerOS never submits applications itself.
+   */
+  async setStatus(userId: string, id: string, input: z.infer<typeof applicationStatusSchema>) {
+    const cur: any = await this.db.applications.findOne({ _id: id, userId, deletedAt: null }).lean();
+    if (!cur) throw new NotFoundException('Application not found');
+    if (input.status === 'applied' && cur.status !== 'applied' && !input.confirmSubmittedByUser) {
+      throw new BadRequestException({ message: 'Confirm that you submitted this application yourself before marking it Applied.', code: 'CONFIRM_SUBMISSION_REQUIRED' });
+    }
+    const set: Record<string, unknown> = { status: input.status };
+    if (input.status === 'applied' && !cur.appliedAt) {
+      set.appliedAt = new Date();
+      set.submittedConfirmedByUser = true;
+      if (!cur.followUpAt) set.followUpAt = new Date(Date.now() + 7 * 86400_000);
+    }
+    const a = await this.db.applications.findOneAndUpdate({ _id: id, userId }, { $set: set, $push: { activity: { at: new Date(), type: 'status', from: cur.status, to: input.status, note: input.note ?? undefined } } }, { new: true }).lean();
+    await this.audit.log({ userId, action: 'application.status', entity: 'application', entityId: id, meta: { from: cur.status, to: input.status, userConfirmed: !!input.confirmSubmittedByUser } });
+    return a;
+  }
+
+  async reorder(userId: string, status: string, ids: string[]) {
+    await Promise.all(ids.map((id, i) => this.db.applications.updateOne({ _id: id, userId, status }, { order: i })));
+    return { ok: true };
+  }
+
+  async addNote(userId: string, id: string, note: string) {
+    const a = await this.db.applications.findOneAndUpdate({ _id: id, userId, deletedAt: null }, { $push: { activity: { at: new Date(), type: 'note', note } } }, { new: true }).lean();
+    if (!a) throw new NotFoundException('Application not found');
+    return a;
+  }
+
+  async remove(userId: string, id: string) {
+    await this.db.applications.updateOne({ _id: id, userId }, { deletedAt: new Date() });
+    return { ok: true };
+  }
+
+  async calendar(userId: string, from: Date, to: Date) {
+    const [apps, interviews, recruiters] = await Promise.all([
+      this.db.applications.find({ userId, deletedAt: null, $or: [{ appliedAt: { $gte: from, $lte: to } }, { followUpAt: { $gte: from, $lte: to } }] }).select('title company appliedAt followUpAt status').lean(),
+      this.db.interviews.find({ userId, scheduledAt: { $gte: from, $lte: to } }).lean(),
+      this.db.recruiters.find({ userId, deletedAt: null, nextFollowUpAt: { $gte: from, $lte: to } }).select('name company nextFollowUpAt').lean(),
+    ]);
+    const jobs: any[] = await this.db.jobs.find({ userId, deadline: { $gte: from, $lte: to } }).select('title company deadline').lean();
+    const ev: any[] = [];
+    for (const a of apps as any[]) {
+      if (a.appliedAt && a.appliedAt >= from && a.appliedAt <= to) ev.push({ type: 'applied', date: a.appliedAt, title: `Applied: ${a.title} @ ${a.company}`, link: `/applications/${a._id}` });
+      if (a.followUpAt && a.followUpAt >= from && a.followUpAt <= to) ev.push({ type: 'follow_up', date: a.followUpAt, title: `Follow up: ${a.company}`, link: `/applications/${a._id}` });
+    }
+    for (const i of interviews as any[]) ev.push({ type: 'interview', date: i.scheduledAt, title: `${i.type} interview: ${i.company ?? ''}`, link: `/interviews` });
+    for (const r of recruiters as any[]) ev.push({ type: 'recruiter', date: r.nextFollowUpAt, title: `Contact ${r.name}${r.company ? ` (${r.company})` : ''}`, link: `/recruiters/${r._id}` });
+    for (const j of jobs) ev.push({ type: 'deadline', date: j.deadline, title: `Deadline: ${j.title}`, link: `/jobs/${j._id}` });
+    return ev.sort((a, b) => +new Date(a.date) - +new Date(b.date));
+  }
+
+  /** Everything needed to apply manually (Assisted / External apply). Never submits anything. */
+  async applyKit(userId: string, id: string) {
+    const a: any = await this.get(userId, id);
+    const match: any = a.jobId ? await this.db.matches.findOne({ userId, jobId: a.jobId }).lean() : null;
+    const projects = match?.result?.relevantProjects?.length ? await this.db.items.find({ _id: { $in: match.result.relevantProjects.map((p: any) => p.id) }, userId }).select('title bullets url skills').lean() : [];
+    const cover = a.documents.find((d: any) => d.type === 'cover_letter');
+    const answers = a.documents.find((d: any) => d.type === 'application_answers');
+    return {
+      officialUrl: a.url ?? a.job?.applyUrl ?? a.job?.url ?? null,
+      mode: a.mode,
+      checklist: [
+        { key: 'resume', label: 'Resume version selected and approved', done: !!a.resume && a.resume.status === 'approved' },
+        { key: 'cover', label: 'Cover letter approved', done: cover?.status === 'approved' },
+        { key: 'answers', label: 'Application answers reviewed', done: answers?.status === 'approved' },
+        { key: 'submitted', label: 'You submitted the application on the official site', done: a.status === 'applied' || a.submittedConfirmedByUser },
+      ],
+      resume: a.resume,
+      coverLetter: cover ?? null,
+      answers: answers ?? null,
+      relevantProjects: projects,
+      notice: 'CareerOS does not submit applications. Open the official page, paste the prepared content, submit it yourself, then confirm here.',
+    };
+  }
+
+  async followUpsDue(userId: string) {
+    return this.db.applications.find({ userId, deletedAt: null, followUpAt: { $lte: new Date(Date.now() + 86400_000) }, status: { $in: ['applied', 'assessment', 'interview'] } }).select('title company followUpAt status').sort({ followUpAt: 1 }).limit(50).lean();
+  }
+}
+
+const listQuery = paginationSchema.extend({ status: z.string().max(200).optional(), followUpDue: z.enum(['true', 'false']).optional() });
+const forceQuery = z.object({ force: z.enum(['true', 'false']).optional() });
+const reorderSchema = z.object({ status: z.enum(APPLICATION_STATUSES), ids: z.array(z.string().max(40)).max(500) });
+const noteSchema = z.object({ note: z.string().trim().min(1).max(4000) });
+const calQuery = z.object({ from: z.string().datetime(), to: z.string().datetime() });
+
+@ApiTags('applications')
+@Controller('applications')
+export class ApplicationsController {
+  constructor(private readonly svc: ApplicationsService) {}
+  @Get()
+  list(@CurrentUser() u: AuthUser, @Query(new ZodPipe(listQuery)) q: z.infer<typeof listQuery>) {
+    return this.svc.list(u.id, q);
+  }
+  @Get('board')
+  board(@CurrentUser() u: AuthUser) {
+    return this.svc.board(u.id);
+  }
+  @Get('calendar')
+  calendar(@CurrentUser() u: AuthUser, @Query(new ZodPipe(calQuery)) q: z.infer<typeof calQuery>) {
+    const from = new Date(q.from);
+    const to = new Date(q.to);
+    if (+to - +from > 100 * 86400_000) throw new BadRequestException('Range too large (max 100 days)');
+    return this.svc.calendar(u.id, from, to);
+  }
+  @Get('follow-ups')
+  followUps(@CurrentUser() u: AuthUser) {
+    return this.svc.followUpsDue(u.id);
+  }
+  @Post()
+  create(@CurrentUser() u: AuthUser, @Body(new ZodPipe(applicationSchema)) body: AppInput, @Query(new ZodPipe(forceQuery)) q: { force?: string }) {
+    return this.svc.create(u.id, body, q.force === 'true');
+  }
+  @Post('from-job/:jobId')
+  fromJob(@CurrentUser() u: AuthUser, @Param('jobId', ObjectIdPipe) jobId: string, @Query(new ZodPipe(forceQuery)) q: { force?: string }) {
+    return this.svc.fromJob(u.id, jobId, q.force === 'true');
+  }
+  @Post('reorder')
+  reorder(@CurrentUser() u: AuthUser, @Body(new ZodPipe(reorderSchema)) b: z.infer<typeof reorderSchema>) {
+    return this.svc.reorder(u.id, b.status, b.ids);
+  }
+  @Get(':id')
+  get(@CurrentUser() u: AuthUser, @Param('id', ObjectIdPipe) id: string) {
+    return this.svc.get(u.id, id);
+  }
+  @Get(':id/apply-kit')
+  kit(@CurrentUser() u: AuthUser, @Param('id', ObjectIdPipe) id: string) {
+    return this.svc.applyKit(u.id, id);
+  }
+  @Patch(':id')
+  update(@CurrentUser() u: AuthUser, @Param('id', ObjectIdPipe) id: string, @Body(new ZodPipe(applicationUpdateSchema)) body: Partial<AppInput>) {
+    return this.svc.update(u.id, id, body);
+  }
+  @Post(':id/status')
+  status(@CurrentUser() u: AuthUser, @Param('id', ObjectIdPipe) id: string, @Body(new ZodPipe(applicationStatusSchema)) body: z.infer<typeof applicationStatusSchema>) {
+    return this.svc.setStatus(u.id, id, body);
+  }
+  @Post(':id/notes')
+  note(@CurrentUser() u: AuthUser, @Param('id', ObjectIdPipe) id: string, @Body(new ZodPipe(noteSchema)) b: z.infer<typeof noteSchema>) {
+    return this.svc.addNote(u.id, id, b.note);
+  }
+  @Delete(':id')
+  remove(@CurrentUser() u: AuthUser, @Param('id', ObjectIdPipe) id: string) {
+    return this.svc.remove(u.id, id);
+  }
+}
+
+@Module({ providers: [ApplicationsService], controllers: [ApplicationsController], exports: [ApplicationsService] })
+export class ApplicationsModule {}
+
+export { oid };

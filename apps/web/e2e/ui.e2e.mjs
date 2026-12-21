@@ -1,0 +1,193 @@
+// Browser end-to-end tests for the CareerOS web UI.
+// Starts an isolated API (port 4100, database careeros_ui_e2e, queues off, no LLM) and the built
+// web app (port 3100), then drives Chromium through the main user journeys.
+// Run: pnpm --filter @careeros/web test:e2e   (requires MongoDB on 127.0.0.1:27017 and `pnpm build`)
+import { spawn } from 'node:child_process';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { after, afterEach, before, describe, test } from 'node:test';
+import assert from 'node:assert/strict';
+
+const root = resolve(import.meta.dirname, '../../..');
+const apiRequire = createRequire(join(root, 'apps/api/package.json'));
+const { chromium } = createRequire(import.meta.url)('playwright');
+const mongoose = apiRequire('mongoose');
+
+const API = 'http://127.0.0.1:4100';
+const WEB = 'http://localhost:3100';
+const DB = 'mongodb://127.0.0.1:27017/careeros_ui_e2e';
+const OWNER = { name: 'E2E Owner', email: 'owner@e2e.local', password: 'E2e-Passw0rd-2026' };
+
+const procs = [];
+let browser, page, storage;
+
+async function waitFor(url, ms = 60000) {
+  const end = Date.now() + ms;
+  while (Date.now() < end) {
+    try {
+      const r = await fetch(url);
+      if (r.status < 500) return;
+    } catch {}
+    await new Promise((r) => setTimeout(r, 400));
+  }
+  throw new Error(`Timed out waiting for ${url}`);
+}
+
+function start(cmd, args, env, cwd) {
+  const p = spawn(cmd, args, { cwd, env: { ...process.env, ...env }, stdio: ['ignore', 'pipe', 'pipe'] });
+  let log = '';
+  p.stdout.on('data', (d) => (log += d));
+  p.stderr.on('data', (d) => (log += d));
+  p.log = () => log;
+  procs.push(p);
+  return p;
+}
+
+const toast = (text) => page.locator('[data-sonner-toast]', { hasText: text }).first();
+
+before(async () => {
+  await mongoose.connect(DB);
+  await mongoose.connection.dropDatabase();
+  await mongoose.disconnect();
+  storage = mkdtempSync(join(tmpdir(), 'careeros-ui-e2e-'));
+  start('node', ['dist/main.js'], { API_PORT: '4100', MONGODB_URI: DB, ENABLE_QUEUES: 'false', STORAGE_DIR: storage, WEB_ORIGIN: WEB, OLLAMA_URL: 'http://127.0.0.1:9', NODE_ENV: 'test' }, join(root, 'apps/api'));
+  start(process.execPath, [join(root, 'apps/web/node_modules/next/dist/bin/next'), 'start', '-p', '3100'], { API_INTERNAL_URL: API }, join(root, 'apps/web'));
+  await waitFor(`${API}/api/v1/health`);
+  await waitFor(`${WEB}/login`);
+  browser = await chromium.launch();
+  page = await (await browser.newContext({ viewport: { width: 1440, height: 900 } })).newPage();
+});
+
+// Screenshot after every test (useful when one fails). E2E_SHOTS=dir to keep them.
+afterEach(async (t) => {
+  if (page && process.env.E2E_SHOTS) await page.screenshot({ path: join(process.env.E2E_SHOTS, `${t.name.replace(/[^a-z0-9]+/gi, '-').slice(0, 60)}.png`) }).catch(() => {});
+});
+
+after(async () => {
+  await browser?.close();
+  for (const p of procs) p.kill('SIGTERM');
+  if (storage) rmSync(storage, { recursive: true, force: true });
+});
+
+describe('CareerOS UI', () => {
+  test('unauthenticated visitors are sent to the login page', async () => {
+    await page.goto(`${WEB}/dashboard`);
+    await page.waitForURL(/\/login/);
+  });
+
+  test('first run creates the owner account and opens the dashboard', async () => {
+    await page.goto(`${WEB}/login`);
+    await page.getByText('First run').waitFor();
+    await page.getByLabel('Name').fill(OWNER.name);
+    await page.getByLabel('Email').fill(OWNER.email);
+    await page.getByLabel('Password').fill(OWNER.password);
+    await page.getByRole('button', { name: 'Create account' }).click();
+    await page.waitForURL(/\/dashboard/);
+    await page.getByRole('heading', { name: 'Dashboard' }).waitFor();
+    const cookies = await page.context().cookies();
+    const session = cookies.find((c) => c.name === 'cos_session');
+    assert.ok(session?.httpOnly, 'session cookie must be httpOnly');
+  });
+
+  test('all 23 navigation items open a page without errors', async () => {
+    const errors = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    const links = page.locator('nav a');
+    const hrefs = await links.evaluateAll((as) => as.map((a) => a.getAttribute('href')));
+    assert.equal(hrefs.length, 23);
+    for (const href of hrefs) {
+      await page.goto(`${WEB}${href}`, { waitUntil: 'networkidle' });
+      await page.locator('h1').first().waitFor();
+    }
+    assert.deepEqual(errors, []);
+  });
+
+  test('adding profile skills, importing a job and seeing a deterministic match', async () => {
+    // Seed two skills through the API with the browser's own session and CSRF token.
+    const csrf = (await page.context().cookies()).find((c) => c.name === 'cos_csrf').value;
+    for (const title of ['React.js', 'Node.js', 'TypeScript']) {
+      const r = await page.request.post(`${WEB}/api/v1/profile/items`, { data: { type: 'skill', title }, headers: { 'x-csrf-token': csrf } });
+      assert.equal(r.status(), 201, await r.text());
+    }
+    await page.goto(`${WEB}/jobs`);
+    await page.getByRole('button', { name: 'Import job' }).click();
+    await page.getByLabel('Title').fill('Full Stack Developer');
+    await page.getByLabel('Company').fill('Example Labs');
+    await page.getByLabel('Location').fill('Ahmedabad, Gujarat');
+    await page.getByLabel('Full description').fill('We need a full stack developer with React, Node.js, TypeScript and MongoDB. 3+ years of experience. Build REST APIs.');
+    await page.getByRole('button', { name: 'Save & score' }).click();
+    await toast('Imported and scored').waitFor();
+    await page.locator('a[href^="/job/"]', { hasText: 'Full Stack Developer' }).first().click();
+    await page.waitForURL(/\/job\//);
+    await page.getByText('Match explanation').waitFor();
+    await page.getByText('Ahmedabad', { exact: false }).first().waitFor();
+    // The score is described as a fit score, never as a hiring probability.
+    assert.equal(await page.getByText(/chance of (getting )?hired|hiring probability/i).count(), 0);
+  });
+
+  test('tracking an application requires the user to confirm they submitted it', async () => {
+    await page.getByRole('button', { name: 'Track application' }).click();
+    await page.waitForURL(/\/applications\//);
+    await page.getByLabel('Status').selectOption('applied');
+    const confirm = page.getByRole('button', { name: 'Confirm' });
+    assert.equal(await confirm.isDisabled(), true, 'Confirm must be disabled until the checkbox is ticked');
+    await page.getByLabel('I submitted this application myself.').check();
+    await confirm.click();
+    await toast('Status updated').waitFor();
+    await page.waitForFunction(() => document.querySelector('select[aria-label="Status"]')?.value === 'applied');
+    assert.equal(await page.getByRole('button', { name: 'I submitted it' }).count(), 0);
+  });
+
+  test('the assistant answers offline with the agents it used', async () => {
+    await page.goto(`${WEB}/assistant`);
+    await page.getByPlaceholder(/Ask anything/).fill('Which applications need a follow-up?');
+    await page.getByRole('button', { name: 'Send' }).click();
+    await page.getByText('Thinking…').waitFor({ state: 'detached', timeout: 20000 });
+    // The reply carries the provider badge ("offline" without an LLM) and the agents used.
+    await page.locator('main').getByText('offline', { exact: true }).waitFor();
+    await page.locator('main').getByText('application', { exact: true }).waitFor();
+  });
+
+  test('automation rejects schedules more frequent than hourly and accepts a daily rule', async () => {
+    await page.goto(`${WEB}/automation`);
+    await page.getByRole('button', { name: 'New rule' }).click();
+    await page.getByLabel('Name').fill('Morning research');
+    await page.getByLabel('Cron expression').fill('*/5 * * * *');
+    await page.getByRole('button', { name: 'Save' }).click();
+    await page.locator('[data-sonner-toast][data-type="error"]').first().waitFor();
+    await page.getByLabel('Cron expression').fill('0 8 * * *');
+    await page.getByRole('button', { name: 'Save' }).click();
+    await toast('Rule saved').waitFor();
+    await page.getByText('Morning research').waitFor();
+  });
+
+  test('match weights default to 30/20/15/15/10/5/5 and the score is not a hiring probability', async () => {
+    await page.goto(`${WEB}/settings?tab=matching`);
+    await page.getByText('not', { exact: true }).first().waitFor();
+    for (const [label, v] of [['Skills', '30'], ['Experience', '20'], ['Projects', '15'], ['Location', '5']]) assert.equal(await page.getByLabel(label, { exact: true }).inputValue(), v);
+  });
+
+  test('deleting all data needs the word DELETE', async () => {
+    await page.goto(`${WEB}/settings?tab=data`);
+    await page.getByRole('button', { name: 'Delete data…' }).click();
+    const btn = page.getByRole('button', { name: 'Delete everything' });
+    assert.equal(await btn.isDisabled(), true);
+    await page.getByLabel('Confirmation').fill('delete');
+    assert.equal(await btn.isDisabled(), true);
+    await page.getByRole('button', { name: 'Cancel' }).click();
+  });
+
+  test('a hosted AI provider is added without personal-data consent by default', async () => {
+    await page.goto(`${WEB}/settings?tab=ai`);
+    await page.getByRole('button', { name: 'Add' }).click();
+    await page.getByRole('textbox', { name: /^Id\b/ }).fill('hosted-test');
+    await page.getByLabel('Kind').selectOption('openai_compatible');
+    assert.equal(await page.getByLabel(/Allow personal data/).isChecked(), false);
+    await page.getByLabel('Chat model').fill('some-model');
+    await page.getByRole('button', { name: 'Save' }).click();
+    await toast('Provider saved').waitFor();
+    await page.getByText('no personal data').first().waitFor();
+  });
+});

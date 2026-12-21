@@ -1,0 +1,136 @@
+export const APPLICATION_STATUSES = [
+  'discovered',
+  'shortlisted',
+  'preparing',
+  'ready_for_review',
+  'applied',
+  'assessment',
+  'interview',
+  'rejected',
+  'offer',
+  'withdrawn',
+  'archived',
+] as const;
+export type ApplicationStatus = (typeof APPLICATION_STATUSES)[number];
+
+export const APPLICATION_STATUS_LABELS: Record<ApplicationStatus, string> = {
+  discovered: 'Discovered',
+  shortlisted: 'Shortlisted',
+  preparing: 'Preparing',
+  ready_for_review: 'Ready for Review',
+  applied: 'Applied',
+  assessment: 'Assessment',
+  interview: 'Interview',
+  rejected: 'Rejected',
+  offer: 'Offer',
+  withdrawn: 'Withdrawn',
+  archived: 'Archived',
+};
+
+export const JOB_STATUSES = ['active', 'possibly_active', 'expired', 'closed', 'unverified'] as const;
+export type JobStatus = (typeof JOB_STATUSES)[number];
+
+export const OPPORTUNITY_KINDS = ['job', 'freelance', 'contract', 'hiring_post'] as const;
+export type OpportunityKind = (typeof OPPORTUNITY_KINDS)[number];
+
+export const EMPLOYMENT_TYPES = [
+  'full_time',
+  'part_time',
+  'contract',
+  'freelance',
+  'internship',
+  'temporary',
+  'unknown',
+] as const;
+export type EmploymentType = (typeof EMPLOYMENT_TYPES)[number];
+
+export const WORK_MODES = ['onsite', 'hybrid', 'remote', 'unknown'] as const;
+export type WorkMode = (typeof WORK_MODES)[number];
+
+/** 1 Ahmedabad, 2 Gandhinagar, 3 Gujarat, 4 India, 5 Remote India, 6 International remote, 0 other/unknown */
+export const LOCATION_TIERS = [1, 2, 3, 4, 5, 6, 0] as const;
+export type LocationTier = (typeof LOCATION_TIERS)[number];
+
+export const LOCATION_TIER_LABELS: Record<LocationTier, string> = {
+  1: 'Ahmedabad',
+  2: 'Gandhinagar',
+  3: 'Gujarat',
+  4: 'Other India',
+  5: 'Remote India',
+  6: 'International Remote',
+  0: 'Other / Unknown',
+};
+
+export const LOCATION_TIER_SLUGS: Record<string, LocationTier> = {
+  ahmedabad: 1,
+  gandhinagar: 2,
+  gujarat: 3,
+  india: 4,
+  'remote-india': 5,
+  'remote-international': 6,
+};
+
+export const VERIFICATION_STATES = ['verified', 'extracted', 'user', 'missing'] as const;
+export type VerificationState = (typeof VERIFICATION_STATES)[number];
+
+export const PROFILE_ITEM_TYPES = [
+  'experience',
+  'skill',
+  'education',
+  'certification',
+  'project',
+  'achievement',
+] as const;
+export type ProfileItemType = (typeof PROFILE_ITEM_TYPES)[number];
+
+export const SENIORITY_LEVELS = ['intern', 'junior', 'mid', 'senior', 'lead', 'principal'] as const;
+export type Seniority = (typeof SENIORITY_LEVELS)[number];
+
+export const DEFAULT_MATCH_WEIGHTS = {
+  skills: 30,
+  experience: 20,
+  projects: 15,
+  responsibilities: 15,
+  seniority: 10,
+  location: 5,
+  other: 5,
+} as const;
+export type MatchWeights = { -readonly [K in keyof typeof DEFAULT_MATCH_WEIGHTS]: number };
+
+export const DEFAULT_JOB_TITLES = [
+  'MERN Stack Developer',
+  'Full Stack Developer',
+  'Full Stack Engineer',
+  'React.js Developer',
+  'React Developer',
+  'Node.js Developer',
+  'Backend Developer',
+  'Backend Engineer',
+  'NestJS Developer',
+  'JavaScript Developer',
+  'TypeScript Developer',
+  'Software Engineer',
+  'Software Developer',
+  'AI Full Stack Developer',
+  'AI Application Developer',
+  'RAG Developer',
+  'AI Agent Developer',
+  'SaaS Developer',
+  'API Developer',
+];
+
+export const INTERVIEW_TYPES = ['phone', 'technical', 'hr', 'managerial', 'assignment', 'onsite', 'other'] as const;
+export const RECRUITER_STATUSES = ['new', 'contacted', 'replied', 'engaged', 'cold', 'do_not_contact'] as const;
+export const OUTREACH_CHANNELS = ['email', 'linkedin_message', 'linkedin_connection', 'other'] as const;
+export const OUTREACH_STATUSES = ['draft', 'approved', 'sent', 'replied', 'discarded'] as const;
+export const NOTIFICATION_TYPES = [
+  'high_match',
+  'freelance',
+  'daily_report',
+  'follow_up',
+  'interview',
+  'recruiter',
+  'integration_failure',
+  'system',
+] as const;
+export type NotificationType = (typeof NOTIFICATION_TYPES)[number];

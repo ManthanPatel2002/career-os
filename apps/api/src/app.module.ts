@@ -1,0 +1,58 @@
+import { Module } from '@nestjs/common';
+import { APP_FILTER, APP_GUARD } from '@nestjs/core';
+import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
+import { AllExceptionsFilter } from './common/common';
+import { DatabaseModule } from './database/database.module';
+import { AgentsModule } from './modules/agents/agents';
+import { AiModule } from './modules/ai/ai';
+import { AnalyticsModule } from './modules/analytics/analytics';
+import { ApplicationsModule } from './modules/applications/applications';
+import { AuthGuard, AuthModule } from './modules/auth/auth';
+import { AutomationModule } from './modules/automation/automation';
+import { DocumentsModule } from './modules/documents/documents';
+import { EmailModule } from './modules/email/email';
+import { GithubModule } from './modules/github/github';
+import { InterviewsModule } from './modules/interviews/interviews';
+import { JobSourcesModule } from './modules/job-sources/job-sources';
+import { JobsModule } from './modules/jobs/jobs';
+import { KnowledgeModule } from './modules/knowledge/knowledge';
+import { MatchingModule } from './modules/matching/matching';
+import { NotificationsModule } from './modules/notifications/notifications';
+import { ProfileModule } from './modules/profile/profile';
+import { RecruitersModule } from './modules/recruiters/recruiters';
+import { ResumeModule } from './modules/resume/resume';
+import { SystemModule } from './modules/system/system';
+
+/** Domain modules shared by the API process and the worker process. */
+export const DOMAIN_MODULES = [
+  DatabaseModule,
+  AuthModule,
+  AiModule,
+  ProfileModule,
+  ResumeModule,
+  GithubModule,
+  KnowledgeModule,
+  NotificationsModule,
+  JobsModule,
+  JobSourcesModule,
+  MatchingModule,
+  DocumentsModule,
+  ApplicationsModule,
+  RecruitersModule,
+  EmailModule,
+  InterviewsModule,
+  AnalyticsModule,
+  AgentsModule,
+  AutomationModule,
+  SystemModule,
+];
+
+@Module({
+  imports: [ThrottlerModule.forRoot([{ name: 'default', ttl: 60_000, limit: 300 }]), ...DOMAIN_MODULES],
+  providers: [
+    { provide: APP_GUARD, useClass: ThrottlerGuard },
+    { provide: APP_GUARD, useExisting: AuthGuard },
+    { provide: APP_FILTER, useClass: AllExceptionsFilter },
+  ],
+})
+export class AppModule {}

@@ -1,0 +1,57 @@
+import { Global, Injectable, Module } from '@nestjs/common';
+import { InjectConnection, MongooseModule } from '@nestjs/mongoose';
+import type { Connection, Model } from 'mongoose';
+import { config } from '../config';
+import { CryptoService } from '../common/crypto.service';
+import { MODELS, type ModelName } from './schemas';
+import { AuditService } from './audit.service';
+
+/** Typed access to all collections. Every query in services must filter by userId. */
+@Injectable()
+export class DbService {
+  constructor(@InjectConnection() readonly connection: Connection) {}
+  private m(name: ModelName): Model<any> {
+    return this.connection.model(name);
+  }
+  get users() { return this.m('User'); }
+  get sessions() { return this.m('Session'); }
+  get profiles() { return this.m('CareerProfile'); }
+  get items() { return this.m('ProfileItem'); }
+  get resumes() { return this.m('Resume'); }
+  get documents() { return this.m('CareerDocument'); }
+  get repos() { return this.m('GithubRepo'); }
+  get sources() { return this.m('JobSource'); }
+  get searches() { return this.m('JobSearch'); }
+  get jobs() { return this.m('Job'); }
+  get matches() { return this.m('JobMatch'); }
+  get applications() { return this.m('Application'); }
+  get appDocs() { return this.m('ApplicationDocument'); }
+  get recruiters() { return this.m('Recruiter'); }
+  get outreach() { return this.m('Outreach'); }
+  get emailAccounts() { return this.m('EmailAccount'); }
+  get emails() { return this.m('EmailMessage'); }
+  get interviews() { return this.m('Interview'); }
+  get preps() { return this.m('InterviewPrep'); }
+  get conversations() { return this.m('Conversation'); }
+  get aiUsage() { return this.m('AiUsage'); }
+  get chunks() { return this.m('KnowledgeChunk'); }
+  get rules() { return this.m('AutomationRule'); }
+  get runs() { return this.m('AutomationRun'); }
+  get notifications() { return this.m('Notification'); }
+  get reports() { return this.m('Report'); }
+  get audit() { return this.m('AuditLog'); }
+  get settings() { return this.m('Settings'); }
+}
+
+@Global()
+@Module({
+  imports: [
+    MongooseModule.forRootAsync({
+      useFactory: () => ({ uri: config().MONGODB_URI, autoIndex: true, serverSelectionTimeoutMS: 8000 }),
+    }),
+    MongooseModule.forFeature(MODELS.map((m) => ({ name: m.name, schema: m.schema }))),
+  ],
+  providers: [DbService, CryptoService, AuditService],
+  exports: [DbService, CryptoService, AuditService, MongooseModule],
+})
+export class DatabaseModule {}

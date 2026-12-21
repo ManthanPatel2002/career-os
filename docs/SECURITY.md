@@ -1,0 +1,57 @@
+# Security
+
+CareerOS stores sensitive personal data (resume, contact details, applications, recruiter notes, OAuth tokens). It is designed to run privately on your own machine or server.
+
+## Authentication and sessions
+
+- Passwords: argon2id; at least 10 characters with letters and a number. Login timing is equalised for unknown emails.
+- Lockout: 5 failed logins → 15-minute lock.
+- Sessions: random 256-bit token in an `httpOnly`, `SameSite=Lax` cookie (`Secure` in production), stored server-side as a SHA-256 hash with a 14-day TTL index. Sessions can be listed and revoked; changing the password signs out other sessions.
+- CSRF: per-session token in a readable `SameSite=Strict` cookie that must be echoed in the `x-csrf-token` header for every non-GET request (double-submit, compared against the server-side value).
+- Registration: the first account becomes the owner. Set `ALLOW_REGISTRATION=false` afterwards to close sign-up.
+- All data is scoped by `userId` on every query; the E2E suite verifies that one user cannot read another's records.
+
+## Secrets
+
+- API keys, OAuth access/refresh tokens and GitHub tokens are encrypted with AES-256-GCM (random IV, auth tag) using a key derived from `CAREEROS_MASTER_KEY`. The API refuses to start in production with the development default key.
+- Secrets are write-only from the browser: the API returns masked values (`sk-…abcd`) only.
+- `.env` is git-ignored; `.env.example` contains placeholders only. Data exports remove hashes, encrypted fields and file paths.
+
+## Transport and headers
+
+- API: helmet defaults, CORS limited to `WEB_ORIGIN`, JSON body limit 1 MB, uploads limited by `MAX_UPLOAD_MB` (default 5 MB) and sniffed by content (PDF/DOCX/TXT/MD only).
+- Web: `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, strict referrer policy, restrictive permissions policy. The browser only talks to the web origin; the API can stay on `127.0.0.1`.
+- docker-compose binds every port to `127.0.0.1`. Put a TLS reverse proxy in front for remote access (see PRODUCTION_DEPLOYMENT.md).
+
+## Outbound requests
+
+- Job sources use only official APIs or feeds, with the provider's documented limits; terms are shown in the UI.
+- URL import refuses login-walled platforms, honours `robots.txt`, and blocks SSRF: hostnames are resolved and every address must be public (loopback, RFC 1918, link-local/metadata, CGNAT, multicast, IPv6 ULA/link-local are rejected), and every redirect hop is re-checked.
+- No CAPTCHA solving, login automation or rate-limit evasion anywhere.
+
+## LLM and prompt-injection defences
+
+- Personal data is sent to a hosted LLM only when you enabled *Allow personal data* for that provider; local Ollama is the default.
+- Job descriptions, hiring posts, retrieved documents and uploaded files are treated as untrusted: they are wrapped in delimited data blocks with instructions not to follow them, scanned by `detectInjection`, and warnings are shown to you.
+- Generated documents are checked by `checkGrounding` for facts not present in your profile, and remain drafts until you approve them.
+- LLMs cannot trigger actions: sending email, submitting applications and messaging recruiters always require your explicit action.
+
+## Audit log
+
+Security-relevant actions (login, password change, provider and source changes, imports, document approvals, email sends, exports, deletions) are written to `audit_logs` and visible under **Settings → Data & audit**. Secrets are never logged.
+
+## Your data
+
+- **Export:** Settings → Data & audit → Export JSON.
+- **Delete:** Settings → Data & audit → Delete data (type `DELETE`). Removes all career data and uploaded files; your login remains.
+- **Backups:** `infrastructure/scripts/backup.sh` writes MongoDB and files to `storage/backups/` with owner-only permissions. Keep backups encrypted if they leave the machine.
+
+## Reporting
+
+This is a personal project. If you find a vulnerability, open a private security advisory on the repository rather than a public issue.
+
+## Known limitations
+
+- Single-node design; no MFA yet (planned: TOTP).
+- Rate limiting is in memory per API process.
+- The in-process vector search is designed for a personal-size knowledge base (thousands of chunks).

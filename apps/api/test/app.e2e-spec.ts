@@ -1,0 +1,196 @@
+/**
+ * End-to-end API test against a real MongoDB (separate database: careeros_e2e).
+ * All job/recruiter data below are SYNTHETIC FIXTURES ("FIXTURE" in names, example.com URLs).
+ * Requires MongoDB on MONGODB_URI (default mongodb://127.0.0.1:27017). Queues are disabled here.
+ */
+import type { INestApplication } from '@nestjs/common';
+import mongoose from 'mongoose';
+import request from 'supertest';
+import { createRequire } from 'node:module';
+
+const MONGO = (process.env.E2E_MONGODB_URI ?? 'mongodb://127.0.0.1:27017/careeros_e2e').trim();
+process.env.MONGODB_URI = MONGO;
+process.env.NODE_ENV = 'test';
+process.env.ENABLE_QUEUES = 'false';
+process.env.STORAGE_DIR = `${__dirname}/../.e2e-storage`;
+process.env.OLLAMA_URL = 'http://127.0.0.1:9'; // nothing listens: AI stays offline, deterministic paths are tested
+
+// Load the compiled app with Node's own require (decorator metadata + ESM deps like pdfkit/fontkit work as in production).
+// Run `pnpm build` first (`pnpm test:e2e` does it).
+const { createApp } = createRequire(__filename)('../dist/main.js');
+
+describe('CareerOS API (e2e)', () => {
+  let app: INestApplication;
+  let agent: ReturnType<typeof request.agent>;
+  let csrf = '';
+  let jobId = '';
+  let appId = '';
+  const post = (url: string, body?: object) => agent.post(`/api/v1${url}`).set('x-csrf-token', csrf).send(body ?? {});
+  const put = (url: string, body: object) => agent.put(`/api/v1${url}`).set('x-csrf-token', csrf).send(body);
+  const patch = (url: string, body: object) => agent.patch(`/api/v1${url}`).set('x-csrf-token', csrf).send(body);
+  const get = (url: string) => agent.get(`/api/v1${url}`);
+
+  beforeAll(async () => {
+    const c = await mongoose.createConnection(MONGO).asPromise();
+    await c.dropDatabase();
+    await c.close();
+    app = await createApp();
+    await app.init();
+    agent = request.agent(app.getHttpServer());
+  });
+  afterAll(async () => {
+    await app?.close();
+  });
+
+  it('health is public', async () => {
+    const r = await request(app.getHttpServer()).get('/api/v1/health').expect(200);
+    expect(r.body.checks.mongodb).toBe('up');
+  });
+
+  it('rejects unauthenticated access', async () => {
+    await request(app.getHttpServer()).get('/api/v1/profile').expect(401);
+  });
+
+  it('registers the first user and sets httpOnly session cookie', async () => {
+    const r = await agent.post('/api/v1/auth/register').send({ name: 'E2E User', email: 'e2e@example.com', password: 'Correct-Horse-9-Battery' }).expect(201);
+    csrf = r.body.csrfToken;
+    const cookies = String(r.headers['set-cookie']);
+    expect(cookies).toMatch(/cos_session=.*HttpOnly/i);
+    expect(csrf).toHaveLength(32);
+  });
+
+  it('enforces CSRF on mutations', async () => {
+    await agent.put('/api/v1/profile').send({ headline: 'x' }).expect(403);
+    await agent.put('/api/v1/profile').set('x-csrf-token', 'wrong').send({ headline: 'x' }).expect(403);
+  });
+
+  it('builds a profile with verified and user-entered items', async () => {
+    await put('/profile', { headline: 'Full Stack Engineer', totalYearsExperience: 4, location: 'Ahmedabad, India' }).expect(200);
+    for (const s of ['React', 'Node.js', 'TypeScript', 'MongoDB', 'Express']) await post('/skills', { type: 'skill', title: s, verification: 'verified' }).expect(201);
+    await post('/experience', { type: 'experience', title: 'Software Engineer', organization: 'FIXTURE Employer', startDate: '2022-01', current: true, bullets: ['Built React and Node.js features'], verification: 'verified' }).expect(201);
+    await post('/projects', { type: 'project', title: 'FIXTURE CRM', bullets: ['CRM in React with a Node.js API on MongoDB'], skills: ['React', 'Node.js', 'MongoDB'], verification: 'verified' }).expect(201);
+    const c = await get('/profile/completeness').expect(200);
+    expect(c.body.percent).toBeGreaterThan(30);
+  });
+
+  it('imports a job manually, de-duplicates, and classifies location tier', async () => {
+    const job = { url: 'https://example.com/jobs/fixture-1?utm_source=x', title: 'FIXTURE Full Stack Developer', company: 'FIXTURE Labs', location: 'Ahmedabad, Gujarat, India', description: 'Requirements:\n- 3+ years with React, Node.js and TypeScript\n- MongoDB\nNice to have:\n- AWS\n- Docker' };
+    const a = await post('/jobs/import', job).expect(201);
+    expect(a.body.created).toBe(true);
+    jobId = a.body.id;
+    const b = await post('/jobs/import', { ...job, url: 'https://example.com/jobs/fixture-1' }).expect(201);
+    expect(b.body.duplicate).toBe(true);
+    const j = await get(`/jobs/${jobId}`).expect(200);
+    expect(j.body.locationTier).toBe(1);
+    expect(j.body.status).toBe('unverified');
+  });
+
+  it('scores the match deterministically with an explanation (not a hiring probability)', async () => {
+    const m1 = await get(`/job-matches/${jobId}`).expect(200);
+    await post('/job-matches/recompute', { force: true }).expect(201);
+    const m2 = await get(`/job-matches/${jobId}`).expect(200);
+    expect(m1.body.score).toBe(m2.body.score);
+    expect(m1.body.score).toBeGreaterThanOrEqual(50);
+    expect(m1.body.result.matchedSkills).toEqual(expect.arrayContaining(['React.js', 'Node.js']));
+    expect(JSON.stringify(m1.body)).not.toMatch(/probability/i);
+  });
+
+  it('tracks an application; "applied" requires the user to confirm they submitted it', async () => {
+    const r = await post(`/applications/from-job/${jobId}`).expect(201);
+    appId = r.body._id;
+    await post(`/applications/from-job/${jobId}`).expect(409);
+    const bad = await post(`/applications/${appId}/status`, { status: 'applied' }).expect(400);
+    expect(bad.body.code ?? bad.body.message).toBeTruthy();
+    const ok = await post(`/applications/${appId}/status`, { status: 'applied', confirmSubmittedByUser: true }).expect(201);
+    expect(ok.body.appliedAt).toBeTruthy();
+    expect(ok.body.followUpAt).toBeTruthy();
+    const board = await get('/applications/board').expect(200);
+    expect(board.body.applied).toHaveLength(1);
+  });
+
+  it('generates a fact-only cover letter without AI and versions edits', async () => {
+    const r = await post('/application-documents/cover-letter', { jobId }).expect(201);
+    expect(r.body.generatedBy).toBe('template');
+    expect(r.body.content).toContain('FIXTURE Labs');
+    expect(r.body.content).not.toMatch(/\d+%/);
+    const u = await put(`/application-documents/${r.body._id}`, { content: `${r.body.content}\n\nP.S. edited` }).expect(200);
+    expect(u.body.version).toBe(2);
+    const pdf = await get(`/application-documents/${r.body._id}/export?format=pdf`).expect(200);
+    expect(pdf.headers['content-type']).toContain('application/pdf');
+  });
+
+  it('creates a resume version from the profile and exports DOCX', async () => {
+    const v = await post('/resumes/versions/from-profile').expect(201);
+    const d = await get(`/resumes/versions/${v.body._id}/export?format=docx`).expect(200);
+    expect(d.headers['content-type']).toContain('wordprocessingml');
+  });
+
+  it('email requires preview → approval token → identical payload; fails clearly without Gmail', async () => {
+    const msg = { to: 'recruiter@example.com', subject: 'FIXTURE subject', body: 'FIXTURE body', applicationId: appId };
+    const p = await post('/email/preview', msg).expect(201);
+    expect(p.body.canSend).toBe(false);
+    await post('/email/send', { ...msg, body: 'changed', approvalToken: p.body.approvalToken }).expect(403);
+    await post('/email/send', { ...msg, approvalToken: 'x'.repeat(32) }).expect(403);
+    const s = await post('/email/send', { ...msg, approvalToken: p.body.approvalToken }).expect(400);
+    expect(s.body.code ?? s.body.message).toMatch(/GMAIL_NOT_CONNECTED|not connected/i);
+  });
+
+  it('recruiter CRM: duplicate detection and manual LinkedIn send flow', async () => {
+    const r = await post('/recruiters', { name: 'FIXTURE Recruiter', company: 'FIXTURE Labs', linkedinUrl: 'https://www.linkedin.com/in/fixture-recruiter/' }).expect(201);
+    await post('/recruiters', { name: 'Someone', linkedinUrl: 'https://linkedin.com/in/fixture-recruiter' }).expect(409);
+    const d = await post('/outreach/generate', { channel: 'linkedin_connection', recruiterId: r.body._id, jobId, purpose: 'introduction' }).expect(201);
+    expect(d.body.status).toBe('draft');
+    expect(d.body.body.length).toBeLessThanOrEqual(300);
+    await post(`/outreach/${d.body._id}/mark-sent`).expect(400);
+    await patch(`/outreach/${d.body._id}`, { status: 'approved' }).expect(200);
+    await post(`/outreach/${d.body._id}/mark-sent`).expect(201);
+    const rec = await get(`/recruiters/${r.body._id}`).expect(200);
+    expect(rec.body.status).toBe('contacted');
+    expect(rec.body.communications).toHaveLength(1);
+  });
+
+  it('interview prep works offline (bank + profile projects) and scores mock answers', async () => {
+    const p = await post('/interviews/preps', { jobId, count: 6 }).expect(201);
+    expect(p.body.questions.length).toBeGreaterThanOrEqual(4);
+    const a = await post(`/interviews/preps/${p.body._id}/answers`, { questionIndex: 0, answer: 'The call stack runs code; promises go to the microtask queue which drains before the next macrotask like setTimeout.' }).expect(201);
+    expect(a.body.feedbackBy).toMatch(/offline/);
+    expect(typeof a.body.score).toBe('number');
+  });
+
+  it('orchestrator chat answers from data when no AI is configured', async () => {
+    const r = await post('/agents/chat', { message: 'What are my best job matches?' }).expect(201);
+    expect(r.body.providerId).toBe('offline');
+    expect(r.body.intents).toContain('matching');
+    expect(r.body.answer).toContain('FIXTURE Full Stack Developer');
+  });
+
+  it('automation: default rules exist and "run now" works without queues', async () => {
+    const rules = await get('/automation/rules').expect(200);
+    expect(rules.body.map((r: any) => r.task).sort()).toEqual(['daily_research', 'expiry_check', 'follow_up_reminders', 'weekly_report']);
+    const exp = rules.body.find((r: any) => r.task === 'expiry_check');
+    const run = await post(`/automation/rules/${exp._id}/run`).expect(201);
+    expect(run.body.queued).toBe(false);
+    await patch(`/automation/rules/${exp._id}`, { cron: '*/5 * * * *' }).expect(400);
+  });
+
+  it('dashboard and analytics return real counts', async () => {
+    const d = await get('/dashboard').expect(200);
+    expect(d.body.applicationsByStatus.applied).toBe(1);
+    const a = await get('/analytics?days=30').expect(200);
+    expect(a.body.funnel.applied).toBe(1);
+    expect(a.body.note).toMatch(/not statistically meaningful/);
+  });
+
+  it('data export removes secrets', async () => {
+    const r = await get('/data/export').expect(200);
+    const text = Buffer.isBuffer(r.body) ? r.body.toString() : JSON.stringify(r.body);
+    expect(text).not.toMatch(/apiKeyEnc|tokenEnc|storagePath|passwordHash/);
+  });
+
+  it('isolates users from each other', async () => {
+    const other = request.agent(app.getHttpServer());
+    await other.post('/api/v1/auth/register').send({ name: 'Other', email: 'other@example.com', password: 'Another-Strong-Pass-7' }).expect(201);
+    await other.get(`/api/v1/jobs/${jobId}`).expect(404);
+    await other.get(`/api/v1/applications/${appId}`).expect(404);
+  });
+});

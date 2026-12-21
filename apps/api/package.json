@@ -1,0 +1,46 @@
+{
+  "name": "@careeros/api",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "start": "node dist/main.js",
+    "start:worker": "node dist/worker.js",
+    "dev": "tsc -p tsconfig.build.json --watch --preserveWatchOutput & node --watch dist/main.js",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "lint": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run",
+    "test:e2e": "pnpm build && vitest run test"
+  },
+  "dependencies": {
+    "@careeros/ai": "workspace:*",
+    "@careeros/document-engine": "workspace:*",
+    "@careeros/shared": "workspace:*",
+    "@nestjs/common": "^11.2.14",
+    "@nestjs/core": "^11.2.14",
+    "@nestjs/mongoose": "^11.0.4",
+    "@nestjs/platform-express": "^11.2.14",
+    "@nestjs/swagger": "^11.4.8",
+    "@nestjs/throttler": "^6.8.0",
+    "argon2": "^0.45.3",
+    "bullmq": "^6.9.0",
+    "cookie-parser": "^1.4.7",
+    "cron-parser": "5.10.7",
+    "helmet": "^9.0.0",
+    "ioredis": "^6.2.0",
+    "mongoose": "^8.24.15",
+    "multer": "^2.5.0",
+    "reflect-metadata": "^0.2.2",
+    "rxjs": "^7.8.2",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@nestjs/testing": "^11.2.14",
+    "@types/cookie-parser": "^1.4.10",
+    "@types/express": "^5.0.6",
+    "@types/multer": "^2.3.0",
+    "@types/supertest": "^7.2.1",
+    "supertest": "^7.3.2",
+    "vitest": "^3.2.7"
+  }
+}

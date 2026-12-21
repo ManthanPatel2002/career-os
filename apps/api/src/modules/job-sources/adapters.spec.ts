@@ -1,0 +1,43 @@
+/**
+ * Adapter tests use SYNTHETIC FIXTURES (clearly fake companies on example.com) and a mocked fetch.
+ * They verify parsing/normalisation only; live connectivity is reported separately (docs/TEST_REPORT.md).
+ */
+import { ADAPTER_MAP, HttpError, MANUAL_SOURCES, parseHnComment, parseRss, remotive } from './adapters';
+
+const ctx = (body: unknown, status = 200) => ({
+  credentials: {},
+  options: {},
+  fetch: (async () => new Response(typeof body === 'string' ? body : JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } })) as typeof fetch,
+});
+
+describe('job source adapters (fixtures)', () => {
+  it('normalises a Remotive payload without inventing fields', async () => {
+    const fixture = { jobs: [{ id: 1, url: 'https://example.com/job/1', title: 'FIXTURE Full Stack Developer', company_name: 'Fixture Co', candidate_required_location: 'India', description: '<p>React and <b>Node.js</b></p>', job_type: 'full_time', salary: '', tags: ['react'], publication_date: '2026-12-01T00:00:00' }] };
+    const jobs = await remotive.search({ titles: ['Full Stack Developer'], locations: [], remote: true, limit: 10, includeFreelance: false }, ctx(fixture));
+    expect(jobs[0]).toMatchObject({ externalId: '1', title: 'FIXTURE Full Stack Developer', company: 'Fixture Co', location: 'India', remote: true, description: 'React and Node.js', salaryText: null });
+    expect(jobs[0].postedAt).toBeInstanceOf(Date);
+  });
+
+  it('surfaces HTTP failures as HttpError (e.g. proxy/403) instead of returning empty results', async () => {
+    await expect(remotive.search({ titles: ['x'], locations: [], remote: true, limit: 1, includeFreelance: false }, ctx('blocked', 403))).rejects.toBeInstanceOf(HttpError);
+  });
+
+  it('parses RSS and Atom items', () => {
+    const rss = '<rss><channel><item><title><![CDATA[Fixture Co: Backend Engineer]]></title><link>https://example.com/a</link><description>&lt;p&gt;Node&lt;/p&gt;</description><pubDate>Mon, 01 Dec 2026 10:00:00 GMT</pubDate><guid>a1</guid></item></channel></rss>';
+    const atom = '<feed><entry><title>Role B</title><link href="https://example.com/b"/><summary>Text</summary><id>b1</id></entry></feed>';
+    expect(parseRss(rss)[0]).toMatchObject({ title: 'Fixture Co: Backend Engineer', link: 'https://example.com/a', guid: 'a1' });
+    expect(parseRss(atom)[0]).toMatchObject({ title: 'Role B', link: 'https://example.com/b', guid: 'b1' });
+  });
+
+  it('parses a "Who is hiring" style comment', () => {
+    const r = parseHnComment('FixtureCo | Senior Full Stack Engineer | Remote (India OK) | https://example.com');
+    expect(r).toMatchObject({ company: 'FixtureCo', title: 'Senior Full Stack Engineer', remote: true });
+  });
+
+  it('marks login-walled platforms as manual-only with deep links', () => {
+    const li = MANUAL_SOURCES.find((s) => s.info.key === 'linkedin')!;
+    expect(li.info.access).toBe('manual');
+    expect(li.info.searchUrl!('Full Stack Developer', 'Ahmedabad')).toContain('linkedin.com');
+    expect(ADAPTER_MAP.get('naukri')?.info.access).toBe('manual');
+  });
+});

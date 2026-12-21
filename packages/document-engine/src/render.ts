@@ -1,0 +1,216 @@
+import {
+  AlignmentType,
+  BorderStyle,
+  Document,
+  Packer,
+  Paragraph,
+  TabStopPosition,
+  TabStopType,
+  TextRun,
+} from 'docx';
+import PDFDocument from 'pdfkit';
+
+/** A resume ready to render. Built by the API only from verified profile data + approved edits. */
+export interface ResumeDocument {
+  name: string;
+  headline?: string | null;
+  contact: string[];
+  summary?: string | null;
+  skills: Array<{ category: string; items: string[] }>;
+  experience: Array<{ title: string; organization?: string | null; location?: string | null; dates: string; bullets: string[] }>;
+  projects: Array<{ title: string; dates?: string | null; subtitle?: string | null; bullets: string[] }>;
+  education: Array<{ title: string; organization?: string | null; dates?: string | null; detail?: string | null }>;
+  certifications: Array<{ title: string; organization?: string | null }>;
+}
+
+export interface LetterDocument {
+  name: string;
+  contact: string[];
+  date: string;
+  recipient?: string | null;
+  body: string;
+}
+
+export function formatRange(start?: string | null, end?: string | null, current?: boolean): string {
+  const f = (d?: string | null) => {
+    if (!d) return '';
+    const [y, m] = d.split('-');
+    if (!m) return y;
+    const name = new Date(Number(y), Number(m) - 1, 1).toLocaleString('en-US', { month: 'short' });
+    return `${name} ${y}`;
+  };
+  const s = f(start);
+  const e = current ? 'Present' : f(end);
+  return [s, e].filter(Boolean).join(' – ');
+}
+
+// ---------------- DOCX ----------------
+const heading = (text: string) =>
+  new Paragraph({
+    spacing: { before: 200, after: 80 },
+    border: { bottom: { color: '7C3AED', space: 2, style: BorderStyle.SINGLE, size: 6 } },
+    children: [new TextRun({ text: text.toUpperCase(), bold: true, size: 22, color: '4C1D95' })],
+  });
+
+const rightTab = (left: TextRun[], right: string) =>
+  new Paragraph({
+    tabStops: [{ type: TabStopType.RIGHT, position: TabStopPosition.MAX }],
+    spacing: { before: 100 },
+    children: [...left, new TextRun({ text: `\t${right}`, bold: true, size: 20 })],
+  });
+
+const bullet = (text: string) => new Paragraph({ bullet: { level: 0 }, spacing: { after: 30 }, children: [new TextRun({ text, size: 20 })] });
+
+export async function renderResumeDocx(r: ResumeDocument): Promise<Buffer> {
+  const children: Paragraph[] = [
+    new Paragraph({ children: [new TextRun({ text: r.name.toUpperCase(), bold: true, size: 36, color: '1F1B2E' })] }),
+  ];
+  if (r.headline) children.push(new Paragraph({ children: [new TextRun({ text: r.headline, bold: true, size: 24, color: '7C3AED' })] }));
+  if (r.contact.length) children.push(new Paragraph({ children: [new TextRun({ text: r.contact.join('  |  '), size: 19 })] }));
+  if (r.summary) {
+    children.push(heading('Summary'));
+    children.push(new Paragraph({ children: [new TextRun({ text: r.summary, size: 20 })] }));
+  }
+  if (r.skills.length) {
+    children.push(heading('Skills'));
+    for (const s of r.skills)
+      children.push(new Paragraph({ spacing: { after: 30 }, children: [new TextRun({ text: `${s.category}: `, bold: true, size: 20 }), new TextRun({ text: s.items.join(', '), size: 20 })] }));
+  }
+  if (r.experience.length) {
+    children.push(heading('Work Experience'));
+    for (const e of r.experience) {
+      children.push(rightTab([new TextRun({ text: e.title, bold: true, size: 21 }), new TextRun({ text: [e.organization, e.location].filter(Boolean).length ? `, ${[e.organization, e.location].filter(Boolean).join(', ')}` : '', size: 21 })], e.dates));
+      e.bullets.forEach((b) => children.push(bullet(b)));
+    }
+  }
+  if (r.projects.length) {
+    children.push(heading('Projects'));
+    for (const p of r.projects) {
+      children.push(rightTab([new TextRun({ text: p.title, bold: true, size: 21 }), ...(p.subtitle ? [new TextRun({ text: ` — ${p.subtitle}`, italics: true, size: 19 })] : [])], p.dates ?? ''));
+      p.bullets.forEach((b) => children.push(bullet(b)));
+    }
+  }
+  if (r.education.length) {
+    children.push(heading('Education'));
+    for (const e of r.education) {
+      children.push(rightTab([new TextRun({ text: e.title, bold: true, size: 21 }), new TextRun({ text: e.organization ? `, ${e.organization}` : '', size: 21 })], e.dates ?? ''));
+      if (e.detail) children.push(new Paragraph({ children: [new TextRun({ text: e.detail, size: 20 })] }));
+    }
+  }
+  if (r.certifications.length) {
+    children.push(heading('Certifications'));
+    r.certifications.forEach((c) => children.push(bullet([c.title, c.organization].filter(Boolean).join(' — '))));
+  }
+  const doc = new Document({
+    creator: 'CareerOS',
+    title: `${r.name} Resume`,
+    styles: { default: { document: { run: { font: 'Calibri' } } } },
+    sections: [{ properties: { page: { margin: { top: 720, bottom: 720, left: 800, right: 800 } } }, children }],
+  });
+  return Packer.toBuffer(doc);
+}
+
+export async function renderLetterDocx(l: LetterDocument): Promise<Buffer> {
+  const paras = [
+    new Paragraph({ children: [new TextRun({ text: l.name, bold: true, size: 28 })] }),
+    new Paragraph({ children: [new TextRun({ text: l.contact.join('  |  '), size: 19 })] }),
+    new Paragraph({ spacing: { before: 240 }, children: [new TextRun({ text: l.date, size: 21 })] }),
+    ...(l.recipient ? [new Paragraph({ spacing: { before: 120 }, children: [new TextRun({ text: l.recipient, size: 21 })] })] : []),
+    ...l.body.split(/\n\s*\n/).map((p) => new Paragraph({ spacing: { before: 200 }, alignment: AlignmentType.JUSTIFIED, children: [new TextRun({ text: p.trim(), size: 21 })] })),
+  ];
+  return Packer.toBuffer(new Document({ creator: 'CareerOS', sections: [{ children: paras }] }));
+}
+
+// ---------------- PDF ----------------
+function collect(doc: PDFKit.PDFDocument): Promise<Buffer> {
+  return new Promise((resolve, reject) => {
+    const chunks: Buffer[] = [];
+    doc.on('data', (c: Buffer) => chunks.push(c));
+    doc.on('end', () => resolve(Buffer.concat(chunks)));
+    doc.on('error', reject);
+  });
+}
+
+export async function renderResumePdf(r: ResumeDocument): Promise<Buffer> {
+  const doc = new PDFDocument({ size: 'A4', margins: { top: 42, bottom: 42, left: 48, right: 48 }, info: { Title: `${r.name} Resume`, Creator: 'CareerOS' } });
+  const done = collect(doc);
+  const width = doc.page.width - 96;
+  const accent = '#6D28D9';
+  const section = (t: string) => {
+    doc.moveDown(0.6);
+    doc.font('Helvetica-Bold').fontSize(11).fillColor(accent).text(t.toUpperCase());
+    const y = doc.y + 1;
+    doc.moveTo(48, y).lineTo(48 + width, y).lineWidth(0.8).strokeColor('#C4B5FD').stroke();
+    doc.moveDown(0.3);
+    doc.fillColor('#111111');
+  };
+  const row = (left: string, right: string, bold = true) => {
+    const y = doc.y;
+    doc.font(bold ? 'Helvetica-Bold' : 'Helvetica').fontSize(10).text(left, 48, y, { width: width - 130 });
+    const after = doc.y;
+    doc.font('Helvetica-Bold').fontSize(9.5).text(right, 48 + width - 130, y, { width: 130, align: 'right' });
+    doc.y = Math.max(after, doc.y);
+  };
+  const bullets = (items: string[]) => {
+    doc.font('Helvetica').fontSize(9.5);
+    for (const b of items) {
+      doc.text(`•  ${b}`, 56, doc.y, { width: width - 8, indent: 0, paragraphGap: 1.5 });
+    }
+    doc.x = 48;
+  };
+
+  doc.font('Helvetica-Bold').fontSize(20).fillColor('#1F1B2E').text(r.name.toUpperCase());
+  if (r.headline) doc.font('Helvetica-Bold').fontSize(12).fillColor(accent).text(r.headline);
+  if (r.contact.length) doc.font('Helvetica').fontSize(9.5).fillColor('#333333').text(r.contact.join('  |  '));
+  doc.fillColor('#111111');
+  if (r.summary) {
+    section('Summary');
+    doc.font('Helvetica').fontSize(9.8).text(r.summary, { width, align: 'justify' });
+  }
+  if (r.skills.length) {
+    section('Skills');
+    for (const s of r.skills) doc.font('Helvetica-Bold').fontSize(9.5).text(`${s.category}: `, { continued: true }).font('Helvetica').text(s.items.join(', '));
+  }
+  if (r.experience.length) {
+    section('Work Experience');
+    for (const e of r.experience) {
+      row([e.title, e.organization, e.location].filter(Boolean).join(', '), e.dates);
+      bullets(e.bullets);
+      doc.moveDown(0.2);
+    }
+  }
+  if (r.projects.length) {
+    section('Projects');
+    for (const p of r.projects) {
+      row(p.subtitle ? `${p.title} — ${p.subtitle}` : p.title, p.dates ?? '');
+      bullets(p.bullets);
+      doc.moveDown(0.2);
+    }
+  }
+  if (r.education.length) {
+    section('Education');
+    for (const e of r.education) {
+      row([e.title, e.organization].filter(Boolean).join(', '), e.dates ?? '');
+      if (e.detail) doc.font('Helvetica').fontSize(9.5).text(e.detail);
+    }
+  }
+  if (r.certifications.length) {
+    section('Certifications');
+    bullets(r.certifications.map((c) => [c.title, c.organization].filter(Boolean).join(' — ')));
+  }
+  doc.end();
+  return done;
+}
+
+export async function renderLetterPdf(l: LetterDocument): Promise<Buffer> {
+  const doc = new PDFDocument({ size: 'A4', margins: { top: 56, bottom: 56, left: 64, right: 64 }, info: { Title: `${l.name} Cover Letter`, Creator: 'CareerOS' } });
+  const done = collect(doc);
+  doc.font('Helvetica-Bold').fontSize(16).text(l.name);
+  doc.font('Helvetica').fontSize(9.5).fillColor('#444444').text(l.contact.join('  |  '));
+  doc.fillColor('#111111').moveDown(1.2).fontSize(10.5).text(l.date);
+  if (l.recipient) doc.moveDown(0.6).text(l.recipient);
+  doc.moveDown(0.8);
+  for (const p of l.body.split(/\n\s*\n/)) doc.font('Helvetica').fontSize(10.5).text(p.trim(), { align: 'justify', paragraphGap: 8 });
+  doc.end();
+  return done;
+}

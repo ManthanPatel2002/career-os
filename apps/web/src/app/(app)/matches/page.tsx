@@ -1,0 +1,80 @@
+'use client';
+
+import { useState } from 'react';
+import { Bar, BarChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
+import { JobCard } from '@/components/jobs';
+import { Badge, Button, Card, Empty, ErrorBox, Loading, PageHeader, Pager, Select } from '@/components/ui';
+import { api, qs } from '@/lib/api';
+import { LOCATION_TIER_LABELS } from '@/lib/constants';
+import { useAction, useApi } from '@/lib/hooks';
+
+export default function Matches() {
+  const [page, setPage] = useState(1);
+  const [minScore, setMinScore] = useState('50');
+  const [tier, setTier] = useState('');
+  const params = { page, limit: 20, minScore, tier };
+  const list = useApi<any>(['matches', params], `/job-matches${qs(params)}`);
+  const dist = useApi<any[]>(['match-dist'], '/job-matches/distribution');
+  const gaps = useApi<any[]>(['skill-gaps'], '/job-matches/skill-gaps');
+  const recompute = useAction(() => api('/job-matches/recompute', { body: { force: true } }), { success: (r: any) => `Re-scored ${r.computed} of ${r.total} jobs`, invalidate: [['matches'], ['match-dist'], ['skill-gaps'], ['jobs']] });
+  return (
+    <>
+      <PageHeader title="AI Job Matches" subtitle="Deterministic weighted score: skills 30 · experience 20 · projects 15 · responsibilities 15 · seniority 10 · location 5 · other 5. Not a hiring probability." actions={<Button onClick={() => recompute.mutate(undefined)} loading={recompute.isPending}>Re-score all</Button>} />
+      <div className="mb-4 grid gap-4 lg:grid-cols-2">
+        <Card title="Score distribution">
+          <div className="h-44">
+            <ResponsiveContainer>
+              <BarChart data={dist.data ?? []}>
+                <XAxis dataKey="range" stroke="#8f88a6" fontSize={11} />
+                <YAxis allowDecimals={false} stroke="#8f88a6" fontSize={11} width={28} />
+                <Tooltip contentStyle={{ background: '#13111b', border: '1px solid #2a2538' }} />
+                <Bar dataKey="count" fill="#8b5cf6" radius={[4, 4, 0, 0]} />
+              </BarChart>
+            </ResponsiveContainer>
+          </div>
+        </Card>
+        <Card title="Most requested skills you are missing (jobs scoring 50+)">
+          {gaps.data?.length ? (
+            <div className="flex flex-wrap gap-1.5">
+              {gaps.data.map((g) => (
+                <Badge key={g.skill} tone="red">
+                  {g.skill} · {g.jobs}
+                </Badge>
+              ))}
+            </div>
+          ) : (
+            <p className="text-sm text-muted">No gaps yet — score some jobs first.</p>
+          )}
+        </Card>
+      </div>
+      <Card
+        title="Ranked matches"
+        actions={
+          <div className="flex gap-2">
+            <Select value={minScore} onChange={(e) => { setMinScore(e.target.value); setPage(1); }} aria-label="Minimum score" className="w-28">
+              <option value="0">All</option>
+              <option value="50">50+</option>
+              <option value="60">60+</option>
+              <option value="75">75+</option>
+            </Select>
+            <Select value={tier} onChange={(e) => { setTier(e.target.value); setPage(1); }} aria-label="Location" className="w-44">
+              <option value="">All locations</option>
+              {[1, 2, 3, 4, 5, 6].map((t) => (
+                <option key={t} value={t}>{LOCATION_TIER_LABELS[t as 1]}</option>
+              ))}
+            </Select>
+          </div>
+        }
+      >
+        {list.isLoading ? <Loading /> : list.isError ? <ErrorBox error={list.error} /> : list.data.items.length ? (
+          <div className="space-y-2">
+            {list.data.items.map((m: any) => <JobCard key={m._id} job={{ ...m.job, match: { score: m.score, result: m.result } }} />)}
+            <Pager page={page} total={list.data.total} limit={20} onPage={setPage} />
+          </div>
+        ) : (
+          <Empty title="No matches at this threshold" body="Lower the minimum score or run Job Research to find more listings." />
+        )}
+      </Card>
+    </>
+  );
+}

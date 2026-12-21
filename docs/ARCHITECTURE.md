@@ -1,0 +1,58 @@
+# Architecture
+
+CareerOS is a single-user (multi-account capable) web application. Everything runs on machines you control; external calls happen only for job-source APIs you enable, Gmail (if connected), GitHub (if configured) and hosted LLMs (only with your consent).
+
+```
+Browser ──HTTPS──> Next.js web (apps/web, :3000)
+                     │  /api/v1/* runtime proxy (same origin → first-party cookies)
+                     ▼
+                   NestJS API (apps/api, :4000) ──> MongoDB (data, files metadata, vectors)
+                     │        │                 └─> local storage dir (resumes, documents)
+                     │        └─ BullMQ ──> Redis ──> Worker (in-process or apps/api/dist/worker.js)
+                     ├─> Job-source adapters (official APIs/feeds only)
+                     ├─> LLM router ──> Ollama (local) | OpenAI-compatible | Anthropic (consent-gated)
+                     ├─> Gmail API (send-only OAuth)
+                     └─> GitHub REST API (public repos; optional token)
+```
+
+## Packages
+
+| Package | Responsibility |
+| --- | --- |
+| `@careeros/shared` | Browser-safe constants (`dist/constants`), zod schemas, location-tier classifier (Ahmedabad → … → international remote), skill normalisation and aliases, requirement extraction, deterministic matching, job de-duplication keys, interview question bank, text chunking and cosine similarity |
+| `@careeros/ai` | Provider adapters (`OllamaProvider`, `OpenAICompatibleProvider`, `AnthropicProvider`), `LlmRouter` (default + fallbacks + per-task routing, personal-data gate, structured JSON output with zod validation), safety (`wrapUntrusted`, `detectInjection`, `checkGrounding`), prompt templates |
+| `@careeros/document-engine` | Type sniffing, PDF (unpdf) and DOCX (mammoth) text extraction, heuristic resume parser, ATS-safe DOCX (docx) and PDF (pdfkit) rendering of resumes and letters |
+| `apps/api` | NestJS modules (below), Mongoose models, guards, audit log, BullMQ scheduler and worker |
+| `apps/web` | Next.js App Router UI, React Query data layer, Tailwind 4 dark theme |
+
+## API modules
+
+`auth` (argon2id, sessions, CSRF) · `profile` (+ `/experience`, `/skills`, `/projects` … resources) · `resume` (upload, parse, versions, export) · `github` · `knowledge` (RAG index) · `job-sources` (adapters, discovery runs) · `jobs` (import, URL preview, hiring-post parsing, expiry) · `matching` · `documents` (tailored resume, cover letter, answers) · `applications` · `recruiters` + `outreach` · `email` (Gmail) · `interviews` · `agents` (assistant) · `automation` · `notifications` · `analytics` + `reports` · `ai` (settings, providers) · `system` (health, career documents, export/delete, audit log).
+
+Cross-cutting: global `AuthGuard` (session cookie + CSRF on writes), `ThrottlerGuard` (300 req/min), zod validation pipe, `AllExceptionsFilter` (no stack traces to clients), `AuditService`, `CryptoService` (AES-256-GCM).
+
+## Key flows
+
+**Discovery.** `POST /job-search/run` (or the `daily_research` automation) calls each enabled adapter with your titles and tiers. Results are normalised, classified into a location tier, de-duplicated (canonical URL, then company+title+location key), stored with their source and terms, scored, and summarised per source (fetched / created / updated / duplicates / error). A failing source never fails the run; it is recorded.
+
+**Matching.** `computeMatch` in `@careeros/shared` is a pure function (algorithm `v2-deterministic`). Requirements extracted from the job text are compared with your profile. Seven weighted components (default 30/20/15/15/10/5/5: skills, experience, projects, responsibilities, seniority, location, other) produce a 0–100 score, matched and missing skills, concerns and reasons. Verified skills count fully, unverified (extracted) matches count at 60% and are listed so you can verify them. When few skills are detected, the skill component is blended toward a low prior, so one generic keyword cannot dominate. A **role-fit** check (job title against your target titles, headline and past roles) scales experience, seniority, projects and responsibilities, so an off-field job (e.g. customer service for an engineer) scores low even if its years match. An LLM may write a narrative explanation, but never changes the number. Changing weights or the algorithm version triggers recomputation.
+
+**Documents.** Generation uses only profile facts (`GenerationContext`). LLM output is checked by `checkGrounding` for organisations, numbers and years that are not in the profile; anything unsupported is flagged. Without an LLM, deterministic templates are used. Documents are drafts until approved; editing increments the version.
+
+**Applications.** Tracking a job creates an application (duplicate → 409 unless forced). Moving to *Applied* requires `confirmSubmittedByUser: true`, which sets `appliedAt` and a 7-day follow-up.
+
+**Email.** `POST /email/preview` stores the exact payload and returns a single-use approval token (15 min). `POST /email/send` re-hashes the payload, checks the token and only then sends through Gmail; attachments are rendered at send time.
+
+**Automation.** Rules are BullMQ job schedulers in `Asia/Kolkata`. Each execution is idempotent per (rule, scheduled time, trigger), retried 3× with backoff, then moved to a dead-letter queue with a notification. On start the scheduler records or catches up runs missed while it was down (catch-up within 20 h, older ones recorded as *missed*). When Redis is unavailable, "Run now" executes inline.
+
+**Assistant.** See [AI_AGENT_ARCHITECTURE.md](AI_AGENT_ARCHITECTURE.md).
+
+## Web app
+
+- All API calls go to `/api/v1/*` on the web origin; `src/app/api/v1/[...path]/route.ts` forwards them to `API_INTERNAL_URL` at request time, so the session cookie stays first-party and one build works anywhere.
+- `src/lib/api.ts` adds the `x-csrf-token` header from the `cos_csrf` cookie and redirects to `/login` on 401.
+- 23 navigation pages plus job detail, application detail, recruiter detail, reports and login.
+
+## Data and files
+
+MongoDB holds all records ([DATABASE_SCHEMA.md](DATABASE_SCHEMA.md)); uploaded files live in `STORAGE_DIR` (`resumes/`, `documents/`) with random names, referenced by `storagePath` fields that are never returned to the browser. Embeddings are stored with their chunks and scored in-process (a personal knowledge base is small); the `KnowledgeService` interface allows swapping in a vector database.

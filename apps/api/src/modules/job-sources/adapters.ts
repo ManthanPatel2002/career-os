@@ -1,0 +1,726 @@
+import { stripHtml } from '@careeros/shared';
+import { config } from '../../config';
+
+/** Normalised result every adapter returns. Missing data stays null; nothing is invented. */
+export interface RawJob {
+  externalId: string | null;
+  url: string | null;
+  applyUrl?: string | null;
+  title: string;
+  company: string | null;
+  location: string | null;
+  remote: boolean | null;
+  country?: string | null;
+  description: string;
+  employmentType?: string | null;
+  salaryText?: string | null;
+  tags?: string[];
+  postedAt: Date | null;
+  expiresAt?: Date | null;
+  kind?: 'job' | 'freelance' | 'contract' | 'hiring_post';
+  authorName?: string | null;
+  budget?: string | null;
+}
+
+export interface SearchQuery {
+  titles: string[];
+  locations: string[];
+  remote: boolean;
+  limit: number;
+  includeFreelance: boolean;
+}
+
+export type SourceAccess = 'public_api' | 'api_key' | 'company_board' | 'feed' | 'manual';
+
+export interface SourceInfo {
+  key: string;
+  label: string;
+  access: SourceAccess;
+  website: string;
+  description: string;
+  authentication: string;
+  credentials: Array<{ key: string; label: string; secret: boolean }>;
+  rateLimit: string;
+  freeTier: string;
+  terms: string;
+  coverage: string;
+  /** Manual sources: how the user can still use the platform. */
+  manualWorkflow?: string;
+  searchUrl?: (title: string, location: string) => string;
+  options?: Array<{ key: string; label: string; help: string }>;
+}
+
+export interface AdapterContext {
+  credentials: Record<string, string>;
+  options: Record<string, any>;
+  fetch: typeof fetch;
+}
+
+export interface JobSourceAdapter {
+  info: SourceInfo;
+  search(q: SearchQuery, ctx: AdapterContext): Promise<RawJob[]>;
+  healthCheck(ctx: AdapterContext): Promise<{ ok: boolean; detail: string }>;
+}
+
+class HttpError extends Error {
+  constructor(
+    public status: number,
+    msg: string,
+  ) {
+    super(msg);
+  }
+}
+
+async function getJson(ctx: AdapterContext, url: string, init: RequestInit = {}): Promise<any> {
+  const res = await ctx.fetch(url, {
+    ...init,
+    headers: { 'user-agent': config().HTTP_USER_AGENT, accept: 'application/json', ...(init.headers ?? {}) },
+    signal: AbortSignal.timeout(20000),
+  });
+  if (!res.ok) throw new HttpError(res.status, `HTTP ${res.status} from ${new URL(url).host}: ${(await res.text()).slice(0, 160)}`);
+  return res.json();
+}
+
+async function getText(ctx: AdapterContext, url: string): Promise<string> {
+  const res = await ctx.fetch(url, { headers: { 'user-agent': config().HTTP_USER_AGENT, accept: 'application/rss+xml, application/xml, text/xml, */*' }, signal: AbortSignal.timeout(20000) });
+  if (!res.ok) throw new HttpError(res.status, `HTTP ${res.status} from ${new URL(url).host}`);
+  return res.text();
+}
+
+const dateOrNull = (v: unknown): Date | null => {
+  if (v === null || v === undefined || v === '') return null;
+  const d = typeof v === 'number' ? new Date(v < 1e12 ? v * 1000 : v) : new Date(String(v));
+  return isNaN(d.getTime()) ? null : d;
+};
+
+const RELEVANT = /(full[\s-]?stack|front[\s-]?end|back[\s-]?end|react|node|javascript|typescript|software|developer|engineer|mern|nest|api|web|ai|ml|llm|saas)/i;
+const titleRelevant = (t: string) => RELEVANT.test(t);
+const keywords = (titles: string[]) => {
+  const words = new Set<string>();
+  for (const t of titles) {
+    const l = t.toLowerCase();
+    if (/react/.test(l)) words.add('react');
+    if (/node/.test(l)) words.add('node');
+    if (/full\s?stack|mern/.test(l)) words.add('full stack');
+    if (/backend/.test(l)) words.add('backend');
+    if (/nest/.test(l)) words.add('nestjs');
+    if (/typescript/.test(l)) words.add('typescript');
+    if (/javascript/.test(l)) words.add('javascript');
+    if (/\bai\b|rag|agent/.test(l)) words.add('ai');
+  }
+  return words.size ? [...words] : ['developer'];
+};
+
+// ---------------------------------------------------------------------------------------------
+// Public APIs
+// ---------------------------------------------------------------------------------------------
+
+export const remotive: JobSourceAdapter = {
+  info: {
+    key: 'remotive',
+    label: 'Remotive',
+    access: 'public_api',
+    website: 'https://remotive.com',
+    description: 'Remote tech jobs, worldwide. Public JSON API.',
+    authentication: 'None',
+    credentials: [],
+    rateLimit: 'Remotive asks clients to call the API at most a few times per day (max ~4 requests/day recommended).',
+    freeTier: 'Free. Listings are delayed 24h vs. the website.',
+    terms: 'Must link back to Remotive and credit it as the source. No redistribution to other job boards.',
+    coverage: 'International remote (tier 6), some India-eligible remote (tier 5).',
+  },
+  async search(q, ctx) {
+    const out: RawJob[] = [];
+    for (const kw of keywords(q.titles).slice(0, 3)) {
+      const data = await getJson(ctx, `https://remotive.com/api/remote-jobs?category=software-dev&search=${encodeURIComponent(kw)}&limit=${Math.min(q.limit, 100)}`);
+      for (const j of data.jobs ?? []) {
+        out.push({
+          externalId: String(j.id),
+          url: j.url,
+          title: j.title,
+          company: j.company_name ?? null,
+          location: j.candidate_required_location || 'Remote',
+          remote: true,
+          description: stripHtml(j.description),
+          employmentType: j.job_type ?? null,
+          salaryText: j.salary || null,
+          tags: j.tags ?? [],
+          postedAt: dateOrNull(j.publication_date),
+        });
+      }
+    }
+    return out;
+  },
+  async healthCheck(ctx) {
+    const d = await getJson(ctx, 'https://remotive.com/api/remote-jobs?limit=1');
+    return { ok: Array.isArray(d.jobs), detail: `API reachable (${d['job-count'] ?? d.jobs?.length ?? 0} jobs listed)` };
+  },
+};
+
+export const arbeitnow: JobSourceAdapter = {
+  info: {
+    key: 'arbeitnow',
+    label: 'Arbeitnow',
+    access: 'public_api',
+    website: 'https://www.arbeitnow.com',
+    description: 'Free job board API (mostly Europe, many remote roles).',
+    authentication: 'None',
+    credentials: [],
+    rateLimit: 'Not published; CareerOS fetches at most 3 pages per run.',
+    freeTier: 'Free.',
+    terms: 'Attribution to Arbeitnow requested.',
+    coverage: 'International remote (tier 6) and EU onsite (ignored unless remote).',
+  },
+  async search(q, ctx) {
+    const out: RawJob[] = [];
+    for (let page = 1; page <= 3; page++) {
+      const data = await getJson(ctx, `https://www.arbeitnow.com/api/job-board-api?page=${page}`);
+      for (const j of data.data ?? []) {
+        if (!j.remote || !titleRelevant(j.title)) continue;
+        out.push({ externalId: j.slug, url: j.url, title: j.title, company: j.company_name, location: j.location || 'Remote', remote: !!j.remote, description: stripHtml(j.description), employmentType: (j.job_types ?? [])[0] ?? null, tags: j.tags ?? [], postedAt: dateOrNull(j.created_at) });
+      }
+      if (!data.links?.next) break;
+    }
+    return out.slice(0, q.limit * 2);
+  },
+  async healthCheck(ctx) {
+    const d = await getJson(ctx, 'https://www.arbeitnow.com/api/job-board-api?page=1');
+    return { ok: Array.isArray(d.data), detail: `API reachable (${d.data?.length ?? 0} jobs on page 1)` };
+  },
+};
+
+export const remoteok: JobSourceAdapter = {
+  info: {
+    key: 'remoteok',
+    label: 'Remote OK',
+    access: 'public_api',
+    website: 'https://remoteok.com',
+    description: 'Public JSON feed of remote jobs.',
+    authentication: 'None (a descriptive User-Agent is sent).',
+    credentials: [],
+    rateLimit: 'Not published; CareerOS calls it once per run.',
+    freeTier: 'Free.',
+    terms: 'Remote OK terms require linking back to the original job URL and mentioning Remote OK as the source.',
+    coverage: 'International remote (tier 6).',
+  },
+  async search(q, ctx) {
+    const data: any[] = await getJson(ctx, 'https://remoteok.com/api');
+    return data
+      .filter((j) => j && j.id && j.position && titleRelevant(`${j.position} ${(j.tags ?? []).join(' ')}`))
+      .slice(0, q.limit * 2)
+      .map((j) => ({
+        externalId: String(j.id),
+        url: j.url,
+        applyUrl: j.apply_url ?? null,
+        title: j.position,
+        company: j.company ?? null,
+        location: j.location || 'Remote',
+        remote: true,
+        description: stripHtml(j.description),
+        salaryText: j.salary_min ? `$${j.salary_min}-${j.salary_max} / year` : null,
+        tags: j.tags ?? [],
+        postedAt: dateOrNull(j.epoch ?? j.date),
+      }));
+  },
+  async healthCheck(ctx) {
+    const d = await getJson(ctx, 'https://remoteok.com/api');
+    return { ok: Array.isArray(d), detail: `Feed reachable (${Math.max(0, (d?.length ?? 1) - 1)} jobs)` };
+  },
+};
+
+export const himalayas: JobSourceAdapter = {
+  info: {
+    key: 'himalayas',
+    label: 'Himalayas',
+    access: 'public_api',
+    website: 'https://himalayas.app',
+    description: 'Remote jobs API with location restrictions (useful to find India-eligible remote roles).',
+    authentication: 'None',
+    credentials: [],
+    rateLimit: 'Max 20 results per request; CareerOS requests a few pages per run.',
+    freeTier: 'Free.',
+    terms: 'Must link back to Himalayas job pages; no re-hosting of listings on other job boards.',
+    coverage: 'Remote India (tier 5) and international remote (tier 6).',
+  },
+  async search(q, ctx) {
+    const out: RawJob[] = [];
+    for (const kw of keywords(q.titles).slice(0, 3)) {
+      const data = await getJson(ctx, `https://himalayas.app/jobs/api/search?q=${encodeURIComponent(kw)}&limit=20`);
+      for (const j of data.jobs ?? []) {
+        const restrictions: string[] = j.locationRestrictions ?? [];
+        out.push({
+          externalId: j.guid ?? j.applicationLink,
+          url: j.applicationLink ?? j.guid,
+          title: j.title,
+          company: j.companyName ?? null,
+          location: restrictions.length ? `Remote - ${restrictions.join(', ')}` : 'Remote - Worldwide',
+          remote: true,
+          description: stripHtml(j.description ?? j.excerpt ?? ''),
+          employmentType: j.employmentType ?? null,
+          salaryText: j.minSalary ? `${j.currency ?? ''} ${j.minSalary}-${j.maxSalary}`.trim() : null,
+          tags: j.categories ?? [],
+          postedAt: dateOrNull(j.pubDate),
+          expiresAt: dateOrNull(j.expiryDate),
+        });
+      }
+    }
+    return out;
+  },
+  async healthCheck(ctx) {
+    const d = await getJson(ctx, 'https://himalayas.app/jobs/api?limit=1');
+    return { ok: Array.isArray(d.jobs), detail: 'API reachable' };
+  },
+};
+
+export const jobicy: JobSourceAdapter = {
+  info: {
+    key: 'jobicy',
+    label: 'Jobicy',
+    access: 'public_api',
+    website: 'https://jobicy.com',
+    description: 'Remote jobs API with geography filter (supports India / APAC).',
+    authentication: 'None',
+    credentials: [],
+    rateLimit: 'Jobicy asks for no more than ~1 request per hour.',
+    freeTier: 'Free.',
+    terms: 'Attribution and link to the original listing required.',
+    coverage: 'Remote India (tier 5), APAC and worldwide remote (tier 6).',
+    options: [{ key: 'geo', label: 'Region filter', help: 'e.g. india, apac, anywhere (default: india)' }],
+  },
+  async search(q, ctx) {
+    const geo = String(ctx.options.geo ?? 'india');
+    const data = await getJson(ctx, `https://jobicy.com/api/v2/remote-jobs?count=50&geo=${encodeURIComponent(geo)}&industry=dev`);
+    return (data.jobs ?? []).map((j: any) => ({
+      externalId: String(j.id),
+      url: j.url,
+      title: j.jobTitle,
+      company: j.companyName ?? null,
+      location: `Remote - ${j.jobGeo ?? geo}`,
+      remote: true,
+      description: stripHtml(j.jobDescription ?? j.jobExcerpt ?? ''),
+      employmentType: Array.isArray(j.jobType) ? j.jobType[0] : (j.jobType ?? null),
+      salaryText: j.annualSalaryMin ? `${j.salaryCurrency ?? ''} ${j.annualSalaryMin}-${j.annualSalaryMax}`.trim() : null,
+      tags: [].concat(j.jobIndustry ?? []),
+      postedAt: dateOrNull(j.pubDate),
+    }));
+  },
+  async healthCheck(ctx) {
+    const d = await getJson(ctx, 'https://jobicy.com/api/v2/remote-jobs?count=1');
+    return { ok: Array.isArray(d.jobs), detail: 'API reachable' };
+  },
+};
+
+// ---------------------------------------------------------------------------------------------
+// Keyed APIs
+// ---------------------------------------------------------------------------------------------
+
+export const adzuna: JobSourceAdapter = {
+  info: {
+    key: 'adzuna',
+    label: 'Adzuna (India)',
+    access: 'api_key',
+    website: 'https://developer.adzuna.com',
+    description: 'Job search aggregator with an India endpoint and location search (Ahmedabad, Gandhinagar, Gujarat).',
+    authentication: 'app_id + app_key query parameters',
+    credentials: [
+      { key: 'appId', label: 'App ID', secret: false },
+      { key: 'appKey', label: 'App key', secret: true },
+    ],
+    rateLimit: 'Free developer tier: limited calls per day/month (see your Adzuna dashboard).',
+    freeTier: 'Free registration at developer.adzuna.com.',
+    terms: 'Adzuna terms require attribution ("Jobs by Adzuna") and linking to Adzuna redirect URLs.',
+    coverage: 'Ahmedabad, Gandhinagar, Gujarat and all-India (tiers 1-4).',
+  },
+  async search(q, ctx) {
+    const { appId, appKey } = ctx.credentials;
+    if (!appId || !appKey) throw new HttpError(401, 'Adzuna credentials missing');
+    const out: RawJob[] = [];
+    const locs = q.locations.length ? q.locations : ['Ahmedabad'];
+    for (const where of locs.slice(0, 4)) {
+      for (const what of keywords(q.titles).slice(0, 3)) {
+        const url = `https://api.adzuna.com/v1/api/jobs/in/search/1?app_id=${encodeURIComponent(appId)}&app_key=${encodeURIComponent(appKey)}&results_per_page=${Math.min(q.limit, 50)}&what=${encodeURIComponent(what + ' developer')}&where=${encodeURIComponent(where)}&content-type=application/json&max_days_old=30`;
+        const data = await getJson(ctx, url);
+        for (const j of data.results ?? []) {
+          out.push({
+            externalId: String(j.id),
+            url: j.redirect_url,
+            title: stripHtml(j.title),
+            company: j.company?.display_name ?? null,
+            location: j.location?.display_name ?? where,
+            remote: /remote/i.test(`${j.title} ${j.description}`) ? true : null,
+            country: 'in',
+            description: stripHtml(j.description),
+            employmentType: j.contract_time ?? j.contract_type ?? null,
+            salaryText: j.salary_min ? `INR ${Math.round(j.salary_min)}-${Math.round(j.salary_max)} / year${j.salary_is_predicted === '1' ? ' (estimated by Adzuna)' : ''}` : null,
+            postedAt: dateOrNull(j.created),
+          });
+        }
+      }
+    }
+    return out;
+  },
+  async healthCheck(ctx) {
+    const { appId, appKey } = ctx.credentials;
+    if (!appId || !appKey) return { ok: false, detail: 'Needs App ID and App key' };
+    await getJson(ctx, `https://api.adzuna.com/v1/api/jobs/in/search/1?app_id=${encodeURIComponent(appId)}&app_key=${encodeURIComponent(appKey)}&results_per_page=1&what=developer`);
+    return { ok: true, detail: 'Credentials accepted' };
+  },
+};
+
+export const jooble: JobSourceAdapter = {
+  info: {
+    key: 'jooble',
+    label: 'Jooble',
+    access: 'api_key',
+    website: 'https://jooble.org/api/about',
+    description: 'Job aggregator API with India coverage and keyword + location search.',
+    authentication: 'API key in the URL path (POST https://jooble.org/api/{key})',
+    credentials: [{ key: 'apiKey', label: 'API key', secret: true }],
+    rateLimit: 'Per-key limits set by Jooble on request.',
+    freeTier: 'Free key on request via jooble.org/api/about.',
+    terms: 'Attribution to Jooble; use Jooble links.',
+    coverage: 'India cities and remote (tiers 1-5).',
+  },
+  async search(q, ctx) {
+    const key = ctx.credentials.apiKey;
+    if (!key) throw new HttpError(401, 'Jooble API key missing');
+    const out: RawJob[] = [];
+    for (const location of (q.locations.length ? q.locations : ['Ahmedabad']).slice(0, 4)) {
+      const data = await getJson(ctx, `https://jooble.org/api/${encodeURIComponent(key)}`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ keywords: keywords(q.titles).slice(0, 3).join(' '), location, page: '1' }),
+      });
+      for (const j of data.jobs ?? []) {
+        out.push({ externalId: String(j.id), url: j.link, title: stripHtml(j.title), company: j.company || null, location: j.location || location, remote: /remote/i.test(`${j.title} ${j.location}`) || null, country: 'in', description: stripHtml(j.snippet ?? ''), employmentType: j.type || null, salaryText: j.salary || null, postedAt: dateOrNull(j.updated) });
+      }
+    }
+    return out;
+  },
+  async healthCheck(ctx) {
+    if (!ctx.credentials.apiKey) return { ok: false, detail: 'Needs API key' };
+    await getJson(ctx, `https://jooble.org/api/${encodeURIComponent(ctx.credentials.apiKey)}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ keywords: 'developer', location: 'India' }) });
+    return { ok: true, detail: 'Key accepted' };
+  },
+};
+
+export const googleCse: JobSourceAdapter = {
+  info: {
+    key: 'google_cse',
+    label: 'Google Programmable Search (career pages)',
+    access: 'api_key',
+    website: 'https://developers.google.com/custom-search/v1/overview',
+    description: 'Finds Google-indexed company career pages and ATS listings (Greenhouse, Lever, Ashby, Workable) for your titles and cities.',
+    authentication: 'API key + Search engine ID (cx)',
+    credentials: [
+      { key: 'apiKey', label: 'API key', secret: true },
+      { key: 'cx', label: 'Search engine ID (cx)', secret: false },
+    ],
+    rateLimit: '100 queries/day free; CareerOS uses at most 10 per run.',
+    freeTier: '100 queries/day free.',
+    terms: 'Google API terms. Results only include title/snippet/link; CareerOS stores the link and snippet and marks the job "unverified".',
+    coverage: 'Any location; best for Ahmedabad/Gandhinagar company career pages.',
+  },
+  async search(q, ctx) {
+    const { apiKey, cx } = ctx.credentials;
+    if (!apiKey || !cx) throw new HttpError(401, 'Google API key / cx missing');
+    const out: RawJob[] = [];
+    const sites = '(site:boards.greenhouse.io OR site:jobs.lever.co OR site:jobs.ashbyhq.com OR site:apply.workable.com OR inurl:careers)';
+    for (const loc of (q.locations.length ? q.locations : ['Ahmedabad']).slice(0, 3)) {
+      for (const t of q.titles.slice(0, 3)) {
+        const data = await getJson(ctx, `https://www.googleapis.com/customsearch/v1?key=${encodeURIComponent(apiKey)}&cx=${encodeURIComponent(cx)}&num=10&dateRestrict=m1&q=${encodeURIComponent(`"${t}" "${loc}" ${sites}`)}`);
+        for (const it of data.items ?? []) {
+          out.push({ externalId: null, url: it.link, title: String(it.title).replace(/\s[-|–]\s.*$/, ''), company: it.displayLink ?? null, location: loc, remote: null, description: it.snippet ?? '', postedAt: null });
+        }
+      }
+    }
+    return out;
+  },
+  async healthCheck(ctx) {
+    if (!ctx.credentials.apiKey || !ctx.credentials.cx) return { ok: false, detail: 'Needs API key and cx' };
+    await getJson(ctx, `https://www.googleapis.com/customsearch/v1?key=${encodeURIComponent(ctx.credentials.apiKey)}&cx=${encodeURIComponent(ctx.credentials.cx)}&q=careers&num=1`);
+    return { ok: true, detail: 'Key accepted' };
+  },
+};
+
+// ---------------------------------------------------------------------------------------------
+// Company boards (public per-company APIs)
+// ---------------------------------------------------------------------------------------------
+
+const companyList = (ctx: AdapterContext): string[] =>
+  String(ctx.options.companies ?? '')
+    .split(/[\s,]+/)
+    .map((s) => s.trim())
+    .filter((s) => /^[a-z0-9._-]{1,80}$/i.test(s))
+    .slice(0, 50);
+
+export const greenhouse: JobSourceAdapter = {
+  info: {
+    key: 'greenhouse',
+    label: 'Greenhouse job boards',
+    access: 'company_board',
+    website: 'https://developers.greenhouse.io/job-board.html',
+    description: 'Public Job Board API for companies that use Greenhouse. Add the board tokens of companies you want to watch.',
+    authentication: 'None for GET endpoints',
+    credentials: [],
+    rateLimit: 'Not strictly limited for GET; CareerOS fetches each board once per run.',
+    freeTier: 'Free.',
+    terms: 'Public job board data; link to the company job page.',
+    coverage: 'Whatever companies you add (any tier).',
+    options: [{ key: 'companies', label: 'Board tokens', help: 'Comma-separated, e.g. "gitlab, postman" (the part after boards.greenhouse.io/)' }],
+  },
+  async search(q, ctx) {
+    const out: RawJob[] = [];
+    for (const c of companyList(ctx)) {
+      const data = await getJson(ctx, `https://boards-api.greenhouse.io/v1/boards/${encodeURIComponent(c)}/jobs?content=true`);
+      for (const j of data.jobs ?? []) {
+        if (!titleRelevant(j.title)) continue;
+        out.push({ externalId: `${c}:${j.id}`, url: j.absolute_url, title: j.title, company: j.company_name ?? c, location: j.location?.name ?? null, remote: /remote/i.test(j.location?.name ?? '') || null, description: stripHtml(stripHtml(j.content ?? '')), postedAt: dateOrNull(j.first_published ?? j.updated_at) });
+      }
+    }
+    return out;
+  },
+  async healthCheck(ctx) {
+    const list = companyList(ctx);
+    if (!list.length) return { ok: false, detail: 'Add at least one company board token' };
+    await getJson(ctx, `https://boards-api.greenhouse.io/v1/boards/${encodeURIComponent(list[0])}/jobs`);
+    return { ok: true, detail: `Board "${list[0]}" reachable` };
+  },
+};
+
+export const lever: JobSourceAdapter = {
+  info: {
+    key: 'lever',
+    label: 'Lever postings',
+    access: 'company_board',
+    website: 'https://github.com/lever/postings-api',
+    description: 'Public Postings API for companies that use Lever.',
+    authentication: 'None',
+    credentials: [],
+    rateLimit: 'Not strictly limited; once per company per run.',
+    freeTier: 'Free.',
+    terms: 'Public postings; link to hosted job page.',
+    coverage: 'Companies you add.',
+    options: [{ key: 'companies', label: 'Company slugs', help: 'Comma-separated (the part after jobs.lever.co/)' }],
+  },
+  async search(q, ctx) {
+    const out: RawJob[] = [];
+    for (const c of companyList(ctx)) {
+      const data: any[] = await getJson(ctx, `https://api.lever.co/v0/postings/${encodeURIComponent(c)}?mode=json`);
+      for (const j of data ?? []) {
+        if (!titleRelevant(j.text)) continue;
+        const lists = (j.lists ?? []).map((l: any) => `${l.text}\n${stripHtml(l.content)}`).join('\n\n');
+        out.push({ externalId: `${c}:${j.id}`, url: j.hostedUrl, applyUrl: j.applyUrl, title: j.text, company: c, location: j.categories?.location ?? null, remote: j.workplaceType === 'remote' || /remote/i.test(j.categories?.location ?? '') || null, description: `${j.descriptionPlain ?? ''}\n\n${lists}\n\n${j.additionalPlain ?? ''}`.trim(), employmentType: j.categories?.commitment ?? null, postedAt: dateOrNull(j.createdAt) });
+      }
+    }
+    return out;
+  },
+  async healthCheck(ctx) {
+    const list = companyList(ctx);
+    if (!list.length) return { ok: false, detail: 'Add at least one company slug' };
+    await getJson(ctx, `https://api.lever.co/v0/postings/${encodeURIComponent(list[0])}?mode=json&limit=1`);
+    return { ok: true, detail: `Company "${list[0]}" reachable` };
+  },
+};
+
+export const ashby: JobSourceAdapter = {
+  info: {
+    key: 'ashby',
+    label: 'Ashby job boards',
+    access: 'company_board',
+    website: 'https://developers.ashbyhq.com/docs/public-job-posting-api',
+    description: 'Public job posting API for companies that use Ashby.',
+    authentication: 'None',
+    credentials: [],
+    rateLimit: 'Once per company per run.',
+    freeTier: 'Free.',
+    terms: 'Public postings; link to the job page.',
+    coverage: 'Companies you add.',
+    options: [{ key: 'companies', label: 'Board names', help: 'Comma-separated (the part after jobs.ashbyhq.com/)' }],
+  },
+  async search(q, ctx) {
+    const out: RawJob[] = [];
+    for (const c of companyList(ctx)) {
+      const data = await getJson(ctx, `https://api.ashbyhq.com/posting-api/job-board/${encodeURIComponent(c)}?includeCompensation=true`);
+      for (const j of data.jobs ?? []) {
+        if (!titleRelevant(j.title)) continue;
+        out.push({ externalId: `${c}:${j.id}`, url: j.jobUrl, applyUrl: j.applyUrl, title: j.title, company: c, location: j.location ?? null, remote: !!j.isRemote, description: j.descriptionPlain ?? stripHtml(j.descriptionHtml ?? ''), employmentType: j.employmentType ?? null, salaryText: j.compensation?.compensationTierSummary ?? null, postedAt: dateOrNull(j.publishedAt) });
+      }
+    }
+    return out;
+  },
+  async healthCheck(ctx) {
+    const list = companyList(ctx);
+    if (!list.length) return { ok: false, detail: 'Add at least one board name' };
+    await getJson(ctx, `https://api.ashbyhq.com/posting-api/job-board/${encodeURIComponent(list[0])}`);
+    return { ok: true, detail: `Board "${list[0]}" reachable` };
+  },
+};
+
+// ---------------------------------------------------------------------------------------------
+// Feeds / communities (freelance & hiring posts)
+// ---------------------------------------------------------------------------------------------
+
+export function parseRss(xml: string): Array<{ title: string; link: string; description: string; pubDate: string | null; guid: string | null; author: string | null }> {
+  const items: Array<{ title: string; link: string; description: string; pubDate: string | null; guid: string | null; author: string | null }> = [];
+  const tag = (block: string, name: string) => {
+    const m = block.match(new RegExp(`<${name}[^>]*>([\\s\\S]*?)<\\/${name}>`, 'i'));
+    if (!m) return null;
+    return m[1].replace(/^<!\[CDATA\[/, '').replace(/\]\]>$/, '').trim();
+  };
+  for (const m of xml.matchAll(/<(item|entry)\b[\s\S]*?<\/\1>/gi)) {
+    const b = m[0];
+    const linkHref = b.match(/<link[^>]*href="([^"]+)"/i)?.[1];
+    items.push({
+      title: stripHtml(tag(b, 'title') ?? ''),
+      link: (tag(b, 'link') || linkHref || '').trim(),
+      description: stripHtml(tag(b, 'description') ?? tag(b, 'content') ?? tag(b, 'summary') ?? ''),
+      pubDate: tag(b, 'pubDate') ?? tag(b, 'published') ?? tag(b, 'updated'),
+      guid: tag(b, 'guid') ?? tag(b, 'id'),
+      author: tag(b, 'author') ?? tag(b, 'dc:creator'),
+    });
+  }
+  return items;
+}
+
+export const rss: JobSourceAdapter = {
+  info: {
+    key: 'rss',
+    label: 'RSS job feeds',
+    access: 'feed',
+    website: 'https://weworkremotely.com/remote-job-rss-feed',
+    description: 'Any public RSS/Atom job feed (e.g. We Work Remotely full-stack feed).',
+    authentication: 'None',
+    credentials: [],
+    rateLimit: 'One request per feed per run.',
+    freeTier: 'Free.',
+    terms: 'Respect each feed’s terms; CareerOS stores the link and summary only.',
+    coverage: 'Depends on feeds you add.',
+    options: [{ key: 'feeds', label: 'Feed URLs', help: 'One per line. Default: We Work Remotely full-stack + back-end feeds.' }],
+  },
+  async search(q, ctx) {
+    const feeds = String(ctx.options.feeds || 'https://weworkremotely.com/categories/remote-full-stack-programming-jobs.rss\nhttps://weworkremotely.com/categories/remote-back-end-programming-jobs.rss')
+      .split(/\s+/)
+      .filter((u) => /^https:\/\//.test(u))
+      .slice(0, 10);
+    const out: RawJob[] = [];
+    for (const f of feeds) {
+      for (const it of parseRss(await getText(ctx, f))) {
+        // WWR titles are "Company: Role"
+        const [maybeCompany, ...rest] = it.title.split(':');
+        const hasCompany = rest.length > 0;
+        out.push({ externalId: it.guid ?? it.link, url: it.link, title: (hasCompany ? rest.join(':') : it.title).trim(), company: hasCompany ? maybeCompany.trim() : null, location: /weworkremotely/.test(f) ? 'Remote' : null, remote: /weworkremotely|remote/i.test(f + it.title) || null, description: it.description, postedAt: dateOrNull(it.pubDate) });
+      }
+    }
+    return out.filter((j) => titleRelevant(j.title)).slice(0, q.limit * 3);
+  },
+  async healthCheck(ctx) {
+    const f = String(ctx.options.feeds || 'https://weworkremotely.com/categories/remote-full-stack-programming-jobs.rss').split(/\s+/)[0];
+    const items = parseRss(await getText(ctx, f));
+    return { ok: items.length > 0, detail: `${items.length} items in first feed` };
+  },
+};
+
+/** Parse a Hacker News "Who is hiring" / "Freelancer? Seeking Freelancer?" comment. */
+export function parseHnComment(text: string): { company: string | null; title: string; location: string | null; remote: boolean } {
+  const first = stripHtml(text).split('\n')[0].slice(0, 300);
+  const parts = first.split('|').map((p) => p.trim()).filter(Boolean);
+  const remote = /remote/i.test(first);
+  const loc = parts.find((p) => /remote|onsite|on-site|hybrid|india|usa|europe|uk|[A-Z][a-z]+,\s?[A-Z]{2}/.test(p)) ?? null;
+  const role = parts.find((p) => /(engineer|developer|full[\s-]?stack|frontend|backend|freelance|contract|founding)/i.test(p)) ?? parts[1] ?? first.slice(0, 80);
+  return { company: parts.length > 1 ? parts[0] : null, title: role, location: loc, remote };
+}
+
+export const hackerNews: JobSourceAdapter = {
+  info: {
+    key: 'hackernews',
+    label: 'Hacker News hiring threads',
+    access: 'public_api',
+    website: 'https://hn.algolia.com/api',
+    description: 'Monthly "Who is hiring?" and "Freelancer? Seeking freelancer?" threads via the official Algolia HN API. Good source of founders hiring directly.',
+    authentication: 'None',
+    credentials: [],
+    rateLimit: '10,000 requests/hour per IP (Algolia HN API).',
+    freeTier: 'Free.',
+    terms: 'Public posts; CareerOS keeps a link to the original comment.',
+    coverage: 'Remote/international, founders, freelance (tiers 5-6).',
+  },
+  async search(q, ctx) {
+    const out: RawJob[] = [];
+    const threads: Array<{ query: string; kind: RawJob['kind'] }> = [{ query: 'Ask HN: Who is hiring?', kind: 'hiring_post' }];
+    if (q.includeFreelance) threads.push({ query: 'Ask HN: Freelancer? Seeking freelancer?', kind: 'freelance' });
+    for (const t of threads) {
+      const s = await getJson(ctx, `https://hn.algolia.com/api/v1/search_by_date?tags=story,author_whoishiring&query=${encodeURIComponent(t.query)}&hitsPerPage=1`);
+      const story = s.hits?.[0];
+      if (!story) continue;
+      const comments = await getJson(ctx, `https://hn.algolia.com/api/v1/search?tags=comment,story_${story.objectID}&hitsPerPage=300`);
+      for (const c of comments.hits ?? []) {
+        if (c.parent_id !== Number(story.objectID)) continue; // top-level only
+        const text = stripHtml(c.comment_text ?? '');
+        if (!titleRelevant(text) || !/(react|node|typescript|javascript|full[\s-]?stack|backend|nest)/i.test(text)) continue;
+        if (t.kind === 'freelance' && !/SEEKING FREELANCER/i.test(text)) continue;
+        const p = parseHnComment(c.comment_text ?? '');
+        out.push({ externalId: String(c.objectID), url: `https://news.ycombinator.com/item?id=${c.objectID}`, title: p.title, company: p.company, location: p.location ?? (p.remote ? 'Remote' : null), remote: p.remote || null, description: text, postedAt: dateOrNull(c.created_at), kind: t.kind, authorName: c.author ?? null });
+      }
+    }
+    return out;
+  },
+  async healthCheck(ctx) {
+    const s = await getJson(ctx, 'https://hn.algolia.com/api/v1/search_by_date?tags=story,author_whoishiring&hitsPerPage=1');
+    return { ok: !!s.hits?.length, detail: s.hits?.[0]?.title ?? 'No thread found' };
+  },
+};
+
+// ---------------------------------------------------------------------------------------------
+// Manual-only platforms (no permitted public search API). Deep links + import workflows.
+// ---------------------------------------------------------------------------------------------
+
+const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+const enc = encodeURIComponent;
+
+function manual(key: string, label: string, website: string, why: string, searchUrl: (t: string, l: string) => string, extra = ''): JobSourceAdapter {
+  return {
+    info: {
+      key,
+      label,
+      access: 'manual',
+      website,
+      description: `${label} has no public job-search API that CareerOS may use. ${extra}`.trim(),
+      authentication: 'Not applicable',
+      credentials: [],
+      rateLimit: 'n/a',
+      freeTier: 'n/a',
+      terms: why,
+      coverage: 'Manual: you open the search, then import jobs by URL or by pasting the description.',
+      manualWorkflow: 'Click "Open search" to open the site with your titles and city pre-filled, then use "Import job" (URL or pasted description). CareerOS never logs in, scrapes, or bypasses CAPTCHAs on this site.',
+      searchUrl,
+    },
+    async search() {
+      return [];
+    },
+    async healthCheck() {
+      return { ok: false, detail: 'Manual-only source (no permitted API)' };
+    },
+  };
+}
+
+export const MANUAL_SOURCES: JobSourceAdapter[] = [
+  manual('linkedin', 'LinkedIn Jobs', 'https://www.linkedin.com/jobs', 'LinkedIn prohibits scraping and offers job APIs only to approved partners.', (t, l) => `https://www.linkedin.com/jobs/search/?keywords=${enc(t)}&location=${enc(l)}&f_TPR=r604800`),
+  manual('linkedin_posts', 'LinkedIn hiring posts', 'https://www.linkedin.com', 'No API for searching posts. Use the post search, then paste the post into "Import hiring post".', (t, l) => `https://www.linkedin.com/search/results/content/?keywords=${enc(`hiring ${t} ${l}`)}&datePosted=%22past-week%22`, 'Founders and recruiters often post requirements publicly.'),
+  manual('indeed', 'Indeed', 'https://in.indeed.com', 'Indeed retired its public Job Search API; scraping is prohibited.', (t, l) => `https://in.indeed.com/jobs?q=${enc(t)}&l=${enc(l)}&fromage=7`),
+  manual('naukri', 'Naukri', 'https://www.naukri.com', 'Naukri has no public search API; its terms prohibit automated access.', (t, l) => `https://www.naukri.com/${slug(t)}-jobs-in-${slug(l)}`),
+  manual('wellfound', 'Wellfound (AngelList Talent)', 'https://wellfound.com', 'No public job-search API.', (t, l) => `https://wellfound.com/role/l/${slug(t)}/${slug(l)}`),
+  manual('foundit', 'Foundit (Monster India)', 'https://www.foundit.in', 'No public job-search API.', (t, l) => `https://www.foundit.in/srp/results?query=${enc(t)}&locations=${enc(l)}`),
+  manual('glassdoor', 'Glassdoor', 'https://www.glassdoor.co.in', 'Glassdoor’s partner API is closed to new users.', (t, l) => `https://www.glassdoor.co.in/Job/jobs.htm?sc.keyword=${enc(t)}&locKeyword=${enc(l)}`),
+  manual('cutshort', 'Cutshort', 'https://cutshort.io', 'No public job-search API.', (t) => `https://cutshort.io/jobs/${slug(t)}-jobs`),
+  manual('instahyre', 'Instahyre', 'https://www.instahyre.com', 'No public job-search API.', (t, l) => `https://www.instahyre.com/${slug(t)}-jobs-in-${slug(l)}/`),
+  manual('hirist', 'Hirist', 'https://www.hirist.tech', 'No public job-search API.', (t) => `https://www.hirist.tech/search/${slug(t)}`),
+  manual('internshala', 'Internshala', 'https://internshala.com', 'No public job-search API.', (t, l) => `https://internshala.com/jobs/${slug(t)}-jobs-in-${slug(l)}`),
+  manual('upwork', 'Upwork', 'https://www.upwork.com', 'Upwork’s API requires an approved application; job scraping is prohibited.', (t) => `https://www.upwork.com/nx/search/jobs/?q=${enc(t)}&sort=recency`, 'If Upwork approves an API key for you later, an adapter can be added.'),
+  manual('freelancer', 'Freelancer.com', 'https://www.freelancer.com', 'Freelancer.com has an OAuth API for registered apps; not configured.', (t) => `https://www.freelancer.com/jobs/?keyword=${enc(t)}`),
+  manual('fiverr', 'Fiverr', 'https://www.fiverr.com', 'Fiverr is a gig marketplace with no public buyer-request API.', (t) => `https://www.fiverr.com/search/gigs?query=${enc(t)}`),
+];
+
+export const ADAPTERS: JobSourceAdapter[] = [remotive, arbeitnow, remoteok, himalayas, jobicy, hackerNews, rss, greenhouse, lever, ashby, adzuna, jooble, googleCse, ...MANUAL_SOURCES];
+export const ADAPTER_MAP = new Map(ADAPTERS.map((a) => [a.info.key, a]));
+export { HttpError };
