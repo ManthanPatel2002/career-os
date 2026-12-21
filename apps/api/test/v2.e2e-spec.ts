@@ -312,6 +312,79 @@ describe('CareerOS v2 (e2e)', () => {
     await post(`/apply/sessions/${again.id}/abandon`).expect(201);
   });
 
+  it('message generator: A–H × 3 variants from verified facts, copy for LinkedIn, Gmail only with approval', async () => {
+    // Uses the profile, approved resume and FIXTURE job from the application-assistant test above.
+    const types = (await get('/messages/types').expect(200)).body;
+    expect(types.types.map((t: any) => t.letter).join('')).toBe('ABCDEFGH');
+    expect(types.gmailConnected).toBe(false);
+    const job = (await get('/jobs?q=FIXTURE%20Node').expect(200)).body;
+    const jobId = (job.items ?? job)[0]._id;
+    const rec = (await post('/recruiters', { name: 'Priya FIXTURE Shah', company: 'FIXTURE Apply Co', role: 'Talent Partner', email: 'priya@fixture.test', linkedinUrl: 'https://www.linkedin.com/in/fixture-priya' }).expect(201)).body;
+    const recId = rec._id ?? rec.id;
+
+    // A: LinkedIn message. No model is configured in this test, so drafts come from templates and it says so.
+    const a = (await post('/messages/compose', { type: 'linkedin_recruiter', recruiterId: recId, jobId }).expect(201)).body;
+    expect(a.generatedBy).toBe('template');
+    expect(a.aiNote).toMatch(/templates/);
+    expect(a.variants.map((v: any) => v.variant)).toEqual(['recommended', 'formal', 'concise']);
+    for (const v of a.variants) {
+      expect(v.issues).toEqual([]);
+      expect(v.body).not.toMatch(/\d+%|\[/);
+    }
+    expect(a.variants[0].body).toMatch(/^Hi Priya,/);
+    expect(a.variants[0].body).toMatch(/React|Node\.js|TypeScript/);
+    expect(a.send).toMatchObject({ via: 'copy', openUrl: 'https://www.linkedin.com/in/fixture-priya' });
+
+    // B: connection notes stay within the limit.
+    const b = (await post('/messages/compose', { type: 'connection_note', recruiterId: recId, jobId }).expect(201)).body;
+    for (const v of b.variants) expect(v.body.length).toBeLessThanOrEqual(300);
+
+    // C: the application above is recorded, so "I've applied" is true here.
+    const c = (await post('/messages/compose', { type: 'hiring_manager', recruiterId: recId, jobId }).expect(201)).body;
+    expect(c.used.applied).toBe(true);
+    expect(c.variants[2].body).toMatch(/I've applied/);
+
+    // G: a follow-up with no recorded conversation would be invented, so it is refused.
+    const g0 = await post('/messages/compose', { type: 'follow_up', recruiterId: recId }).expect(400);
+    expect(g0.body.code).toBe('MISSING_CONTEXT');
+    await post('/messages/compose', { type: 'job_specific' }).expect(400);
+
+    // Edits are checked: invented numbers and links are flagged.
+    const chk = (await post('/messages/check', { type: 'linkedin_recruiter', recruiterId: recId, jobId, body: 'Hi Priya, I cut costs by 63% — see https://not-mine.example' }).expect(201)).body;
+    expect(chk.issues.map((i: any) => i.code)).toEqual(expect.arrayContaining(['unsupported_number', 'unknown_link']));
+
+    // LinkedIn: save, the user approves and confirms they sent it; the CRM logs it.
+    const d1 = (await post('/messages/drafts', { type: 'linkedin_recruiter', recruiterId: recId, jobId, variant: 'concise', body: a.variants[2].body }).expect(201)).body;
+    expect(d1).toMatchObject({ status: 'draft', messageType: 'linkedin_recruiter', variant: 'concise', channel: 'linkedin_message' });
+    await post(`/messages/drafts/${d1._id}/send-email`).expect(400);
+    await post(`/outreach/${d1._id}/mark-sent`).expect(400);
+    await patch(`/outreach/${d1._id}`, { status: 'approved' }).expect(200);
+    await post(`/outreach/${d1._id}/mark-sent`).expect(201);
+    const r2 = (await get(`/recruiters/${recId}`).expect(200)).body;
+    expect(r2.communications.length).toBe(1);
+
+    // Now a follow-up is grounded in that history, and it warns that it is too soon.
+    const g = (await post('/messages/compose', { type: 'follow_up', recruiterId: recId, channel: 'email' }).expect(201)).body;
+    expect(g.channel).toBe('email');
+    expect(g.warnings.join(' ')).toMatch(/Wait about a week/);
+    expect(g.variants[0].subject).toBeTruthy();
+
+    // F: recruiter email with subject, verified links only, resume mention. Gmail is not connected: copy, and sending is refused.
+    const f = (await post('/messages/compose', { type: 'recruiter_email', recruiterId: recId, jobId }).expect(201)).body;
+    expect(f.variants[0].subject).toContain('FIXTURE Node Engineer');
+    expect(f.variants[0].body).toContain('resume is attached');
+    expect(f.send).toMatchObject({ via: 'copy', to: 'priya@fixture.test' });
+    const d2 = (await post('/messages/drafts', { type: 'recruiter_email', recruiterId: recId, jobId, subject: f.variants[0].subject, body: f.variants[0].body }).expect(201)).body;
+    const s2 = await post(`/messages/drafts/${d2._id}/send-email`, { attachResume: true }).expect(400);
+    expect(s2.body.code).toBe('GMAIL_NOT_CONNECTED');
+    const d3 = (await post('/messages/drafts', { type: 'recruiter_email', recruiterId: recId, jobId, subject: '', body: 'x' }).expect(201)).body;
+    expect((await post(`/messages/drafts/${d3._id}/send-email`).expect(400)).body.code).toBe('DRAFT_INVALID');
+
+    // Do Not Contact is respected.
+    await patch(`/recruiters/${recId}`, { status: 'do_not_contact' }).expect(200);
+    await post('/messages/compose', { type: 'linkedin_recruiter', recruiterId: recId }).expect(400);
+  });
+
   it('custom sources refuse non-https and internal URLs', async () => {
     await post('/job-sources/custom/preview', { type: 'rss', label: 'Bad feed', url: 'http://example.com/feed' }).expect(400);
     const r = await post('/job-sources/custom/preview', { type: 'rss', label: 'Internal feed', url: 'https://127.0.0.1/feed' }).expect(201);

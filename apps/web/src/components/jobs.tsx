@@ -35,6 +35,8 @@ export function JobCard({ job }: { job: any }) {
               <EyeOff className="size-4" />
             </Button>
             <Link href={`/apply?jobId=${job._id}`} className="rounded-lg border border-brand/40 px-2 py-1 text-xs text-brand-2 hover:bg-brand/15">Apply with assistant</Link>
+            <Link href={`/messages?jobId=${job._id}&type=linkedin_recruiter`} className="rounded-lg border border-line px-2 py-1 text-xs text-muted hover:text-text">Draft message</Link>
+            <Link href={`/messages?jobId=${job._id}&type=recruiter_email`} className="rounded-lg border border-line px-2 py-1 text-xs text-muted hover:text-text">Draft email</Link>
             {job.url && (
               <a href={job.url} target="_blank" rel="noopener noreferrer nofollow" className="rounded-lg p-2 text-muted hover:text-text" aria-label="Open original listing">
                 <ExternalLink className="size-4" />

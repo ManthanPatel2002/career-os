@@ -398,6 +398,10 @@ export const OutreachSchema = new Schema(
     userId: uid,
     channel: { type: String, enum: OUTREACH_CHANNELS, required: true },
     purpose: String,
+    /** v2 M8: message type A–H key and variant (recommended / formal / concise). */
+    messageType: String,
+    variant: String,
+    issues: [{ _id: false, level: String, code: String, message: String }],
     recruiterId: { type: ObjectId, ref: 'Recruiter' },
     jobId: { type: ObjectId, ref: 'Job' },
     recipient: String,

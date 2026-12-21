@@ -28,6 +28,7 @@ import {
   Sparkles,
   Target,
   ClipboardCheck,
+  MessageSquareText,
   KeyRound,
   User,
   Users,
@@ -64,6 +65,7 @@ export const NAV = [
   ] },
   { group: 'Apply', items: [
     { href: '/apply', label: 'Application Assistant', icon: ClipboardCheck },
+    { href: '/messages', label: 'Message Generator', icon: MessageSquareText },
     { href: '/applications', label: 'Applications', icon: CalendarClock },
     { href: '/recruiters', label: 'Recruiter CRM', icon: Users },
     { href: '/email', label: 'Email Center', icon: Mail },

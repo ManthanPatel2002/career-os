@@ -232,4 +232,29 @@ describe('CareerOS UI', () => {
     await page.goto(`${WEB}/apply`);
     await page.getByText('In progress').first().waitFor();
   });
+
+  test('message generator: three checked versions, saved draft, sent only when the user confirms', async () => {
+    await page.goto(`${WEB}/jobs`);
+    await page.getByRole('link', { name: 'Draft message' }).first().click();
+    await page.waitForURL(/\/messages\?jobId=/);
+    assert.equal(await page.getByRole('radio', { name: /LinkedIn recruiter message/ }).getAttribute('aria-checked'), 'true');
+    await page.getByRole('button', { name: 'Write 3 versions' }).click();
+    for (const v of ['recommended', 'formal', 'concise']) await page.getByLabel(`${v} message`).waitFor();
+    await page.getByText(/CareerOS never sends LinkedIn messages/).first().waitFor();
+    await page.getByText(/No problems found/).first().waitFor();
+    // An invented number in an edit is flagged.
+    const box = page.getByLabel('recommended message');
+    await box.fill((await box.inputValue()) + '\nI grew sales by 77%.');
+    await page.getByText(/“77%” is not in your profile/).waitFor();
+    await page.getByLabel('concise message').locator('xpath=ancestor::section[1]').getByRole('button', { name: 'Save draft' }).click();
+    await toast('Saved to drafts').waitFor();
+    await page.getByRole('button', { name: 'I sent it myself' }).first().click();
+    await page.getByRole('button', { name: 'Yes, I sent it' }).click();
+    await toast(/Recorded as sent by you/).waitFor();
+    // Email: no address on record and Gmail not connected, so it says to copy it.
+    await page.getByRole('radio', { name: /Recruiter email/ }).click();
+    await page.getByRole('button', { name: 'Write 3 versions' }).click();
+    await page.getByLabel('recommended subject').waitFor();
+    await page.getByText('No email address on record for this recipient.').waitFor();
+  });
 });

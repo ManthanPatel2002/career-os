@@ -9,6 +9,7 @@ import { AnalyticsModule } from './modules/analytics/analytics';
 import { ApprovalsModule } from './modules/approvals/approvals';
 import { AccountsModule } from './modules/accounts/accounts';
 import { ApplyModule } from './modules/apply/apply';
+import { MessagesModule } from './modules/messages/messages';
 import { McpModule } from './modules/mcp/mcp';
 import { ApplicationsModule } from './modules/applications/applications';
 import { AuthGuard, AuthModule } from './modules/auth/auth';
@@ -51,6 +52,7 @@ export const DOMAIN_MODULES = [
   ApprovalsModule,
   AccountsModule,
   ApplyModule,
+  MessagesModule,
   McpModule,
   SystemModule,
 ];
