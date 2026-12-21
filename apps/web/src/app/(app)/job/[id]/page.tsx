@@ -37,7 +37,8 @@ export default function JobDetail() {
                 <Button><ExternalLink className="size-4" /> Original listing</Button>
               </a>
             )}
-            <Button variant="primary" loading={track.isPending} onClick={() => track.mutate(false, { onError: (e: any) => e.status === 409 && confirm(`${e.message}\n\nTrack it again anyway?`) && track.mutate(true) })}>
+            <Link href={`/apply?jobId=${j._id}`}><Button variant="primary">Apply with assistant</Button></Link>
+            <Button loading={track.isPending} onClick={() => track.mutate(false, { onError: (e: any) => e.status === 409 && confirm(`${e.message}\n\nTrack it again anyway?`) && track.mutate(true) })}>
               Track application
             </Button>
           </>

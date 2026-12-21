@@ -782,6 +782,35 @@ export const IntegrationPermissionSchema = new Schema(
 );
 IntegrationPermissionSchema.index({ userId: 1, createdAt: -1 });
 
+/** Application Assistant session (v2 M7): one job, ten steps, nothing submitted by CareerOS on its own. */
+export const ApplySessionSchema = new Schema(
+  {
+    userId: uid,
+    jobId: { type: ObjectId, ref: 'Job', required: true },
+    applicationId: { type: ObjectId, ref: 'Application' },
+    status: { type: String, enum: ['in_progress', 'awaiting_approval', 'submitted', 'abandoned'], default: 'in_progress' },
+    refresh: { state: String, detail: String, via: String, checkedAt: Date },
+    recommendation: Mixed,
+    resumeVersionId: { type: ObjectId, ref: 'Resume' },
+    baseResumeVersionId: { type: ObjectId, ref: 'Resume' },
+    coverLetterId: { type: ObjectId, ref: 'ApplicationDocument' },
+    answersDocId: { type: ObjectId, ref: 'ApplicationDocument' },
+    outreachId: { type: ObjectId, ref: 'Outreach' },
+    questionsSource: String,
+    questions: Mixed,
+    answers: Mixed,
+    validation: Mixed,
+    method: Mixed,
+    applyEmail: { email: String, from: String },
+    emailApprovalId: ObjectId,
+    acknowledgedDuplicate: { type: Boolean, default: false },
+    record: { confirmedAt: Date, via: String, reference: String, confirmedBy: String },
+  },
+  { ...opts, collection: 'apply_sessions' },
+);
+ApplySessionSchema.index({ userId: 1, jobId: 1, status: 1 });
+ApplySessionSchema.index({ userId: 1, updatedAt: -1 });
+
 export const PortfolioItemSchema = new Schema(
   {
     userId: uid,
@@ -858,6 +887,7 @@ export const MODELS = [
   { name: 'McpTool', schema: McpToolSchema },
   { name: 'McpExecutionLog', schema: McpExecutionLogSchema },
   { name: 'ConnectedAccount', schema: ConnectedAccountSchema },
+  { name: 'ApplySession', schema: ApplySessionSchema },
   { name: 'IntegrationPermission', schema: IntegrationPermissionSchema },
   { name: 'PortfolioItem', schema: PortfolioItemSchema },
   { name: 'FreelanceProposal', schema: FreelanceProposalSchema },

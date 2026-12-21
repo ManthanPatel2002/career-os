@@ -215,4 +215,21 @@ describe('CareerOS UI', () => {
     await page.goto(`${WEB}/approvals`);
     await page.getByText(/Send an email to recruiter@example.com/).first().waitFor();
   });
+
+  test('application assistant: ten steps, honest method, nothing recorded without the user confirming', async () => {
+    await page.goto(`${WEB}/jobs`);
+    await page.getByRole('link', { name: 'Apply with assistant' }).first().click();
+    await page.waitForURL(/\/apply\/[a-f0-9]{24}$/);
+    for (const t of ['Is the job still open?', 'Your profile vs. this job', 'Recommendation', 'Resume', 'Validation', 'How to apply', 'Confirmation', 'Record']) await page.getByText(t).first().waitFor();
+    await page.getByText(/^[ABCD] · /).first().waitFor();
+    // Not validated yet: the confirmation cannot be prepared, and "Record" needs the checkbox.
+    assert.equal(await page.getByRole('button', { name: 'Show what will be shared' }).isDisabled(), true);
+    assert.equal(await page.getByRole('button', { name: 'Record as applied' }).isDisabled(), true);
+    await page.getByRole('button', { name: 'Check everything' }).click();
+    await page.getByText(/Choose or tailor a resume/).waitFor();
+    await page.getByRole('button', { name: 'Read the application questions' }).click();
+    await page.getByText(/Questions from: standard/).waitFor();
+    await page.goto(`${WEB}/apply`);
+    await page.getByText('In progress').first().waitFor();
+  });
 });

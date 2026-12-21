@@ -43,6 +43,7 @@ export class DbService {
   get mcpTools() { return this.m('McpTool'); }
   get mcpLogs() { return this.m('McpExecutionLog'); }
   get accounts() { return this.m('ConnectedAccount'); }
+  get applySessions() { return this.m('ApplySession'); }
   get approvals() { return this.m('IntegrationPermission'); }
   get portfolio() { return this.m('PortfolioItem'); }
   get freelance() { return this.m('FreelanceProposal'); }

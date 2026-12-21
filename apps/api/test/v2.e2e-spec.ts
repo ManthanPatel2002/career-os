@@ -242,6 +242,76 @@ describe('CareerOS v2 (e2e)', () => {
     expect(m.body.revoked).toBe(true);
   });
 
+  it('application assistant: 10 steps, honest method choice, nothing recorded without confirmation', async () => {
+    await agent.put('/api/v1/profile').set('x-csrf-token', csrf).send({ fullName: 'Asha FIXTURE Rao', email: 'asha@example.com', headline: 'Full Stack Engineer', totalYearsExperience: 4 }).expect(200);
+    for (const sk of ['React', 'Node.js', 'TypeScript']) await post('/skills', { type: 'skill', title: sk, verification: 'verified' }).expect(201);
+    const imp = await post('/jobs/import', { url: 'https://careers.fixture.invalid/jobs/1', title: 'FIXTURE Node Engineer', company: 'FIXTURE Apply Co', location: 'Remote, India', description: 'We use React, Node.js and TypeScript.\nTo apply, send your CV to jobs@fixture.test' }).expect(201);
+    const jobId = imp.body.id;
+
+    // Steps 1-3 and 8 run on start.
+    const s0 = (await post('/apply/sessions', { jobId }).expect(201)).body;
+    const id = s0.id;
+    expect(s0.refresh.state).toBe('unknown');
+    expect(s0.recommendation.label).toMatch(/Excellent|Strong|Possible|Low|Not recommended/);
+    expect(s0.applyEmail.email).toBe('jobs@fixture.test');
+    // An email is in the posting but Gmail is not connected: D, and it says why.
+    expect(s0.method).toMatchObject({ letter: 'D', platform: 'email' });
+    expect(s0.method.why).toMatch(/Gmail is not connected/);
+    expect((await post('/apply/sessions', { jobId }).expect(201)).body.id).toBe(id);
+
+    // Step 7 blocks without an approved resume.
+    let v = (await post(`/apply/sessions/${id}/validate`).expect(201)).body;
+    expect(v.ok).toBe(false);
+    expect(v.issues.map((i: any) => i.code)).toContain('resume_missing');
+    await post(`/apply/sessions/${id}/prepare`).expect(400);
+
+    // Step 4: tailor, then the user approves it.
+    const s4 = (await post(`/apply/sessions/${id}/resume`, { mode: 'tailor' }).expect(201)).body;
+    expect(s4.resume).toBeTruthy();
+    v = (await post(`/apply/sessions/${id}/validate`).expect(201)).body;
+    expect(v.issues.map((i: any) => i.code)).toContain('resume_unapproved');
+    await post(`/resumes/versions/${s4.resume._id}/approve`).expect(201);
+
+    // Step 5: standard questions, answered only from the profile.
+    const s5 = (await post(`/apply/sessions/${id}/documents`, { questions: true }).expect(201)).body;
+    expect(s5.questionsSource).toMatch(/standard/);
+    expect(s5.answers.first_name).toMatchObject({ value: 'Asha', source: 'profile' });
+    expect(s5.answers.email.value).toBe('asha@example.com');
+    expect(s5.answers.phone.value).toBe('');
+    await agent.put(`/api/v1/apply/sessions/${id}/answers`).set('x-csrf-token', csrf).send({ answers: { not_a_question: 'x' } }).expect(400);
+    await agent.put(`/api/v1/apply/sessions/${id}/answers`).set('x-csrf-token', csrf).send({ answers: { phone: '+91 00000 00000' } }).expect(200);
+
+    v = (await post(`/apply/sessions/${id}/validate`).expect(201)).body;
+    expect(v.ok).toBe(true);
+    expect(v.issues.map((i: any) => i.code)).toContain('job_unverified');
+
+    // Step 9: method D: no approval, no bookmarklet, and a summary of what is shared.
+    const prep = (await post(`/apply/sessions/${id}/prepare`).expect(201)).body;
+    expect(prep.approval).toBeNull();
+    expect(prep.bookmarklet).toBeNull();
+    expect(prep.summary.files[0].kind).toBe('resume');
+    expect(prep.summary.destination).toBe('jobs@fixture.test');
+
+    // Step 10: not recorded without the user's confirmation, or by a Gmail claim with no email.
+    await post(`/apply/sessions/${id}/confirm`, { via: 'user' }).expect(400);
+    await post(`/apply/sessions/${id}/confirm`, { via: 'gmail' }).expect(400);
+    const done = (await post(`/apply/sessions/${id}/confirm`, { via: 'user', confirmSubmittedByUser: true, reference: 'FIXTURE-REF-1' }).expect(201)).body;
+    expect(done.application.status).toBe('applied');
+    expect(done.application.followUpAt).toBeTruthy();
+    expect(done.session.status).toBe('submitted');
+    expect(String(done.application.resumeVersionId)).toBe(String(s4.resume._id));
+
+    // A second attempt at the same job is flagged as a duplicate until the user acknowledges it.
+    const again = (await post('/apply/sessions', { jobId }).expect(201)).body;
+    expect(again.id).not.toBe(id);
+    await post(`/apply/sessions/${again.id}/resume`, { mode: 'use', resumeVersionId: s4.resume._id }).expect(201);
+    v = (await post(`/apply/sessions/${again.id}/validate`).expect(201)).body;
+    expect(v.issues.map((i: any) => i.code)).toContain('duplicate');
+    v = (await post(`/apply/sessions/${again.id}/acknowledge-duplicate`).expect(201)).body;
+    expect(v.issues.map((i: any) => i.code)).toContain('duplicate_ack');
+    await post(`/apply/sessions/${again.id}/abandon`).expect(201);
+  });
+
   it('custom sources refuse non-https and internal URLs', async () => {
     await post('/job-sources/custom/preview', { type: 'rss', label: 'Bad feed', url: 'http://example.com/feed' }).expect(400);
     const r = await post('/job-sources/custom/preview', { type: 'rss', label: 'Internal feed', url: 'https://127.0.0.1/feed' }).expect(201);

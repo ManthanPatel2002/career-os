@@ -90,11 +90,15 @@ export interface ApplyPlan {
  * right now (e.g. an MCP server that passed verification). Nothing is ever chosen just because
  * it would be convenient: if no verified channel exists, the answer is D (manual).
  */
-export function chooseApplyMethod(applyUrl: string | null, available: { officialApi?: boolean; mcpToolVerified?: boolean; email?: string | null } = {}): ApplyPlan {
+export function chooseApplyMethod(applyUrl: string | null, available: { officialApi?: boolean; mcpToolVerified?: boolean; email?: string | null; gmailConnected?: boolean } = {}): ApplyPlan {
   const key = platformForUrl(applyUrl);
   const platform = CAPABILITY_MAP.get(key) ?? CAPABILITY_MAP.get('company_site')!;
   if (platform.apply === 'official_api' && available.officialApi) return { platform, method: 'official_api', letter: 'A', why: `${platform.label} has an official application API and it is connected.` };
   if (platform.apply === 'mcp_tool' && available.mcpToolVerified) return { platform, method: 'mcp_tool', letter: 'B', why: `${platform.label}'s official MCP server is connected and its apply tool is verified. You approve before it runs.` };
-  if (platform.assistedFill && applyUrl) return { platform, method: 'assisted', letter: 'C', why: `${platform.label} is a company application form. CareerOS can open it and prefill your details; you review and click Submit yourself.` };
+  // A company form is what the employer asked for, so it wins over an email address found in the text.
+  if (platform.assistedFill && applyUrl) return { platform, method: 'assisted', letter: 'C', why: `${platform.label} is a company application form. CareerOS can prefill your details in your own browser; you review, attach your resume and click Submit yourself.` };
+  const email = CAPABILITY_MAP.get('email')!;
+  if (available.email && available.gmailConnected && (key === 'company_site' || !applyUrl)) return { platform: email, method: 'official_api', letter: 'A', why: `The posting asks for applications by email (${available.email}) and Gmail is connected. CareerOS sends exactly the email you approve, through the Gmail API.` };
+  if (available.email && (key === 'company_site' || !applyUrl)) return { platform: email, method: 'manual', letter: 'D', why: `The posting gives an application email (${available.email}), but Gmail is not connected. CareerOS prepares the email; send it from your mail client.` };
   return { platform, method: 'manual', letter: 'D', why: `${platform.label}: ${platform.note}` };
 }

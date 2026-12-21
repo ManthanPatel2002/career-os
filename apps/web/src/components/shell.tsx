@@ -27,6 +27,7 @@ import {
   Search,
   Sparkles,
   Target,
+  ClipboardCheck,
   KeyRound,
   User,
   Users,
@@ -62,6 +63,7 @@ export const NAV = [
     { href: '/matches', label: 'AI Job Matches', icon: Target },
   ] },
   { group: 'Apply', items: [
+    { href: '/apply', label: 'Application Assistant', icon: ClipboardCheck },
     { href: '/applications', label: 'Applications', icon: CalendarClock },
     { href: '/recruiters', label: 'Recruiter CRM', icon: Users },
     { href: '/email', label: 'Email Center', icon: Mail },
