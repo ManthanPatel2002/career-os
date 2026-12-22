@@ -38,8 +38,8 @@ export function PortfolioHealthCard() {
                 {p.notes.map((n: string) => <p key={n} className="text-xs text-warn">{n}</p>)}
                 {p.contributions && <p className="text-xs text-muted">{p.contributions.mine} of {p.contributions.total} commits in {p.fullName} are yours{p.contributions.contributors > 1 && ` (${p.contributions.contributors} contributors)`}. This is activity in a repository, not a job.</p>}
                 <div className="flex flex-wrap gap-3 text-xs">
-                  {p.projectId && <Link className={LINK} href={`/resume-studio?tab=texts&type=case_study&subject=${p.projectId}`}>Write a case study</Link>}
-                  {p.repoId && <Link className={LINK} href={`/resume-studio?tab=texts&type=readme&subject=${p.repoId}`}>Improve the README</Link>}
+                  {p.projectId && <Link className={LINK} href={`/brand?view=texts&type=case_study&subject=${p.projectId}`}>Write a case study</Link>}
+                  {p.repoId && <Link className={LINK} href={`/brand?view=texts&type=readme&subject=${p.repoId}`}>Improve the README</Link>}
                 </div>
               </div>
             </details>
@@ -63,7 +63,7 @@ export function ProjectsForJob({ jobId }: { jobId: string }) {
           <li key={p.id}>
             <span className="font-medium">{p.title}</span>{p.results > 0 && <span className="text-xs text-muted"> · {p.results} recorded {p.results === 1 ? 'result' : 'results'}</span>}
             <span className="mt-1 flex flex-wrap gap-1">{p.required.map((s: string) => <Badge key={s} tone="brand">{s}</Badge>)}{p.preferred.map((s: string) => <Badge key={s}>{s}</Badge>)}</span>
-            <span className="mt-1 flex flex-wrap gap-3 text-xs">{p.liveUrl && <a className={LINK} href={p.liveUrl} target="_blank" rel="noopener noreferrer">Open it</a>}{p.repo && <a className={LINK} href={`https://github.com/${p.repo}`} target="_blank" rel="noopener noreferrer">{p.repo}</a>}{p.projectId && <Link className={LINK} href={`/resume-studio?tab=texts&type=case_study&subject=${p.projectId}`}>Write a case study</Link>}</span>
+            <span className="mt-1 flex flex-wrap gap-3 text-xs">{p.liveUrl && <a className={LINK} href={p.liveUrl} target="_blank" rel="noopener noreferrer">Open it</a>}{p.repo && <a className={LINK} href={`https://github.com/${p.repo}`} target="_blank" rel="noopener noreferrer">{p.repo}</a>}{p.projectId && <Link className={LINK} href={`/brand?view=texts&type=case_study&subject=${p.projectId}`}>Write a case study</Link>}</span>
           </li>
         ))}</ul>
       ) : <p className="text-sm text-muted">None of your confirmed projects shares a skill with this post.</p>}

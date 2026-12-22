@@ -371,7 +371,7 @@ describe('CareerOS UI', () => {
   });
 
   test('application assistant: ten steps, honest method, nothing recorded without the user confirming', async () => {
-    await page.goto(`${WEB}/jobs`);
+    await page.goto(`${WEB}/jobs`, { waitUntil: 'networkidle' });
     // Discover hides jobs already applied to until asked.
     await page.getByLabel('Min match').selectOption('0');
     await page.getByLabel('Hide applied').click();
@@ -431,8 +431,7 @@ describe('CareerOS UI', () => {
       await post('/interviews', { applicationId: app._id, type: 'managerial', scheduledAt: new Date(Date.now() - 86400000).toISOString(), interviewers: 'Asha FIXTURE Rao' });
       return { contact: contact._id, app: app._id };
     });
-    await page.goto(`${WEB}/interviews`);
-    await page.getByRole('button', { name: 'Scheduled interviews' }).or(page.getByRole('tab', { name: 'Scheduled interviews' })).first().click();
+    await page.goto(`${WEB}/interviews?tab=schedule`);
     const row = page.getByRole('listitem').filter({ hasText: 'FIXTURE Site Lead' });
     await row.getByRole('link', { name: 'Thank-you note' }).click();
     await page.waitForURL(/type=thank_you&interviewId=/);
@@ -455,8 +454,7 @@ describe('CareerOS UI', () => {
       await page.getByText('Email · you sent it').waitFor();
       assert.equal(await page.getByText('you sent it').count(), 1, url);
     }
-    await page.goto(`${WEB}/interviews`);
-    await page.getByRole('button', { name: 'Scheduled interviews' }).or(page.getByRole('tab', { name: 'Scheduled interviews' })).first().click();
+    await page.goto(`${WEB}/interviews?tab=schedule`);
     await row.getByText(/Thank-you sent/).waitFor();
     assert.equal(await row.getByRole('link', { name: 'Thank-you note' }).count(), 0);
     // The Email Center fills in the address of the chosen contact.
@@ -662,12 +660,13 @@ describe('CareerOS UI', () => {
 
   test('learning: logged time and progress, a finished item asks for proof, a certificate shows its days left', async () => {
     await page.goto(`${WEB}/learning`);
-    await page.getByRole('button', { name: 'Add', exact: true }).click();
+    await page.getByRole('button', { name: 'Add resource' }).click();
     let d = page.getByRole('dialog');
     await d.getByLabel('Title').fill('FIXTURE Power BI workbook');
     await d.getByLabel(/^Skills/).fill('Power BI');
     await d.getByLabel('Of', { exact: true }).fill('10');
     await d.getByRole('button', { name: 'Save', exact: true }).click();
+    await page.getByRole('button', { name: 'Open FIXTURE Power BI workbook' }).click();
     await page.getByRole('button', { name: 'Log time' }).click();
     d = page.getByRole('dialog');
     await d.getByLabel('Minutes').fill('45');
@@ -685,9 +684,8 @@ describe('CareerOS UI', () => {
     await page.getByRole('button', { name: 'Finished', exact: true }).click();
     await page.getByRole('button', { name: 'Add to profile' }).click();
     await toast('Added to your profile as self-reported').waitFor();
-    await page.getByText('no proof yet').waitFor();
+    await page.getByText('no proof yet', { exact: true }).waitFor();
 
-    await page.getByRole('tab', { name: 'Certificates' }).click();
     await page.getByRole('button', { name: 'Add certificate' }).click();
     d = page.getByRole('dialog');
     await d.getByLabel('Name').fill('FIXTURE First aid');
@@ -697,7 +695,7 @@ describe('CareerOS UI', () => {
   });
 
   test('mock interview: key points stay hidden until answered, a second try is kept, the result is not a prediction', async () => {
-    await page.goto(`${WEB}/interviews`);
+    await page.goto(`${WEB}/interviews?tab=mock`);
     await page.getByText('Only some topics').click();
     await page.getByLabel('Your own topics').fill('Triage');
     await page.getByLabel('Questions').fill('3');
@@ -706,11 +704,11 @@ describe('CareerOS UI', () => {
     assert.equal(await page.getByText('What a strong answer covers').count(), 0);
     const box = page.getByLabel('Your answer', { exact: true });
     await box.fill('It went well.');
-    await page.getByRole('button', { name: 'Answer', exact: true }).click();
+    await page.getByRole('button', { name: 'Get feedback', exact: true }).click();
     await page.getByText(/^Feedback: /).waitFor();
     await page.getByRole('button', { name: 'Try again' }).click();
     await box.fill('In March our ward had 14 patients waiting and two nurses. My task was to decide who was seen first. I sorted them by the triage scale, spoke to each patient, and called the doctor for two of them. As a result both were treated within ten minutes, and I learned to check again every quarter of an hour.');
-    await page.getByRole('button', { name: 'Answer', exact: true }).click();
+    await page.getByRole('button', { name: 'Get feedback', exact: true }).click();
     await page.getByText('Your 2 tries').waitFor();
     await page.getByRole('button', { name: 'Finish and see the result' }).click();
     await page.getByText(/^Result: .* over 1 of 3 questions/).waitFor();
@@ -719,8 +717,8 @@ describe('CareerOS UI', () => {
 
   test('interview page: details, what they asked and a follow-up date are kept', async () => {
     await page.goto(`${WEB}/interviews?tab=schedule`);
-    await page.getByRole('link', { name: 'FIXTURE Site Lead at FIXTURE Interviews Ltd' }).first().click();
-    await page.getByText('After the interview').waitFor();
+    await page.getByRole('button', { name: 'FIXTURE Site Lead at FIXTURE Interviews Ltd', exact: true }).click();
+    await page.getByRole('heading', { name: 'After the interview' }).waitFor();
     await page.getByRole('button', { name: 'Add question' }).click();
     await page.getByLabel('Question 1', { exact: true }).fill('How do you plan a shift?');
     await page.getByLabel('How question 1 went').selectOption('badly');
@@ -848,7 +846,7 @@ describe('CareerOS UI', () => {
     await page.locator('summary', { hasText: 'FIXTURE Invoice Tracker' }).last().click();
     await page.getByText('Your part and the result').first().waitFor();
     await page.getByRole('link', { name: 'Write a case study' }).first().click();
-    await page.waitForURL(/resume-studio\?tab=texts&type=case_study/);
+    await page.waitForURL(/brand\?view=texts&type=case_study/);
     await page.getByRole('button', { name: 'Write from my records' }).click();
     const text = page.getByLabel('New text');
     await text.waitFor();
@@ -967,7 +965,7 @@ describe('CareerOS UI', () => {
     const context = await browser.newContext({ viewport: { width: 390, height: 844 }, storageState: await page.context().storageState() });
     const phone = await context.newPage();
     const wide = [];
-    for (const path of ['/dashboard', '/jobs', '/matches', '/applications', '/analytics', '/analytics?tab=freelance', '/reports?tab=monthly', '/automation', '/settings', '/learning', '/interviews', '/contacts', '/goals', '/portfolio']) {
+    for (const path of ['/dashboard', '/jobs', '/matches', '/applications', '/analytics', '/analytics?tab=freelance', '/reports?tab=monthly', '/automation', '/settings', '/learning', '/interviews', '/contacts', '/goals', '/portfolio', '/brand', '/documents']) {
       await phone.goto(`${WEB}${path}`, { waitUntil: 'networkidle' });
       const w = await phone.evaluate(() => document.documentElement.scrollWidth);
       if (w > 390) wide.push(`${path} ${w}`);

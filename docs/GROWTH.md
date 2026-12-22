@@ -1,4 +1,4 @@
-# Goals, learning and interview practice (V3-M6, goals redesigned in R4)
+# Goals, learning and interview practice (V3-M6, goals redesigned in R4, learning and interviews in R6)
 
 Pages: **Goals & plans** (`/goals`; goals and the development plan on one page), **Learning** (`/learning`), **Interview Prep** (`/interviews`, `/interviews/:id`).
 
@@ -37,6 +37,8 @@ You add what you chose: course, book, documentation, video, tutorial, practice p
 - Finishing something never makes a skill proven. "Add to profile" adds it as *self-reported*.
 - **Revision:** 7, 21, 60 and 120 days after finishing you are asked whether you still remember. "Not well" starts again.
 - **Certificates** are the certifications in your profile with their end dates.
+- **Build plan from gaps:** choose a role and a time. The steps come from the skills that saved posts for this role name and your records do not show. Below five employers the page calls it a hint. You tick what you want; it goes under a goal, and the same step is never added twice. Links lead to official documentation only.
+- **Study days:** choose weekdays and minutes. *This week* lists them and marks what you logged.
 
 ## Interviews
 
@@ -49,7 +51,17 @@ You add what you chose: course, book, documentation, video, tutorial, practice p
 - Without AI, fixed rules look at how an answer is built. They do not check whether it is right. With AI you also get a stronger version built only from your confirmed facts.
 - The result is **not** a prediction about any interview, and the page says so.
 - **Read aloud** uses the browser's own voice. Nothing is recorded.
-- **Interview page:** the job's skills next to yours, company notes with sources, questions left open by the post, messages, rounds, what they asked, feedback, next steps and a follow-up date.
+- **Voice:** "Use voice" writes down what you say through the browser. It asks first, because some browsers send the sound to their maker. CareerOS keeps no sound. The button is missing where the browser cannot do it.
+- **Prep pack** (`/interviews`), one per interview, always the same for the same records:
+  - company facts and research with sources;
+  - what the post asks: what you meet, what is missing and whether you are learning it, years, and sentences about ownership, quoted;
+  - up to six questions about the skills of the job, or about its tasks when no skill is known;
+  - one exercise: system design for software work, else a task from the post;
+  - your achievements that are ready and shareable, with what is missing in the story;
+  - questions to ask them: your own, and suggestions.
+- A round started from the pack asks exactly these questions.
+- **Rounds:** interviews of one application are counted. Feedback you wrote down after one round is shown while you prepare the next.
+- **After the interview:** what they asked, feedback, next steps, a follow-up date and the outcome. *Calendar file* saves the date as `.ics`; it invites nobody.
 
 ## Reminders
 

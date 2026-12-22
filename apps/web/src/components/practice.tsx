@@ -5,11 +5,12 @@ import { useEffect, useState } from 'react';
 import { api } from '@/lib/api';
 import { MOCK_LEVELS, fmtDate, type MockLevel } from '@/lib/constants';
 import { useAction, useApi } from '@/lib/hooks';
+import { VoiceInput } from './voice-input';
 import { Badge, Button, Card, ErrorBox, Field, Input, Loading, Notice, Progress, Select, Tabs, Textarea, cn } from './ui';
 
 export const scoreTone = (n: number) => (n >= 7 ? 'green' : n >= 4 ? 'amber' : 'red') as 'green' | 'amber' | 'red';
 const clock = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
-const CATEGORY: Record<string, string> = { technical: 'Technical', system_design: 'Design', coding: 'Coding', hr: 'General', behavioral: 'Experience', project: 'Your project' };
+const CATEGORY: Record<string, string> = { technical: 'Technical', system_design: 'Design', coding: 'Coding', hr: 'General', behavioral: 'Experience', project: 'Your project', case: 'Work example' };
 
 /** Reads the question with the voice built into the browser. Nothing is recorded and nothing leaves the computer. */
 function ReadAloud({ text }: { text: string }) {
@@ -19,14 +20,14 @@ function ReadAloud({ text }: { text: string }) {
   return <Button size="sm" variant="ghost" onClick={() => { window.speechSynthesis.cancel(); window.speechSynthesis.speak(new SpeechSynthesisUtterance(text)); }}><Volume2 className="size-3.5" /> Read aloud</Button>;
 }
 
+const WORD = (n: number): [string, 'green' | 'amber' | 'default'] => (n >= 3 ? ['Good', 'green'] : n >= 2 ? ['Fair', 'default'] : ['Add detail', 'amber']);
 function Rubric({ rows, labels }: { rows: Array<{ key: string; score: number; why?: string }>; labels: Record<string, string> }) {
   return (
-    <ul className="space-y-2.5 text-sm">
+    <ul className="divide-y divide-line-soft text-sm">
       {rows.map((r) => (
-        <li key={r.key}>
-          <div className="flex justify-between gap-2"><span>{labels[r.key] ?? r.key}</span><span className="text-xs text-muted">{r.score} of 4</span></div>
-          <div className="mt-1 h-1.5 rounded bg-panel-2"><div className="h-1.5 rounded bg-brand" style={{ width: `${(r.score / 4) * 100}%` }} /></div>
-          {r.why && <div className="mt-0.5 text-xs text-muted">{r.why}</div>}
+        <li key={r.key} className="flex items-start justify-between gap-3 py-2.5 first:pt-0 last:pb-0">
+          <span className="min-w-0"><span className="block">{labels[r.key] ?? r.key}</span>{r.why && <span className="block text-xs text-muted">{r.why}</span>}</span>
+          <span className="flex shrink-0 items-center gap-2"><span className="text-xs text-muted tabular-nums">{r.score} of 4</span><Badge tone={WORD(r.score)[1]}>{WORD(r.score)[0]}</Badge></span>
         </li>
       ))}
     </ul>
@@ -35,18 +36,21 @@ function Rubric({ rows, labels }: { rows: Array<{ key: string; score: number; wh
 
 function Feedback({ a, tries, labels, keyPoints }: { a: any; tries: any[]; labels: Record<string, string>; keyPoints: string[] }) {
   return (
-    <Card title={`Feedback: ${a.score} of 10`} actions={<span className="text-xs text-muted">by {a.feedbackBy?.startsWith('llm:') ? 'your AI provider' : 'fixed rules'}</span>}>
-      <div className="grid gap-4 lg:grid-cols-2">
-        {a.rubric?.length > 0 && <Rubric rows={a.rubric} labels={labels} />}
-        <div className="space-y-3 text-sm">
-          {a.improvements?.length > 0 && <div><div className="mb-1 text-xs text-muted">Next time</div><ul className="list-disc space-y-0.5 pl-5">{a.improvements.map((x: string) => <li key={x}>{x}</li>)}</ul></div>}
-          {a.strengths?.length > 0 && <div><div className="mb-1 text-xs text-muted">Good</div><ul className="list-disc space-y-0.5 pl-5">{a.strengths.map((x: string) => <li key={x}>{x}</li>)}</ul></div>}
-          {keyPoints.length > 0 && <div><div className="mb-1 text-xs text-muted">What a strong answer covers</div><ul className="list-disc space-y-0.5 pl-5">{keyPoints.map((x) => <li key={x}>{x}</li>)}</ul></div>}
-        </div>
+    <Card title={`Feedback: ${a.score} of 10`}>
+      <p className="-mt-2 mb-3 text-xs text-muted">Practice guidance from a rubric, not a prediction of any hiring decision. By {a.feedbackBy?.startsWith('llm:') ? 'your AI provider' : 'fixed rules'}.</p>
+      {a.rubric?.length > 0 && <Rubric rows={a.rubric} labels={labels} />}
+      <div className="mt-3 space-y-3 text-[13px]">
+        {(a.improvements?.length > 0 || a.strengths?.length > 0) && (
+          <div className="space-y-2 rounded-btn bg-panel-2 p-3 leading-relaxed">
+            {a.improvements?.length > 0 && <div><div className="font-semibold">Next time</div><ul className="list-disc space-y-0.5 pl-4.5">{a.improvements.map((x: string) => <li key={x}>{x}</li>)}</ul></div>}
+            {a.strengths?.length > 0 && <div><div className="font-semibold">Good</div><ul className="list-disc space-y-0.5 pl-4.5">{a.strengths.map((x: string) => <li key={x}>{x}</li>)}</ul></div>}
+          </div>
+        )}
+        {keyPoints.length > 0 && <div><div className="font-semibold">What a strong answer covers</div><ul className="list-disc space-y-0.5 pl-4.5">{keyPoints.map((x) => <li key={x}>{x}</li>)}</ul></div>}
       </div>
-      {a.improvedAnswer && <div className="mt-4 rounded-lg border border-line bg-panel-2 p-3 text-sm whitespace-pre-wrap"><div className="mb-1 text-xs text-muted">A stronger version, from your own facts</div>{a.improvedAnswer}</div>}
+      {a.improvedAnswer && <div className="mt-4 whitespace-pre-wrap rounded-btn border border-line bg-panel-2 p-3 text-sm"><div className="mb-1 text-xs text-muted">A stronger version, from your own facts</div>{a.improvedAnswer}</div>}
       {a.note && <div className="mt-3"><Notice tone="amber">{a.note}</Notice></div>}
-      <details className="mt-3 text-sm"><summary className="cursor-pointer text-xs text-muted">{tries.length === 1 ? 'Your answer' : `Your ${tries.length} tries`}</summary><ol className="mt-2 space-y-2">{tries.map((t, i) => <li key={i} className="rounded-lg border border-line p-2"><div className="text-xs text-muted">{fmtDate(t.answeredAt)}: {t.score} of 10{t.seconds ? `, ${clock(t.seconds)} min` : ''}</div><p className="whitespace-pre-wrap">{t.answer}</p></li>)}</ol></details>
+      <details className="mt-3 text-sm"><summary className="cursor-pointer text-xs text-soft">{tries.length === 1 ? 'Your answer' : `Your ${tries.length} tries`}</summary><ol className="mt-2 space-y-2">{tries.map((t, i) => <li key={i} className="rounded-btn border border-line p-2"><div className="text-xs text-muted">{fmtDate(t.answeredAt)}: {t.score} of 10{t.seconds ? `, ${clock(t.seconds)} min` : ''}</div><p className="whitespace-pre-wrap break-words">{t.answer}</p></li>)}</ol></details>
     </Card>
   );
 }
@@ -98,38 +102,41 @@ export function Round({ id, onBack }: { id: string; onBack: () => void }) {
         <div className="flex items-center gap-3 text-sm text-muted">{p.title}{!p.finishedAt && <Button size="sm" disabled={!answered} loading={finish.isPending} onClick={() => finish.mutate(undefined)}>Finish and see the result</Button>}</div>
       </div>
       {p.finishedAt && <Summary p={p} />}
-      <div className={cn('grid gap-4', !mock && 'lg:grid-cols-3')}>
-        {!mock && (
-          <Card title="Questions" className="min-w-0">
-            <ol className="space-y-1 text-sm">
-              {p.questions.map((y: any, k: number) => (
-                <li key={k}><button onClick={() => go(k)} aria-current={k === i} className={cn('w-full rounded-lg px-2 py-1.5 text-left', k === i ? 'bg-brand/15 text-brand-2' : 'hover:bg-panel-2')}><div className="line-clamp-2">{k + 1}. {y.question}</div><div className="mt-0.5 flex gap-1"><Badge>{CATEGORY[y.category] ?? y.category}</Badge>{last(k) && <Badge tone={scoreTone(last(k).score)}>{last(k).score}</Badge>}</div></button></li>
-              ))}
-            </ol>
-          </Card>
-        )}
-        <div className={cn('min-w-0 space-y-4', !mock && 'lg:col-span-2')}>
-          {mock && <Progress pct={Math.round((answered / p.questions.length) * 100)} label="Questions answered" />}
-          <Card title={`Question ${i + 1} of ${p.questions.length}: ${x.topic}`} actions={<ReadAloud text={x.question} />}>
-            <p className="mb-3 text-base">{x.question}</p>
-            {writing ? (
-              <>
-                <Textarea aria-label="Your answer" rows={8} value={answer} onChange={(e) => setAnswer(e.target.value)} placeholder="Say it out loud first, then write what you said." />
-                <div className="mt-2 flex flex-wrap items-center gap-2">
-                  <Button variant="primary" onClick={() => submit.mutate(undefined)} disabled={!answer.trim()} loading={submit.isPending}>Answer</Button>
-                  {i < p.questions.length - 1 && <Button variant="ghost" onClick={() => go(i + 1)}>Skip</Button>}
-                  <span className="ml-auto text-xs text-muted" aria-label="Time on this question">{clock(Math.max(0, Math.round((now - started) / 1000)))} · {answer.trim() ? answer.trim().split(/\s+/).length : 0} words</span>
-                </div>
-              </>
-            ) : done && !p.finishedAt && (
-              <div className="flex gap-2">
-                {next >= 0 && <Button variant="primary" onClick={() => go(next)}>Next question</Button>}
-                <Button onClick={() => { setAgain(true); setStarted(Date.now()); }}>Try again</Button>
+      {mock && <Progress pct={Math.round((answered / p.questions.length) * 100)} label="Questions answered" />}
+      <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_360px]">
+        <section aria-label="Question" className="min-w-0 rounded-card border border-line bg-panel p-5.5">
+          <div className="flex flex-wrap items-center gap-2"><Badge>{CATEGORY[x.category] ?? x.category}</Badge><Badge>{x.topic}</Badge>{x.difficulty && <Badge>{x.difficulty.charAt(0).toUpperCase() + x.difficulty.slice(1)}</Badge>}<span className="ml-auto text-[13px] text-muted">Question {i + 1} of {p.questions.length}</span></div>
+          <h2 className="mt-3.5 break-words text-[19px] font-bold leading-snug">{x.question}</h2>
+          <div className="mt-1.5 -ml-2"><ReadAloud text={x.question} /></div>
+          {writing ? (
+            <div className="mt-2">
+              <Field label="Your answer"><Textarea rows={8} value={answer} onChange={(e) => setAnswer(e.target.value)} placeholder="Say it out loud first, then write what you said." /></Field>
+              <div className="mt-3 flex flex-wrap items-center gap-2.5">
+                {i < p.questions.length - 1 && <Button onClick={() => go(i + 1)}>Skip</Button>}
+                <VoiceInput key={i} onText={(t) => setAnswer((v) => [v.trimEnd(), t].filter(Boolean).join(' '))} />
+                <span className="text-xs text-muted" aria-label="Time on this question">{clock(Math.max(0, Math.round((now - started) / 1000)))} · {answer.trim() ? answer.trim().split(/\s+/).length : 0} words</span>
+                <Button variant="primary" className="ml-auto" onClick={() => submit.mutate(undefined)} disabled={!answer.trim()} loading={submit.isPending}>Get feedback</Button>
               </div>
-            )}
-            {!mock && !done && x.keyPoints.length > 0 && <details className="mt-3 text-sm"><summary className="cursor-pointer text-xs text-muted">Show what a strong answer covers</summary><ul className="mt-1 list-disc pl-5">{x.keyPoints.map((k: string) => <li key={k}>{k}</li>)}</ul></details>}
-          </Card>
-          {done && !again && <Feedback a={done} tries={p.answers.filter((a: any) => a.questionIndex === i)} labels={p.rubricLabels} keyPoints={x.keyPoints} />}
+            </div>
+          ) : done && !p.finishedAt && (
+            <div className="mt-3 flex flex-wrap gap-2">
+              {next >= 0 && <Button variant="primary" onClick={() => go(next)}>Next question</Button>}
+              <Button onClick={() => { setAgain(true); setStarted(Date.now()); }}>Try again</Button>
+            </div>
+          )}
+          {!mock && !done && x.keyPoints.length > 0 && <details className="mt-3 text-sm"><summary className="cursor-pointer text-xs text-soft">Show what a strong answer covers</summary><ul className="mt-1 list-disc pl-5">{x.keyPoints.map((k: string) => <li key={k}>{k}</li>)}</ul></details>}
+        </section>
+        <div className="min-w-0 space-y-4">
+          {done && !again ? <Feedback a={done} tries={p.answers.filter((a: any) => a.questionIndex === i)} labels={p.rubricLabels} keyPoints={x.keyPoints} /> : <Card title="Feedback"><p className="text-sm text-soft">It appears here after your answer. Practice guidance from a rubric, not a prediction of any hiring decision.</p></Card>}
+          {!mock && (
+            <Card title="Questions">
+              <ol className="space-y-1 text-sm">
+                {p.questions.map((y: any, k: number) => (
+                  <li key={k}><button type="button" onClick={() => go(k)} aria-current={k === i} className={cn('w-full rounded-btn px-2 py-1.5 text-left', k === i ? 'bg-brand-soft text-brand-2' : 'hover:bg-panel-2')}><span className="line-clamp-2">{k + 1}. {y.question}</span><span className="mt-0.5 flex gap-1"><Badge>{CATEGORY[y.category] ?? y.category}</Badge>{last(k) && <Badge tone={scoreTone(last(k).score)}>{last(k).score}</Badge>}</span></button></li>
+                ))}
+              </ol>
+            </Card>
+          )}
         </div>
       </div>
     </div>

@@ -6,7 +6,7 @@ import { skillKey } from './skills';
  */
 export interface BankQuestion {
   topic: string;
-  category: 'technical' | 'system_design' | 'coding' | 'hr' | 'behavioral' | 'project';
+  category: 'technical' | 'system_design' | 'coding' | 'hr' | 'behavioral' | 'project' | 'case';
   question: string;
   keyPoints: string[];
   difficulty: 'easy' | 'medium' | 'hard';
@@ -121,6 +121,12 @@ export function skillQuestion(skill: string, difficulty: BankQuestion['difficult
   return { topic: skill, category: 'behavioral', difficulty, question: by[difficulty], keyPoints: ['where and when', 'what you did yourself', 'what changed because of it'] };
 }
 
+/** Whether these skills are software work: at least one of them has technical questions in the bank. */
+export const isSoftwareWork = (skills: string[]): boolean => {
+  const keys = new Set(skills.map((s) => skillKey(s)));
+  return INTERVIEW_BANK.some((b) => b.category === 'technical' && keys.has(skillKey(b.topic)));
+};
+
 export interface QuestionPick {
   topics: string[];
   /** Skills the job asks for, most important first. */
@@ -145,7 +151,7 @@ export function pickQuestions(p: QuestionPick): BankQuestion[] {
   const seen = new Set(p.seen ?? []);
   const level = (d: BankQuestion['difficulty']) => p.difficulty === 'mixed' || d === p.difficulty;
   // The job decides whether this is software work; your own skills only when no job is given.
-  const technical = (topics.length ? topics : job.length ? job : mine).some((k) => INTERVIEW_BANK.some((b) => b.category === 'technical' && key(b.topic) === k));
+  const technical = isSoftwareWork(topics.length ? p.topics : job.length ? p.jobSkills : p.mySkills);
   const rank = (b: BankQuestion): number | null => {
     const k = key(b.topic);
     if (topics.length) return topics.includes(k) ? 0 : null;

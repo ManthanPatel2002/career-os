@@ -152,6 +152,17 @@ export class GithubService {
     });
   }
 
+  /** The README GitHub shows on the user's profile: the one of the public repository named like the user. Null when there is none. */
+  async profileReadme(userId: string): Promise<{ username: string; text: string | null; exists: boolean }> {
+    const { username, token } = await this.creds(userId);
+    if (!username) throw new BadRequestException('Add your GitHub user name in the GitHub settings first.');
+    const at = `/repos/${encodeURIComponent(username)}/${encodeURIComponent(username)}`;
+    const repo = await this.gh(at, token);
+    if (!repo || repo.private) return { username, text: null, exists: !!repo };
+    const text = await this.gh(`${at}/readme`, token, 'application/vnd.github.raw');
+    return { username, text: typeof text === 'string' ? text.slice(0, 20000) : null, exists: true };
+  }
+
   /** The user's own saved token only (never the server's fallback): used for anything that writes. */
   async userToken(userId: string): Promise<string | null> {
     const s: any = await this.db.settings.findOne({ userId }).select('+githubTokenEnc').lean();

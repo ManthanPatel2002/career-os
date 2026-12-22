@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { PRESENCE_TYPES } from './constants';
 import { portfolioHealth, projectHealth, projectsForJob, type ProjectForHealth } from './portfolio-health';
-import { checkPresence, draftCaseStudy, draftPresence, draftReadme, yearsText, type PresenceFacts, type RepoChecks } from './presence';
+import { brandChecks, checkPresence, draftCaseStudy, draftPresence, draftReadme, yearsText, type PresenceFacts, type RepoChecks } from './presence';
 
 const F: PresenceFacts = {
   name: 'Dana Fixture',
@@ -25,7 +25,7 @@ describe('texts about you', () => {
     expect([yearsText(0.8), yearsText(1), yearsText(4.05), yearsText(4.3)]).toEqual([null, '1 year', '4 years', 'over 4 years']);
   });
   it('writes every kind from confirmed records, inside the limit and with sources', () => {
-    for (const type of ['linkedin_headline', 'linkedin_about', 'biography_short', 'biography', 'freelance_profile', 'portfolio_profile'] as const) {
+    for (const type of ['linkedin_headline', 'linkedin_about', 'biography_short', 'biography', 'freelance_profile', 'portfolio_profile', 'github_profile'] as const) {
       const d = draftPresence(type, F);
       expect(d.text.length, type).toBeLessThanOrEqual(PRESENCE_TYPES[type].max);
       expect(d.text.length, type).toBeGreaterThan(40);
@@ -146,5 +146,40 @@ describe('portfolio health', () => {
     const xs = [{ id: 'a', title: 'A', skills: ['React'], results: 0 }, { id: 'b', title: 'B', skills: ['node.js', 'MongoDB', 'AWS'], results: 0 }, { id: 'c', title: 'C', skills: ['PHP'], results: 3 }];
     const r = projectsForJob(xs, { required: ['Node.js', 'React', 'MongoDB'], preferred: ['AWS', 'React'] });
     expect(r.map((x) => [x.id, x.required, x.preferred])).toEqual([['b', ['Node.js', 'MongoDB'], ['AWS']], ['a', ['React'], []]]);
+  });
+});
+
+describe('brand page', () => {
+  const L: PresenceFacts = { ...F, learning: [{ id: 'l1', title: 'AWS course', skills: ['AWS'] }], github: 'dana' };
+  const known = { text: 'Emergency Nurse. Waiting time fell by 20%', skills: F.skills, learning: ['AWS'] };
+  it('a GitHub profile README links only what can be opened and says what is being learned', () => {
+    const d = draftPresence('github_profile', { ...L, projects: [...F.projects, { id: 'p2', title: 'No link', bullets: ['Internal work'], skills: [], url: null }] as PresenceFacts['projects'] });
+    expect(d.text).toMatch(/^# Hi, I am Dana Fixture/);
+    expect(d.text).toContain('- [Handover checklist](https://example.com/checklist): A one-page checklist for shift changes.');
+    expect(d.text).not.toContain('No link');
+    expect(d.text).toContain('I am currently learning AWS.');
+    expect(d.sources.some((s) => s.kind === 'learning')).toBe(true);
+    expect(d.missing.join(' ')).toContain('“dana”');
+  });
+  it('a skill that is only being learned may be named as learning, never as known', () => {
+    expect(checkPresence('linkedin_about', 'I am currently learning AWS.', known).filter((i) => ['learning', 'skill'].includes(i.code))).toEqual([]);
+    const claimed = checkPresence('linkedin_about', 'I build with AWS. I am also learning AWS.', known);
+    expect(claimed.find((i) => i.code === 'learning')).toMatchObject({ level: 'warning', items: ['AWS'] });
+  });
+  it('compares both versions and counts the words of the target role', () => {
+    const checksOf = (text: string, current: string | null, skills = ['Triage', 'Patient Care', 'Leadership']) =>
+      brandChecks({ type: 'linkedin_about', text, current, issues: checkPresence('linkedin_about', text, known), currentIssues: current ? checkPresence('linkedin_about', current, known) : [], keywords: { role: 'Emergency Nurse', posts: 12, employers: 9, skills } });
+    const good = checksOf('Emergency nurse for triage and patient care.', 'Passionate expert in AWS.');
+    expect(good.find((c) => c.key === 'evidence')).toMatchObject({ state: 'ok' });
+    expect(good.find((c) => c.key === 'current')).toMatchObject({ state: 'warn', text: expect.stringContaining('“AWS”') });
+    expect(good.find((c) => c.key === 'current')!.text).toContain('so the suggestion leaves them out');
+    expect(good.find((c) => c.key === 'keywords')).toMatchObject({ state: 'ok', text: 'It names 2 of 3 skills that Emergency Nurse posts name and you can show. Not in it: Leadership' });
+    // What the suggestion still says is not called "left out".
+    expect(checksOf('I know AWS.', 'I know AWS.').find((c) => c.key === 'current')).toBeUndefined();
+    expect(checksOf('I raised results by 90%.', null).find((c) => c.key === 'evidence')).toMatchObject({ state: 'fail' });
+    expect(checksOf('Nurse.', null, []).find((c) => c.key === 'keywords')).toMatchObject({ state: 'none' });
+  });
+  it('checks only what is there', () => {
+    expect(brandChecks({ type: 'linkedin_headline', text: '', current: null, issues: [], currentIssues: [], keywords: { role: null, posts: 0, employers: 0, skills: [] } })).toEqual([]);
   });
 });

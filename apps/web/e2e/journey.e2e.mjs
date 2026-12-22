@@ -99,14 +99,14 @@ describe('A whole journey: profile, job, application, interview, report', () => 
   test('interview: scheduled for the application and shown on the daily list in the person’s own time', async () => {
     const tomorrow = await p.evaluate(() => new Date(Date.now() + 864e5).toLocaleDateString('en-CA'));
     await p.goto(`${WEB}/interviews?tab=schedule`);
-    await p.getByRole('button', { name: 'Schedule', exact: true }).click();
+    await p.getByRole('button', { name: 'Log an interview' }).first().click();
     const dialog = p.getByRole('dialog');
     await dialog.getByRole('option', { name: 'Ward Nurse @ FIXTURE Harbor Hospital' }).waitFor({ state: 'attached' });
     await dialog.getByLabel(/^Application/).selectOption({ label: 'Ward Nurse @ FIXTURE Harbor Hospital' });
     await dialog.getByLabel(/^Type/).selectOption('phone');
     await dialog.getByLabel(/^When/).fill(`${tomorrow}T10:30`);
     await dialog.getByRole('button', { name: 'Save' }).click();
-    await say('Interview scheduled').waitFor();
+    await say('Interview logged').waitFor();
     await p.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Home' }).click();
     const item = p.getByRole('link', { name: /^Phone interview with FIXTURE Harbor Hospital/ });
     await item.waitFor();

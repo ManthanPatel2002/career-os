@@ -6,6 +6,7 @@ import { useSearchParams } from 'next/navigation';
 import { Suspense, useEffect, useRef, useState } from 'react';
 import { GoalCard } from '@/components/goal-card';
 import { GoalEditor, NEW_GOAL, toForm, type GoalForm } from '@/components/goal-form';
+import { RolePick, firstRole } from '@/components/role-pick';
 import { Badge, Button, Card, Empty, ErrorBox, Input, Loading, Modal, Notice, PageHeader, Pick, Tabs, cn } from '@/components/ui';
 import { api, download, qs } from '@/lib/api';
 import { GOAL_HORIZONS, MIN_SAMPLE, fmtDay, plural, type GoalHorizon } from '@/lib/constants';
@@ -74,19 +75,15 @@ function Plan({ start, horizon, setHorizon, onUse }: { start: string | null; hor
   const roles = useApi<Array<{ role: string; posts: number; employers: number }>>(['skill-roles'], '/skill-intelligence/roles');
   const work = useApi<any[]>(['items', 'experience'], '/profile/items?type=experience');
   const [picked, setPicked] = useState<string | null>(start);
-  const [other, setOther] = useState(false);
-  const [draft, setDraft] = useState('');
   const [exporting, setExporting] = useState(false);
-  // Your own order decides, among the roles with enough employers to count.
-  const role = picked ?? (roles.data?.find((r) => r.employers >= MIN_SAMPLE) ?? [...(roles.data ?? [])].sort((a, b) => b.employers - a.employers)[0])?.role;
+  const role = picked ?? firstRole(roles.data) ?? undefined;
   const q = useApi<any>(['growth-plan', role, horizon], role ? `/growth/plan${qs({ role, horizon })}` : null);
   const weekly = useAction(() => api<any>('/growth/plan/roadmap', { body: { role, horizon } }));
   const again = useAction(async () => { weekly.reset(); const r = await q.refetch(); if (r.error) throw r.error; }, { success: 'Plan made again from your current records' });
   const steps = weekly.data;
   const p = q.data;
   const use = (tasks: string[]) => onUse({ ...NEW_GOAL, horizon, targetRole: role, title: p.goal.title, description: p.goal.description, criteria: p.goal.criteria, skills: p.goal.skills, tasks: tasks.map((text) => ({ text })) });
-  const choose = (r: string) => { setPicked(r); setOther(false); weekly.reset(); };
-  const custom = picked && !roles.data?.some((r) => r.role === picked) ? picked : null;
+  const choose = (r: string) => { setPicked(r); weekly.reset(); };
   const from = work.data?.find((w) => w.current)?.title as string | undefined;
   if (roles.isLoading) return <Loading rows={5} />;
   if (roles.isError) return <ErrorBox error={roles.error} retry={() => roles.refetch()} />;
@@ -100,19 +97,8 @@ function Plan({ start, horizon, setHorizon, onUse }: { start: string | null; hor
         {p?.posts > 0 && <div className="flex flex-wrap gap-2.5"><Button loading={again.isPending} onClick={() => again.mutate(undefined)}><RefreshCw className="size-4" /> Regenerate</Button><Button onClick={() => setExporting(true)}>Export plan</Button><Button variant="primary" onClick={() => use(p.goal.tasks)}>Use as a goal</Button></div>}
       </div>
       <div className="mt-4 flex flex-wrap items-end gap-3">
-        <Pick label="Role" className="w-64 max-w-[60vw]" value={other ? '*' : (role ?? '')} onChange={(e) => (e.target.value === '*' ? setOther(true) : choose(e.target.value))}>
-            {!role && <option value="">No target roles yet</option>}
-            {custom && <option value={custom}>{custom}</option>}
-            {roles.data!.map((r) => <option key={r.role} value={r.role}>{r.role} ({plural(r.employers, 'employer')})</option>)}
-            <option value="*">Another role…</option>
-        </Pick>
+        <RolePick value={role ?? null} onChange={choose} />
         <Pick label="Time" className="w-32" value={horizon} onChange={(e) => { setHorizon(e.target.value as GoalHorizon); weekly.reset(); }}>{PERIODS.filter((k) => k !== 'custom').map((k) => <option key={k} value={k}>{GOAL_HORIZONS[k].label}</option>)}</Pick>
-        {other && (
-          <form className="flex gap-2" onSubmit={(e) => { e.preventDefault(); if (draft.trim().length > 1) choose(draft.trim()); }}>
-            <Input autoFocus aria-label="Another role" className="w-52" value={draft} onChange={(e) => setDraft(e.target.value)} placeholder="Product Manager" maxLength={80} />
-            <Button type="submit">Show plan</Button>
-          </form>
-        )}
       </div>
       <div className="mt-5">
         {!role && <p className="text-sm text-soft">Add job titles in <Link href="/profile?tab=edit" className={LINK}>your profile</Link>, or choose “Another role”.</p>}

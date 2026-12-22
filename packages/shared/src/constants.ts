@@ -182,9 +182,10 @@ export const NOTIFICATION_TYPES = [
 export type NotificationType = (typeof NOTIFICATION_TYPES)[number];
 
 /** Categories for uploaded career documents. */
-export const DOCUMENT_CATEGORIES = ['certificate', 'portfolio', 'reference', 'performance_review', 'case_study', 'proposal', 'biography', 'interview_material', 'other'] as const;
+export const DOCUMENT_CATEGORIES = ['certificate', 'education', 'portfolio', 'reference', 'performance_review', 'case_study', 'proposal', 'biography', 'interview_material', 'other'] as const;
 export const DOCUMENT_CATEGORY_LABELS: Record<(typeof DOCUMENT_CATEGORIES)[number], string> = {
   certificate: 'Certificate',
+  education: 'Education',
   portfolio: 'Portfolio',
   reference: 'Reference',
   performance_review: 'Performance review',
@@ -193,6 +194,23 @@ export const DOCUMENT_CATEGORY_LABELS: Record<(typeof DOCUMENT_CATEGORIES)[numbe
   biography: 'Biography',
   interview_material: 'Interview material',
   other: 'Other',
+};
+
+/** The groups of the Documents page: uploaded files and the files CareerOS made, together. */
+export const LIBRARY_GROUPS = {
+  resume: 'Resumes & CVs',
+  letter: 'Cover letters',
+  certificate: 'Certifications',
+  education: 'Education',
+  sample: 'Case studies & samples',
+  review: 'Performance reviews',
+  proposal: 'Proposals',
+  interview: 'Interview prep',
+  other: 'Other',
+} as const;
+export type LibraryGroup = keyof typeof LIBRARY_GROUPS;
+export const LIBRARY_GROUP_OF: Record<(typeof DOCUMENT_CATEGORIES)[number], LibraryGroup> = {
+  certificate: 'certificate', education: 'education', portfolio: 'sample', reference: 'other', performance_review: 'review', case_study: 'sample', proposal: 'proposal', biography: 'other', interview_material: 'interview', other: 'other',
 };
 
 /** A person's own rating of a skill. */
@@ -378,10 +396,13 @@ export const PRESENCE_TYPES = {
   biography: { label: 'Biography', max: 2000, hint: 'For a website or a proposal.' },
   freelance_profile: { label: 'Freelance profile', max: 5000, hint: 'For a freelance platform or your own site.' },
   portfolio_profile: { label: 'Portfolio introduction', max: 800, hint: 'For the top of your portfolio.' },
+  github_profile: { label: 'GitHub profile README', max: 12000, hint: 'GitHub shows it on your profile when it is the README of a public repository named like your user name.' },
   case_study: { label: 'Project case study', max: 8000, hint: 'One project, told from the problem to the result.' },
   readme: { label: 'README improvements', max: 12000, hint: 'Sections your repository’s README does not have yet.' },
 } as const;
 export type PresenceType = keyof typeof PRESENCE_TYPES;
+/** The texts of the Personal brand page, in the order of its tabs. */
+export const BRAND_TABS = ['linkedin_headline', 'linkedin_about', 'biography', 'freelance_profile', 'portfolio_profile', 'github_profile'] as const satisfies readonly PresenceType[];
 /** Types about one project or repository, not about the person. */
 export const SUBJECT_TYPES: readonly PresenceType[] = ['case_study', 'readme'];
 

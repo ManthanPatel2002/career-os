@@ -21,6 +21,8 @@ const github = (path) => {
   if (path === '/user' || path === '/users/fixture') return json({ login: 'fixture', public_repos: 2 });
   if (/\/repos$/.test(path)) return json([repo(7, 'shop', 'A shop with React and Node.js'), repo(8, 'copied-tool', null, { fork: true })]);
   if (/\/languages$/.test(path)) return json({ TypeScript: 900, CSS: 100 });
+  if (path === '/repos/fixture/fixture') return json({ private: false });
+  if (path === '/repos/fixture/fixture/readme') return new Response('# Hi, FIXTURE here\n\nExpert in Kubernetes.', { status: 200 });
   return json({ message: 'Not Found' }, 404);
 };
 

@@ -1,7 +1,8 @@
-import { BadRequestException, Body, Controller, Delete, Get, Injectable, Module, NotFoundException, Param, Patch, Post, Query } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Delete, Get, Injectable, Module, NotFoundException, Param, Patch, Post, Query, Res, StreamableFile } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import { answerFeedbackPrompt, answerFeedbackSchema, interviewQuestionsPrompt, interviewQuestionsSchema } from '@careeros/ai';
-import { INTERVIEW_TOPICS, RUBRIC, extractSkills, normalizeCompany, interviewPrepSchema, interviewSchema, interviewUpdateSchema, mockAnswerSchema, pickQuestions, practiceSummary, rubricFor, rubricTotal, scoreAnswer, skillKey, unsupportedClaims, type RubricScore } from '@careeros/shared';
+import { GENERAL_ASKS, INTERVIEW_TOPICS, RUBRIC, calendarFile, exerciseFor, extractSkills, extractYears, interviewName, levelQuotes, normalizeCompany, interviewPrepSchema, interviewSchema, interviewUpdateSchema, mentionsSkill, mockAnswerSchema, pickQuestions, practiceSummary, roundsOf, rubricFor, rubricTotal, scoreAnswer, skillKey, skillQuestions, taskQuestions, unsupportedClaims, type BankQuestion, type RubricScore } from '@careeros/shared';
+import type { Response } from 'express';
 import { z } from 'zod';
 import { AgentTask } from '../../common/agent-run';
 import { AuthUser, CurrentUser, ObjectIdPipe, ZodPipe, toDate } from '../../common/common';
@@ -42,7 +43,66 @@ export class InterviewsService {
     if (upcoming) f.scheduledAt = { $gte: new Date(Date.now() - 3600_000) };
     const xs: any[] = await this.db.interviews.find(f).sort({ scheduledAt: upcoming ? 1 : -1 }).limit(200).lean();
     const sent: any[] = await this.db.outreach.find({ userId, interviewId: { $in: xs.map((x) => x._id) }, status: { $in: ['sent', 'replied'] } }).select('interviewId messageType sentAt').lean();
-    return xs.map((x) => ({ ...x, sent: sent.filter((m) => String(m.interviewId) === String(x._id)).map((m) => ({ type: m.messageType, at: m.sentAt })) }));
+    // Rounds are counted over everything with the same employer, not only over what this list shows.
+    const all: any[] = upcoming ? await this.db.interviews.find({ userId }).select('applicationId company title scheduledAt outcome rounds feedback').lean() : xs;
+    const rounds = this.rounds(all);
+    return xs.map((x) => ({ ...x, round: rounds.get(String(x._id)) ?? null, sent: sent.filter((m) => String(m.interviewId) === String(x._id)).map((m) => ({ type: m.messageType, at: m.sentAt })) }));
+  }
+
+  private rounds = (xs: any[]) => roundsOf(xs.map((x) => ({ id: String(x._id), applicationId: x.applicationId ? String(x.applicationId) : null, company: x.company, title: x.title, scheduledAt: x.scheduledAt, outcome: x.outcome, rounds: x.rounds, feedback: x.feedback })));
+
+  /** The job's skills, required ones first. A post without a list is read again. */
+  private askedFor(job: any): string[] {
+    const req = job?.requirements ?? {};
+    return job ? [...new Map([...(req.requiredSkills ?? []), ...(req.preferredSkills ?? []), ...(req.requiredSkills?.length ? [] : extractSkills(`${job.title}\n${job.description ?? ''}`))].map((x: string) => [skillKey(x), x])).values()] : [];
+  }
+
+  /**
+   * The prep pack: what the post wants and you have, questions about its skills, one larger exercise, and which of your own
+   * stories fit. The same records always give the same pack, so a round started from it asks exactly these questions.
+   */
+  private async pack(userId: string, i: any, job: any, match: any) {
+    const [mine, vault, learning]: any[][] = await Promise.all([
+      this.db.items.find({ userId, type: 'skill', deletedAt: null, verification: { $in: TRUSTED } }).select('title proficiency').sort({ proficiency: -1, order: 1 }).limit(100).lean(),
+      this.profile.usableAchievements(userId),
+      this.db.learning.find({ userId, deletedAt: null, status: { $in: ['planned', 'in_progress'] } }).select('title skills status').lean(),
+    ]);
+    const own = mine.map((s) => s.title as string);
+    const have = new Set(own.map(skillKey));
+    const text: string = job?.description ?? '';
+    const known = this.askedFor(job);
+    // Skills of your profile that the post mentions count too: the list of known skills covers some professions better than others.
+    const asked = [...known, ...own.filter((s) => !known.some((k) => skillKey(k) === skillKey(s)) && mentionsSkill(text, s))];
+    const tasks: string[] = job?.requirements?.responsibilities ?? [];
+    const required: string[] = job?.requirements?.requiredSkills?.length ? job.requirements.requiredSkills : asked;
+    const gaps = required.filter((s) => !(match?.matchedSkills ?? []).some((m: string) => skillKey(m) === skillKey(s)) && !have.has(skillKey(s)));
+    const wanted = new Map(asked.map((s) => [skillKey(s), s]));
+    const years = text ? extractYears(text) : { min: null, max: null };
+    const stories = vault
+      .map((a: any) => {
+        const named: string[] = [...(a.skills ?? []), ...extractSkills([a.title, a.situation, a.task, a.action, a.result].filter(Boolean).join('\n'))];
+        const missing = (['situation', 'action', 'result'] as const).filter((k) => !a[k]?.trim());
+        return { id: String(a._id), title: a.title as string, skills: [...new Set(named.map((s) => wanted.get(skillKey(s))).filter((s): s is string => !!s))], missing, points: [a.situation, a.task, a.action, a.result].filter((x: any): x is string => !!x?.trim()).map((x: string) => x.trim().slice(0, 160)) };
+      })
+      .sort((a, b) => b.skills.length - a.skills.length || a.missing.length - b.missing.length)
+      .slice(0, 4);
+    // Without a post, or for one that names nothing known, your own skills must not stand in for what the job is about.
+    const questions = asked.length || !job ? (asked.length || own.length ? skillQuestions({ jobSkills: asked, mySkills: own, count: 6 }) : []) : taskQuestions(tasks, 6);
+    const exercise = exerciseFor({ skills: job ? asked : own, text: `${job?.title ?? i.title ?? ''}\n${text}`, responsibilities: tasks });
+    return {
+      job: job && {
+        meets: required.filter((s) => !gaps.includes(s)),
+        gaps: gaps.map((s) => { const l = learning.find((x) => (x.skills ?? []).some((k: string) => skillKey(k) === skillKey(s))); return { skill: s, learning: l ? { id: String(l._id), title: l.title } : null }; }),
+        nice: ((job.requirements?.preferredSkills ?? []) as string[]).filter((s) => have.has(skillKey(s))),
+        years: { min: years.min, mine: years.min === null ? null : await this.profile.totalYears(userId, await this.profile.get(userId)) },
+        level: levelQuotes(text),
+      },
+      questions: questions.map(({ software: _s, ...q }) => q),
+      exercise: exercise && { ...exercise.question, software: undefined, from: exercise.from },
+      stories,
+      /** Fit most first talks; the page marks them as suggestions. */
+      ask: [...GENERAL_ASKS],
+    };
   }
 
   /** One interview with what helps to prepare for it: the post, the company facts you kept, your messages and your practice. */
@@ -50,7 +110,7 @@ export class InterviewsService {
     const i: any = await this.db.interviews.findOne({ _id: id, userId }).lean();
     if (!i) throw new NotFoundException('Interview not found');
     const [job, match, messages, preps, application]: any[] = await Promise.all([
-      i.jobId ? this.db.jobs.findOne({ _id: i.jobId, userId }).select('title company companyNorm url requirements.requiredSkills requirements.preferredSkills').lean() : null,
+      i.jobId ? this.db.jobs.findOne({ _id: i.jobId, userId }).select('title company companyNorm url description requirements').lean() : null,
       i.jobId ? this.db.matches.findOne({ jobId: i.jobId, userId }).select('matchedSkills missingSkills').lean() : null,
       this.db.outreach.find({ userId, interviewId: i._id }).select('messageType subject status sentAt createdAt').sort({ createdAt: -1 }).lean(),
       this.db.preps.find({ userId, $or: [{ interviewId: i._id }, ...(i.jobId ? [{ jobId: i.jobId }] : [])] }).sort({ createdAt: -1 }).limit(20).lean(),
@@ -58,14 +118,31 @@ export class InterviewsService {
     ]);
     const norm = job?.companyNorm ?? (i.company ? normalizeCompany(i.company) : null);
     const company: any = norm ? await this.db.companies.findOne({ userId, $or: [{ companyNorm: norm }, { aliasNorms: norm }] }).select('name industry size headquarters products research').lean() : null;
+    const near: any[] = await this.db.interviews.find({ userId }).select('applicationId company title type scheduledAt outcome rounds feedback nextSteps questions').lean();
+    const round = this.rounds(near).get(String(i._id)) ?? null;
+    const prev = round?.feedbackFrom ? near.find((x) => String(x._id) === round.feedbackFrom!.id) : null;
     return {
       ...i,
+      askThem: i.askThem ?? [],
       application,
+      round,
+      previous: prev ? { id: String(prev._id), n: round!.feedbackFrom!.n, name: interviewName(prev.type), feedback: prev.feedback, nextSteps: prev.nextSteps ?? null, asked: (prev.questions ?? []).filter((q: any) => q.went !== 'well').map((q: any) => q.question).slice(0, 5) } : null,
+      pack: await this.pack(userId, i, job, match),
       job: job ? { id: String(job._id), title: job.title, company: job.company, url: job.url, requiredSkills: job.requirements?.requiredSkills ?? [], matched: match?.matchedSkills ?? [], missing: match?.missingSkills ?? [] } : null,
       companyInfo: company ? { id: String(company._id), name: company.name, facts: [company.industry, company.size, company.headquarters, ...(company.products ?? [])].filter(Boolean), research: (company.research ?? []).map((r: any) => ({ topic: r.topic, text: r.text, sourceUrl: r.sourceUrl ?? null })) } : null,
       messages,
       preps: preps.map((p: any) => this.outline(p)),
     };
+  }
+
+  /** One interview as a calendar file. It is a download: nothing is sent to a calendar service. */
+  async calendar(userId: string, id: string) {
+    const i: any = await this.db.interviews.findOne({ _id: id, userId }).lean();
+    if (!i) throw new NotFoundException('Interview not found');
+    if (!i.scheduledAt) throw new BadRequestException('Set a date and time first.');
+    const title = [interviewName(i.type), [i.title, i.company].filter(Boolean).join(' at ')].filter(Boolean).join(': ');
+    const text = calendarFile({ id: String(i._id), title, start: i.scheduledAt, minutes: i.durationMinutes ?? 60, place: i.location ?? i.meetingUrl ?? null, url: i.meetingUrl ?? null, notes: i.interviewers ? `With ${i.interviewers}` : null, updatedAt: i.updatedAt });
+    return { buf: Buffer.from(text, 'utf8'), name: `interview-${(i.company ?? i.title ?? 'date').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '').slice(0, 50) || 'date'}.ics` };
   }
 
   async update(userId: string, id: string, input: Partial<InterviewInput>) {
@@ -91,13 +168,13 @@ export class InterviewsService {
     const jobId = input.jobId ?? held?.jobId;
     const job: any = jobId ? await this.db.jobs.findOne({ _id: jobId, userId }).lean() : null;
     if (input.jobId && !job) throw new NotFoundException('Job not found');
+    if (input.part) return this.fromPack(userId, held, job, input.part, input.mode);
     const topics = [...new Set(input.topics ?? [])];
     const [mine, before]: any[][] = await Promise.all([
       this.db.items.find({ userId, type: 'skill', deletedAt: null, verification: { $in: TRUSTED } }).select('title proficiency').sort({ proficiency: -1, order: 1 }).limit(100).lean(),
       this.db.preps.find({ userId, 'answers.0': { $exists: true } }).select('questions.question answers.questionIndex').sort({ createdAt: -1 }).limit(10).lean(),
     ]);
-    const req = job?.requirements ?? {};
-    const jobSkills: string[] = job ? [...new Map([...(req.requiredSkills ?? []), ...(req.preferredSkills ?? []), ...(req.requiredSkills?.length ? [] : extractSkills(`${job.title}\n${job.description ?? ''}`))].map((x: string) => [skillKey(x), x])).values()] : [];
+    const jobSkills = this.askedFor(job);
     const seen = before.flatMap((p) => p.answers.map((a: any) => p.questions[a.questionIndex]?.question)).filter(Boolean);
     const canAsk = await this.ai.canRun(userId, true);
     const own: any[] = [];
@@ -132,6 +209,22 @@ export class InterviewsService {
     if (input.mode === 'mock') questions = [...questions.filter((q) => q.category === 'hr').slice(0, 1), ...questions.filter((q, i) => !(q.category === 'hr' && questions.findIndex((x) => x.category === 'hr') === i))];
     const what = job ? `${job.title}${job.company ? ` @ ${job.company}` : ''}` : held ? [held.title, held.company].filter(Boolean).join(' @ ') || held.type : topics.join(', ') || 'mixed';
     const doc = await this.db.preps.create({ userId, jobId: job?._id, interviewId: held?._id, mode: input.mode, difficulty: input.difficulty, title: job || held ? what : `Practice: ${what}`, generatedBy, questions: questions.slice(0, input.count) });
+    return this.open(doc.toObject());
+  }
+
+  /** A round with exactly what one card of the prep pack shows. No model takes part. */
+  private async fromPack(userId: string, held: any, job: any, part: 'technical' | 'exercise' | 'stories', mode: 'practice' | 'mock') {
+    if (!held) throw new BadRequestException('Choose the interview to practise for.');
+    const match = job ? await this.db.matches.findOne({ jobId: job._id, userId }).select('matchedSkills missingSkills').lean() : null;
+    const pack = await this.pack(userId, held, job, match);
+    const questions: Array<Omit<BankQuestion, 'software'> & { source: string }> =
+      part === 'technical' ? pack.questions.map((q) => ({ ...q, source: 'bank' }))
+      : part === 'exercise' ? (pack.exercise ? [{ topic: pack.exercise.topic, category: pack.exercise.category, difficulty: pack.exercise.difficulty, question: pack.exercise.question, keyPoints: pack.exercise.keyPoints, source: pack.exercise.from === 'post' ? 'job post' : 'bank' }] : [])
+      : pack.stories.map((s) => ({ topic: 'Your stories', category: 'behavioral' as const, difficulty: 'medium' as const, question: `Tell me about this: ${s.title}. What was the situation, what did you do yourself, and what changed?`, keyPoints: s.points, source: 'evidence vault' }));
+    if (!questions.length) throw new BadRequestException(part === 'stories' ? 'No achievement is marked ready yet. Add one in the Evidence Vault.' : 'There is nothing to practise here yet. Link this interview to a job, or add skills to your profile.');
+    const label = { technical: 'Skill questions', exercise: 'Exercise', stories: 'Your stories' }[part];
+    const what = [held.title ?? job?.title, held.company ?? job?.company].filter(Boolean).join(' @ ');
+    const doc = await this.db.preps.create({ userId, jobId: job?._id, interviewId: held._id, mode, difficulty: 'mixed', title: what ? `${label}: ${what}` : label, generatedBy: 'prep pack', questions });
     return this.open(doc.toObject());
   }
 
@@ -259,6 +352,12 @@ export class InterviewsController {
   @Post('preps/:id/answers')
   answer(@CurrentUser() u: AuthUser, @Param('id', ObjectIdPipe) id: string, @Body(new ZodPipe(mockAnswerSchema)) b: z.infer<typeof mockAnswerSchema>) {
     return this.svc.answer(u.id, id, b);
+  }
+  @Get(':id/calendar')
+  async calendar(@CurrentUser() u: AuthUser, @Param('id', ObjectIdPipe) id: string, @Res({ passthrough: true }) res: Response) {
+    const f = await this.svc.calendar(u.id, id);
+    res.set({ 'Content-Type': 'text/calendar; charset=utf-8', 'Content-Disposition': `attachment; filename*=UTF-8''${encodeURIComponent(f.name)}` });
+    return new StreamableFile(f.buf);
   }
   @Get(':id')
   detail(@CurrentUser() u: AuthUser, @Param('id', ObjectIdPipe) id: string) {

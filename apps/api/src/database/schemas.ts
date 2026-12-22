@@ -741,6 +741,10 @@ export const InterviewSchema = new Schema(
     feedback: String,
     nextSteps: String,
     followUpAt: Date,
+    /** How many rounds the employer said there are. */
+    rounds: Number,
+    /** Questions the user wants to ask them. */
+    askThem: { type: [String], default: undefined },
     reminderSentAt: Date,
   },
   { ...opts, collection: 'interviews' },
@@ -1215,6 +1219,11 @@ export const PresenceTextSchema = new Schema(
     voice: { type: String, enum: ['first', 'third'], default: 'first' },
     /** What is published today, pasted by the user, to compare with. */
     original: String,
+    originalAt: Date,
+    /** Where that text came from: pasted, read from GitHub, or a version the user said they published. */
+    originalFrom: { type: String, enum: ['pasted', 'github', 'published', null] },
+    /** The version the user said is live now. */
+    liveVersion: Number,
     text: { type: String, default: '' },
     sources: [{ _id: false, n: Number, kind: { type: String }, id: String, label: String, text: String }],
     trace: [{ _id: false, text: String, refs: [Number] }],
@@ -1331,6 +1340,14 @@ export const LearningItemSchema = new Schema(
     done: Number,
     unit: String,
     weeklyMinutes: Number,
+    /** Study days, 1 (Monday) to 7. When set, they decide weeklyMinutes. */
+    days: { type: [new Schema({ weekday: Number, minutes: Number }, { _id: false })], default: undefined },
+    /** The user's guess for the whole thing. */
+    estimateMinutes: Number,
+    /** Place in the plan of its goal. */
+    order: Number,
+    /** The target role whose skill gaps this step came from. */
+    gapRole: String,
     targetDate: Date,
     startedAt: Date,
     completedAt: Date,

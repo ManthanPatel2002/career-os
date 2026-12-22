@@ -188,7 +188,7 @@ function RoleGap() {
                       </td>
                       <td className="pr-3"><Badge tone={TONE[r.state]}>{GAP_LABELS[r.state]}</Badge>{r.proficiency && <span className="ml-1.5 text-xs text-muted">{PROFICIENCY_LABELS[r.proficiency]}</span>}</td>
                       <td className="py-2 text-xs text-muted">
-                        {r.learning ? <Link href="/learning" className={LINK} title={r.learning.title}>{r.learning.status === 'planned' ? 'Planned in Learning' : 'You are learning it'}</Link>
+                        {r.learning ? <Link href={`/learning?open=${r.learning.id}`} className={LINK} title={r.learning.title}>{r.learning.status === 'planned' ? 'Planned in Learning' : 'You are learning it'}</Link>
                           : r.state === 'missing' ? <>{r.learnFirst.length > 0 && `Usually after ${r.learnFirst.join(' and ')}. `}{r.helpedBy.length > 0 && `Knowing ${r.helpedBy.slice(0, 3).join(' and ')} helps. `}<Link href="/profile?tab=skill" className={LINK}>I already use it</Link></>
                           : r.state === 'unconfirmed' ? <Link href="/profile?tab=skill" className={LINK}>Confirm it if it is right</Link>
                           : r.state === 'claimed' ? <Link href="/evidence/new" className={LINK}>Record where you used it</Link>

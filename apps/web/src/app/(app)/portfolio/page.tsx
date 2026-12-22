@@ -1,10 +1,10 @@
 'use client';
 
 import { Code2 } from 'lucide-react';
+import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { Suspense, useState } from 'react';
 import { toast } from 'sonner';
-import { CareerDocuments } from '@/components/career-documents';
 import { GITHUB_KEYS, GithubSettings } from '@/components/github-settings';
 import { EntryEditor, PortfolioEntries, PublishTarget, STATUS_LABEL, STATUS_TONE, usePublish } from '@/components/portfolio-entries';
 import { PortfolioHealthCard } from '@/components/portfolio-health';
@@ -136,7 +136,7 @@ function PortfolioPage() {
             <PublishTarget />
           </div>
           <PortfolioHealthCard />
-          <CareerDocuments />
+          <p className="px-1 text-[13px] text-soft">Certificates, references and other files are in <Link href="/documents" className="text-brand-2 hover:underline">Documents</Link>.</p>
         </div>
       )}
       {(settings || asked) && <GithubSettings onClose={closeSettings} />}

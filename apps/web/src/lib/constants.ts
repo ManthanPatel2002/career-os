@@ -50,6 +50,8 @@ export {
   roundMoney,
   PRESENCE_TYPES,
   SUBJECT_TYPES,
+  BRAND_TABS,
+  LIBRARY_GROUPS,
   ACHIEVEMENT_CATEGORIES,
   MILESTONE_LABELS,
   PROMOTION_AREAS,
@@ -58,7 +60,7 @@ export { recommendationFor, RECOMMENDATION_BANDS } from '@careeros/config';
 
 /** Tiers shown as choices (8 = international onsite is opt-in). */
 export const TIER_CHOICES = [1, 2, 3, 4, 5, 6, 7, 8] as const;
-export type { AchievementCategory, ApplicationStatus, BriefPart, ClientProjectStatus, FreelanceStatus, InvoiceState, PresenceType, Pricing, CompanyStage, GoalHorizon, GoalKind, GoalStatus, JournalKind, LearningStatus, LearningType, MockLevel, ReviewType } from '@careeros/shared/dist/constants';
+export type { AchievementCategory, ApplicationStatus, BriefPart, ClientProjectStatus, FreelanceStatus, InvoiceState, LibraryGroup, PresenceType, Pricing, CompanyStage, GoalHorizon, GoalKind, GoalStatus, JournalKind, LearningStatus, LearningType, MockLevel, ReviewType } from '@careeros/shared/dist/constants';
 
 /** The person's own time zone. The shell sets it before it shows a page; until then it is this computer's. */
 export const browserZone = () => zoneName(Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC');

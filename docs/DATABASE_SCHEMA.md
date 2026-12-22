@@ -167,7 +167,7 @@ Indexes: `{"userId":1}`; `{"userId":1,"kind":1,"createdAt":-1}`; `{"userId":1,"s
 | --- | --- |
 | `userId` | ObjectId → User, required |
 | `title` | String, required |
-| `category` | String (certificate \| portfolio \| reference \| performance_review \| case_study \| proposal \| biography \| interview_material \| other) |
+| `category` | String (certificate \| education \| portfolio \| reference \| performance_review \| case_study \| proposal \| biography \| interview_material \| other) |
 | `tags` | [String] |
 | `version` | Number |
 | `previousVersions` | [version, fileName, mime, size, sha256, storagePath, at] |
@@ -663,6 +663,8 @@ Indexes: `{"userId":1}`; `{"userId":1,"createdAt":-1}`; `{"userId":1,"gmailId":1
 | `feedback` | String |
 | `nextSteps` | String |
 | `followUpAt` | Date |
+| `rounds` | Number |
+| `askThem` | [String] |
 | `reminderSentAt` | Date |
 
 Indexes: `{"userId":1}`; `{"userId":1,"scheduledAt":1}`
@@ -1153,6 +1155,10 @@ Indexes: `{"userId":1}`; `{"userId":1,"name":1}` unique
 | `done` | Number |
 | `unit` | String |
 | `weeklyMinutes` | Number |
+| `days` | [weekday, minutes] |
+| `estimateMinutes` | Number |
+| `order` | Number |
+| `gapRole` | String |
 | `targetDate` | Date |
 | `startedAt` | Date |
 | `completedAt` | Date |
@@ -1255,12 +1261,15 @@ Indexes: `{"userId":1}` unique
 | Field | Type |
 | --- | --- |
 | `userId` | ObjectId → User, required |
-| `type` | String (linkedin_headline \| linkedin_about \| biography_short \| biography \| freelance_profile \| portfolio_profile \| case_study \| readme), required |
+| `type` | String (linkedin_headline \| linkedin_about \| biography_short \| biography \| freelance_profile \| portfolio_profile \| github_profile \| case_study \| readme), required |
 | `subject.kind` | String (project \| github) |
 | `subject.id` | ObjectId |
 | `subject.title` | String |
 | `voice` | String (first \| third) |
 | `original` | String |
+| `originalAt` | Date |
+| `originalFrom` | String (pasted \| github \| published) |
+| `liveVersion` | Number |
 | `text` | String |
 | `sources` | [n, kind, id, label, text] |
 | `trace` | [text, refs] |

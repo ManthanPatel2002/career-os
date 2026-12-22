@@ -1,8 +1,8 @@
-# Profile texts and portfolio health (V3-M8)
+# Profile texts, documents and portfolio health (V3-M8, redesigned in R6)
 
-## LinkedIn & profile texts
+## Personal brand studio
 
-Resume Studio → **LinkedIn & profile texts** writes eight kinds of text:
+Presence → **Personal brand** (`/brand`) writes nine kinds of text. Six have their own tab; case studies and README sections are under *All texts*. Old links from the Resume studio lead here.
 
 | Text | Limit |
 | --- | --- |
@@ -10,6 +10,7 @@ Resume Studio → **LinkedIn & profile texts** writes eight kinds of text:
 | LinkedIn About | 2,600 characters (LinkedIn's limit) |
 | Short biography, biography | 600 and 2,000 |
 | Freelance profile, portfolio introduction | 5,000 and 800 |
+| GitHub profile README | 12,000, as Markdown |
 | Project case study | one confirmed project, from the problem to the result |
 | README improvements | the sections a repository's README does not have yet |
 
@@ -22,7 +23,19 @@ Resume Studio → **LinkedIn & profile texts** writes eight kinds of text:
 - AI wording is opt-in per text. A paragraph is dropped when the records it names do not contain its figures or skills. README sections never use AI.
 - Before you can approve: no figure that is missing from your records, no placeholder, within the limit. Unbacked skills, contact details and empty praise words are pointed out.
 - Every edit keeps the version before it (30 are kept) and withdraws the approval.
-- Paste your published text to compare the two side by side. Export as PDF, Word or Markdown.
+- Paste your published text to compare the two side by side. Export as PDF, Word or Markdown. The README of your public GitHub profile can be read for you when you press the button.
+- **Checks:** figures and skills that no record backs, in the new text and in the one that is live; skills that posts for your role name, that you can show, and that the text leaves out.
+- **Approve, copy and open** copies the text and opens the page where you paste it. *I have published it* is a separate step: only then does CareerOS call it live.
+
+## Documents
+
+Presence → **Documents** (`/documents`) lists every file in one place: resume versions, imported CVs, letters, uploads, profile texts, review drafts and proposals. Nothing is copied; each file stays where it was made.
+
+- Search looks at names, tags and the text inside.
+- Each file shows its versions, what it was made from, where it is used, where it is stored and who can read it: *Private*, *Assistant can read it*, or *Published by you*.
+- Uploads can have a title, a kind, tags and newer versions. Older files stay readable and can be downloaded.
+- Before deleting, the page says which applications or records rely on the file. A proposal is deleted with its lead, not here.
+- Files on this computer are not encrypted by CareerOS. Backups are.
 
 ## Portfolio health
 

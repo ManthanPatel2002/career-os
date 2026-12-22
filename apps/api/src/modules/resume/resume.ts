@@ -149,7 +149,7 @@ export class ResumeService {
       const text = typeof l.content === 'string' ? l.content : (l.content?.text ?? '');
       if (text) scan(text, { kind: 'cover_letter', id: String(l._id), name: `Cover letter${j ? `: ${[j.title, j.company].filter(Boolean).join(', ')}` : ''}`, href: l.jobId ? `/jobs/${l.jobId}` : '/applications' });
     }
-    for (const t of texts) scan(t.text ?? '', { kind: 'text', id: String(t._id), name: PRESENCE_TYPES[t.type as PresenceType]?.label ?? 'Text about you', href: '/resume-studio?tab=texts' });
+    for (const t of texts) scan(t.text ?? '', { kind: 'text', id: String(t._id), name: PRESENCE_TYPES[t.type as PresenceType]?.label ?? 'Text about you', href: '/brand?view=texts' });
     return { documents: versions.length + letters.length + texts.length, total: out.length, claims: out.slice(0, 40) };
   }
 

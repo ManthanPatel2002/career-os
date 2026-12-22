@@ -403,6 +403,16 @@ _modules/documents/documents.ts_
 | `GET` | `/application-documents/:id/export` | session |
 | `DELETE` | `/application-documents/:id` | session |
 
+### Library
+
+_modules/documents/library.ts_
+
+| Method | Path | Auth |
+| --- | --- | --- |
+| `ANY` | `/library/library` | session |
+| `GET` | `/library` | session, or a token with `read` |
+| `GET` | `/library/:kind/:id` | session, or a token with `read` |
+
 ### Email
 
 _modules/email/email.ts_
@@ -526,6 +536,9 @@ _modules/growth/growth.ts_
 | `GET` | `/growth/plan/export` | session |
 | `POST` | `/growth/plan/roadmap` | session |
 | `GET` | `/growth/learning` | session, or a token with `read` |
+| `GET` | `/growth/learning/suggest` | session, or a token with `read` |
+| `POST` | `/growth/learning/plan` | session |
+| `POST` | `/growth/learning/order` | session |
 | `POST` | `/growth/learning` | session |
 | `PATCH` | `/growth/learning/:id` | session |
 | `DELETE` | `/growth/learning/:id` | session |
@@ -576,6 +589,7 @@ _modules/interviews/interviews.ts_
 | `POST` | `/interviews/preps/:id/finish` | session |
 | `DELETE` | `/interviews/preps/:id` | session |
 | `POST` | `/interviews/preps/:id/answers` | session |
+| `GET` | `/interviews/:id/calendar` | session |
 | `GET` | `/interviews/:id` | session |
 | `POST` | `/interviews` | session |
 | `PATCH` | `/interviews/:id` | session |
@@ -790,6 +804,9 @@ _modules/portfolio/presence.ts_
 | --- | --- | --- |
 | `ANY` | `/presence/presence` | session |
 | `GET` | `/presence` | session, or a token with `read` |
+| `GET` | `/presence/studio/:type` | session, or a token with `read` |
+| `PUT` | `/presence/studio/:type/current` | session |
+| `POST` | `/presence/studio/github_profile/read` | session |
 | `GET` | `/presence/subjects` | session |
 | `POST` | `/presence` | session, or a token with `prepare` |
 | `GET` | `/presence/:id` | session, or a token with `read` |
@@ -797,6 +814,7 @@ _modules/portfolio/presence.ts_
 | `POST` | `/presence/:id/redraft` | session |
 | `POST` | `/presence/:id/restore` | session |
 | `POST` | `/presence/:id/approve` | session |
+| `POST` | `/presence/:id/published` | session |
 | `GET` | `/presence/:id/export` | session |
 | `DELETE` | `/presence/:id` | session |
 

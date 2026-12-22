@@ -5,7 +5,7 @@
  */
 import { PRESENCE_TYPES, type PresenceType } from './constants';
 import { unsupportedClaims } from './evidence';
-import { extractSkills, normalizeSkill } from './skills';
+import { extractSkills, mentionsSkill, normalizeSkill } from './skills';
 
 export interface PresenceWork {
   id: string;
@@ -41,6 +41,10 @@ export interface PresenceFacts {
   skills: string[];
   education: Array<{ id: string; text: string }>;
   certifications: Array<{ id: string; text: string }>;
+  /** What the person is learning now. A text may say that they learn it, never that they know it. */
+  learning?: Array<{ id: string; title: string; skills: string[] }>;
+  /** User name on GitHub, for the profile README. */
+  github?: string | null;
 }
 export interface RepoForReadme {
   id: string;
@@ -67,7 +71,7 @@ export interface RepoChecks {
 
 export interface PresenceSource {
   n: number;
-  kind: 'profile' | 'experience' | 'project' | 'achievement' | 'education' | 'certification' | 'github';
+  kind: 'profile' | 'experience' | 'project' | 'achievement' | 'education' | 'certification' | 'github' | 'learning';
   id: string;
   label: string;
   text: string;
@@ -140,6 +144,16 @@ export function draftPresence(type: Exclude<PresenceType, 'case_study' | 'readme
   const workRef = (w: PresenceWork, kind: 'experience' | 'project') => b.cite(kind, w.id, [w.title, w.organization].filter(Boolean).join(', '), workText(w));
   const achRef = (a: PresenceAchievement) => b.cite('achievement', a.id, a.title, [a.title, a.situation, a.task, a.action, a.result].filter(Boolean).join('\n'));
 
+  /** One sentence about what is being learned, when it names skills that are not in the profile yet. */
+  const learningNow = () => {
+    const known = new Set(f.skills.map((s) => normalizeSkill(s).toLowerCase()));
+    const items = (f.learning ?? []).map((l) => ({ ...l, skills: l.skills.filter((s) => !known.has(normalizeSkill(s).toLowerCase())) })).filter((l) => l.skills.length);
+    const skills = [...new Set(items.flatMap((l) => l.skills))].slice(0, 3);
+    if (!skills.length) return;
+    const used = items.filter((l) => l.skills.some((s) => skills.includes(s)));
+    b.add(`${third ? `${first} is` : 'I am'} currently learning ${joinAnd(skills)}.`, used.map((l) => b.cite('learning', l.id, `Learning: ${l.title}`, `Learning now, not finished: ${l.title}. ${l.skills.join(', ')}`)));
+  };
+
   if (!f.role) b.missing.push('Add a headline or a current role to your Career Profile. The text needs to say what you do.');
   if (!f.skills.length) b.missing.push('Confirm a few skills in your Career Profile.');
 
@@ -153,6 +167,11 @@ export function draftPresence(type: Exclude<PresenceType, 'case_study' | 'readme
     if (years) parts.push([`${years[0].toUpperCase()}${years.slice(1)} of experience`, identity()]);
     if (parts.length) b.add(parts.map((p) => p[0]).join(' | '), parts.map((p) => p[1]));
     return b.done(' | ');
+  }
+
+  if (type === 'github_profile') {
+    b.plain(`# ${f.name?.trim() ? `Hi, I am ${f.name.trim()}` : 'Hi'}`);
+    if (!f.name) b.missing.push('Add your name to your Career Profile, so that the first line can say who you are.');
   }
 
   // Opening: who, how long, where.
@@ -201,6 +220,22 @@ export function draftPresence(type: Exclude<PresenceType, 'case_study' | 'readme
     return b.done();
   }
 
+  if (type === 'github_profile') {
+    // Only what a reader of GitHub can open. Work without a link belongs in the LinkedIn text.
+    const open = projects.filter((p) => p.url);
+    if (open.length) {
+      b.plain('## Things I have built');
+      for (const p of open.slice(0, 5)) b.add(`${p.title}: ${stop(p.description?.trim() || p.bullets[0])} ${p.url}`, [workRef(p, 'project')], `- [${p.title.replace(/[[\]]/g, '')}](${p.url}): ${stop(p.description?.trim() || p.bullets[0])}`);
+    } else b.missing.push('Add a link to a project in your Career Profile. A visitor on GitHub wants to open something.');
+    if (f.skills.length) {
+      b.plain('## What I work with');
+      b.add(`${f.skills.slice(0, 15).join(', ')}.`, [skillsRef()]);
+    }
+    learningNow();
+    b.missing.push(`GitHub shows this text on your profile when it is the README of a public repository named ${f.github ? `“${f.github}”` : 'like your user name'}.`);
+    return b.done();
+  }
+
   // LinkedIn About
   const done = [...told, ...lines].slice(0, 5);
   if (done.length) {
@@ -212,6 +247,7 @@ export function draftPresence(type: Exclude<PresenceType, 'case_study' | 'readme
     for (const p of projects.slice(0, 3)) b.add(projectLine(p), [workRef(p, 'project')], `- ${projectLine(p)}`);
   }
   if (f.skills.length) b.add(`I work with ${joinAnd(f.skills.slice(0, 12))}.`, [skillsRef()]);
+  learningNow();
   b.missing.push('Say what people should contact you about. This is left to you, because your current employer can read it too.');
   return b.done();
 }
@@ -327,30 +363,91 @@ export function draftReadme(r: RepoForReadme): PresenceDraft {
 
 export interface PresenceIssue {
   level: 'error' | 'warning';
-  code: 'length' | 'figure' | 'placeholder' | 'skill' | 'empty_words' | 'contact' | 'empty';
+  code: 'length' | 'figure' | 'placeholder' | 'skill' | 'learning' | 'empty_words' | 'contact' | 'empty';
   message: string;
+  /** The words it is about. */
+  items?: string[];
 }
+const LEARNING_WORDS = /\b(learn\w*|study\w*|studied|course|training in|getting into|exploring)\b/i;
 const EMPTY_WORDS = /\b(guru|ninja|rock ?star|wizard|world[- ]class|best[- ]in[- ]class|results?[- ](?:driven|oriented)|highly motivated|passionate|go[- ]getter|thought leader|synerg\w+|dynamic (?:professional|individual)|proven track record|think(?:s|ing)? outside the box|hard[- ]working)\b/gi;
 
 /**
  * Checks a text before you approve it. Errors: too long, a figure that is not in your records, placeholder text.
  * Warnings: skills you have not confirmed, words that say nothing, contact details in a public text.
  */
-export function checkPresence(type: PresenceType, text: string, evidence: { text: string; skills: string[] }): PresenceIssue[] {
+export function checkPresence(type: PresenceType, text: string, evidence: { text: string; skills: string[]; learning?: string[] }): PresenceIssue[] {
   const out: PresenceIssue[] = [];
-  const add = (level: PresenceIssue['level'], code: PresenceIssue['code'], message: string) => out.push({ level, code, message });
+  const add = (level: PresenceIssue['level'], code: PresenceIssue['code'], message: string, items?: string[]) => out.push({ level, code, message, ...(items ? { items } : {}) });
   const t = text.trim();
   if (!t) return [{ level: 'error', code: 'empty', message: 'There is no text yet.' }];
   const max = PRESENCE_TYPES[type].max;
   if (t.length > max) add('error', 'length', `${t.length - max} characters too long (${t.length} of ${max}).`);
   const figures = unsupportedClaims(t, evidence.text);
-  if (figures.length) add('error', 'figure', `Not in your records: ${figures.slice(0, 6).join(', ')}. Add proof in the Evidence Vault, or take ${figures.length === 1 ? 'it' : 'them'} out.`);
+  if (figures.length) add('error', 'figure', `Not in your records: ${figures.slice(0, 6).join(', ')}. Add proof in the Evidence Vault, or take ${figures.length === 1 ? 'it' : 'them'} out.`, figures);
   if (/\[[A-Z][^\]]{1,40}\](?!\()|\{\{[^}]+\}\}|\bTODO\b|\blorem ipsum\b|\bXX+%?/.test(t)) add('error', 'placeholder', 'Fill in or remove the placeholder text.');
   const known = new Set([...evidence.skills, ...extractSkills(evidence.text)].map((s) => normalizeSkill(s).toLowerCase()));
-  const skills = extractSkills(t).filter((s) => !known.has(normalizeSkill(s).toLowerCase()));
-  if (skills.length) add('warning', 'skill', `Not confirmed in your profile: ${skills.slice(0, 8).join(', ')}. Be ready to show where you used ${skills.length === 1 ? 'it' : 'them'}.`);
+  const norm = (s: string) => normalizeSkill(s).toLowerCase();
+  const studied = new Set((evidence.learning ?? []).map(norm));
+  const unknown = extractSkills(t).filter((s) => !known.has(norm(s)));
+  // A skill you are learning is fine where the sentence says so.
+  const claimed = [...new Set(evidence.learning ?? [])].filter((s) => !known.has(norm(s)) && t.split(/(?<=[.!?])\s+|\n+/).some((x) => !LEARNING_WORDS.test(x) && mentionsSkill(x, s)));
+  if (claimed.length) add('warning', 'learning', `You are still learning ${joinAnd(claimed)}. Say that you learn ${claimed.length === 1 ? 'it' : 'them'}, or take ${claimed.length === 1 ? 'it' : 'them'} out.`, claimed);
+  const skills = unknown.filter((s) => !studied.has(norm(s)));
+  if (skills.length) add('warning', 'skill', `Not confirmed in your profile: ${skills.slice(0, 8).join(', ')}. Be ready to show where you used ${skills.length === 1 ? 'it' : 'them'}.`, skills);
   const empty = [...new Set((t.match(EMPTY_WORDS) ?? []).map((x) => x.toLowerCase()))];
-  if (empty.length) add('warning', 'empty_words', `Many profiles say this, and it proves nothing: ${empty.join(', ')}. Say what you did instead.`);
+  if (empty.length) add('warning', 'empty_words', `Many profiles say this, and it proves nothing: ${empty.join(', ')}. Say what you did instead.`, empty);
   if (/[\w.+-]+@[\w-]+\.[a-z]{2,}/i.test(t) || /(?:\+|\b00)\d[\d\s().-]{7,}\d/.test(t)) add('warning', 'contact', 'This text shows an email address or a phone number to everyone.');
+  return out;
+}
+
+/** What employers name for a role, limited to what your confirmed records show. */
+export interface BrandKeywords {
+  role: string | null;
+  posts: number;
+  employers: number;
+  /** Skills they name that you can show, most named first. */
+  skills: string[];
+}
+export interface BrandCheck {
+  key: 'evidence' | 'learning' | 'empty_words' | 'current' | 'keywords' | 'length' | 'contact';
+  state: 'ok' | 'warn' | 'fail' | 'none';
+  text: string;
+}
+const quoted = (xs: string[]) => joinAnd(xs.slice(0, 5).map((x) => `“${x}”`));
+
+/** The checks shown beside a text: its claims, what the public version says without proof, and the words of the target role. */
+export function brandChecks(i: { type: PresenceType; text: string; issues: PresenceIssue[]; current: string | null; currentIssues: PresenceIssue[]; keywords: BrandKeywords }): BrandCheck[] {
+  const out: BrandCheck[] = [];
+  const of = (code: PresenceIssue['code']) => i.issues.find((x) => x.code === code);
+  const written = !!i.text.trim();
+  if (written) {
+    const open = [of('figure'), of('skill'), of('placeholder')].filter((x): x is PresenceIssue => !!x);
+    if (!open.length) out.push({ key: 'evidence', state: 'ok', text: 'Every figure and skill in it is in your confirmed records' });
+    for (const x of open) out.push({ key: 'evidence', state: x.level === 'error' ? 'fail' : 'warn', text: x.message });
+    if (of('learning')) out.push({ key: 'learning', state: 'warn', text: of('learning')!.message });
+    if (of('empty_words')) out.push({ key: 'empty_words', state: 'warn', text: of('empty_words')!.message });
+    if (of('contact')) out.push({ key: 'contact', state: 'warn', text: of('contact')!.message });
+    if (of('length')) out.push({ key: 'length', state: 'fail', text: of('length')!.message });
+  }
+  if (i.current?.trim()) {
+    const bad = i.currentIssues.filter((x) => ['figure', 'skill', 'learning', 'empty_words'].includes(x.code)).flatMap((x) => x.items ?? []);
+    const low = i.text.toLowerCase();
+    const still = bad.filter((x) => low.includes(x.toLowerCase()));
+    const gone = bad.filter((x) => !still.includes(x));
+    if (!bad.length) out.push({ key: 'current', state: 'ok', text: 'Nothing in your current version is missing from your records' });
+    else if (gone.length) out.push({ key: 'current', state: 'warn', text: `Your current version says ${quoted(gone)}: nothing in your records backs ${gone.length === 1 ? 'it' : 'them'}${written ? `, so the suggestion leaves ${gone.length === 1 ? 'it' : 'them'} out` : ''}` });
+  }
+  const k = i.keywords;
+  if (written) {
+    if (!k.role) out.push({ key: 'keywords', state: 'none', text: 'Add a target job title to your Career profile to compare the text with what employers ask for' });
+    else if (!k.posts) out.push({ key: 'keywords', state: 'none', text: `No saved job posts for ${k.role} yet, so its keywords cannot be compared` });
+    else if (!k.skills.length) out.push({ key: 'keywords', state: 'none', text: `Your confirmed records show none of the skills that ${k.role} posts name most` });
+    else {
+      const want = k.skills.slice(0, i.type === 'linkedin_headline' ? 3 : 8);
+      const missing = want.filter((s) => !mentionsSkill(i.text, s));
+      const base = `of ${want.length} skills that ${k.role} posts name and you can show`;
+      out.push(missing.length <= want.length / 2 ? { key: 'keywords', state: 'ok', text: `It names ${want.length - missing.length} ${base}${missing.length ? `. Not in it: ${missing.join(', ')}` : ''}` } : { key: 'keywords', state: 'warn', text: `It names only ${want.length - missing.length} ${base}. Not in it: ${missing.slice(0, 5).join(', ')}` });
+    }
+  }
   return out;
 }

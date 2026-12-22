@@ -37,7 +37,7 @@ export default function CompanyDetail() {
   const lookedAt = c.researchRun?.at ?? c.researchedAt;
   const next = [...c.interviews].reverse().find((i: any) => i.scheduledAt && new Date(i.scheduledAt) > new Date() && (i.outcome ?? 'pending') === 'pending');
   const role = c.openRoles.find((j: any) => j.applicationId) ?? c.openRoles[0];
-  const prepare = next ? `/interviews/${next._id}` : role ? `/interviews?jobId=${role._id}` : '/interviews';
+  const prepare = next ? `/interviews?open=${next._id}` : role ? `/interviews?jobId=${role._id}` : '/interviews';
   const fits = c.openRoles.filter((j: any) => j.fits);
   const shown = allRoles ? c.openRoles : (fits.length ? fits : c.openRoles).slice(0, FEW);
   return (
@@ -130,7 +130,7 @@ export default function CompanyDetail() {
           <Card title="Your notes" actions={<button type="button" className="text-xs font-semibold text-brand-2 hover:underline" onClick={() => setEdit(true)}>Edit</button>}>{c.notes ? <p className="whitespace-pre-wrap break-words text-[13px] leading-relaxed">{c.notes}</p> : <p className="text-sm text-muted">No notes yet.</p>}</Card>
           <Card title="Applications">
             {c.applications.length ? c.applications.map((a: any) => <Link key={a._id} href={`/applications/${a._id}`} className="flex items-center justify-between gap-2 py-1 text-sm hover:text-brand-2"><span className="min-w-0 break-words">{a.title}</span><Badge>{APPLICATION_STATUS_LABELS[a.status as 'applied']}</Badge></Link>) : <p className="text-sm text-muted">None.</p>}
-            {c.interviews.map((i: any) => <Link key={i._id} href={`/interviews/${i._id}`} className="block py-1 text-xs text-soft hover:text-brand-2">{interviewName(i.type)} · {i.scheduledAt ? fmtDateTime(i.scheduledAt) : 'no time yet'}</Link>)}
+            {c.interviews.map((i: any) => <Link key={i._id} href={`/interviews?open=${i._id}`} className="block py-1 text-xs text-soft hover:text-brand-2">{interviewName(i.type)} · {i.scheduledAt ? fmtDateTime(i.scheduledAt) : 'no time yet'}</Link>)}
           </Card>
           <Card title="What its job posts say">
             {c.postsSeen ? (

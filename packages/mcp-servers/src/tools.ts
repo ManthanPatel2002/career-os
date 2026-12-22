@@ -260,10 +260,10 @@ const profile: ToolDef[] = [
     title: 'Draft a text about the user',
     description: 'Drafts a LinkedIn headline or About, a biography, a freelance profile or a portfolio introduction from confirmed records only, and saves the draft in CareerOS. Nothing is posted: the user reviews it, copies it and publishes it themselves. Show what is missing instead of filling it in.',
     tier: 'prepare',
-    input: { type: z.enum(['linkedin_headline', 'linkedin_about', 'biography_short', 'biography', 'freelance_profile', 'portfolio_profile']), voice: z.enum(['first', 'third']).optional().describe('Biographies use the third person unless you say otherwise') },
+    input: { type: z.enum(['linkedin_headline', 'linkedin_about', 'biography_short', 'biography', 'freelance_profile', 'portfolio_profile', 'github_profile']), voice: z.enum(['first', 'third']).optional().describe('Biographies use the third person unless you say otherwise') },
     run: async (c, a) => {
       const d = await c.post('/presence', { ...a, useAi: false });
-      return { id: d._id, text: d.text, basedOn: (d.sources ?? []).map((x: any) => x.label), missing: d.missing, checks: d.issues, openIn: '/resume-studio?text=' + d._id };
+      return { id: d._id, text: d.text, basedOn: (d.sources ?? []).map((x: any) => x.label), missing: d.missing, checks: d.issues, openIn: '/brand?text=' + d._id };
     },
   },
 ];

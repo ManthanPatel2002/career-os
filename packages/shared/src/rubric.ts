@@ -17,7 +17,7 @@ export const RUBRIC = {
 export type RubricKey = keyof typeof RUBRIC;
 
 /** The four points that count for a question. */
-export const rubricFor = (category: string): RubricKey[] => (['technical', 'system_design', 'coding'].includes(category) ? ['points', 'reasoning', 'concrete', 'length'] : ['story', 'own', 'concrete', 'length']);
+export const rubricFor = (category: string): RubricKey[] => (['technical', 'system_design', 'coding', 'case'].includes(category) ? ['points', 'reasoning', 'concrete', 'length'] : ['story', 'own', 'concrete', 'length']);
 
 export interface RubricScore {
   key: RubricKey;

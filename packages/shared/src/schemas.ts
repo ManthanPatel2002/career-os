@@ -401,6 +401,10 @@ export const interviewSchema = z.object({
   feedback: optStr(5000),
   nextSteps: optStr(2000),
   followUpAt: isoDate,
+  /** How many rounds they said there are. */
+  rounds: z.number().int().min(1).max(20).optional().nullable(),
+  /** Questions you want to ask them. */
+  askThem: z.array(z.string().trim().min(1).max(500)).max(30).optional(),
 });
 export const interviewUpdateSchema = updateOf(interviewSchema);
 
@@ -527,6 +531,8 @@ export const interviewPrepSchema = z.object({
   /** `mock` asks one question at a time and keeps the key points back until you have answered. */
   mode: z.enum(['practice', 'mock']).default('practice'),
   difficulty: z.enum(keysOf(MOCK_LEVELS)).default('mixed'),
+  /** Practise one part of the prep pack of an interview: exactly the questions it shows. */
+  part: z.enum(['technical', 'exercise', 'stories']).optional().nullable(),
 });
 
 export const knowledgeSettingsSchema = z.object({ sources: z.partialRecord(z.enum(Object.keys(KNOWLEDGE_SOURCES) as [KnowledgeSource, ...KnowledgeSource[]]), z.boolean()) });
@@ -596,8 +602,28 @@ export const learningSchema = z.object({
   evidenceRefs: z.array(evidenceRefSchema).max(10).default([]),
   /** Ask again after 7, 21, 60 and 120 days once it is finished. */
   revise: z.boolean().default(false),
+  /** How long the whole thing takes, as you guess it. */
+  estimateMinutes: z.number().int().min(1).max(100000).optional().nullable(),
+  /** On which days you want to work on it. They then decide the minutes a week. */
+  days: z
+    .array(z.object({ weekday: z.number().int().min(1).max(7), minutes: z.number().int().min(5).max(720) }))
+    .max(7)
+    .refine((ds) => new Set(ds.map((d) => d.weekday)).size === ds.length, 'Each day only once')
+    .default([]),
 });
 export const learningUpdateSchema = updateOf(learningSchema);
+/** Steps made from skill gaps, as the user left them after looking through. */
+export const learningPlanSchema = z.object({
+  role: z.string().trim().min(2).max(80),
+  horizon: z.enum(keysOf(GOAL_HORIZONS)).default('90d'),
+  /** Add the steps to this goal. A new goal is made when it is left out. */
+  goalId: objectId.optional().nullable(),
+  steps: z
+    .array(z.object({ type: z.enum(keysOf(LEARNING_TYPE_LABELS)), title: z.string().trim().min(2).max(200), url, skills: z.array(z.string().trim().min(1).max(80)).max(15).default([]), projectId: objectId.optional().nullable(), estimateMinutes: z.number().int().min(1).max(100000).optional().nullable() }))
+    .min(1, 'Choose at least one step')
+    .max(20),
+});
+export const learningOrderSchema = z.object({ ids: z.array(objectId).min(1).max(300) });
 export type LearningInput = z.infer<typeof learningSchema>;
 export const learningSessionSchema = z.object({ minutes: z.number().int().min(1).max(1440), done: z.number().int().min(0).max(100000).optional().nullable(), note: optStr(2000), at: isoDate });
 export const revisionSchema = z.object({ remembered: z.boolean() });
@@ -675,6 +701,9 @@ export const presenceDraftSchema = z
   .object({ type: z.enum(keysOf(PRESENCE_TYPES)), subjectId: objectId.optional(), voice: z.enum(['first', 'third']).optional(), useAi: z.boolean().default(false) })
   .refine((v) => !['case_study', 'readme'].includes(v.type) || v.subjectId, { message: 'Choose the project or repository', path: ['subjectId'] });
 export type PresenceDraftInput = z.infer<typeof presenceDraftSchema>;
+export const presenceTypeSchema = z.enum(keysOf(PRESENCE_TYPES));
+/** The text that is public today, as the user pasted it. */
+export const presenceCurrentSchema = z.object({ text: z.string().trim().max(20000) });
 export const presenceUpdateSchema = z.object({ text: z.string().max(20000).optional(), original: z.string().trim().max(20000).optional().nullable() });
 
 const money = z.number().min(0).max(1e12);

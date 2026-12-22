@@ -3,7 +3,7 @@
  * you entered, or a skill your confirmed work shows. Nobody types a percentage.
  */
 import type { CompetencyRow } from './competencies';
-import { GOAL_HORIZONS, type GoalHorizon, type GoalStatus, type LearningStatus, PACE_LABELS } from './constants';
+import { GOAL_HORIZONS, type GoalHorizon, type GoalStatus, type LearningStatus, type LearningType, PACE_LABELS } from './constants';
 import type { GapRow, RoleGap } from './role-profile';
 import { similarSkills, prerequisites } from './skill-graph';
 import { extractSkills, skillKey } from './skills';
@@ -147,6 +147,72 @@ export function learningPace(l: LearningLike, now = new Date()): LearningPace {
   };
 }
 
+/** The study days a person chose: 1 is Monday, 7 is Sunday. */
+export interface StudyDay {
+  weekday: number;
+  minutes: number;
+}
+export interface WeekRow {
+  /** YYYY-MM-DD */
+  date: string;
+  kind: 'study' | 'revision';
+  /** Null for the revisions of a day, which are counted together. */
+  id: string | null;
+  title: string;
+  minutes: number | null;
+  /** Minutes logged for it on that day. */
+  logged: number;
+  count?: number;
+}
+export interface LearningWeek {
+  from: string;
+  to: string;
+  minutes: number;
+  /** Minutes the person planned for a week. 0 when nothing is planned. */
+  planned: number;
+  rows: WeekRow[];
+}
+const isoDay = (d: Date) => d.toISOString().slice(0, 10);
+/** Monday to Sunday around a day (YYYY-MM-DD). */
+export function weekOf(day: string): string[] {
+  const d = Date.parse(`${day}T00:00:00Z`);
+  const monday = d - ((new Date(d).getUTCDay() + 6) % 7) * DAY;
+  return Array.from({ length: 7 }, (_, i) => isoDay(new Date(monday + i * DAY)));
+}
+
+type WeekItem = LearningLike & { id: string; title: string; days?: StudyDay[] | null; revision?: { dueAt?: Date | string | null } | null };
+/** This week from Monday: what is planned on which day, what was logged, and which revisions fall in it. `dayOf` gives a time its day where the person lives. */
+export function learningWeek(items: WeekItem[], today: string, dayOf: (d: Date | string) => string): LearningWeek {
+  const days = weekOf(today);
+  const [from, to] = [days[0], days[6]];
+  const open = items.filter((l) => l.status === 'planned' || l.status === 'in_progress');
+  const logged = (l: WeekItem, date: string) => (l.sessions ?? []).filter((s) => dayOf(s.at) === date).reduce((n, s) => n + (s.minutes ?? 0), 0);
+  const rows: WeekRow[] = open.flatMap((l) => (l.days ?? []).map((d) => ({ date: days[d.weekday - 1], kind: 'study' as const, id: l.id, title: l.title, minutes: d.minutes, logged: logged(l, days[d.weekday - 1]) })));
+  const due = new Map<string, WeekItem[]>();
+  for (const l of items) {
+    if (l.status !== 'done' || !l.revision?.dueAt) continue;
+    // What waited since an earlier day is for today.
+    const day = [dayOf(l.revision.dueAt), today].sort()[1];
+    if (day <= to) due.set(day, [...(due.get(day) ?? []), l]);
+  }
+  for (const [date, ls] of due) rows.push({ date, kind: 'revision', id: ls.length === 1 ? ls[0].id : null, title: ls.length === 1 ? `Revise ${ls[0].title}` : `Revise ${ls.length} topics`, minutes: null, logged: 0, count: ls.length });
+  return {
+    from,
+    to,
+    minutes: items.flatMap((l) => l.sessions ?? []).filter((s) => { const d = dayOf(s.at); return d >= from && d <= to; }).reduce((n, s) => n + (s.minutes ?? 0), 0),
+    planned: open.reduce((n, l) => n + (l.status === 'in_progress' || l.days?.length ? (l.weeklyMinutes ?? 0) : 0), 0),
+    rows: rows.sort((a, b) => a.date.localeCompare(b.date) || Number(a.kind === 'revision') - Number(b.kind === 'revision')),
+  };
+}
+/** The study days decide the minutes a week, so that the two never say different things. */
+export const minutesOf = (days?: StudyDay[] | null): number | null => (days?.length ? days.reduce((n, d) => n + d.minutes, 0) : null);
+
+/** First day of the quarter a day is in, and its name. */
+export function quarterOf(day: string): { from: string; label: string } {
+  const q = Math.floor((Number(day.slice(5, 7)) - 1) / 3);
+  return { from: `${day.slice(0, 4)}-${String(q * 3 + 1).padStart(2, '0')}-01`, label: `Q${q + 1} ${day.slice(0, 4)}` };
+}
+
 /** Days between revisions. Remembering moves on to the next one; forgetting starts again. */
 export const REVISION_DAYS = [7, 21, 60, 120] as const;
 export function nextRevision(step: number, from = new Date()): Date | null {
@@ -242,6 +308,8 @@ export interface PlanProject {
   title: string;
   why: string;
   skills: string[];
+  /** Your own project that it builds on. */
+  projectId?: string | null;
 }
 export interface DevelopmentPlan {
   role: string;
@@ -295,7 +363,7 @@ export function planMarkdown(p: DevelopmentPlan & { from?: string | null; eviden
 const list = (xs: string[]) => (xs.length > 1 ? `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}` : (xs[0] ?? ''));
 
 /** Work that would show missing skills: your own project where one is close, otherwise a small new one. */
-function projectIdeas(learn: GapRow[], mine: Array<{ title: string; skills: string[] }>): PlanProject[] {
+function projectIdeas(learn: GapRow[], mine: Array<{ id?: string; title: string; skills: string[] }>): PlanProject[] {
   const left = new Map(learn.map((r) => [skillKey(r.skill), r]));
   const out: PlanProject[] = [];
   const scored = mine
@@ -310,7 +378,7 @@ function projectIdeas(learn: GapRow[], mine: Array<{ title: string; skills: stri
     const use = adds.filter((a) => left.has(skillKey(a.r.skill))).slice(0, 2);
     if (!use.length || out.length >= 2) continue;
     use.forEach((a) => left.delete(skillKey(a.r.skill)));
-    out.push({ title: `Add ${list(use.map((a) => a.r.skill))} to ${p.title}`, why: `It already uses ${list([...new Set(use.flatMap((a) => a.via))].slice(0, 3))}, so the new part is small and the result is real work you can show.`, skills: use.map((a) => a.r.skill) });
+    out.push({ title: `Add ${list(use.map((a) => a.r.skill))} to ${p.title}`, why: `It already uses ${list([...new Set(use.flatMap((a) => a.via))].slice(0, 3))}, so the new part is small and the result is real work you can show.`, skills: use.map((a) => a.r.skill), projectId: p.id ?? null });
   }
   const rest = [...left.values()].slice(0, 2);
   if (rest.length && out.length < 3) out.push({ title: `Do one small piece of work that uses ${list(rest.map((r) => r.skill))}`, why: `None of your recorded projects is close to ${rest.length > 1 ? 'these' : 'it'}. Keep it small enough to finish.`, skills: rest.map((r) => r.skill) });
@@ -318,7 +386,7 @@ function projectIdeas(learn: GapRow[], mine: Array<{ title: string; skills: stri
 }
 
 /** A plan from what employers ask for and what your confirmed records show. Uses no model and names no course. */
-export function developmentPlan(i: { role: string; gap: RoleGap; competencies: CompetencyRow[]; projects: Array<{ title: string; skills: string[] }>; horizon: GoalHorizon }): DevelopmentPlan {
+export function developmentPlan(i: { role: string; gap: RoleGap; competencies: CompetencyRow[]; projects: Array<{ id?: string; title: string; skills: string[] }>; horizon: GoalHorizon }): DevelopmentPlan {
   const { gap, role } = i;
   const of = gap.employers;
   const toSkill = (why: (r: GapRow) => string) => (r: GapRow): PlanSkill => ({ skill: r.skill, employers: r.employers, why: why(r), docs: officialDocs(r.skill) });
@@ -376,6 +444,40 @@ export function developmentPlan(i: { role: string; gap: RoleGap; competencies: C
       skills: focus.map((r) => r.skill),
     },
   };
+}
+
+export interface LearningStep {
+  type: LearningType;
+  title: string;
+  why: string;
+  url: string | null;
+  skills: string[];
+  projectId: string | null;
+}
+/**
+ * Steps to learn what the plan found missing: official documentation where CareerOS knows the address, then work that uses it.
+ * No course is named: the person adds the ones they trust.
+ */
+export function learningSteps(p: Pick<DevelopmentPlan, 'learn' | 'refresh' | 'projects'>): LearningStep[] {
+  const left = new Map(p.learn.map((s) => [skillKey(s.skill), s]));
+  const out: LearningStep[] = [];
+  const read = (key: string) => {
+    const s = left.get(key);
+    if (!s) return;
+    left.delete(key);
+    out.push(
+      s.docs
+        ? { type: 'documentation', title: `${s.skill}: read the official documentation`, why: s.why, url: s.docs, skills: [s.skill], projectId: null }
+        : { type: 'other', title: `${s.skill}: choose a source you trust`, why: `${s.why} CareerOS knows no official page for it, so add your own course, book or person to learn from.`, url: null, skills: [s.skill], projectId: null },
+    );
+  };
+  for (const x of p.projects) {
+    x.skills.forEach((s) => read(skillKey(s)));
+    out.push({ type: 'experiment', title: x.title, why: x.why, url: null, skills: x.skills, projectId: x.projectId ?? null });
+  }
+  for (const k of [...left.keys()]) read(k);
+  for (const s of p.refresh) out.push({ type: 'experiment', title: `Use ${s.skill} again in something small`, why: s.why, url: null, skills: [s.skill], projectId: null });
+  return out;
 }
 
 /**

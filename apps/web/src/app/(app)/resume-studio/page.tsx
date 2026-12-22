@@ -6,7 +6,6 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { Suspense, useEffect, useState } from 'react';
 import { toast } from 'sonner';
 import { JobPicker } from '@/components/job-picker';
-import { ProfileTexts } from '@/components/profile-texts';
 import { Badge, Button, Card, Empty, ErrorBox, Field, Input, LinkButton, Loading, Modal, Notice, PageHeader, Select, Tabs, Textarea, cn, table } from '@/components/ui';
 import { api, download } from '@/lib/api';
 import { ago } from '@/lib/constants';
@@ -288,16 +287,25 @@ function Documents({ focus }: { focus?: string | null }) {
 function Studio() {
   const params = useSearchParams();
   const router = useRouter();
-  const text = params.get('text');
-  const tab = params.get('doc') || params.get('tab') === 'docs' ? 'docs' : text || params.get('tab') === 'texts' ? 'texts' : 'resumes';
+  // Texts about you have their own page now; links that were kept still lead there.
+  const moved = params.get('text') || params.get('tab') === 'texts';
+  useEffect(() => {
+    if (!moved) return;
+    const p = new URLSearchParams(params.toString());
+    p.delete('tab');
+    if (!p.has('text')) p.set('view', 'texts');
+    router.replace(`/brand?${p}`);
+  }, [moved, params, router]);
+  const tab = params.get('doc') || params.get('tab') === 'docs' ? 'docs' : 'resumes';
   const go = (q: string) => router.replace(`/resume-studio${q}`, { scroll: false });
   const [picking, setPicking] = useState(false);
   const tailor = useAction((jobId: string) => api('/application-documents/tailored-resume', { body: { jobId } }), { success: 'Tailored version made. Review it, then approve it.', invalidate: [['resume-versions']], onSuccess: (r: any) => { setPicking(false); go(`?version=${r.resumeVersion._id}`); } });
+  if (moved) return <Loading rows={6} />;
   return (
     <>
       <PageHeader title="Resume studio" subtitle="One master resume, plus tailored copies per job. Every application remembers which version it sent." actions={<><LinkButton href="/profile?tab=import">Upload PDF / DOCX</LinkButton><Button variant="primary" onClick={() => setPicking(true)}>Tailor for a job</Button></>} />
-      <div className="mb-4"><Tabs value={tab} onChange={(t) => go(t === 'resumes' ? '' : `?tab=${t}`)} items={[{ value: 'resumes', label: 'Resume versions' }, { value: 'docs', label: 'Cover letters & answers' }, { value: 'texts', label: 'LinkedIn & profile texts' }]} /></div>
-      {tab === 'resumes' ? <Versions focus={params.get('version')} onOpen={(id) => go(`?version=${id}`)} /> : tab === 'docs' ? <Documents focus={params.get('doc')} /> : <ProfileTexts focus={text} start={{ type: params.get('type'), subject: params.get('subject') }} onOpen={(id) => go(id ? `?text=${id}` : '?tab=texts')} />}
+      <div className="mb-4"><Tabs value={tab} onChange={(t) => go(t === 'resumes' ? '' : `?tab=${t}`)} items={[{ value: 'resumes', label: 'Resume versions' }, { value: 'docs', label: 'Cover letters & answers' }]} /></div>
+      {tab === 'resumes' ? <Versions focus={params.get('version')} onOpen={(id) => go(`?version=${id}`)} /> : <Documents focus={params.get('doc')} />}
       {picking && <JobPicker title="Tailor a resume for a job" hint="Tailoring reorders and rewords confirmed facts from your profile. Nothing new is added." pending={tailor.isPending} onClose={() => setPicking(false)} onPick={(id) => tailor.mutate(id)} />}
     </>
   );

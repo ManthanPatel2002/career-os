@@ -58,7 +58,7 @@ export class EvidenceService {
       return [
         ...items.filter((i) => has(i.bullets)).map((i) => ({ label: `Resume line of ${i.title}`, href: '/resume-studio' })),
         ...reviews.filter(cites).map((r) => ({ label: r.title, href: `/reviews?open=${r._id}` })),
-        ...texts.filter(cites).map(() => ({ label: 'Text about you', href: '/resume-studio?tab=texts' })),
+        ...texts.filter(cites).map(() => ({ label: 'Text about you', href: '/brand?view=texts' })),
         ...portfolio.filter((p) => has(p.highlights)).map((p) => ({ label: `Portfolio: ${p.title}`, href: '/portfolio' })),
       ].filter((x, i, all) => all.findIndex((y) => y.label === x.label) === i);
     };

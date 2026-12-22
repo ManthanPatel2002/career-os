@@ -13,6 +13,8 @@ import { AiModule, AiService } from '../ai/ai';
 import { MatchingModule, MatchingService } from '../matching/matching';
 import { ProfileModule, ProfileService } from '../profile/profile';
 import { ResumeModule, ResumeService } from '../resume/resume';
+import { StorageService } from '../storage/storage.service';
+import { LibraryController, LibraryService } from './library';
 
 const KNOWN_SKILLS = Object.keys(SKILL_TAXONOMY);
 
@@ -255,5 +257,5 @@ export class DocumentsController {
   }
 }
 
-@Module({ imports: [AiModule, ProfileModule, MatchingModule, ResumeModule], providers: [DocumentsService], controllers: [DocumentsController], exports: [DocumentsService] })
+@Module({ imports: [AiModule, ProfileModule, MatchingModule, ResumeModule], providers: [DocumentsService, LibraryService, StorageService], controllers: [DocumentsController, LibraryController], exports: [DocumentsService] })
 export class DocumentsModule {}

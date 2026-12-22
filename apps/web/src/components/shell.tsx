@@ -47,6 +47,8 @@ export const NAV: NavGroup[] = [
   ] },
   { group: 'Presence', icon: Globe2, items: [
     { href: '/portfolio', label: 'Portfolio & GitHub', also: ['/github'] },
+    { href: '/brand', label: 'Personal brand' },
+    { href: '/documents', label: 'Documents' },
   ] },
   { group: 'Business', icon: Briefcase, items: [
     { href: '/freelance', label: 'Freelance CRM' },

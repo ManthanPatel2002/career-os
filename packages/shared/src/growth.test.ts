@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  certificateState, checkRoadmap, competencyGaps, developmentPlan, goalPace, goalProgress, learningPace, learningProgress, nextReview, nextRevision, pickQuestions, practiceSummary, roleGap, scoreAnswer, skillKey, targetFor,
+  certificateState, checkRoadmap, competencyGaps, developmentPlan, goalPace, goalProgress, learningPace, learningProgress, learningSteps, learningWeek, minutesOf, nextReview, nextRevision, pickQuestions, practiceSummary, quarterOf, roleGap, scoreAnswer, skillKey, targetFor, weekOf,
   type Criterion, type GoalLike, type MySkill, type RolePost,
 } from './index';
 
@@ -152,5 +152,57 @@ describe('practice', () => {
     expect(hard.every((q) => q.difficulty === 'hard' && q.topic === 'Behavioral')).toBe(true);
     const again = pickQuestions({ topics: ['Behavioral'], jobSkills: [], mySkills: [], difficulty: 'hard', count: 1, seen: [hard[0].question] });
     expect(again[0].question).toBe(hard[1].question);
+  });
+});
+
+describe('learning week', () => {
+  const dayOf = (d: Date | string) => new Date(d).toISOString().slice(0, 10);
+  const item = (o: object) => ({ id: '1', title: 'Docker basics', status: 'in_progress' as const, type: 'course' as const, sessions: [], ...o }) as never;
+  it('starts on Monday, also when today is Sunday', () => {
+    expect(weekOf('2026-06-21')).toEqual(['2026-06-15', '2026-06-16', '2026-06-17', '2026-06-18', '2026-06-19', '2026-06-20', '2026-06-21']);
+    expect(weekOf('2026-06-15')[0]).toBe('2026-06-15');
+  });
+  it('counts logged time of this week only, and shows planned days with what was done', () => {
+    const w = learningWeek([
+      item({ weeklyMinutes: 90, days: [{ weekday: 1, minutes: 60 }, { weekday: 3, minutes: 30 }], sessions: [{ at: '2026-06-15T08:00:00Z', minutes: 50 }, { at: '2026-06-14T08:00:00Z', minutes: 500 }] }),
+      item({ id: '2', title: 'Finished book', status: 'done', weeklyMinutes: 200, sessions: [{ at: '2026-06-16T08:00:00Z', minutes: 20 }], revision: { dueAt: '2026-06-10T00:00:00Z' } }),
+      item({ id: '3', title: 'Old notes', status: 'done', revision: { dueAt: '2026-06-19T00:00:00Z' } }),
+      item({ id: '4', title: 'Far away', status: 'done', revision: { dueAt: '2026-07-19T00:00:00Z' } }),
+      item({ id: '5', title: 'Only planned', status: 'planned', weeklyMinutes: 300 }),
+    ], '2026-06-17', dayOf);
+    expect(w).toMatchObject({ from: '2026-06-15', to: '2026-06-21', minutes: 70, planned: 90 });
+    expect(w.rows).toEqual([
+      { date: '2026-06-15', kind: 'study', id: '1', title: 'Docker basics', minutes: 60, logged: 50 },
+      { date: '2026-06-17', kind: 'study', id: '1', title: 'Docker basics', minutes: 30, logged: 0 },
+      { date: '2026-06-17', kind: 'revision', id: '2', title: 'Revise Finished book', minutes: null, logged: 0, count: 1 },
+      { date: '2026-06-19', kind: 'revision', id: '3', title: 'Revise Old notes', minutes: null, logged: 0, count: 1 },
+    ]);
+  });
+  it('the study days decide the minutes a week', () => {
+    expect(minutesOf([{ weekday: 1, minutes: 60 }, { weekday: 5, minutes: 45 }])).toBe(105);
+    expect(minutesOf([])).toBeNull();
+  });
+  it('knows the quarter', () => {
+    expect(quarterOf('2026-06-30')).toEqual({ from: '2026-04-01', label: 'Q2 2026' });
+    expect(quarterOf('2026-12-22')).toEqual({ from: '2026-10-01', label: 'Q4 2026' });
+  });
+});
+
+describe('steps from skill gaps', () => {
+  const learn = [
+    { skill: 'Docker', employers: 4, why: '4 employers name it.', docs: 'https://docs.docker.com/' },
+    { skill: 'Wound care', employers: 3, why: '3 employers name it.', docs: null },
+  ] as never;
+  it('links official pages only, and leaves the source open where none is known', () => {
+    const steps = learningSteps({ learn, refresh: [{ skill: 'Excel', why: 'Last used in 2021.' }] as never, projects: [{ title: 'Put Shop into a container', why: 'You built it.', skills: ['Docker'], projectId: 'p1' }] });
+    expect(steps.map((s) => [s.type, s.title, s.url, s.projectId])).toEqual([
+      ['documentation', 'Docker: read the official documentation', 'https://docs.docker.com/', null],
+      ['experiment', 'Put Shop into a container', null, 'p1'],
+      ['other', 'Wound care: choose a source you trust', null, null],
+      ['experiment', 'Use Excel again in something small', null, null],
+    ]);
+  });
+  it('has nothing to suggest without gaps', () => {
+    expect(learningSteps({ learn: [], refresh: [], projects: [] })).toEqual([]);
   });
 });

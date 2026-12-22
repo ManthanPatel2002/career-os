@@ -7,17 +7,17 @@ _Run in a Linux cloud container: Node 22.23.5, MongoDB 7 in Docker, Redis 7, Chr
 | Suite | Command | Result |
 | --- | --- | --- |
 | `@careeros/config` | `pnpm --filter @careeros/config test` | **1 / 1** |
-| `@careeros/shared` | `pnpm --filter @careeros/shared test` | **260 / 260** |
+| `@careeros/shared` | `pnpm --filter @careeros/shared test` | **283 / 283** |
 | `@careeros/ai` (incl. messages, portfolio) | `pnpm --filter @careeros/ai test` | **67 / 67** |
 | `@careeros/document-engine` | `pnpm --filter @careeros/document-engine test` | **16 / 16** |
 | `@careeros/integrations` (adapters, apply, company research) | `pnpm --filter @careeros/integrations test` | **37 / 37** |
 | `@careeros/mcp-client` | `pnpm --filter @careeros/mcp-client test` | **4 / 4** |
 | `@careeros/mcp-servers` | `pnpm --filter @careeros/mcp-servers test` | **8 / 8** |
-| API unit + E2E (real MongoDB; the workflows file uses real Redis/BullMQ) | `cd apps/api && npx vitest run` | **213 / 213** |
+| API unit + E2E (real MongoDB; the workflows file uses real Redis/BullMQ) | `cd apps/api && npx vitest run` | **236 / 236** |
 | Web component tests (Vitest + Testing Library, jsdom) | `cd apps/web && npx vitest run` | **24 / 24** |
-| Web browser E2E (Playwright Chromium, isolated API + DB) | `pnpm --filter @careeros/web test:e2e` | **103 / 103** |
+| Web browser E2E (Playwright Chromium, isolated API + DB) | `pnpm --filter @careeros/web test:e2e` | **113 / 113** |
 | TypeScript / production builds | `tsc` (packages, API, web), `next build` | clean |
-| **Total automated tests** | | **733 / 733 passed** (re-run 2026-12-22 for redesign step R5) |
+| **Total automated tests** | | **789 / 789 passed** (re-run 2026-12-22 for redesign step R6) |
 
 Before the API E2E tests, rebuild with `pnpm -r --filter "./packages/*" run build && (cd apps/api && npx tsc -p tsconfig.build.json)`: those tests load `apps/api/dist`.
 

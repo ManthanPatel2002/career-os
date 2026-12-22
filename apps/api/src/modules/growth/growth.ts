@@ -13,7 +13,7 @@ import type { Response } from 'express';
 import { roadmapPrompt, roadmapSchema } from '@careeros/ai';
 import { markdownBlocks, renderDocDocx, renderDocPdf } from '@careeros/document-engine';
 import {
-  GOAL_HORIZONS, certificateState, checkRoadmap, competencyGaps, criterionProgress, dayIn, developmentPlan, goalPace, goalProgress, goalReviewSchema, goalSchema, goalStatusSchema, goalTickSchema, goalUpdateSchema, learnedSkillSchema, learningPace, learningProgress, learningSchema, learningSessionSchema, learningUpdateSchema, nextReview, nextRevision, normalizeSkill, planExportSchema, planMarkdown, planMilestones, planQuerySchema, revisionSchema, skillKey, targetFor,
+  GOAL_HORIZONS, calendarDay, certificateState, checkRoadmap, competencyGaps, criterionProgress, dayIn, developmentPlan, goalPace, goalProgress, goalReviewSchema, goalSchema, goalStatusSchema, goalTickSchema, goalUpdateSchema, learnedSkillSchema, learningOrderSchema, learningPace, learningPlanSchema, learningProgress, learningSchema, learningSessionSchema, learningSteps, learningUpdateSchema, learningWeek, minutesOf, nextReview, nextRevision, normalizeSkill, planExportSchema, planMarkdown, planMilestones, planQuerySchema, quarterOf, revisionSchema, skillKey, targetFor,
   type GoalInput, type GoalStatus, type LearningInput,
 } from '@careeros/shared';
 import { z } from 'zod';
@@ -29,6 +29,7 @@ import { SkillIntelligenceModule, SkillIntelligenceService } from '../skills/ski
 
 const DAY = 86400_000;
 const names = (xs: string[]) => [...new Set(xs.map(normalizeSkill))];
+const sameTitle = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
 
 @Injectable()
 export class GrowthService {
@@ -187,7 +188,7 @@ export class GrowthService {
     ]);
     const posts: any[] = await this.db.jobs.find({ userId, _id: { $in: ids.slice(0, 400) } }).select('company description').lean();
     const competencies = competencyGaps(posts.map((p) => ({ company: p.company ?? null, text: p.description ?? '' })), work.filter((w) => w.kind !== 'document').map((w) => ({ kind: w.kind, id: w.id, label: w.label, text: w.text })));
-    const plan = developmentPlan({ role, gap, competencies, projects: projects.map((p) => ({ title: p.title, skills: p.skills ?? [] })), horizon });
+    const plan = developmentPlan({ role, gap, competencies, projects: projects.map((p) => ({ id: String(p._id), title: p.title, skills: p.skills ?? [] })), horizon });
     const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
     const bare = vault.filter((a) => a.strength === 'self_reported').length;
     const open = vault.filter((a) => a.openFigures.length).length;
@@ -222,10 +223,11 @@ export class GrowthService {
   // ---------- Learning ----------
 
   private async presentLearning(userId: string, xs: any[], now = new Date()) {
-    const [refs, goals, projects, skills] = await Promise.all([
+    const [refs, goals, projects, repos, skills] = await Promise.all([
       this.profile.resolveRefs(userId, xs.flatMap((x) => x.evidenceRefs ?? [])),
       this.db.goals.find({ userId, deletedAt: null, _id: { $in: xs.map((x) => x.goalId).filter(Boolean) } }).select('title').lean() as Promise<any[]>,
       this.db.items.find({ userId, deletedAt: null, _id: { $in: xs.map((x) => x.projectId).filter(Boolean) } }).select('title').lean() as Promise<any[]>,
+      this.db.repos.find({ userId, projectItemId: { $in: xs.map((x) => x.projectId).filter(Boolean) } }).select('fullName htmlUrl projectItemId').lean() as Promise<any[]>,
       this.evidence.skills(userId),
     ]);
     const strength = new Map(skills.skills.map((s) => [skillKey(s.name), s.strength]));
@@ -233,16 +235,22 @@ export class GrowthService {
     return xs.map((x) => {
       const n = x.evidenceRefs?.length ?? 0;
       const evidenceRefs = refs.slice(at, (at += n));
+      const repo = repos.find((r) => String(r.projectItemId) === String(x.projectId));
+      const states = (x.skills ?? []).map((name: string) => ({ name, state: strength.get(skillKey(name)) ?? 'not_in_profile' }));
       return {
         ...x,
+        days: x.days ?? [],
         evidenceRefs,
+        /** Proof you linked, or work and documents that show every skill of it. */
+        proven: evidenceRefs.some((r: any) => r.found) || (states.length > 0 && states.every((v: any) => ['demonstrated', 'supported'].includes(v.state))),
+        repo: repo ? { name: repo.fullName, url: repo.htmlUrl ?? `https://github.com/${repo.fullName}` } : null,
         progress: learningProgress(x),
         pace: learningPace(x, now),
         goal: goals.find((g) => String(g._id) === String(x.goalId))?.title ?? null,
         project: projects.find((p) => String(p._id) === String(x.projectId))?.title ?? null,
         revisionDue: x.status === 'done' && !!x.revision?.dueAt && x.revision.dueAt <= now,
         // Whether the skill is in the profile, and whether anything shows it.
-        skillStates: (x.skills ?? []).map((name: string) => ({ name, state: strength.get(skillKey(name)) ?? 'not_in_profile' })),
+        skillStates: states,
       };
     });
   }
@@ -250,8 +258,68 @@ export class GrowthService {
   async learning(userId: string) {
     const xs: any[] = await this.db.learning.find({ userId, deletedAt: null }).sort({ updatedAt: -1 }).limit(300).lean();
     const rank: Record<string, number> = { in_progress: 0, planned: 1, done: 2, dropped: 3 };
-    const items = (await this.presentLearning(userId, xs)).sort((a, b) => Number(b.revisionDue) - Number(a.revisionDue) || rank[a.status] - rank[b.status]);
-    return { items, minutes7d: items.reduce((n, i) => n + i.pace.minutes7d, 0), plannedMinutes: items.filter((i) => i.status === 'in_progress').reduce((n, i) => n + (i.weeklyMinutes ?? 0), 0) };
+    const [shown, tz] = await Promise.all([this.presentLearning(userId, xs), this.db.timeZone(userId)]);
+    const items = shown.sort((a, b) => Number(b.revisionDue) - Number(a.revisionDue) || rank[a.status] - rank[b.status]);
+    const today = dayIn(tz);
+    const quarter = quarterOf(today);
+    // A skill counts once you finished learning it in this quarter and something shows it.
+    const strengthened = [...new Map(items.filter((i) => i.status === 'done' && i.completedAt && calendarDay(i.completedAt, tz) >= quarter.from).flatMap((i) => i.skillStates.filter((s: any) => ['demonstrated', 'supported'].includes(s.state) || i.evidenceRefs.some((r: any) => r.found)).map((s: any) => [skillKey(s.name), s.name] as const))).values()];
+    return { items, plans: await this.learningPlans(userId, items), week: learningWeek(items.map((i) => ({ ...i, id: String(i._id) })), today, (d) => calendarDay(d, tz)), today, strengthened: { skills: strengthened, quarter: quarter.label }, minutes7d: items.reduce((n, i) => n + i.pace.minutes7d, 0), plannedMinutes: items.filter((i) => i.status === 'in_progress').reduce((n, i) => n + (i.weeklyMinutes ?? 0), 0) };
+  }
+
+  /** Goals with something to learn, the nearest date first. Each lists its steps in the order the user gave them. */
+  private async learningPlans(userId: string, items: any[]) {
+    const goals: any[] = await this.db.goals.find({ userId, deletedAt: null, status: { $in: ['active', 'paused'] }, _id: { $in: items.map((i) => i.goalId).filter(Boolean) } }).select('title targetDate status targetRole').sort({ status: 1, targetDate: 1 }).lean();
+    return goals.map((g) => {
+      const steps = items.filter((i) => String(i.goalId) === String(g._id) && i.status !== 'dropped').sort((a, b) => (a.order ?? 1e6) - (b.order ?? 1e6) || +a.createdAt - +b.createdAt);
+      return { goalId: String(g._id), title: g.title, targetDate: g.targetDate, status: g.status, fromGaps: steps.find((s) => s.gapRole)?.gapRole ?? null, skills: [...new Set(steps.flatMap((s) => s.skills ?? []))], steps: steps.map((s) => String(s._id)), done: steps.filter((s) => s.status === 'done').length };
+    }).filter((p) => p.steps.length);
+  }
+
+  /** What the skill gaps for a role suggest to learn. Nothing is saved. */
+  async suggestLearning(userId: string, role: string, horizon: z.infer<typeof planQuerySchema>['horizon']) {
+    const plan = await this.plan(userId, role, horizon);
+    const steps = plan.posts ? learningSteps(plan) : [];
+    const open: any[] = await this.db.learning.find({ userId, deletedAt: null, status: { $in: ['planned', 'in_progress'] } }).select('title skills').lean();
+    const has = (t: string) => open.some((o) => sameTitle(o.title, t));
+    const goal: any = await this.db.goals.findOne({ userId, deletedAt: null, status: 'active', title: plan.goal.title }).select('title').lean();
+    return { role: plan.role, posts: plan.posts, employers: plan.employers, steps: steps.map((s) => ({ ...s, already: has(s.title) })), goal: { title: plan.goal.title, id: goal ? String(goal._id) : null } };
+  }
+
+  /** Saves the chosen steps under a goal. The same goal and the same steps are not made twice. */
+  async planLearning(userId: string, input: z.infer<typeof learningPlanSchema>) {
+    const ids = [...new Set(input.steps.map((s) => s.projectId).filter((x): x is string => !!x))];
+    if (ids.length && (await this.db.items.countDocuments({ userId, type: 'project', deletedAt: null, _id: { $in: ids } })) !== ids.length) throw new BadRequestException('Project not found');
+    const { goal: g } = await this.plan(userId, input.role, input.horizon);
+    let goalId = input.goalId ?? null;
+    if (goalId) {
+      if (!(await this.db.goals.exists({ _id: goalId, userId, deletedAt: null, status: { $in: ['active', 'paused'] } }))) throw new BadRequestException('Goal not found');
+    } else {
+      const same: any = await this.db.goals.findOne({ userId, deletedAt: null, status: 'active', title: g.title }).select('_id').lean();
+      goalId = same ? String(same._id) : null;
+    }
+    const madeGoal = !goalId;
+    // The steps carry the work, so the goal keeps its criteria and no second list of tasks.
+    if (!goalId) goalId = String((await this.createGoal(userId, goalSchema.parse({ kind: 'role', title: g.title, description: g.description, horizon: input.horizon, targetRole: input.role, criteria: g.criteria, skills: g.skills })))._id);
+    const had: any[] = await this.db.learning.find({ userId, goalId, deletedAt: null }).select('title order').lean();
+    let order = Math.max(-1, ...had.map((h, i) => h.order ?? i)) + 1;
+    const added: string[] = [];
+    for (const s of input.steps) {
+      if (had.some((h) => sameTitle(h.title, s.title)) || added.some((t) => sameTitle(t, s.title))) continue;
+      added.push(s.title);
+      await this.db.learning.create({ userId, type: s.type, title: s.title, url: s.url || null, status: 'planned', skills: names(s.skills), goalId, projectId: s.projectId ?? undefined, estimateMinutes: s.estimateMinutes ?? undefined, revise: ['documentation', 'course', 'book', 'tutorial', 'other'].includes(s.type), order: order++, gapRole: input.role });
+    }
+    await this.audit.log({ userId, action: 'learning.plan', entity: 'goal', entityId: goalId, meta: { steps: added.length } });
+    return { goalId, madeGoal, added: added.length, skipped: input.steps.length - added.length };
+  }
+
+  /** The order of the steps in one plan. Items of other plans are left alone. */
+  async orderLearning(userId: string, ids: string[]) {
+    const xs: any[] = await this.db.learning.find({ userId, deletedAt: null, _id: { $in: ids } }).select('goalId').lean();
+    if (xs.length !== new Set(ids).size) throw new NotFoundException('Learning item not found');
+    if (new Set(xs.map((x) => String(x.goalId ?? ''))).size > 1) throw new BadRequestException('These steps belong to different goals.');
+    await Promise.all(ids.map((id, order) => this.db.learning.updateOne({ _id: id, userId }, { $set: { order } }, { timestamps: false })));
+    return { ok: true };
   }
 
   private async learningOne(userId: string, id: string): Promise<any> {
@@ -277,6 +345,8 @@ export class GrowthService {
     const total = input.total !== undefined ? input.total : cur?.total;
     const done = input.done !== undefined ? input.done : cur?.done;
     if (total && done && done > total) throw new BadRequestException(`That is more than the ${total} ${input.unit ?? cur?.unit ?? 'parts'} it has.`);
+    const planned = minutesOf(input.days ?? cur?.days);
+    if (planned) set.weeklyMinutes = planned;
     return { ...set, ...this.statusDates(input.status ?? cur?.status ?? 'planned', cur, input.revise ?? cur?.revise) };
   }
 
@@ -436,6 +506,19 @@ export class GrowthController {
   @Get('learning')
   learning(@CurrentUser() u: AuthUser) {
     return this.svc.learning(u.id);
+  }
+  @TokenScope('read')
+  @Get('learning/suggest')
+  suggestLearning(@CurrentUser() u: AuthUser, @Query(new ZodPipe(planQuerySchema)) q: z.infer<typeof planQuerySchema>) {
+    return this.svc.suggestLearning(u.id, q.role, q.horizon);
+  }
+  @Post('learning/plan')
+  planLearning(@CurrentUser() u: AuthUser, @Body(new ZodPipe(learningPlanSchema)) b: z.infer<typeof learningPlanSchema>) {
+    return this.svc.planLearning(u.id, b);
+  }
+  @Post('learning/order')
+  orderLearning(@CurrentUser() u: AuthUser, @Body(new ZodPipe(learningOrderSchema)) b: { ids: string[] }) {
+    return this.svc.orderLearning(u.id, b.ids);
   }
   @Post('learning')
   addLearning(@CurrentUser() u: AuthUser, @Body(new ZodPipe(learningSchema)) b: LearningInput) {

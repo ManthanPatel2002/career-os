@@ -50,7 +50,7 @@ function hrefOf(c: any): string {
     case 'github':
       return '/github';
     case 'document':
-      return '/portfolio';
+      return `/documents?open=upload:${c.sourceId}`;
     case 'application_document':
       return '/applications';
     case 'application':

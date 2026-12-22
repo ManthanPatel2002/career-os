@@ -21,13 +21,13 @@ export function sameCall(v: unknown): string | null {
 }
 
 /** Mutation helper: toast on success/error and invalidate related queries. The same action is not started again while it runs. */
-export function useAction<V = any, R = any>(fn: (v: V) => Promise<R>, opts: { success?: string | ((r: R) => string); invalidate?: QueryKey[]; onSuccess?: (r: R, v: V) => void; /** Stay busy until the changed lists are read again: for switches, which would jump back otherwise. */ wait?: boolean } = {}) {
+export function useAction<V = any, R = any>(fn: (v: V) => Promise<R>, opts: { success?: string | ((r: R, v: V) => string); invalidate?: QueryKey[]; onSuccess?: (r: R, v: V) => void; /** Stay busy until the changed lists are read again: for switches, which would jump back otherwise. */ wait?: boolean } = {}) {
   const qc = useQueryClient();
   const running = useRef(new Set<string>());
   const m = useMutation<R, Error, V>({
     mutationFn: async (v) => { try { return await fn(v); } finally { const key = sameCall(v); if (key !== null) running.current.delete(key); } },
     onSuccess: (r, v) => {
-      if (opts.success) toast.success(typeof opts.success === 'function' ? opts.success(r) : opts.success);
+      if (opts.success) toast.success(typeof opts.success === 'function' ? opts.success(r, v) : opts.success);
       // The dashboard adds up every part of CareerOS, so any change can alter it.
       for (const k of [['dashboard'], ['briefing'], ['nav'], ['safety']]) void qc.invalidateQueries({ queryKey: k });
       const lists = (opts.invalidate ?? []).map((k) => qc.invalidateQueries({ queryKey: k }));
