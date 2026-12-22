@@ -1,24 +1,34 @@
 #!/usr/bin/env bash
 # Restore a backup made by backup.sh. This REPLACES the current database contents.
 # Usage: infrastructure/scripts/restore.sh storage/backups/<timestamp> [mongodb-uri]
+# The backup is restored into the database named in the URI. Uploaded files are restored only with
+# the default database "careeros", or into the Docker volume named in UPLOADS_VOLUME, so a test
+# restore into another database never touches live files.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 DIR="${1:?Usage: restore.sh <backup-dir> [mongodb-uri]}"
 URI="${2:-${MONGODB_URI:-mongodb://127.0.0.1:27018/careeros}}"
 [ -f "$DIR/mongo.archive.gz" ] || { echo "No mongo.archive.gz in $DIR" >&2; exit 1; }
-read -r -p "This replaces all CareerOS data with the backup in $DIR. Type RESTORE to continue: " ok
+[[ "$URI" =~ ^(mongodb(\+srv)?://[^/]+/)([^?]+)(\?.*)?$ ]] || { echo "The MongoDB URI must name a database" >&2; exit 1; }
+SERVER="${BASH_REMATCH[1]}${BASH_REMATCH[4]}" DB="${BASH_REMATCH[3]}"
+VOLUME="${UPLOADS_VOLUME:-}"
+[ "$DB" = careeros ] && VOLUME="${VOLUME:-careeros_storage}"
+read -r -p "This replaces the data in database '$DB'${VOLUME:+ and files in volume '$VOLUME'} with the backup in $DIR. Type RESTORE to continue: " ok
 [ "$ok" = "RESTORE" ] || { echo "Cancelled."; exit 1; }
 if command -v mongorestore >/dev/null; then
-  mongorestore --uri="$URI" --drop --archive="$DIR/mongo.archive.gz" --gzip
-else
+  # The archive remembers its source database; rename it to the one in the URI.
+  mongorestore --uri="$SERVER" --drop --archive="$DIR/mongo.archive.gz" --gzip --nsFrom='$db$.$col$' --nsTo="$DB.\$col\$"
+elif [ "$DB" = careeros ]; then
   docker exec -i careeros-mongo-1 mongorestore --drop --archive --gzip < "$DIR/mongo.archive.gz"
+else
+  echo "Restoring into another database needs mongorestore on the host" >&2; exit 1
 fi
-if [ -f "$DIR/files.tar.gz" ]; then
-  if docker ps --format '{{.Names}}' 2>/dev/null | grep -qx careeros-api-1; then
-    docker exec -i careeros-api-1 tar -xzf - -C /data/storage < "$DIR/files.tar.gz"
-  else
-    mkdir -p "$ROOT/storage"
-    tar -xzf "$DIR/files.tar.gz" -C "$ROOT/storage"
-  fi
+if [ "$DB" = careeros ] && [ -f "$DIR/files.tar.gz" ]; then
+  tar -xzf "$DIR/files.tar.gz" -C "$ROOT/storage"
 fi
-echo "Restored from $DIR. Stored credentials need the same master key as when the backup was made."
+if [ -n "$VOLUME" ] && [ -f "$DIR/uploads.tar.gz" ]; then
+  # tar runs as root in the container, so the API user's ownership is kept.
+  docker run --rm -i --network none -v "$VOLUME:/uploads" --entrypoint tar mongo:7 -xzpf - -C /uploads < "$DIR/uploads.tar.gz"
+  echo "Uploads restored into volume $VOLUME"
+fi
+echo "Restored from $DIR into database $DB. Stored credentials need the same master key as when the backup was made."

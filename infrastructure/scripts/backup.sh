@@ -1,10 +1,13 @@
 #!/usr/bin/env bash
-# Back up MongoDB and uploaded files (Docker volume or local storage/) into storage/backups/<timestamp>.
+# Back up MongoDB and uploaded files into storage/backups/<timestamp>.
 # Usage: infrastructure/scripts/backup.sh [mongodb-uri]
 # The master key is NOT copied: without it, stored credentials in a backup cannot be decrypted. Keep it separately.
+# UPLOADS_VOLUME: Docker volume holding uploads (default careeros_storage; skipped if it does not exist).
 set -euo pipefail
+umask 077
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 URI="${1:-${MONGODB_URI:-mongodb://127.0.0.1:27018/careeros}}"
+VOLUME="${UPLOADS_VOLUME:-careeros_storage}"
 STAMP="$(date +%Y%m%d-%H%M%S)"
 OUT="$ROOT/storage/backups/$STAMP"
 mkdir -p "$OUT"
@@ -15,15 +18,16 @@ elif docker ps --format '{{.Names}}' | grep -qx careeros-mongo-1; then
 else
   echo "mongodump not found and no careeros-mongo-1 container running" >&2; exit 1
 fi
-# Uploaded files live in the "storage" volume when CareerOS runs in Docker, in ./storage when it runs locally.
-if docker ps --format '{{.Names}}' 2>/dev/null | grep -qx careeros-api-1; then
-  docker exec careeros-api-1 tar -czf - -C /data/storage --exclude=./backups . > "$OUT/files.tar.gz"
-  echo docker > "$OUT/files.source"
-else
-  mkdir -p "$ROOT/storage"
-  tar -czf "$OUT/files.tar.gz" -C "$ROOT/storage" --exclude=./backups .
-  echo local > "$OUT/files.source"
+# Files of an API running directly on the host.
+tar -czf "$OUT/files.tar.gz" -C "$ROOT/storage" --exclude=./backups .
+# Files of the Docker deployment (the API container keeps them in a volume).
+if docker volume inspect "$VOLUME" >/dev/null 2>&1; then
+  docker run --rm --network none -v "$VOLUME:/uploads:ro" --entrypoint tar mongo:7 -czf - -C /uploads . > "$OUT/uploads.tar.gz"
+  echo "Uploads volume $VOLUME: $(tar -tzf "$OUT/uploads.tar.gz" | grep -vc '/$' || true) file(s)"
+elif [ -n "${UPLOADS_VOLUME:-}" ]; then
+  echo "Docker volume $VOLUME not found" >&2; exit 1
 fi
-tar -tzf "$OUT/files.tar.gz" >/dev/null
+# A damaged archive must fail here, not on the day it is needed.
+for f in "$OUT"/*.gz; do gzip -t "$f"; done
 chmod -R go-rwx "$OUT"
-echo "Backup written to $OUT ($(tar -tzf "$OUT/files.tar.gz" | grep -vc '/$' || true) uploaded files)"
+echo "Backup written to $OUT"

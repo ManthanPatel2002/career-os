@@ -57,6 +57,12 @@ infrastructure/scripts/backup.sh                    # → storage/backups/<times
 infrastructure/scripts/restore.sh storage/backups/<timestamp>
 ```
 
+A backup holds the database, host files and the Docker uploads volume (`careeros_storage`; override with `UPLOADS_VOLUME`). To test a backup without touching live data, restore it into another database; live files are then left alone:
+
+```bash
+infrastructure/scripts/restore.sh storage/backups/<timestamp> mongodb://127.0.0.1:27018/careeros_restore_test
+```
+
 With Docker, `backup.sh` uses `docker exec careeros-mongo-1 mongodump` when `mongodump` is not installed on the host. Schedule it with cron, e.g. `15 2 * * * /path/career-os/infrastructure/scripts/backup.sh`. Back up `~/.config/careeros/master.key` separately and securely: without it, stored secrets cannot be decrypted.
 
 ## 5. Upgrades
