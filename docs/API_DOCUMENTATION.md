@@ -77,6 +77,31 @@ curl -b jar http://127.0.0.1:4000/api/v1/job-matches/<jobId>
 
 The approval for an email lists its attachments by name.
 
+## Added in V3-M8
+
+| Method | Path | Notes |
+| --- | --- | --- |
+| GET, POST | `/presence` | Texts about you. `{type, subjectId?, voice?, useAi?}`. `case_study` and `readme` need a `subjectId` from `/presence/subjects` |
+| GET, PATCH, DELETE | `/presence/:id` | `{text?, original?}`. `issues` lists what must be fixed and what to check |
+| POST | `/presence/:id/redraft`, `/restore`, `/approve` | The version before is kept. Approving is session only and refuses a figure that is not in your records |
+| GET | `/presence/:id/export?format=pdf\|docx\|md` | |
+| GET | `/portfolio/health` | Score, checks per project, what would help most, projects not shown |
+| GET | `/portfolio/for-job/:jobId` | Up to three projects that share skills with the post |
+| POST | `/freelance/brief/analyse` | `{text}` to quoted lines, skills, questions and risks. Stores nothing |
+| GET | `/freelance/business` | Projects, invoices, clients and totals per currency |
+| POST, GET, PATCH, DELETE | `/freelance/projects[/:id]` | A project from a won lead (`leadId`) or by hand. 409 when a change would break an invoice |
+| POST | `/freelance/projects/:id/log` | `{kind: time\|cost\|feedback, date, …}`. A token with `prepare` can do this |
+| DELETE | `/freelance/projects/:id/log/:kind/:entry` | |
+| POST | `/freelance/projects/:id/scope/suggest` | `{useAi?}`. Saves nothing |
+| POST | `/freelance/projects/:id/scope/agreed` | `{on, note?, confirmAgreedByClient: true}`. Session only |
+| GET | `/freelance/projects/:id/scope/export?format=pdf\|docx` | |
+| POST, PATCH, DELETE | `/freelance/invoices[/:id]` | Only drafts can be changed or deleted |
+| POST | `/freelance/invoices/:id/sent`, `/cancel`, `/payments` | Session only. `sent` needs `{on, confirmSentByUser: true}` |
+| DELETE | `/freelance/invoices/:id/payments/:payment` | |
+| GET | `/freelance/invoices/:id/export?format=pdf\|docx` | |
+
+`POST /github/sync` may return `note` when GitHub's request limit stopped it early.
+
 ## Added in V3-M7
 
 | Method | Path | Notes |
@@ -372,6 +397,33 @@ _modules/evidence/evidence.ts_
 | `GET` | `/evidence/timeline` | session |
 | `GET` | `/evidence/options` | session |
 
+### ClientWork
+
+_modules/freelance/business.ts_
+
+| Method | Path | Auth |
+| --- | --- | --- |
+| `ANY` | `/freelance/freelance` | session |
+| `GET` | `/freelance/business` | session, or a token with `read` |
+| `POST` | `/freelance/brief/analyse` | session |
+| `POST` | `/freelance/projects` | session |
+| `GET` | `/freelance/projects/:id` | session, or a token with `read` |
+| `PATCH` | `/freelance/projects/:id` | session |
+| `DELETE` | `/freelance/projects/:id` | session |
+| `POST` | `/freelance/projects/:id/log` | session, or a token with `prepare` |
+| `DELETE` | `/freelance/projects/:id/log/:kind/:entry` | session |
+| `POST` | `/freelance/projects/:id/scope/suggest` | session |
+| `POST` | `/freelance/projects/:id/scope/agreed` | session |
+| `GET` | `/freelance/projects/:id/scope/export` | session |
+| `POST` | `/freelance/invoices` | session |
+| `PATCH` | `/freelance/invoices/:id` | session |
+| `POST` | `/freelance/invoices/:id/sent` | session |
+| `POST` | `/freelance/invoices/:id/cancel` | session |
+| `DELETE` | `/freelance/invoices/:id` | session |
+| `POST` | `/freelance/invoices/:id/payments` | session |
+| `DELETE` | `/freelance/invoices/:id/payments/:payment` | session |
+| `GET` | `/freelance/invoices/:id/export` | session |
+
 ### Freelance
 
 _modules/freelance/freelance.ts_
@@ -626,12 +678,32 @@ _modules/portfolio/portfolio.ts_
 | `PATCH` | `/portfolio/items/:id` | session, or a token with `prepare` |
 | `POST` | `/portfolio/items/:id/review` | session |
 | `DELETE` | `/portfolio/items/:id` | session |
+| `GET` | `/portfolio/health` | session, or a token with `read` |
+| `GET` | `/portfolio/for-job/:jobId` | session, or a token with `read` |
 | `GET` | `/portfolio/settings` | session |
 | `PUT` | `/portfolio/settings` | session |
 | `GET` | `/portfolio/target` | session |
 | `POST` | `/portfolio/publish` | session, or a token with `prepare` |
 | `POST` | `/portfolio/publish/execute` | session |
 | `POST` | `/portfolio/refresh` | session |
+
+### Presence
+
+_modules/portfolio/presence.ts_
+
+| Method | Path | Auth |
+| --- | --- | --- |
+| `ANY` | `/presence/presence` | session |
+| `GET` | `/presence` | session, or a token with `read` |
+| `GET` | `/presence/subjects` | session |
+| `POST` | `/presence` | session, or a token with `prepare` |
+| `GET` | `/presence/:id` | session, or a token with `read` |
+| `PATCH` | `/presence/:id` | session |
+| `POST` | `/presence/:id/redraft` | session |
+| `POST` | `/presence/:id/restore` | session |
+| `POST` | `/presence/:id/approve` | session |
+| `GET` | `/presence/:id/export` | session |
+| `DELETE` | `/presence/:id` | session |
 
 ### Profile
 

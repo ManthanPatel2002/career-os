@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { toast } from 'sonner';
 import { ApprovalDialog } from '@/components/approval';
+import { PortfolioHealthCard } from '@/components/portfolio-health';
 import { Badge, Button, Card, Empty, Field, Input, Loading, Modal, Notice, PageHeader, Select, Textarea } from '@/components/ui';
 import { api, download } from '@/lib/api';
 import { DOCUMENT_CATEGORIES, DOCUMENT_CATEGORY_LABELS, fmtDate } from '@/lib/constants';
@@ -196,6 +197,7 @@ export default function Portfolio() {
           <div className="lg:col-span-2"><PortfolioEntries /></div>
           <PublishTarget />
         </div>
+        <PortfolioHealthCard />
         <CareerDocuments />
       </div>
     </>

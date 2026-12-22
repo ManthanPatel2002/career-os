@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { api } from './api';
+import { api, fileNameOf } from './api';
 import { mockApi } from '@/test/render';
 
 describe('api client (mocked fetch)', () => {
@@ -23,5 +23,15 @@ describe('api client (mocked fetch)', () => {
     mockApi([{ method: 'POST', path: '/a', status: 403, body: { message: 'This access token does not have the “prepare” scope.' } }, { method: 'POST', path: '/b', status: 500, body: null }]);
     await expect(api('/a', { body: {} })).rejects.toThrow(/prepare/);
     await expect(api('/b', { body: {} })).rejects.toThrow('Request failed (500)');
+  });
+});
+
+describe('download names', () => {
+  it('reads both forms of the header', () => {
+    expect(fileNameOf("attachment; filename*=UTF-8''scope-b%C3%BCro.pdf")).toBe('scope-büro.pdf');
+    expect(fileNameOf('attachment; filename="Resume v2.pdf"')).toBe('Resume v2.pdf');
+    expect(fileNameOf('attachment; filename=a.csv; size=3')).toBe('a.csv');
+    expect(fileNameOf("attachment; filename*=UTF-8''%E0%A4%A")).toBeNull();
+    expect(fileNameOf(null)).toBeNull();
   });
 });

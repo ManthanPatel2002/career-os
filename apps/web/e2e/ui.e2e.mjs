@@ -459,7 +459,7 @@ describe('CareerOS UI', () => {
   test('freelance pipeline: add, draft a proposal, and record it as sent only on confirmation', async () => {
     await page.goto(`${WEB}/freelance`);
     await page.getByText(/Add Upwork in the MCP Manager/).waitFor();
-    await page.getByRole('button', { name: 'Add project' }).click();
+    await page.getByRole('button', { name: 'Add lead' }).click();
     await page.getByLabel('Title', { exact: true }).fill('FIXTURE Landing page with AI chat');
     await page.getByLabel('Client', { exact: true }).fill('FIXTURE Client');
     await page.getByLabel(/^Budget/).fill('$300 fixed');
@@ -477,6 +477,73 @@ describe('CareerOS UI', () => {
     await toast('Recorded as submitted by you').waitFor();
     await page.locator('textarea[aria-label="Proposal text"][disabled]').waitFor();
     await page.getByText('Sent proposals are locked.').waitFor();
+  });
+
+  test('client project: started from a won lead, scope from the brief, agreed by the client, open again after a change', async () => {
+    const dialog = page.getByRole('dialog', { name: 'FIXTURE Landing page with AI chat' });
+    await dialog.getByLabel('Client’s brief').fill('We need a landing page with a chat window. You will deliver the source code. We need it asap.');
+    await dialog.getByLabel('Your rate (optional)').click(); // leaving the field saves it
+    await dialog.getByText('“You will deliver the source code.”').waitFor();
+    await dialog.getByText('Watch out for').waitFor();
+    await dialog.getByRole('button', { name: 'In discussion', exact: true }).click();
+    await dialog.getByRole('button', { name: 'Won', exact: true }).click();
+    await dialog.getByRole('button', { name: 'Start project' }).click();
+    const form = page.getByRole('dialog', { name: 'Start a client project' });
+    assert.equal(await form.getByLabel('Client', { exact: true }).inputValue(), 'FIXTURE Client');
+    await form.getByLabel('Agreed price').fill('300');
+    await form.getByLabel('Hourly rate').fill('50');
+    await form.getByRole('button', { name: 'Start project' }).click();
+    await page.waitForURL(/\/freelance\?project=/);
+    await page.getByRole('heading', { name: 'Needs attention' }).waitFor();
+    await page.getByText('The scope is not agreed in writing').waitFor();
+
+    await page.getByRole('button', { name: 'Start the scope from the brief' }).click();
+    await page.getByText(/Check it, then save\. Nothing is stored yet\./).waitFor();
+    assert.equal(await page.getByLabel(/^What you hand over/).inputValue(), 'You will deliver the source code.');
+    await page.getByLabel(/^Included/).fill('Landing page\nChat window');
+    // Logging hours must not throw away a scope that is not saved yet.
+    await page.getByLabel('Hours worked', { exact: true }).fill('2');
+    await page.getByRole('button', { name: 'Log hours' }).click();
+    await toast('Added').waitFor();
+    assert.equal(await page.getByLabel(/^Included/).inputValue(), 'Landing page\nChat window');
+    await page.getByRole('button', { name: 'Save scope' }).click();
+    await page.getByRole('button', { name: 'The client agreed' }).click();
+    await page.getByRole('button', { name: 'Yes, they agreed in writing' }).click();
+    await page.getByText(/^The client agreed on /).waitFor();
+    await page.getByText('The scope is not agreed in writing').waitFor({ state: 'detached' });
+    await page.getByLabel(/^Included/).fill('Landing page\nChat window\nNewsletter form');
+    await page.getByText(/they have to agree again/).waitFor();
+    await page.getByRole('button', { name: 'Save scope' }).click();
+    await page.getByText('Earlier agreed scopes (1)').waitFor();
+    await page.getByText('The scope is not agreed in writing').waitFor();
+    const [scopePdf] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'PDF' }).first().click()]);
+    assert.match(scopePdf.suggestedFilename(), /^scope-fixture-landing-page.*\.pdf$/);
+  });
+
+  test('invoice: created, sent by you, part paid; hours and costs give what was earned', async () => {
+    await page.getByRole('button', { name: 'New invoice' }).click();
+    const form = page.getByRole('dialog', { name: 'New invoice' });
+    await form.getByLabel('Line 1', { exact: true }).fill('Landing page');
+    await form.getByLabel('Unit price of line 1').fill('300');
+    await form.getByLabel(/^Tax %/).fill('10');
+    await form.getByText('total USD 330.00').waitFor();
+    await form.getByRole('button', { name: 'Save invoice' }).click();
+    await toast('Invoice saved').waitFor();
+    assert.equal(await page.getByRole('button', { name: 'Record a payment' }).count(), 0); // a draft takes no payment
+    await page.getByRole('button', { name: 'I sent this invoice' }).click();
+    await page.getByRole('button', { name: 'Yes, I sent it' }).click();
+    await page.getByRole('button', { name: 'Record a payment' }).click();
+    await page.getByLabel('Amount in USD').fill('165');
+    await page.getByRole('button', { name: 'Save payment' }).click();
+    await page.getByText('Part paid').waitFor();
+    const figure = (label) => page.locator('dl > div', { has: page.getByText(label, { exact: true }) }).locator('dd').first();
+    assert.equal(await figure('Earned so far').innerText(), 'USD 150.00'); // half of 300, tax left out
+    assert.equal(await figure('Earned per hour').innerText(), 'USD 75.00');
+    await page.getByRole('tab', { name: 'Invoices (1)' }).click();
+    await page.getByText('USD 165.00 open').waitFor();
+    await page.getByRole('tab', { name: 'Projects (1)' }).click();
+    await page.getByRole('cell', { name: '150.00' }).waitFor();
+    await page.getByText(/not legal, tax or accounting advice/).waitFor();
   });
   test('MCP access token: shown once, limited to its allowlist, revoked from settings; approvals give a one-time code', async () => {
     await page.goto(`${WEB}/settings?tab=mcp`);
@@ -742,5 +809,46 @@ describe('CareerOS UI', () => {
     await page.getByRole('button', { name: 'Propose as pull request' }).click();
     await page.locator('[data-sonner-toast]', { hasText: /Save a GitHub token/ }).first().waitFor();
     assert.equal(await page.getByText('Approve this external action?').count(), 0);
+  });
+
+  test('portfolio health and a case study: says what is missing, keeps versions, blocks a new figure', async () => {
+    await page.goto(`${WEB}/portfolio`);
+    await page.getByText(/says nothing about your ability/).waitFor();
+    await page.locator('summary', { hasText: 'FIXTURE Invoice Tracker' }).last().click();
+    await page.getByText('Your part and the result').first().waitFor();
+    await page.getByRole('link', { name: 'Write a case study' }).first().click();
+    await page.waitForURL(/resume-studio\?tab=texts&type=case_study/);
+    await page.getByRole('button', { name: 'Write from my records' }).click();
+    const text = page.getByLabel('New text');
+    await text.waitFor();
+    const first = await text.inputValue();
+    assert.match(first, /^# FIXTURE Invoice Tracker/);
+    await page.getByText('What would make it better').waitFor();
+    await text.fill(`${first}\n\nIt saved 45% of the work.`);
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
+    await page.getByText(/Must fix: Not in your records: 45%/).waitFor();
+    assert.equal(await page.getByRole('button', { name: 'Approve' }).isDisabled(), true);
+    await page.getByRole('button', { name: 'Restore version 1' }).click();
+    await page.getByText('No figure or skill in it is missing from your records.').waitFor();
+    assert.equal(await text.inputValue(), first);
+    await page.getByRole('button', { name: 'Approve' }).click();
+    await page.getByText('Approved', { exact: true }).waitFor();
+    const [file] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Word' }).click()]);
+    assert.match(file.suggestedFilename(), /^project-case-study-fixture-invoice-tracker\.docx$/);
+  });
+
+  test('LinkedIn About: written from records, compared with the published text', async () => {
+    await page.getByRole('button', { name: 'All texts' }).click();
+    await page.getByLabel(/^Kind of text/).selectOption('linkedin_about');
+    await page.getByRole('button', { name: 'Write from my records' }).click();
+    await page.getByRole('heading', { name: 'LinkedIn About' }).waitFor();
+    assert.match(await page.getByLabel('New text').inputValue(), /FIXTURE Invoice Tracker/);
+    await page.getByRole('button', { name: 'Compare with my current text' }).click();
+    await page.getByLabel('Published text').fill('My old text');
+    await page.getByRole('button', { name: 'Keep for comparison' }).click();
+    await toast('Saved').waitFor();
+    await page.reload();
+    await page.getByLabel('Published text').waitFor();
+    assert.equal(await page.getByLabel('Published text').inputValue(), 'My old text');
   });
 });

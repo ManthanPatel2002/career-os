@@ -1,6 +1,6 @@
 import { BadRequestException, Body, Controller, Get, Injectable, Logger, Module, NotFoundException, Param, Post, Put, Query } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
-import { extractRequirements, extractSkills, normalizeSkill, skillKey, stripHtml } from '@careeros/shared';
+import { extractRequirements, extractSkills, normalizeSkill, skillKey, stripHtml, type RepoChecks } from '@careeros/shared';
 import { z } from 'zod';
 import { AgentTask } from '../../common/agent-run';
 import { AuthUser, CurrentUser, ObjectIdPipe, ZodPipe, TokenScope } from '../../common/common';
@@ -87,6 +87,35 @@ const settingsSchema = z.object({
   includePrivate: z.boolean().default(false),
 });
 
+const LIMIT = Symbol('limit');
+const limitReached = () => [LIMIT, null, null, null] as any[];
+
+/** What a repository contains, from its file list and README. Only what is there: nothing is judged here. */
+export function repoChecks(i: { readme: string; paths: string[]; scripts: string[]; licence: string | null }): RepoChecks {
+  const text = i.readme.replace(/<!--[\s\S]*?-->/g, '');
+  const outside = text.replace(/```[\s\S]*?```/g, '');
+  const has = (re: RegExp) => i.paths.some((p) => re.test(p));
+  // Badges are pictures too, but they do not show the project.
+  const images = [...outside.matchAll(/!\[[^\]]*\]\(([^)\s]+)/g), ...outside.matchAll(/<img[^>]+src=["']([^"']+)/gi)].filter((m) => !/shields\.io|badge|\/workflows\/|codecov|vercel\.com\/button/i.test(m[1]));
+  return {
+    readmeChars: stripHtml(outside).replace(/[#*`>|]/g, ' ').replace(/\s+/g, ' ').trim().length,
+    readmeHeadings: [...outside.matchAll(/^\s{0,3}#{1,4}\s+(.+?)\s*#*$/gm)].map((m) => m[1].replace(/[*_`]/g, '').trim().slice(0, 120)).slice(0, 60),
+    readmeImages: images.length,
+    licence: i.licence ?? (has(/^(licen[cs]e|copying)(\.\w+)?$/i) ? 'Licence file' : null),
+    hasTests: has(/(^|\/)(tests?|__tests__|e2e|spec|specs|cypress)\/|\.(test|spec|e2e-spec|cy)\.[a-z]+$|(^|\/)test_[^/]+\.py$|_test\.(go|py|rb)$|Tests?\.(java|kt|cs)$/i),
+    hasCi: has(/^\.github\/workflows\/[^/]+\.ya?ml$|^\.gitlab-ci\.yml$|^\.circleci\/|^Jenkinsfile$|^azure-pipelines\.yml$/i),
+    hasEnvExample: has(/^\.env\.(example|sample|template)$/i),
+    scripts: i.scripts,
+    packageManager: has(/^pnpm-lock\.yaml$/) ? 'pnpm' : has(/^yarn\.lock$/) ? 'yarn' : has(/^bun\.lockb?$/) ? 'bun' : has(/^package\.json$/) ? 'npm' : null,
+  };
+}
+
+/** Commits on the default branch, as GitHub counts them. It shows activity on GitHub and nothing about employment. */
+export function contributionsOf(people: any[], username: string) {
+  const n = (x: any) => Number(x.contributions) || 0;
+  return { mine: people.filter((p) => String(p.login).toLowerCase() === username.toLowerCase()).reduce((a, p) => a + n(p), 0), total: people.reduce((a, p) => a + n(p), 0), contributors: people.length };
+}
+
 @Injectable()
 export class GithubService {
   private readonly logger = new Logger('GitHub');
@@ -113,6 +142,14 @@ export class GithubService {
       throw new BadRequestException(`GitHub API ${res.status}${remaining === '0' ? ' (rate limit reached; add a token)' : ''}: ${(await res.text()).slice(0, 200)}`);
     }
     return accept.includes('raw') ? res.text() : res.json();
+  }
+
+  /** A read that may fail without stopping the sync (an empty repository has no file list). Running out of quota does stop it. */
+  private soft(path: string, token: string | null, accept?: string): Promise<any> {
+    return this.gh(path, token, accept).catch((e: Error) => {
+      if (/rate limit/i.test(e.message)) throw e;
+      return null;
+    });
   }
 
   /** The user's own saved token only (never the server's fallback): used for anything that writes. */
@@ -159,11 +196,18 @@ export class GithubService {
     let synced = 0;
     for (const r of repos.slice(0, 100)) {
       if (r.private && !includePrivate) continue;
-      const [languages, readme, deps] = await Promise.all([
-        this.gh(`/repos/${r.full_name}/languages`, token).catch(() => ({})),
-        this.gh(`/repos/${r.full_name}/readme`, token, 'application/vnd.github.raw').catch(() => null),
-        this.manifestDeps(r.full_name, token),
-      ]);
+      const [languages, readme, tree, people] = await Promise.all([
+        this.soft(`/repos/${r.full_name}/languages`, token),
+        this.soft(`/repos/${r.full_name}/readme`, token, 'application/vnd.github.raw'),
+        this.soft(`/repos/${r.full_name}/git/trees/${encodeURIComponent(r.default_branch ?? 'HEAD')}?recursive=1`, token),
+        this.soft(`/repos/${r.full_name}/contributors?per_page=100`, token),
+      ]).catch(limitReached);
+      // Without quota the answers would be empty. Keep what the last sync read instead of blanking it.
+      if (languages === LIMIT) return { synced, total: repos.length, note: `GitHub’s request limit was reached after ${synced} of ${repos.length} repositories. The rest stay as they were. ${token ? 'Try again in an hour.' : 'Save a GitHub token to raise the limit, or try again in an hour.'}` };
+      const paths: string[] | null = Array.isArray(tree?.tree) ? tree.tree.filter((x: any) => x.type === 'blob').map((x: any) => String(x.path)) : null;
+      const manifests = await this.manifests(r.full_name, token, paths).catch(() => null);
+      if (!manifests) return { synced, total: repos.length, note: `GitHub’s request limit was reached after ${synced} of ${repos.length} repositories. The rest stay as they were.` };
+      const { deps, scripts } = manifests;
       const readmeText = typeof readme === 'string' ? stripHtml(readme).replace(/[#*`>|]/g, ' ').replace(/\s+/g, ' ').slice(0, 4000) : '';
       const skills = new Set<string>();
       for (const lang of Object.keys(languages ?? {})) if (LANGUAGE_SKILLS[lang]) skills.add(LANGUAGE_SKILLS[lang]);
@@ -192,6 +236,8 @@ export class GithubService {
             pushedAt: r.pushed_at,
             readmeExcerpt: readmeText.slice(0, 1500),
             manifestDeps: deps.slice(0, 80),
+            ...(paths ? { checks: repoChecks({ readme: typeof readme === 'string' ? readme : '', paths, scripts, licence: r.license?.spdx_id && r.license.spdx_id !== 'NOASSERTION' ? r.license.spdx_id : (r.license?.name ?? null) }) } : {}),
+            ...(Array.isArray(people) ? { contributions: contributionsOf(people, username) } : {}),
             detectedSkills: [...skills].sort(),
             summary,
             lastSyncedAt: new Date(),
@@ -206,9 +252,11 @@ export class GithubService {
     return { synced, total: repos.length };
   }
 
-  private async manifestDeps(fullName: string, token: string | null): Promise<string[]> {
+  /** Dependencies and the root package.json's commands. Only files the repository has are read. */
+  private async manifests(fullName: string, token: string | null, paths: string[] | null): Promise<{ deps: string[]; scripts: string[] }> {
     const out = new Set<string>();
-    const tryFile = async (p: string) => this.gh(`/repos/${fullName}/contents/${p}`, token, 'application/vnd.github.raw').catch(() => null);
+    let scripts: string[] = [];
+    const tryFile = async (p: string) => (paths && !paths.includes(p) ? null : this.soft(`/repos/${fullName}/contents/${p}`, token, 'application/vnd.github.raw'));
     const pkgPaths = ['package.json', 'apps/web/package.json', 'apps/api/package.json', 'frontend/package.json', 'backend/package.json'];
     for (const p of pkgPaths) {
       const txt = await tryFile(p);
@@ -216,13 +264,14 @@ export class GithubService {
       try {
         const j = JSON.parse(txt);
         for (const k of Object.keys({ ...(j.dependencies ?? {}), ...(j.devDependencies ?? {}) })) out.add(k);
+        if (p === 'package.json') scripts = Object.keys(j.scripts ?? {}).slice(0, 40);
       } catch {
         /* ignore */
       }
     }
     const py = (await tryFile('pyproject.toml')) ?? (await tryFile('requirements.txt'));
     if (typeof py === 'string') for (const m of py.matchAll(/^\s*"?([A-Za-z0-9_.\-[\]]+)\s*(?:[=<>~!]=|>|<|\[|"|$)/gm)) out.add(m[1].toLowerCase());
-    return [...out];
+    return { deps: [...out], scripts };
   }
 
   /** Deterministic description built only from repository facts. */

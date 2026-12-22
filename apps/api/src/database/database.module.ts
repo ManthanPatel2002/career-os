@@ -59,6 +59,9 @@ export class DbService {
   get meetings() { return this.m('Meeting'); }
   get reviews() { return this.m('ReviewDraft'); }
   get promotions() { return this.m('PromotionCase'); }
+  get presence() { return this.m('PresenceText'); }
+  get clientProjects() { return this.m('ClientProject'); }
+  get invoices() { return this.m('Invoice'); }
   get reports() { return this.m('Report'); }
   get audit() { return this.m('AuditLog'); }
   get settings() { return this.m('Settings'); }

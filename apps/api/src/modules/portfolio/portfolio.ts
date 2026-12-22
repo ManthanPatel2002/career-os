@@ -15,6 +15,7 @@
 import { BadRequestException, Body, ConflictException, Controller, Delete, Get, Injectable, Module, NotFoundException, Param, Patch, Post, Put } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import { PORTFOLIO_FORMATS, checkPortfolioEntry, entryFromRepo, portfolioPrBody, portfolioSlug, renderPortfolioFile, repoEvidenceText, type PortfolioEntry, type PortfolioIssue } from '@careeros/ai';
+import { portfolioHealth, projectsForJob, type ProjectForHealth } from '@careeros/shared';
 import { randomBytes } from 'node:crypto';
 import { z } from 'zod';
 import { AgentTask } from '../../common/agent-run';
@@ -22,7 +23,12 @@ import { AuthUser, CurrentUser, ObjectIdPipe, TokenScope, ZodPipe } from '../../
 import { AuditService } from '../../database/audit.service';
 import { DbService } from '../../database/database.module';
 import { ApprovalsModule, ApprovalsService } from '../approvals/approvals';
+import { AiModule } from '../ai/ai';
+import { EvidenceModule } from '../evidence/evidence';
 import { GithubModule, GithubService } from '../github/github';
+import { ProfileModule, ProfileService, TRUSTED } from '../profile/profile';
+import { SkillIntelligenceModule, SkillIntelligenceService } from '../skills/skills';
+import { PresenceController, PresenceService } from './presence';
 
 export const PUBLISH_ACTION = 'portfolio.open_pr';
 const LOCKED = ['pr_requested', 'pr_open'];
@@ -62,6 +68,8 @@ export class PortfolioService {
     private readonly github: GithubService,
     private readonly approvals: ApprovalsService,
     private readonly audit: AuditService,
+    private readonly profile: ProfileService,
+    private readonly skills: SkillIntelligenceService,
   ) {}
 
   // ---------- settings ----------
@@ -294,6 +302,88 @@ export class PortfolioService {
     return { status: 'pr_open', ...result, note: 'Pull request opened. Review and merge it on GitHub; CareerOS never merges. Then press Refresh.' };
   }
 
+  // ---------- health ----------
+
+  /** One row per project: a profile project, its repository and its portfolio entry are the same project. */
+  private async projects(userId: string): Promise<Array<ProjectForHealth & { entryId: string | null; repoId: string | null; projectId: string | null; contributions: { mine: number; total: number; contributors: number } | null; shown: boolean }>> {
+    const [items, repos, entries, vault]: any[][] = await Promise.all([
+      this.db.items.find({ userId, type: 'project', deletedAt: null, verification: { $in: TRUSTED } }).lean(),
+      this.db.repos.find({ userId }).lean(),
+      this.db.portfolio.find({ userId, status: { $ne: 'archived' } }).lean(),
+      this.profile.usableAchievements(userId),
+    ]);
+    const results = (ids: string[]) => vault.filter((a) => a.result?.trim() && (a.evidenceRefs ?? []).some((r: any) => r.id && ids.includes(String(r.id)))).length;
+    const row = (item: any, repo: any, entry: any) => {
+      const link = (entry?.links ?? []).find((l: any) => !/github\.com|gitlab\.com|bitbucket\.org/i.test(l.url))?.url;
+      const own = item?.url && !/github\.com|gitlab\.com|bitbucket\.org/i.test(item.url) ? item.url : null;
+      return {
+        id: String((entry ?? item ?? repo)._id),
+        title: entry?.title ?? item?.title ?? repo.name,
+        description: entry?.summary || item?.description || repo?.description || null,
+        bullets: item?.bullets?.length ? item.bullets : (entry?.highlights ?? []).filter((h: string) => !/^(Written mainly in|Uses|Topics:) /.test(h)),
+        skills: [...new Set([...(entry?.techStack ?? []), ...(item?.skills ?? []), ...(repo?.detectedSkills ?? [])])] as string[],
+        liveUrl: link ?? repo?.homepage ?? own ?? null,
+        results: results([item, repo].filter(Boolean).map((x) => String(x._id))),
+        repo: repo ? { fullName: repo.fullName, private: repo.private, fork: repo.fork, archived: repo.archived, topics: repo.topics ?? [], checks: repo.checks ?? null } : null,
+        entryId: entry ? String(entry._id) : null,
+        repoId: repo ? String(repo._id) : null,
+        projectId: item ? String(item._id) : null,
+        contributions: repo?.contributions?.total ? repo.contributions : null,
+        shown: !!entry || !!repo?.included,
+      };
+    };
+    const rows = [];
+    const done = new Set<string>();
+    const entryOf = (...ids: unknown[]) => entries.find((e) => ids.some((x) => x && String(e.sourceId) === String(x)));
+    for (const item of items) {
+      const repo = repos.find((r) => String(r.projectItemId) === String(item._id));
+      const entry = entryOf(item._id, repo?._id);
+      for (const x of [repo, entry]) if (x) done.add(String(x._id));
+      rows.push(row(item, repo, entry));
+    }
+    for (const repo of repos) {
+      if (done.has(String(repo._id))) continue;
+      const entry = entryOf(repo._id);
+      if (!entry && !repo.included) continue;
+      if (entry) done.add(String(entry._id));
+      rows.push(row(null, repo, entry));
+    }
+    for (const entry of entries) if (!done.has(String(entry._id))) rows.push(row(null, null, entry));
+    return rows;
+  }
+
+  /**
+   * How well the projects are presented, on checks a visitor could make. Counts what the portfolio shows: entries and included
+   * repositories. Someone without either sees their confirmed projects instead.
+   */
+  async health(userId: string) {
+    const [all, demand] = await Promise.all([this.projects(userId), this.skills.targetDemand(userId)]);
+    const shown = all.filter((p) => p.shown);
+    const used = shown.length ? shown : all;
+    const h = portfolioHealth(used, demand);
+    const by = new Map(all.map((p) => [p.id, p]));
+    return {
+      ...h,
+      projects: h.projects.map((p) => {
+        const x = by.get(p.id)!;
+        return { ...p, entryId: x.entryId, repoId: x.repoId, projectId: x.projectId, fullName: x.repo?.fullName ?? null, contributions: x.contributions };
+      }),
+      basis: shown.length ? 'portfolio' : 'projects',
+      demandPosts: demand?.posts ?? 0,
+      others: shown.length ? all.filter((p) => !p.shown).map((p) => ({ projectId: p.projectId, title: p.title })) : [],
+      notRead: used.filter((p) => p.repo && !p.repo.checks).length,
+    };
+  }
+
+  /** Projects worth showing for one job, with the skills they share with the post. */
+  async forJob(userId: string, jobId: string) {
+    const job: any = await this.db.jobs.findOne({ _id: jobId, userId }).select('title requirements.requiredSkills requirements.preferredSkills').lean();
+    if (!job) throw new NotFoundException('Job not found');
+    const asked = { required: job.requirements?.requiredSkills ?? [], preferred: job.requirements?.preferredSkills ?? [] };
+    const xs = projectsForJob(await this.projects(userId), asked);
+    return { asked: asked.required.length + asked.preferred.length, projects: xs.map((p) => ({ id: p.id, title: p.title, required: p.required, preferred: p.preferred, results: p.results, liveUrl: p.liveUrl ?? null, repo: p.repo && !p.repo.private ? p.repo.fullName : null, projectId: p.projectId })) };
+  }
+
   /** Reads each open pull request's state from GitHub (merged → published; closed → reviewed). */
   async refresh(userId: string) {
     const open: any[] = await this.db.portfolio.find({ userId, status: 'pr_open' }).lean();
@@ -354,6 +444,16 @@ export class PortfolioController {
   archive(@CurrentUser() u: AuthUser, @Param('id', ObjectIdPipe) id: string) {
     return this.svc.archive(u.id, id);
   }
+  @TokenScope('read')
+  @Get('health')
+  health(@CurrentUser() u: AuthUser) {
+    return this.svc.health(u.id);
+  }
+  @TokenScope('read')
+  @Get('for-job/:jobId')
+  forJob(@CurrentUser() u: AuthUser, @Param('jobId', ObjectIdPipe) jobId: string) {
+    return this.svc.forJob(u.id, jobId);
+  }
   @Get('settings')
   settings(@CurrentUser() u: AuthUser) {
     return this.svc.settings(u.id);
@@ -383,5 +483,5 @@ export class PortfolioController {
   }
 }
 
-@Module({ imports: [GithubModule, ApprovalsModule], providers: [PortfolioService], controllers: [PortfolioController], exports: [PortfolioService] })
+@Module({ imports: [GithubModule, ApprovalsModule, AiModule, EvidenceModule, ProfileModule, SkillIntelligenceModule], providers: [PortfolioService, PresenceService], controllers: [PortfolioController, PresenceController], exports: [PortfolioService, PresenceService] })
 export class PortfolioModule {}

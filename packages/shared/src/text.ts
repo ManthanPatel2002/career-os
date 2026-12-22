@@ -195,3 +195,15 @@ export function interviewerNames(text?: string | null): string[] {
     .map((x) => x.replace(/\(.*?\)|\s[-–|].*$/g, '').trim())
     .filter((x) => /^\p{Lu}[\p{L}'’.-]*(?:\s\p{Lu}[\p{L}'’.-]*){0,3}$/u.test(x) && !/\b(?:Team|Panel|HR|Manager|Lead|Recruiter|Engineer|Interviewer|Department|CTO|CEO)\b/.test(x));
 }
+
+const IDS = /https?:\/\/\S+|\b[0-9a-f]{24}\b|\b[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\b/gi;
+const ISO_DATE = /\b((?:19|20)\d\d)-(\d\d)(?:-(\d\d))?(?:T[\d:.]+(?:Z|[+-]\d\d:?\d\d)?)?/g;
+/**
+ * Figures a text really states, without thousands separators or leading zeros: "1,200" is 1200. Digits inside a record id,
+ * a link, a clock time or a name such as "sha256" are not figures. The month and day of a date such as 2026-03-22 do not
+ * back a claim like "22%", so they count only with `days`.
+ */
+export function figuresIn(text: string, opts: { days?: boolean } = {}): string[] {
+  const plain = text.replace(IDS, ' ').replace(ISO_DATE, (_m, y: string, m: string, d?: string) => (opts.days ? ` ${y} ${m} ${d ?? ''} ` : ` ${y} `));
+  return (plain.match(/(?<![\p{L}\p{N}_]|\d\.)\d[\d,]*(?:\.\d+)?(?!\d|\p{L}+\d)/gu) ?? []).map((n) => n.replace(/,/g, '').replace(/^0+(?=\d)/, ''));
+}

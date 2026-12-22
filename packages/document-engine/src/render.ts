@@ -2,11 +2,16 @@ import {
   AlignmentType,
   BorderStyle,
   Document,
+  HeadingLevel,
   Packer,
   Paragraph,
+  Table,
+  TableCell,
+  TableRow,
   TabStopPosition,
   TabStopType,
   TextRun,
+  WidthType,
 } from 'docx';
 import PDFDocument from 'pdfkit';
 
@@ -213,4 +218,137 @@ export async function renderLetterPdf(l: LetterDocument): Promise<Buffer> {
   for (const p of l.body.split(/\n\s*\n/)) doc.font('Helvetica').fontSize(10.5).text(p.trim(), { align: 'justify', paragraphGap: 8 });
   doc.end();
   return done;
+}
+
+// ---------------- Plain documents: profile texts, scopes, invoices ----------------
+export type DocBlock =
+  | { kind: 'heading'; text: string; level: 1 | 2 }
+  | { kind: 'paragraph'; text: string }
+  | { kind: 'bullets'; items: string[] }
+  | { kind: 'code'; text: string }
+  | { kind: 'table'; head: string[]; rows: string[][]; /** Columns with figures, aligned right. */ right?: number[] };
+export interface PlainDocument {
+  title: string;
+  subtitle?: string | null;
+  blocks: DocBlock[];
+  footer?: string | null;
+}
+
+/** Headings, paragraphs, list items and code blocks. Other Markdown is kept as written. */
+export function markdownBlocks(md: string): DocBlock[] {
+  const out: DocBlock[] = [];
+  let code: string[] | null = null;
+  let para: string[] = [];
+  const flush = () => {
+    if (para.length) out.push({ kind: 'paragraph', text: para.join(' ') });
+    para = [];
+  };
+  for (const raw of md.split('\n')) {
+    const line = raw.trimEnd();
+    if (/^```/.test(line)) {
+      flush();
+      if (code) out.push({ kind: 'code', text: code.join('\n') });
+      code = code ? null : [];
+    } else if (code) code.push(line);
+    else if (!line.trim()) flush();
+    else if (/^#{1,6}\s/.test(line)) {
+      flush();
+      out.push({ kind: 'heading', level: /^#\s/.test(line) ? 1 : 2, text: line.replace(/^#+\s+/, '') });
+    } else if (/^\s*[-*•]\s+/.test(line)) {
+      flush();
+      const item = line.replace(/^\s*[-*•]\s+/, '');
+      const last = out[out.length - 1];
+      if (last?.kind === 'bullets') last.items.push(item);
+      else out.push({ kind: 'bullets', items: [item] });
+    } else para.push(line.trim());
+  }
+  flush();
+  if (code?.length) out.push({ kind: 'code', text: code.join('\n') });
+  return out.map((b) => (b.kind === 'paragraph' && /^\*[^*]+\*$/.test(b.text) ? { ...b, text: b.text.slice(1, -1) } : b));
+}
+
+/** The built-in PDF fonts have no sign for some currencies and symbols: write the code instead of a wrong character. */
+const pdfSafe = (s: string) =>
+  s
+    .replace(/₹\s?/g, 'INR ')
+    .replace(/[\u2010\u2011]/g, '-')
+    .replace(/[→➜]/g, '->')
+    .replace(/[\u00a0\u202f\u2009]/g, ' ')
+    .replace(/\p{Extended_Pictographic}\uFE0F?/gu, '');
+
+export async function renderDocPdf(d: PlainDocument): Promise<Buffer> {
+  const doc = new PDFDocument({ size: 'A4', margins: { top: 56, bottom: 56, left: 60, right: 60 }, info: { Title: d.title, Creator: 'CareerOS' } });
+  const done = collect(doc);
+  const left = 60;
+  const width = doc.page.width - 120;
+  const room = (h: number) => {
+    if (doc.y + h > doc.page.height - 56) doc.addPage();
+  };
+  doc.font('Helvetica-Bold').fontSize(18).fillColor('#1F1B2E').text(pdfSafe(d.title), left, doc.y, { width });
+  if (d.subtitle) doc.moveDown(0.2).font('Helvetica').fontSize(10).fillColor('#555555').text(pdfSafe(d.subtitle), { width });
+  doc.moveDown(0.8).fillColor('#111111');
+  for (const b of d.blocks) {
+    if (b.kind === 'heading') {
+      room(48);
+      doc.moveDown(0.4).font('Helvetica-Bold').fontSize(b.level === 1 ? 14 : 12).fillColor('#4C1D95').text(pdfSafe(b.text), left, doc.y, { width });
+      doc.moveDown(0.3).fillColor('#111111');
+    } else if (b.kind === 'paragraph') {
+      doc.font('Helvetica').fontSize(10.5).text(pdfSafe(b.text), left, doc.y, { width, lineGap: 2 });
+      doc.moveDown(0.6);
+    } else if (b.kind === 'bullets') {
+      doc.font('Helvetica').fontSize(10.5);
+      for (const x of b.items) {
+        room(16);
+        const y = doc.y;
+        doc.text('•', left + 4, y, { width: 10 });
+        doc.text(pdfSafe(x), left + 18, y, { width: width - 18, lineGap: 1.5 });
+        doc.moveDown(0.2);
+      }
+      doc.moveDown(0.4);
+    } else if (b.kind === 'code') {
+      doc.font('Courier').fontSize(9).text(b.text, left + 8, doc.y, { width: width - 16 });
+      doc.moveDown(0.6);
+    } else {
+      const wide = b.head.length > 1 ? width * (b.head.length > 3 ? 0.46 : 0.55) : width;
+      const rest = b.head.length > 1 ? (width - wide) / (b.head.length - 1) : 0;
+      const row = (cells: string[], bold: boolean) => {
+        doc.font(bold ? 'Helvetica-Bold' : 'Helvetica').fontSize(9.5);
+        const h = Math.max(...cells.map((c, i) => doc.heightOfString(pdfSafe(c) || ' ', { width: (i ? rest : wide) - 8 }))) + 8;
+        room(h);
+        const y = doc.y;
+        cells.forEach((c, i) => doc.text(pdfSafe(c), left + (i ? wide + (i - 1) * rest : 0) + 2, y + 4, { width: (i ? rest : wide) - 8, align: b.right?.includes(i) ? 'right' : 'left' }));
+        doc.moveTo(left, y + h).lineTo(left + width, y + h).lineWidth(bold ? 0.8 : 0.4).strokeColor(bold ? '#8b5cf6' : '#dddddd').stroke();
+        doc.y = y + h;
+      };
+      row(b.head, true);
+      for (const r of b.rows) row(r, false);
+      doc.x = left;
+      doc.moveDown(0.8);
+    }
+  }
+  if (d.footer) {
+    room(40);
+    doc.moveDown(0.8).font('Helvetica-Oblique').fontSize(8.5).fillColor('#666666').text(pdfSafe(d.footer), left, doc.y, { width });
+  }
+  doc.end();
+  return done;
+}
+
+export async function renderDocDocx(d: PlainDocument): Promise<Buffer> {
+  const run = (text: string, o: Record<string, unknown> = {}) => new TextRun({ text, size: 21, ...o });
+  const children: Array<Paragraph | Table> = [new Paragraph({ spacing: { after: 60 }, children: [run(d.title, { bold: true, size: 34 })] })];
+  if (d.subtitle) children.push(new Paragraph({ spacing: { after: 200 }, children: [run(d.subtitle, { size: 19, color: '555555' })] }));
+  for (const b of d.blocks) {
+    if (b.kind === 'heading') children.push(new Paragraph({ heading: b.level === 1 ? HeadingLevel.HEADING_1 : HeadingLevel.HEADING_2, spacing: { before: 240, after: 100 }, children: [run(b.text, { bold: true, size: b.level === 1 ? 28 : 24, color: '4C1D95' })] }));
+    else if (b.kind === 'paragraph') children.push(new Paragraph({ spacing: { after: 140 }, children: [run(b.text)] }));
+    else if (b.kind === 'bullets') for (const x of b.items) children.push(new Paragraph({ bullet: { level: 0 }, spacing: { after: 40 }, children: [run(x)] }));
+    else if (b.kind === 'code') for (const l of b.text.split('\n')) children.push(new Paragraph({ children: [run(l, { font: 'Courier New', size: 18 })] }));
+    else {
+      const row = (cells: string[], bold: boolean) =>
+        new TableRow({ tableHeader: bold, children: cells.map((c, i) => new TableCell({ margins: { top: 60, bottom: 60, left: 80, right: 80 }, children: [new Paragraph({ alignment: b.right?.includes(i) ? AlignmentType.RIGHT : AlignmentType.LEFT, children: [run(c, { bold, size: 19 })] })] })) });
+      children.push(new Table({ width: { size: 100, type: WidthType.PERCENTAGE }, rows: [row(b.head, true), ...b.rows.map((r) => row(r, false))] }), new Paragraph({ children: [] }));
+    }
+  }
+  if (d.footer) children.push(new Paragraph({ spacing: { before: 240 }, children: [run(d.footer, { italics: true, size: 17, color: '666666' })] }));
+  return Packer.toBuffer(new Document({ creator: 'CareerOS', title: d.title, styles: { default: { document: { run: { font: 'Calibri' } } } }, sections: [{ children }] }));
 }

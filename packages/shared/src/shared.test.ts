@@ -11,7 +11,9 @@ import {
   jobFingerprint,
   normalizeWeights,
   sameVacancy,
+  figuresIn,
   stripHtml,
+  unsupportedClaims,
   detectSeniority,
   extractSalary,
   interviewerNames,
@@ -191,6 +193,15 @@ describe('matching engine', () => {
 });
 
 describe('text helpers', () => {
+  it('counts only figures a text states: not digits in ids, links, clock times or names', () => {
+    expect(figuresIn('[exp:65a77f1c2b3d4e5f60718293] https://x.example/35/77 at 2026-03-22T11:35:50.077Z')).toEqual(['2026']);
+    expect(figuresIn('since 2022-07', { days: true })).toEqual(['2022', '7']);
+    expect(figuresIn('₹1,200, 35%, 10ms, 4.5 years, 30d, v2.5, 3.11.2, HL7, sha256, 35f1c')).toEqual(['1200', '35', '10', '4.5', '30', '3.11']);
+  });
+  it('an invented figure is caught even when its digits appear in a record id or a date', () => {
+    expect(unsupportedClaims('Cut waiting time by 35% for 22 people.', '[ach:65a35f1c2b3d4e5f60718222] Rota, 2026-03-22')).toEqual(['35%', '22 people']);
+    expect(unsupportedClaims('Cut waiting time by 35%.', 'Waiting time fell 35 percent')).toEqual([]);
+  });
   it('strips html and chunks text', () => {
     expect(stripHtml('<p>Hello&nbsp;<b>world</b></p><script>x</script>')).toBe('Hello world');
     const chunks = chunkText('a '.repeat(2000), 500, 50);

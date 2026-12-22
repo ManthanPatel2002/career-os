@@ -43,7 +43,7 @@ See [MCP_INTEGRATIONS.md](MCP_INTEGRATIONS.md).
 
 | Piece | Where | What it does |
 | --- | --- | --- |
-| Servers | `packages/mcp-servers/src/tools.ts` | `jobs`, `profile`, `match`, `apply`, `outreach`, `notify`: 41 tools, or `all`. Each tool declares its tier; read tools carry `readOnlyHint`. |
+| Servers | `packages/mcp-servers/src/tools.ts` | `jobs`, `profile`, `match`, `apply`, `outreach`, `notify`: 44 tools, or `all`. Each tool declares its tier; read tools carry `readOnlyHint`. |
 | Transport | `src/bin.ts`, `src/server.ts` | STDIO by default. `--http` serves stateless Streamable HTTP on **127.0.0.1 only**. It requires a secret of at least 24 characters, compared in constant time, refuses non-local Host and Origin headers, limits bodies to 1 MB, and accepts only `POST /mcp`. |
 | API client | `src/client.ts` | Calls the REST API with a `cos_pat_` token. The API URL must be https or localhost, so a token never travels in clear text. API errors become `isError` tool results with code and status. |
 | Access tokens | `apps/api/src/modules/auth/auth.ts` (`AccessTokenService`) | Created in Settings and shown once. Only the SHA-256 hash is stored. Each token has scopes `read`, `prepare` and/or `send_approved`, an expiry of 7–365 days, and can be revoked; there are at most 10 active per account. |

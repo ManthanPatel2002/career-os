@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parseMonth, parseResumeText, renderLetterDocx, renderLetterPdf, renderResumeDocx, renderResumePdf, sniffDocument, extractText, formatRange } from './index';
+import { markdownBlocks, parseMonth, renderDocDocx, renderDocPdf, parseResumeText, renderLetterDocx, renderLetterPdf, renderResumeDocx, renderResumePdf, sniffDocument, extractText, formatRange } from './index';
 
 // Synthetic resume text (not a real person) laid out like a typical single-column PDF export,
 // including headings extracted out of order and wrapped lines.
@@ -85,6 +85,33 @@ describe('rendering', () => {
     const l = { name: 'Jane', contact: ['x'], date: '1 Jan 2026', body: 'Hello\n\nWorld' };
     expect(sniffDocument(await renderLetterPdf(l))).toBe('pdf');
     expect(sniffDocument(await renderLetterDocx(l))).toBe('docx');
+  });
+  it('reads Markdown into blocks and keeps code as it is', () => {
+    expect(markdownBlocks('# T\n\n*For X*\n\nOne\ntwo\n- a\n- b\n\n## H\n```bash\n# not a heading\n- nor a list\n```')).toEqual([
+      { kind: 'heading', level: 1, text: 'T' },
+      { kind: 'paragraph', text: 'For X' },
+      { kind: 'paragraph', text: 'One two' },
+      { kind: 'bullets', items: ['a', 'b'] },
+      { kind: 'heading', level: 2, text: 'H' },
+      { kind: 'code', text: '# not a heading\n- nor a list' },
+    ]);
+  });
+  it('renders plain documents with a table, over several pages, and writes currencies the fonts can show', async () => {
+    const d = {
+      title: 'Invoice 7',
+      subtitle: 'FIXTURE',
+      blocks: [...markdownBlocks('## Work\n\nPay ₹500 → soon'), { kind: 'table' as const, head: ['Item', 'Qty', 'Amount'], rows: Array.from({ length: 80 }, (_, i) => [`Line ${i + 1}`, '1', 'USD 10.00']), right: [1, 2] }, { kind: 'bullets' as const, items: ['a', 'b'] }, { kind: 'code' as const, text: 'npm test' }],
+      footer: 'Not advice.',
+    };
+    const pdf = await renderDocPdf(d);
+    expect(sniffDocument(pdf)).toBe('pdf');
+    const text = (await extractText(pdf, 'pdf')).text.replace(/\s+/g, ' ');
+    expect(text).toContain('INR 500 -> soon');
+    expect(text).toContain('Line 80');
+    expect(text).toContain('Not advice.');
+    const docx = await renderDocDocx(d);
+    expect(sniffDocument(docx)).toBe('docx');
+    expect((await extractText(docx, 'docx')).text).toContain('Line 80');
   });
   it('rejects non-documents', () => {
     expect(sniffDocument(Buffer.from('MZ\x90\x00 not a doc'))).toBeNull();

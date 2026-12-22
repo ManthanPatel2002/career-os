@@ -17,13 +17,13 @@ function GitHub() {
   }, [status.data]);
   const inv = [['gh-status'], ['gh-repos'], ['items']];
   const saveSettings = useAction(() => api('/github/settings', { method: 'PUT', body: { username, token: token || undefined } }), { success: 'GitHub settings saved', invalidate: inv, onSuccess: () => setToken('') });
-  const sync = useAction((includePrivate: boolean) => api('/github/sync', { body: { includePrivate } }), { success: (r: any) => `Synced ${r.synced} of ${r.total} repositories`, invalidate: inv });
+  const sync = useAction((includePrivate: boolean) => api('/github/sync', { body: { includePrivate } }), { success: (r: any) => `Synced ${r.synced} of ${r.total} repositories`, invalidate: [...inv, ['portfolio-items']] });
   const include = useAction(({ id, include }: { id: string; include: boolean }) => api(`/github/repos/${id}/include`, { body: { include } }), { success: 'Updated', invalidate: inv });
   return (
     <div className="grid gap-4 lg:grid-cols-3">
       <Card title="GitHub account">
         <div className="space-y-3">
-          <Field label="Username"><Input value={username} onChange={(e) => setUsername(e.target.value)} placeholder="manthanpatel2002" /></Field>
+          <Field label="Username"><Input value={username} onChange={(e) => setUsername(e.target.value)} placeholder="your-username" /></Field>
           <Field label="Personal access token" hint={status.data?.tokenConfigured ? 'saved (encrypted) — leave blank to keep' : 'optional. Read-only is enough for private repos; portfolio pull requests need Contents and Pull requests write on your portfolio repo only'}>
             <Input type="password" value={token} onChange={(e) => setToken(e.target.value)} autoComplete="off" />
           </Field>
@@ -32,6 +32,7 @@ function GitHub() {
             <Button variant="primary" onClick={() => sync.mutate(false)} disabled={!status.data?.username} loading={sync.isPending}><RefreshCw className="size-4" /> Sync public</Button>
             {status.data?.tokenConfigured && <Button onClick={() => sync.mutate(true)}>+ private</Button>}
           </div>
+          {(sync.data as any)?.note && <Notice tone="amber">{(sync.data as any).note}</Notice>}
           <p className="text-xs text-muted">{status.data?.repos ?? 0} repositories synced · {status.data?.included ?? 0} included in your profile. Skills are detected from languages and dependency manifests, then added as AI-extracted until you verify them.</p>
         </div>
       </Card>

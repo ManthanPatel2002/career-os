@@ -1,32 +1,45 @@
 import { BadRequestException, Body, Controller, Delete, Get, Injectable, Module, NotFoundException, Param, Patch, Post, Query } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import { checkMessage, messageType, type MessageFacts } from '@careeros/ai';
+import { analyseBrief, FREELANCE_STATUSES, FREELANCE_STATUS_LABELS, type FreelanceStatus } from '@careeros/shared';
 import { z } from 'zod';
 import { AgentTask } from '../../common/agent-run';
 import { AuthUser, CurrentUser, ObjectIdPipe, ZodPipe, TokenScope } from '../../common/common';
 import { AuditService } from '../../database/audit.service';
 import { DbService } from '../../database/database.module';
-import { FREELANCE_STATUSES } from '../../database/schemas';
+import { AiModule } from '../ai/ai';
 import { MessagesModule, MessagesService } from '../messages/messages';
 import { MCP_CATALOG } from '../mcp/mcp';
+import { NotificationsModule } from '../notifications/notifications';
+import { ClientWorkController, ClientWorkService } from './business';
 
-type Status = (typeof FREELANCE_STATUSES)[number];
+type Status = FreelanceStatus;
 
-/** Moves the user may make directly. proposal_sent is reached only through markSent (explicit confirmation). */
+/**
+ * Moves the user may make directly. proposal_sent is reached only through markSent (explicit confirmation), and in_progress
+ * and completed only through the client project, so that the pipeline and the project never disagree.
+ */
 const NEXT: Record<Status, Status[]> = {
-  discovered: ['interested', 'proposal_preparing', 'archived'],
-  interested: ['proposal_preparing', 'archived', 'discovered'],
+  discovered: ['interested', 'contacted', 'proposal_preparing', 'archived'],
+  interested: ['contacted', 'proposal_preparing', 'archived', 'discovered'],
+  contacted: ['discussion', 'proposal_preparing', 'lost', 'archived', 'interested'],
   proposal_preparing: ['proposal_ready', 'interested', 'archived'],
   proposal_ready: ['proposal_preparing', 'archived'],
   proposal_sent: ['discussion', 'negotiation', 'won', 'lost', 'archived'],
-  discussion: ['negotiation', 'won', 'lost', 'archived'],
+  discussion: ['proposal_preparing', 'negotiation', 'won', 'lost', 'archived'],
   negotiation: ['discussion', 'won', 'lost', 'archived'],
   won: ['archived'],
+  in_progress: [],
+  completed: ['archived'],
   lost: ['archived', 'interested'],
   archived: ['discovered', 'interested'],
 };
+/** Once a proposal was sent it stays as it was. */
+const nextFor = (x: { status: string; sentAt?: Date | null }) => (NEXT[x.status as Status] ?? []).filter((n) => !(x.status === 'discussion' && n === 'proposal_preparing' && x.sentAt));
+const words = (s: string) => (FREELANCE_STATUS_LABELS[s as Status] ?? s).toLowerCase();
 
 const str = (n: number) => z.string().trim().max(n).nullable().optional();
+const idField = z.string().regex(/^[a-f0-9]{24}$/).nullable().optional();
 const createSchema = z
   .object({
     jobId: z.string().regex(/^[a-f0-9]{24}$/).optional(),
@@ -38,6 +51,8 @@ const createSchema = z
     duration: str(120),
     deadline: z.string().datetime({ offset: true }).or(z.string().regex(/^\d{4}-\d{2}-\d{2}$/)).nullable().optional(),
     notes: str(5000),
+    brief: str(40000),
+    contactId: idField,
   })
   .refine((v) => v.jobId || v.title, { message: 'Give a job or a title' });
 const updateSchema = z.object({
@@ -50,6 +65,8 @@ const updateSchema = z.object({
   rate: str(120),
   deadline: z.string().datetime({ offset: true }).or(z.string().regex(/^\d{4}-\d{2}-\d{2}$/)).nullable().optional(),
   notes: str(5000),
+  brief: str(40000),
+  contactId: idField,
   proposal: z.string().max(5000).nullable().optional(),
   status: z.enum(FREELANCE_STATUSES).optional(),
   note: str(300),
@@ -59,8 +76,8 @@ const sentSchema = z.object({ confirmSentByUser: z.literal(true), via: z.enum(['
 const listQuery = z.object({ status: z.enum(FREELANCE_STATUSES).optional() });
 
 /**
- * v2 §8 freelance pipeline: Discovered → Interested → Proposal preparing/ready/sent → Discussion →
- * Negotiation → Won/Lost/Archived. Proposals are written by the message generator (type E) from verified
+ * Freelance pipeline: new lead → researching → contacted → proposal → discussion → negotiation → won → in progress →
+ * completed, or lost/archived. After "won" the client project leads (see business.ts). Proposals are written by the message generator (type E) from verified
  * facts only, and never include a price. CareerOS does not submit proposals: the user submits on the
  * platform and confirms, unless a verified Upwork MCP tool is connected, enabled and approved per call.
  */
@@ -78,6 +95,10 @@ export class FreelanceService {
     return x;
   }
 
+  private async checkContact(userId: string, id?: string | null) {
+    if (id && !(await this.db.recruiters.exists({ _id: id, userId, deletedAt: null }))) throw new BadRequestException('That contact does not exist.');
+  }
+
   async list(userId: string, q: z.infer<typeof listQuery>) {
     const all: any[] = await this.db.freelance.find({ userId }).sort({ deadline: 1, updatedAt: -1 }).limit(1000).lean();
     const counts: Record<string, number> = Object.fromEntries(FREELANCE_STATUSES.map((s) => [s, 0]));
@@ -86,7 +107,7 @@ export class FreelanceService {
     return {
       items: all
         .filter((x) => !q.status || x.status === q.status)
-        .map((x) => ({ ...x, next: NEXT[x.status as Status], overdue: !!x.deadline && new Date(x.deadline).getTime() < now && ['discovered', 'interested', 'proposal_preparing', 'proposal_ready'].includes(x.status) })),
+        .map((x) => ({ ...x, next: nextFor(x), overdue: !!x.deadline && new Date(x.deadline).getTime() < now && ['discovered', 'interested', 'proposal_preparing', 'proposal_ready'].includes(x.status) })),
       counts,
       statuses: FREELANCE_STATUSES,
     };
@@ -95,11 +116,14 @@ export class FreelanceService {
   async get(userId: string, id: string) {
     const x = await this.item(userId, id);
     const job: any = x.jobId ? await this.db.jobs.findOne({ _id: x.jobId, userId }).select('title company url source sourceLabel budget duration deadline description employmentType kind').lean() : null;
-    return { ...x, next: NEXT[x.status as Status], job };
+    const brief = x.brief || job?.description || null;
+    const project: any = await this.db.clientProjects.findOne({ userId, leadId: x._id }).select('_id title status').lean();
+    return { ...x, next: nextFor(x), job, project, analysis: brief ? analyseBrief(brief, { budget: x.budget, deadline: x.deadline }) : null };
   }
 
   /** From a discovered job (budget, duration and deadline copied as published) or entered by hand. */
   async create(userId: string, input: z.infer<typeof createSchema>) {
+    await this.checkContact(userId, input.contactId);
     let base: Record<string, unknown> = {};
     if (input.jobId) {
       const job: any = await this.db.jobs.findOne({ _id: input.jobId, userId }).lean();
@@ -111,7 +135,7 @@ export class FreelanceService {
     const doc = await this.db.freelance.create({
       userId,
       ...base,
-      ...Object.fromEntries(Object.entries({ title: input.title, client: input.client, platform: input.platform, url: input.url, budget: input.budget, duration: input.duration, notes: input.notes, deadline: input.deadline ? new Date(input.deadline) : undefined }).filter(([, v]) => v !== undefined && v !== null && v !== '')),
+      ...Object.fromEntries(Object.entries({ title: input.title, client: input.client, platform: input.platform, url: input.url, budget: input.budget, duration: input.duration, notes: input.notes, brief: input.brief, contactId: input.contactId, deadline: input.deadline ? new Date(input.deadline) : undefined }).filter(([, v]) => v !== undefined && v !== null && v !== '')),
       status: 'discovered',
       history: [{ status: 'discovered', at: new Date(), note: input.jobId ? 'Added from a discovered job' : 'Added by you' }],
     });
@@ -121,15 +145,17 @@ export class FreelanceService {
 
   async update(userId: string, id: string, input: z.infer<typeof updateSchema>) {
     const cur = await this.item(userId, id);
+    await this.checkContact(userId, input.contactId);
     const { status, note, deadline, ...fields } = input;
     const set: Record<string, unknown> = { ...fields };
     if (deadline !== undefined) set.deadline = deadline ? new Date(deadline) : null;
-    if (input.proposal !== undefined && ['proposal_sent', 'discussion', 'negotiation', 'won'].includes(cur.status)) throw new BadRequestException('This proposal was already sent; it cannot be edited.');
+    if (input.proposal !== undefined && cur.sentAt) throw new BadRequestException('This proposal was already sent; it cannot be edited.');
     if (input.proposal !== undefined && cur.status === 'proposal_ready') set.status = 'proposal_preparing'; // edits need review again
     const push: Record<string, unknown> = {};
     if (status && status !== cur.status) {
       if (status === 'proposal_sent') throw new BadRequestException('Use “I submitted this proposal” after you submit it on the platform.');
-      if (!NEXT[cur.status as Status].includes(status)) throw new BadRequestException(`Cannot move from ${cur.status.replace(/_/g, ' ')} to ${status.replace(/_/g, ' ')}.`);
+      if (['in_progress', 'completed'].includes(status)) throw new BadRequestException('Start a client project from a lead you won. The pipeline follows the project.');
+      if (!nextFor(cur).includes(status)) throw new BadRequestException(`Cannot move from “${words(cur.status)}” to “${words(status)}”.`);
       if (status === 'proposal_ready') {
         const text = (input.proposal ?? cur.proposal ?? '').trim();
         if (!text) throw new BadRequestException('Write or generate the proposal first.');
@@ -137,11 +163,17 @@ export class FreelanceService {
         const errs = issues.filter((i) => i.level === 'error');
         if (errs.length) throw new BadRequestException({ message: `Fix the proposal first: ${errs.map((e) => e.message).join(' ')}`, issues });
       }
+      // A lead that is opened again starts a new round; the proposal sent earlier stays on record.
+      if (['lost', 'archived'].includes(cur.status) && cur.sentAt) {
+        push.pastProposals = { text: cur.proposal ?? '', sentAt: cur.sentAt, outcome: cur.status };
+        set.sentAt = null;
+        set.proposal = null;
+      }
       set.status = status;
       push.history = { status, at: new Date(), note: note ?? null };
     }
-    const x = await this.db.freelance.findOneAndUpdate({ _id: id, userId }, { $set: set, ...(push.history ? { $push: push } : {}) }, { new: true }).lean();
-    return { ...(x as any), next: NEXT[(x as any).status as Status] };
+    const x = await this.db.freelance.findOneAndUpdate({ _id: id, userId }, { $set: set, ...(Object.keys(push).length ? { $push: push } : {}) }, { new: true }).lean();
+    return { ...(x as any), next: nextFor(x as any) };
   }
 
   private manualJob(x: any): MessageFacts['job'] {
@@ -158,9 +190,9 @@ export class FreelanceService {
   /** Three proposal versions (message type E). Nothing is stored until the user saves one. */
   async proposal(userId: string, id: string, input: z.infer<typeof proposalSchema>) {
     const x = await this.item(userId, id);
-    if (['proposal_sent', 'discussion', 'negotiation', 'won'].includes(x.status)) throw new BadRequestException('This proposal was already sent.');
+    if (x.sentAt) throw new BadRequestException('This proposal was already sent.');
     const r = await this.messages.compose(userId, { type: 'freelance_proposal', channel: 'other', jobId: x.jobId ? String(x.jobId) : undefined, extraContext: input.extraContext, useAi: input.useAi }, this.manualJob(x));
-    if (['discovered', 'interested'].includes(x.status)) {
+    if (['discovered', 'interested', 'contacted', 'discussion'].includes(x.status)) {
       await this.db.freelance.updateOne({ _id: x._id }, { $set: { status: 'proposal_preparing' }, $push: { history: { status: 'proposal_preparing', at: new Date(), note: 'Proposal drafted' } } });
     }
     return r;
@@ -182,11 +214,12 @@ export class FreelanceService {
     ).lean();
     if (!r) throw new BadRequestException('The project changed; reload and try again.');
     await this.audit.log({ userId, action: 'freelance.proposal_sent_by_user', entity: 'freelance_proposal', entityId: id, meta: { via: input.via } });
-    return { ...(r as any), next: NEXT.proposal_sent };
+    return { ...(r as any), next: nextFor(r as any) };
   }
 
   async remove(userId: string, id: string) {
     await this.item(userId, id);
+    if (await this.db.clientProjects.exists({ userId, leadId: id })) throw new BadRequestException('This lead belongs to a client project. Archive it instead.');
     await this.db.freelance.deleteOne({ _id: id, userId });
     return { ok: true };
   }
@@ -259,5 +292,6 @@ export class FreelanceController {
   }
 }
 
-@Module({ imports: [MessagesModule], providers: [FreelanceService], controllers: [FreelanceController] })
+// ClientWorkController comes first: its fixed paths must win over /freelance/:id.
+@Module({ imports: [MessagesModule, AiModule, NotificationsModule], providers: [FreelanceService, ClientWorkService], controllers: [ClientWorkController, FreelanceController], exports: [ClientWorkService] })
 export class FreelanceModule {}

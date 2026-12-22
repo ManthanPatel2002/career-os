@@ -46,12 +46,24 @@ export const qs = (o: Record<string, unknown>) => {
   return s ? `?${s}` : '';
 };
 
+/** The name the server gave, in either form of the header: filename*=UTF-8''… or filename="…". */
+export function fileNameOf(header: string | null): string | null {
+  const encoded = /filename\*=UTF-8''([^;]+)/i.exec(header ?? '')?.[1];
+  if (encoded) {
+    try {
+      return decodeURIComponent(encoded);
+    } catch {
+      /* use the plain form */
+    }
+  }
+  return /filename="([^"]+)"|filename=([^;\s]+)/i.exec(header ?? '')?.slice(1).find(Boolean) ?? null;
+}
+
 /** Download a file endpoint (keeps auth cookie) and save it. */
 export async function download(path: string, fallbackName: string) {
   const res = await fetch(`/api/v1${path}`, { credentials: 'same-origin' });
   if (!res.ok) throw new ApiError(res.status, (await res.json().catch(() => ({})))?.message ?? 'Download failed', null);
-  const cd = res.headers.get('content-disposition') ?? '';
-  const name = /filename="?([^"]+)"?/.exec(cd)?.[1] ?? fallbackName;
+  const name = fileNameOf(res.headers.get('content-disposition')) ?? fallbackName;
   const url = URL.createObjectURL(await res.blob());
   const a = Object.assign(document.createElement('a'), { href: url, download: name });
   a.click();

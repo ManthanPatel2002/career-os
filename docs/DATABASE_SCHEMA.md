@@ -195,6 +195,10 @@ Indexes: `{"userId":1}`
 | `readmeExcerpt` | String |
 | `manifestDeps` | [String] |
 | `detectedSkills` | [String] |
+| `checks` | Mixed |
+| `contributions.mine` | Number |
+| `contributions.total` | Number |
+| `contributions.contributors` | Number |
 | `summary` | String |
 | `included` | Boolean |
 | `projectItemId` | ObjectId → ProfileItem |
@@ -957,16 +961,19 @@ Indexes: `{"userId":1}`; `{"userId":1,"updatedAt":-1}`
 | `jobId` | ObjectId |
 | `title` | String, required |
 | `client` | String |
+| `contactId` | ObjectId |
+| `brief` | String |
 | `platform` | String |
 | `url` | String |
 | `budget` | String |
 | `duration` | String |
 | `deadline` | Date |
-| `status` | String (discovered \| interested \| proposal_preparing \| proposal_ready \| proposal_sent \| discussion \| negotiation \| won \| lost \| archived) |
+| `status` | String (discovered \| interested \| contacted \| proposal_preparing \| proposal_ready \| proposal_sent \| discussion \| negotiation \| won \| in_progress \| completed \| lost \| archived) |
 | `proposal` | String |
 | `rate` | String |
 | `notes` | String |
 | `sentAt` | Date |
+| `pastProposals` | [text, sentAt, outcome] |
 | `history` | [status, at, note] |
 
 Indexes: `{"userId":1}`; `{"jobId":1}`; `{"userId":1,"status":1,"updatedAt":-1}`
@@ -1089,3 +1096,89 @@ Indexes: `{"userId":1}`; `{"userId":1,"updatedAt":-1}`
 | `expectations` | [text, refs] |
 
 Indexes: `{"userId":1}` unique
+
+## `presence_texts` (PresenceText)
+
+| Field | Type |
+| --- | --- |
+| `userId` | ObjectId → User, required |
+| `type` | String (linkedin_headline \| linkedin_about \| biography_short \| biography \| freelance_profile \| portfolio_profile \| case_study \| readme), required |
+| `subject.kind` | String (project \| github) |
+| `subject.id` | ObjectId |
+| `subject.title` | String |
+| `voice` | String (first \| third) |
+| `original` | String |
+| `text` | String |
+| `sources` | [n, kind, id, label, text] |
+| `trace` | [text, refs] |
+| `missing` | [String] |
+| `generatedBy` | String |
+| `notice` | String |
+| `version` | Number |
+| `versions` | [version, text, at, by] |
+| `status` | String (draft \| approved) |
+| `approvedAt` | Date |
+
+Indexes: `{"userId":1}`; `{"userId":1,"updatedAt":-1}`
+
+## `client_projects` (ClientProject)
+
+| Field | Type |
+| --- | --- |
+| `userId` | ObjectId → User, required |
+| `title` | String, required |
+| `clientName` | String |
+| `contactId` | ObjectId |
+| `leadId` | ObjectId |
+| `status` | String (planned \| active \| on_hold \| completed \| cancelled) |
+| `pricing` | String (fixed \| hourly) |
+| `currency` | String (USD \| EUR \| GBP \| INR \| CAD \| AUD \| SGD \| AED \| CHF \| JPY \| NZD \| SEK \| NOK \| DKK \| PLN \| ZAR \| BRL \| MXN), required |
+| `price` | Number |
+| `hourlyRate` | Number |
+| `startDate` | String |
+| `deadline` | String |
+| `completedAt` | Date |
+| `brief` | String |
+| `scope.summary` | String |
+| `scope.inScope` | [String] |
+| `scope.deliverables` | [String] |
+| `scope.outOfScope` | [String] |
+| `scope.assumptions` | [String] |
+| `scope.acceptance` | String |
+| `scope.revisions` | Number |
+| `scopeAgreed.at` | String |
+| `scopeAgreed.note` | String |
+| `scopeVersions` | [at, text, agreedAt] |
+| `estimate` | [task, lowHours, highHours] |
+| `milestones` | [title, dueDate, amount, doneAt] |
+| `contract.signedOn` | String |
+| `contract.documentId` | ObjectId |
+| `contract.note` | String |
+| `time` | [date, hours, note] |
+| `costs` | [date, label, amount] |
+| `feedback` | [date, text, mayQuote] |
+| `notes` | String |
+
+Indexes: `{"userId":1}`; `{"userId":1,"status":1,"updatedAt":-1}`; `{"userId":1,"leadId":1}`
+
+## `invoices` (Invoice)
+
+| Field | Type |
+| --- | --- |
+| `userId` | ObjectId → User, required |
+| `projectId` | ObjectId → ClientProject, required |
+| `number` | String, required |
+| `currency` | String (USD \| EUR \| GBP \| INR \| CAD \| AUD \| SGD \| AED \| CHF \| JPY \| NZD \| SEK \| NOK \| DKK \| PLN \| ZAR \| BRL \| MXN), required |
+| `issueDate` | String, required |
+| `dueDate` | String |
+| `from` | String |
+| `billTo` | String |
+| `lines` | [label, qty, unitPrice] |
+| `taxLabel` | String |
+| `taxPct` | Number |
+| `notes` | String |
+| `status` | String (draft \| sent \| cancelled) |
+| `sentOn` | String |
+| `payments` | [date, amount, note] |
+
+Indexes: `{"userId":1}`; `{"userId":1,"number":1}` unique; `{"userId":1,"projectId":1}`; `{"userId":1,"status":1,"dueDate":1}`

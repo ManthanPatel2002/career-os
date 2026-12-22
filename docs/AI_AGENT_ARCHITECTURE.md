@@ -28,7 +28,7 @@ Every chat and every draft button marked `@AgentTask` writes one `agent_runs` en
 
 ## Prompt versions
 
-`packages/ai/src/prompt-registry.ts` lists the 15 prompts with a version and a fingerprint of the text. A test fails when a prompt changes without a new version. `ai_usage` and `agent_runs` store the version, such as `chat@2`.
+`packages/ai/src/prompt-registry.ts` lists the 17 prompts with a version and a fingerprint of the text. A test fails when a prompt changes without a new version. `ai_usage` and `agent_runs` store the version, such as `chat@2`.
 
 ## Evaluation
 

@@ -21,3 +21,6 @@ export * from './competencies';
 export * from './growth';
 export * from './rubric';
 export * from './journal';
+export * from './freelance';
+export * from './presence';
+export * from './portfolio-health';

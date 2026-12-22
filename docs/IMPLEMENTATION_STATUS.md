@@ -16,7 +16,14 @@ _Last updated: 2026-12-22. Plan: [PLAN_V2.md](PLAN_V2.md); all milestones M1–M
 | **V3-M5** messages and email | ✅ | 15 message types in four versions, from records only: thank-you, interview follow-up, confirm and move, referral, networking and collaboration are new. Each states its purpose and refuses to guess what is missing. Drafts keep earlier wording. Emails are filed under contacts and applications, approvals name the attachments, and contact, application and company pages share one history. Reminders after interviews |
 | **V3-M6** goals, learning, interviews | ✅ | [GROWTH.md](GROWTH.md). Goals with criteria; a skill counts only when confirmed work or a certificate shows it. Development plan per role from saved posts and your records, without course recommendations. Learning log with time, notes, proof and revision; certificates with end dates. Mock interviews with difficulty, a four-point rubric, every try kept, and no hiring prediction. A page per interview with what they asked and a follow-up date. Daily growth reminders. Questions no longer assume software work |
 | **V3-M7** work journal | ✅ | [WORK_JOURNAL.md](WORK_JOURNAL.md). Journal with results, evidence and a sensitive mark; meeting notes typed or sorted from pasted text, with actions and reminders; objectives with key results; six kinds of review draft where every point names its record and AI wording is opt-in; promotion expectations with linked examples and no score. Private by default: tokens can add but not read |
-| V3-M8, V3-M9 | not started | |
+| **V3-M8** professional presence and freelance work | ✅ | [PROFILE_TEXTS.md](PROFILE_TEXTS.md), [FREELANCE.md](FREELANCE.md). LinkedIn, biography, freelance and portfolio texts, case studies and README sections from confirmed records, with sources, versions, comparison and export; nothing is posted. Portfolio health on seven checks. Client projects with scope, agreement, estimate, milestones, hours, costs, invoices and payments; totals per currency; reminders. Three new MCP tools (44). One rule for finding invented figures, which closes a gap in the earlier checks |
+| V3-M9 | not started | |
+
+Known limits after V3-M8:
+- Invoices are simple records: one tax rate per invoice, no credit notes and no numbering rules per country.
+- "Today" for invoices and hours uses the server setting `TZ_DEFAULT`.
+- Briefs are read by wording, in English.
+- AI wording of texts and scopes, and the GitHub checks, were tested with fakes only.
 
 Known limits after V3-M7:
 - Pasted meeting notes are sorted by English headings. Notes without headings stay in the notes field.
@@ -98,12 +105,13 @@ Known limits after V3-M0:
 | Accounts & Integrations, three-tier approvals | ✅ | |
 | Application Assistant (10 steps, modes A–D, ATS questions, assisted fill on company ATS pages) | ✅ / 🟡 headed browser | [APPLICATION_ASSISTANT.md](APPLICATION_ASSISTANT.md) |
 | Message generator: 15 types × 4 versions | ✅ templates / 🟡 LLM | [MESSAGE_GENERATOR.md](MESSAGE_GENERATOR.md) |
-| Freelance pipeline | ✅ | [FREELANCE.md](FREELANCE.md) |
-| CareerOS MCP servers (6 servers, 41 tools) | ✅ | Live STDIO check against your API |
+| Freelance leads, client projects and invoices | ✅ | [FREELANCE.md](FREELANCE.md) |
+| LinkedIn and profile texts, portfolio health | ✅ templates / 🟡 LLM | [PROFILE_TEXTS.md](PROFILE_TEXTS.md) |
+| CareerOS MCP servers (6 servers, 44 tools) | ✅ | Live STDIO check against your API |
 | Gmail send with approval | ✅ logic / 🟡 live | Needs a Google OAuth client |
 | Resume Studio, tracker, contacts and target companies, interview prep, analytics, reports | ✅ | |
 | Career AI assistant + RAG | ✅ offline / 🟡 LLM | Needs Ollama or a consented provider |
-| Frontend component tests (Vitest + Testing Library) | ✅ | 10 tests |
+| Frontend component tests (Vitest + Testing Library) | ✅ | 14 tests |
 
 ## Your data in this instance (cloud build database, 2026-12-22)
 

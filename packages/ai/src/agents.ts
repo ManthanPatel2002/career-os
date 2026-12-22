@@ -4,6 +4,7 @@
  * Routing is by rules first. A model is asked only when the rules find nothing or too much, and its choice is limited to
  * this list. Agents read and draft; an `external` tool has no way to run here and always goes through Approvals.
  */
+import { figuresIn } from '@careeros/shared';
 import { z } from 'zod';
 import { UNTRUSTED_DATA_RULES, wrapUntrusted } from './safety';
 import type { LlmMessage } from './types';
@@ -30,7 +31,7 @@ export const AGENTS = [
   { key: 'job_intelligence', name: 'Job Intelligence', role: 'Checks what a listing says, what it leaves out, and what to ask.', usesLlm: 'no', page: { label: 'Open Job Research', href: '/jobs' }, words: /\b(scam|suspicious|legit(?:imate)?|fake|listing quality|red flags?|job (?:description|post)|salary|pay range|too good to be true)\b/gi },
   { key: 'matching', name: 'Job Matching', role: 'Scores jobs against your confirmed record and explains the score.', usesLlm: 'wording only', page: { label: 'Open AI Job Matches', href: '/matches' }, words: /\b(match(?:es|ed|ing)?|scores?|fit|fits|suit(?:s|able)|best jobs?|qualif(?:y|ied)|right for me|what are my best)\b/gi },
   { key: 'company', name: 'Company Research', role: 'Gathers public facts about target companies, each with its source, for you to accept.', usesLlm: 'wording only', page: { label: 'Open Target Companies', href: '/companies' }, words: /\b(compan(?:y|ies)|employers?|tech stack|target list|who should i work for)\b/gi },
-  { key: 'portfolio', name: 'Portfolio and GitHub', role: 'Reads your repositories and prepares portfolio entries for a pull request you approve.', usesLlm: 'optional', page: { label: 'Open Portfolio', href: '/portfolio' }, words: /\b(portfolio|github|repos?|repositor(?:y|ies)|case stud(?:y|ies)|side projects?|open source)\b/gi },
+  { key: 'portfolio', name: 'Portfolio and GitHub', role: 'Checks how your projects are presented, prepares portfolio entries for a pull request you approve, and drafts texts about you such as LinkedIn or a biography.', usesLlm: 'optional', page: { label: 'Open Portfolio', href: '/portfolio' }, words: /\b(portfolio|linkedin (?:profile|headline|about|summary|bio)|(?:my|a|short) bio|biograph(?:y|ies)|readme|github|repos?|repositor(?:y|ies)|case stud(?:y|ies)|side projects?|open source)\b/gi },
   { key: 'application', name: 'Application', role: 'Prepares letters and answers and tracks applications. Never submits.', usesLlm: 'optional', page: { label: 'Open Applications', href: '/applications' }, words: /\b(appl(?:y|ied|ications?|ying)|cover letters?|tracker|submitted|heard back|rejections?|rejected)\b/gi },
   { key: 'contacts', name: 'Contacts', role: 'Keeps your professional relationships and who is due a follow-up.', usesLlm: 'no', page: { label: 'Open Contacts', href: '/contacts' }, words: /\b(contacts?|recruiters?|network(?:ing)?|mentors?|referrals?|hiring managers?|follow(?:ing)?[- ]?ups?|people i know)\b/gi },
   { key: 'outreach', name: 'Outreach', role: 'Drafts messages from confirmed facts. You send them.', usesLlm: 'optional', page: { label: 'Open Message Generator', href: '/messages' }, words: /\b(outreach|messages?|introduc(?:e|tion)|connection request|cold (?:email|message)|reach out|thank[- ]you note|write to)\b/gi },
@@ -38,7 +39,7 @@ export const AGENTS = [
   { key: 'interview', name: 'Interview Coach', role: 'Prepares questions and reviews your practice answers.', usesLlm: 'optional', page: { label: 'Open Interview Prep', href: '/interviews' }, words: /\b(interviews?|mock|practi[cs]e|system design|hr round|behaviou?ral|whiteboard|questions? (?:will|might|would) they ask)\b/gi },
   { key: 'growth', name: 'Career Growth', role: 'Compares your skills with your target roles, and follows your goals, learning and certificates.', usesLlm: 'optional', page: { label: 'Open Goals', href: '/goals' }, words: /\b(goals?|objectives?|development plan|career plan|certificates? (?:expire|run)|learn(?:ing)?|skill gaps?|skills?|missing skills?|courses?|upskill|grow(?:th)?|improve|become an?|switch(?:ing)? (?:to|into))\b/gi },
   { key: 'journal', name: 'Work Journal', role: 'Keeps your private work journal and meeting notes, and drafts reviews from them.', usesLlm: 'optional', page: { label: 'Open Work Journal', href: '/journal' }, words: /\b(journal|work log|meetings?(?: notes?)?|action items?|self[- ]?(?:assessment|review|evaluation)|(?:performance|annual|quarterly|year[- ]end) reviews?|apprais(?:al|e)|promotion (?:packet|case)|promot(?:ed|ion)|(?:did i|i) (?:do|did|done|work(?:ed)?) (?:on )?(?:at work|this week|last week|this month|last month))\b/gi },
-  { key: 'freelance', name: 'Freelance Business', role: 'Tracks freelance leads and drafts proposals. You submit them.', usesLlm: 'optional', page: { label: 'Open Freelance Pipeline', href: '/freelance' }, words: /\b(freelanc(?:e|ing|er)|gigs?|proposals?|clients?|upwork|fiverr|side income)\b/gi },
+  { key: 'freelance', name: 'Freelance Business', role: 'Tracks freelance leads, client projects and invoices, and drafts proposals and scopes. You send them.', usesLlm: 'optional', page: { label: 'Open Freelance Pipeline', href: '/freelance' }, words: /\b(freelanc(?:e|ing|er)|invoices?|scopes? of work|client projects?|billable|unpaid|gigs?|proposals?|clients?|upwork|fiverr|side income)\b/gi },
   { key: 'analytics', name: 'Career Analytics', role: 'Counts applications, answers and interviews from your own records.', usesLlm: 'no', page: { label: 'Open Analytics', href: '/analytics' }, words: /\b(analytics|stat(?:s|istics)|response rate|reports?|how many|progress|last (?:\d+ days|week|month)|this (?:week|month)|summari[sz]e my)\b/gi },
   { key: 'mcp', name: 'MCP Integrations', role: 'Shows the MCP servers you connected and the tools you allowed.', usesLlm: 'no', page: { label: 'Open MCP Manager', href: '/mcp' }, words: /\b(mcp|integrations?|connected (?:servers?|tools?)|claude desktop)\b/gi },
   { key: 'automation', name: 'Automation', role: 'Runs scheduled scans, expiry checks and reminders.', usesLlm: 'no', page: { label: 'Open Automation', href: '/automation' }, words: /\b(automat(?:ion|ions|ed|ic)|schedule[sd]?|cron|reminders?|last run|nightly)\b/gi },
@@ -108,7 +109,6 @@ export interface AnswerCheck {
 
 /** Figures that read as facts: percentages, money, and counts of something. */
 const CLAIMED = /(?:[₹$€£]\s?\d[\d,.]*\s?(?:k|m|lakhs?|lpa|crore)?|\b\d[\d,.]*\s?(?:%|percent|lpa|lakhs?|years?|months?|users?|clients?|customers?|employees|applications|interviews|offers|jobs|x\b))/gi;
-const digits = (s: string) => (s.match(/\d[\d,.]*/)?.[0] ?? '').replace(/,/g, '').replace(/\.$/, '');
 
 /**
  * Remove references to sources that were never given, and name figures that appear in none of the data the model was
@@ -128,8 +128,8 @@ export function checkAnswer(answer: string, refs: string[], evidence: string): A
       return ids.filter((id) => known.has(id)).map((id) => `[${id}]`).join('');
     })
     .replace(/[ \t]+([.,;:])/g, '$1');
-  const given = new Set((evidence.match(/\d[\d,.]*/g) ?? []).map(digits));
-  const unsupported = [...new Set((text.match(CLAIMED) ?? []).map((m) => m.trim()))].filter((m) => digits(m) && !given.has(digits(m)));
+  const given = new Set(figuresIn(evidence));
+  const unsupported = [...new Set((text.match(CLAIMED) ?? []).map((m) => m.trim()))].filter((m) => !figuresIn(m).every((d) => given.has(d)));
   const warnings: string[] = [];
   if (invented.size) warnings.push(`The answer pointed at sources that do not exist (${[...invented].join(', ')}). Those references were removed.`);
   if (unsupported.length) warnings.push(`Not found in your data, so check before using: ${unsupported.slice(0, 6).join(', ')}.`);
@@ -159,8 +159,8 @@ export function checkBrief(points: Array<{ text: string; refs: number[] }>, sour
     .map((p) => ({ text: p.text.trim(), refs: [...new Set(p.refs)].filter((r) => by.has(r)) }))
     .filter((p) => {
       if (!p.refs.length) return false;
-      const given = new Set(p.refs.flatMap((r) => (by.get(r)!.match(/\d[\d,.]*/g) ?? []).map(digits)));
-      return (p.text.match(/\d[\d,.]*/g) ?? []).every((d) => given.has(digits(d)));
+      const given = new Set(p.refs.flatMap((r) => figuresIn(by.get(r)!, { days: true })));
+      return figuresIn(p.text, { days: true }).every((d) => given.has(d));
     });
   return { points: kept, dropped: points.length - kept.length };
 }

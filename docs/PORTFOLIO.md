@@ -83,6 +83,8 @@ Create a **fine-grained personal access token** with:
 
 The token is never returned by any API, shown in the UI, written to logs, or included in approval payloads.
 
+Portfolio health and case studies: [PROFILE_TEXTS.md](PROFILE_TEXTS.md).
+
 ## API
 
 | Route | Who |

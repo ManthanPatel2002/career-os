@@ -24,13 +24,13 @@ A private, self-hosted workspace for one person's job search: research jobs from
 | Automation | 08:00 full scan, hourly incremental scans until 21:00 (Asia/Kolkata), cursors, pacing, circuit breakers, daily report; BullMQ with retries and dead-letter queue |
 | Application Assistant | 10 steps per job: open check, evidence, method (official API → verified MCP → assisted fill on company ATS forms → manual), documents, answers, validation; you submit and confirm |
 | Message generator | 15 types in up to four versions from verified facts and your own records, checked for invented numbers, dates, links and names. Drafts, sent messages and emails share one history |
-| Freelance pipeline | Leads → proposal → ready → sent (only when you confirm) → won/lost |
+| Freelance work | Leads and proposals, then client projects with scope, milestones, hours, costs, invoices and payments. You send everything yourself — [docs/FREELANCE.md](docs/FREELANCE.md) |
+| Profile texts | LinkedIn headline and About, biographies, case studies and README sections from confirmed records, with sources and versions; never posted for you — [docs/PROFILE_TEXTS.md](docs/PROFILE_TEXTS.md) |
 | MCP | MCP Manager for official servers (tiers, logs, approvals), and CareerOS's own 6 MCP servers for Claude Desktop / Claude Code with scoped tokens — [docs/MCP_ARCHITECTURE.md](docs/MCP_ARCHITECTURE.md) |
-| Portfolio | Entries from your repos and verified projects, published only as a GitHub pull request you approve — [docs/PORTFOLIO.md](docs/PORTFOLIO.md) |
+| Portfolio | Entries from your repos and verified projects, published only as a GitHub pull request you approve, and a health check of how each project is presented — [docs/PORTFOLIO.md](docs/PORTFOLIO.md) |
 | Approvals | Every external action (send, publish, external MCP tool) shows its exact content and runs once, only after you approve |
 | Skill Gap Analysis | What your target roles ask for, counted per employer from saved posts, next to what your confirmed work shows |
 | Job insights | Listing quality signals, questions to ask, a suggested approach, and what the post says about team and growth, quoted |
-| Goals and learning | Goals with measurable criteria, a development plan per role, a learning log and mock interviews — [docs/GROWTH.md](docs/GROWTH.md) |
 | Work Journal | A private record of your work and meetings, and review drafts where every point names its record — [docs/WORK_JOURNAL.md](docs/WORK_JOURNAL.md) |
 | Analytics | Funnel, answers by source, score and resume with sample sizes and ranges, skill gaps, AI usage: all counted from your records |
 

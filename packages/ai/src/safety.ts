@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { tokenize } from '@careeros/shared';
+import { figuresIn, tokenize } from '@careeros/shared';
 
 /**
  * Wrap untrusted text (job descriptions, pasted posts, uploaded documents) so the model treats it
@@ -49,12 +49,13 @@ export function checkGrounding(
   opts: { allowedSkills?: string[]; knownSkills?: string[]; allowedOrganizations?: string[]; jobText?: string } = {},
 ): GroundingIssue[] {
   const issues: GroundingIssue[] = [];
-  const ev = evidence.toLowerCase();
+  const given = new Set(figuresIn(evidence, { days: true }));
+  const written = new Set(figuresIn(generated, { days: true }));
   const nums = generated.match(/\b\d+(?:[.,]\d+)?\s?(?:%|\+|x|k|lpa|years?|yrs|months?|users|clients|customers|ms)?/gi) ?? [];
   for (const raw of new Set(nums.map((n) => n.trim()))) {
-    const digits = raw.match(/\d+(?:[.,]\d+)?/)?.[0] ?? '';
-    if (!digits || digits.length === 4) continue; // years like 2023 are checked as part of evidence anyway
-    if (!ev.includes(digits)) issues.push({ kind: 'number', value: raw, message: `"${raw}" does not appear in your verified profile.` });
+    const digits = figuresIn(raw)[0] ?? '';
+    if (!written.has(digits) || digits.length === 4) continue; // years like 2023 are checked as part of evidence anyway
+    if (!given.has(digits)) issues.push({ kind: 'number', value: raw, message: `"${raw}" does not appear in your verified profile.` });
   }
   if (opts.knownSkills && opts.allowedSkills) {
     const allowed = new Set(opts.allowedSkills.map((s) => s.toLowerCase()));

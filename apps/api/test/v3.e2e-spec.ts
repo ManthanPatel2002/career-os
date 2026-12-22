@@ -475,7 +475,7 @@ describe('CareerOS v3 (e2e)', () => {
       llmReply = (body: string) => (isRouting(body) ? { agents: ['growth', 'orchestrator'] } : 'Learn something new.');
       const r = await ask(odd);
       expect(r).toMatchObject({ routedBy: 'model', agents: ['growth'], answer: 'Learn something new.' });
-      expect((await lastRun()).models.map((m: any) => m.prompt)).toEqual(['agent_routing@3', 'chat@2']);
+      expect((await lastRun()).models.map((m: any) => m.prompt)).toEqual(['agent_routing@4', 'chat@2']);
       // An agent that does not exist, or no JSON at all: the words decide.
       for (const bad of [{ agents: ['root'] }, 'no json here']) {
         llmReply = (body: string) => (isRouting(body) ? bad : 'Fine.');
@@ -1067,12 +1067,13 @@ describe('CareerOS v3 (e2e)', () => {
       const p = (await post('/interviews/preps', { topics: ['Triage'], count: 3, difficulty: 'hard' }).expect(201)).body;
       expect(p.generatedBy).toBe('bank+llm:fake');
       expect(p.questions.map((q: any) => q.source)).toContain('ai');
+      const mine = p.questions.findIndex((q: any) => q.source === 'ai'); // the bank's questions are drawn at random and may have another rubric
       const rubric = ['story', 'own', 'concrete', 'length'].map((key) => ({ key, score: 3, why: 'ok' }));
       llmReply = { rubric, strengths: ['Clear'], improvements: ['Add the result'], improvedAnswer: 'I cut waiting time by 35%.' };
-      const a = (await post(`/interviews/preps/${p._id}/answers`, { questionIndex: 0, answer: 'I looked at who was most urgent.' }).expect(201)).body;
+      const a = (await post(`/interviews/preps/${p._id}/answers`, { questionIndex: mine, answer: 'I looked at who was most urgent.' }).expect(201)).body;
       expect(a).toMatchObject({ score: 7.5, improvedAnswer: '', feedbackBy: 'llm:fake', note: expect.stringMatching(/35%/) });
       llmReply = { rubric: rubric.slice(0, 2), strengths: [], improvements: [], improvedAnswer: 'I looked at who was most urgent, and told the others why.' };
-      const b = (await post(`/interviews/preps/${p._id}/answers`, { questionIndex: 0, answer: 'I looked at who was most urgent.' }).expect(201)).body;
+      const b = (await post(`/interviews/preps/${p._id}/answers`, { questionIndex: mine, answer: 'I looked at who was most urgent.' }).expect(201)).body;
       expect(b.rubric).toHaveLength(4);
       expect(b.score).not.toBe(7.5);
       expect(b.improvedAnswer).toMatch(/told the others/);
@@ -1281,6 +1282,309 @@ describe('CareerOS v3 (e2e)', () => {
       expect((await app.get(DbService).rules.find({ task: 'journal_weekly' }).lean()).length).toBeGreaterThan(1);
       await del(`/journal/${entry._id}`).expect(200);
       expect(await db.journal.countDocuments({ _id: entry._id })).toBe(0);
+    });
+  });
+
+  // ---------- V3-M8: texts about you, portfolio health, client work ----------
+  describe('M8', () => {
+    let db: any;
+    let userId: any;
+    let jobId = '';
+    const iso = (d: number) => new Date(Date.now() + d * 86400_000).toISOString().slice(0, 10);
+    const file = (url: string) => agent.get(`/api/v1${url}`).buffer(true).parse((res: any, cb: any) => { const xs: Buffer[] = []; res.on('data', (c: Buffer) => xs.push(c)); res.on('end', () => cb(null, Buffer.concat(xs))); });
+    let project = '';
+    const fakeAi = async (on: boolean) => {
+      if (on) await post('/settings/ai/providers', { id: 'fake', kind: 'ollama', label: 'FAKE', baseUrl: `http://127.0.0.1:${(llm.address() as AddressInfo).port}`, model: 'fake', enabled: true, allowPersonalData: true }).expect(201);
+      else await del('/settings/ai/providers/fake').expect(200);
+    };
+
+    it('texts about you: confirmed records only, sources kept, missing parts asked for', async () => {
+      db = app.get(DbService);
+      userId = (await db.users.findOne({ email: 'v3@example.com' }).lean())._id;
+      project = (await post('/profile/items', { type: 'project', title: 'FIXTURE Handover sheet', description: 'A one-page sheet for shift changes', bullets: ['Wrote the first version with the night team'], skills: ['Patient Care'] }).expect(201)).body._id;
+      await db.items.create({ userId, type: 'project', title: 'UNCONFIRMED import', bullets: ['Saved 90% of costs'], verification: 'extracted' });
+      const d = (await post('/presence', { type: 'linkedin_about' }).expect(201)).body;
+      expect(d).toMatchObject({ status: 'draft', version: 1, generatedBy: 'rules', issues: [] });
+      expect(d.text).toContain('FIXTURE Handover sheet: A one-page sheet for shift changes.');
+      expect(JSON.stringify(d)).not.toMatch(/UNCONFIRMED|90%|v3@example\.com/);
+      expect(d.trace.every((t: any) => t.refs.every((r: number) => d.sources.some((s: any) => s.n === r)))).toBe(true);
+      expect(d.missing.join(' ')).toMatch(/current employer can read it/);
+      const bio = (await post('/presence', { type: 'biography' }).expect(201)).body;
+      expect(bio.voice).toBe('third');
+      expect(bio.missing.join(' ')).toMatch(/headline or a current role/);
+      await agent.put('/api/v1/profile').set('x-csrf-token', csrf).send({ headline: 'Emergency Nurse | Rota planning' }).expect(200);
+      expect((await post(`/presence/${bio._id}/redraft`, {}).expect(201)).body.text).toMatch(/^FIXTURE Nurse is an Emergency Nurse/);
+      await post('/presence', { type: 'case_study' }).expect(400);
+      await post('/presence', { type: 'case_study', subjectId: '0123456789abcdef01234567' }).expect(404);
+      const unconfirmed = await db.items.findOne({ userId, title: 'UNCONFIRMED import' }).lean();
+      await post('/presence', { type: 'case_study', subjectId: String(unconfirmed._id) }).expect(400);
+      const cs = (await post('/presence', { type: 'case_study', subjectId: project }).expect(201)).body;
+      expect(cs.text).toMatch(/^# FIXTURE Handover sheet\n\nA one-page sheet/);
+      expect(cs.missing.join(' ')).toMatch(/What was the problem.*What changed because of it/);
+      await db.items.deleteOne({ _id: unconfirmed._id });
+    });
+
+    it('an invented figure blocks approval; every edit keeps the version before it; files can be downloaded', async () => {
+      const list = (await get('/presence').expect(200)).body;
+      const id = list.find((x: any) => x.type === 'linkedin_about')._id;
+      const first = (await get(`/presence/${id}`).expect(200)).body.text;
+      const edited = (await patch(`/presence/${id}`, { text: `${first}\n\nI cut costs by 45%.`, original: 'My old About text' }).expect(200)).body;
+      expect(edited).toMatchObject({ version: 2, original: 'My old About text', generatedBy: 'user', issues: [{ level: 'error', code: 'figure' }] });
+      expect((await post(`/presence/${id}/approve`).expect(400)).body.message).toMatch(/45%/);
+      const back = (await post(`/presence/${id}/restore`, { version: 1 }).expect(201)).body;
+      expect(back).toMatchObject({ version: 3, text: first, issues: [] });
+      expect(back.versions.map((v: any) => v.version)).toEqual([1, 2]);
+      expect((await post(`/presence/${id}/approve`).expect(201)).body.status).toBe('approved');
+      expect((await patch(`/presence/${id}`, { original: 'x' }).expect(200)).body.status).toBe('approved'); // the published text is not the draft
+      expect((await patch(`/presence/${id}`, { text: `${first} More.` }).expect(200)).body).toMatchObject({ status: 'draft', version: 4 });
+      await post(`/presence/${id}/restore`, { version: 99 }).expect(404);
+      expect(String((await file(`/presence/${id}/export?format=pdf`).expect(200)).body.subarray(0, 5))).toBe('%PDF-');
+      expect(String((await file(`/presence/${id}/export?format=docx`).expect(200)).body.subarray(0, 2))).toBe('PK');
+      expect(String((await file(`/presence/${id}/export?format=md`).expect(200)).body)).toContain('More.');
+    });
+
+    it('AI wording (FAKE model): a paragraph its records do not back is dropped; contact details are never sent', async () => {
+      await fakeAi(true);
+      llmAsked.length = 0;
+      llmReply = (body: string) => {
+        const n = Number(/\[(\d+)\] FIXTURE Handover sheet/.exec(JSON.parse(body).messages.at(-1).content)?.[1]);
+        return { paragraphs: [{ text: 'I wrote a one-page handover sheet with the night team.', refs: [n] }, { text: 'It cut errors by 60%.', refs: [n] }, { text: 'I run it on Kubernetes.', refs: [n] }, { text: 'I won an award.', refs: [99] }] };
+      };
+      const d = (await post('/presence', { type: 'biography_short', voice: 'first', useAi: true }).expect(201)).body;
+      expect(d).toMatchObject({ generatedBy: 'llm:fake', text: 'I wrote a one-page handover sheet with the night team.', trace: [{ refs: [1] }] });
+      expect(d.sources).toHaveLength(1);
+      expect(d.notice).toMatch(/^3 AI paragraphs were dropped/);
+      expect(llmAsked.join()).not.toMatch(/v3@example\.com/);
+      const run = (await get('/agents/runs').expect(200)).body;
+      expect((run.items ?? run)[0]).toMatchObject({ agents: ['portfolio'], models: [{ prompt: 'presence_text@1' }] });
+      llmReply = { paragraphs: [{ text: 'I won an award.', refs: [99] }] };
+      const none = (await post(`/presence/${d._id}/redraft`, { useAi: true }).expect(201)).body;
+      expect(none).toMatchObject({ generatedBy: 'rules', version: 2 });
+      expect(none.notice).toMatch(/not backed by your records/);
+      expect(none.versions[0].text).toMatch(/one-page handover sheet with/);
+      await fakeAi(false);
+    });
+
+    it('GitHub sync reads what a repository contains, and a used-up limit never blanks what is known (FAKE GitHub)', async () => {
+      const realFetch = globalThis.fetch;
+      const json = (data: unknown) => new Response(JSON.stringify(data), { status: 200, headers: { 'content-type': 'application/json' } });
+      let limited = false;
+      const asked: string[] = [];
+      const readme = '<!-- # hidden -->\n# demo\n![badge](https://img.shields.io/x.svg)\n![Screen](docs/screen.png)\n\n## Getting started\nInstall it first.\n```bash\n# not a heading\nnpm i\n```';
+      globalThis.fetch = (async (input: any, init?: any) => {
+        const url = String(input?.url ?? input);
+        if (!url.startsWith('https://api.github.com/')) return realFetch(input, init);
+        const p = new URL(url).pathname;
+        asked.push(p);
+        const repo = (id: number, name: string, x: object = {}) => ({ id, name, full_name: `fixture-v3/${name}`, description: `FIXTURE ${name}, a demo for shift planning in hospitals and clinics.`, html_url: `https://github.com/fixture-v3/${name}`, homepage: null, private: false, fork: false, archived: false, topics: ['a', 'b', 'c'], stargazers_count: 0, pushed_at: '2026-01-01T00:00:00Z', default_branch: 'main', license: { spdx_id: 'MIT' }, ...x });
+        if (p === '/users/fixture-v3/repos') return json([repo(1, 'demo', { homepage: 'https://demo.fixture.invalid' }), repo(2, 'empty', { license: null, topics: [] })]);
+        if (limited) return new Response('{"message":"API rate limit exceeded"}', { status: 403, headers: { 'x-ratelimit-remaining': '0' } });
+        if (p.endsWith('/languages')) return json(p.includes('/demo/') ? { TypeScript: 100 } : {});
+        if (p === '/repos/fixture-v3/demo/readme') return new Response(readme, { status: 200 });
+        if (p === '/repos/fixture-v3/demo/git/trees/main') return json({ tree: ['package.json', 'pnpm-lock.yaml', '.env.example', '.github/workflows/ci.yml', 'src/app.test.ts'].map((path) => ({ path, type: 'blob' })) });
+        if (p === '/repos/fixture-v3/demo/contributors') return json([{ login: 'Fixture-V3', contributions: 9 }, { login: 'someone', contributions: 1 }]);
+        if (p === '/repos/fixture-v3/demo/contents/package.json') return new Response(JSON.stringify({ scripts: { dev: 'x', test: 'y' }, dependencies: { react: '19' } }), { status: 200 });
+        if (p === '/repos/fixture-v3/empty/git/trees/main') return new Response('{"message":"Git Repository is empty."}', { status: 409 });
+        return new Response('{"message":"Not Found"}', { status: 404 });
+      }) as typeof fetch;
+      try {
+        await agent.put('/api/v1/github/settings').set('x-csrf-token', csrf).send({ username: 'fixture-v3' }).expect(200);
+        expect((await post('/github/sync', { includePrivate: false }).expect(201)).body).toEqual({ synced: 2, total: 2 });
+        expect(asked.filter((x) => x.includes('/demo/contents/'))).toEqual(['/repos/fixture-v3/demo/contents/package.json']); // only files that exist are read
+        const demo = await db.repos.findOne({ userId, name: 'demo' }).lean();
+        expect(demo.checks).toEqual({ readmeChars: expect.any(Number), readmeHeadings: ['demo', 'Getting started'], readmeImages: 1, licence: 'MIT', hasTests: true, hasCi: true, hasEnvExample: true, scripts: ['dev', 'test'], packageManager: 'pnpm' });
+        expect(demo.contributions).toEqual({ mine: 9, total: 10, contributors: 2 });
+        expect((await db.repos.findOne({ userId, name: 'empty' }).lean()).checks).toBeUndefined();
+        limited = true;
+        const r = (await post('/github/sync', { includePrivate: false }).expect(201)).body;
+        expect(r).toMatchObject({ synced: 0, total: 2 });
+        expect(r.note).toMatch(/request limit was reached after 0 of 2/);
+        expect((await db.repos.findOne({ userId, name: 'demo' }).lean()).detectedSkills).toEqual(demo.detectedSkills);
+      } finally {
+        globalThis.fetch = realFetch;
+      }
+    });
+
+    it('portfolio health: counts what is shown, explains every point, and says what it could not check', async () => {
+      const before = (await get('/portfolio/health').expect(200)).body;
+      expect(before).toMatchObject({ basis: 'projects', demandPosts: 0 });
+      expect(before.projects.map((p: any) => p.title)).toContain('FIXTURE Handover sheet');
+      const demo = await db.repos.findOne({ userId, name: 'demo' }).lean();
+      await post('/portfolio/items', { repoId: String(demo._id) }).expect(201);
+      const h = (await get('/portfolio/health').expect(200)).body;
+      expect(h).toMatchObject({ basis: 'portfolio' });
+      expect(h.projects).toHaveLength(1);
+      expect(h.others.map((x: any) => x.title)).toContain('FIXTURE Handover sheet');
+      const [p] = h.projects;
+      const state = Object.fromEntries(p.checks.map((c: any) => [c.key, c.state]));
+      expect(state).toEqual({ description: 'ok', documentation: 'part', demo: 'ok', organisation: 'ok', relevance: 'unknown', functionality: 'ok', completeness: 'missing' });
+      expect(p).toMatchObject({ checked: 6, score: Math.round((4.5 / 6) * 100), contributions: { mine: 9, total: 10 }, fullName: 'fixture-v3/demo' });
+      expect(p.checks.filter((c: any) => c.state !== 'ok').every((c: any) => c.todo)).toBe(true);
+      const readme = (await post('/presence', { type: 'readme', subjectId: String(demo._id), useAi: true }).expect(201)).body;
+      expect(readme.text).toMatch(/## Settings[\s\S]*## Tests[\s\S]*pnpm test[\s\S]*## Licence/);
+      expect(readme.text).not.toContain('## Run it locally');
+      expect(readme).toMatchObject({ generatedBy: 'rules', subject: { kind: 'github', title: 'fixture-v3/demo' } });
+      jobId = (await post('/jobs/import', { url: 'https://example.com/v3/m8', title: 'FIXTURE Web developer', company: 'FIXTURE Shop', description: 'We need TypeScript and React. PHP is a plus.' }).expect(201)).body.id;
+      const pick = (await get(`/portfolio/for-job/${jobId}`).expect(200)).body;
+      expect(pick.projects).toHaveLength(1);
+      expect([...pick.projects[0].required, ...pick.projects[0].preferred]).toEqual(expect.arrayContaining(['TypeScript', 'React.js']));
+    });
+
+    describe('client work', () => {
+      const BRIEF = 'We need a booking page for our clinic. Patients must be able to cancel a visit. You will deliver the source code. We need it asap, with small changes as needed. Payment after completion.';
+      let lead = '';
+      let id = '';
+      let invoice = '';
+
+      it('a lead is read in the client’s words; the pipeline ends in a project, never past it', async () => {
+        const a = (await post('/freelance/brief/analyse', { text: BRIEF }).expect(201)).body;
+        expect(a.lines.find((l: any) => l.part === 'deliverable').quote).toBe('You will deliver the source code.');
+        expect(a.risks.map((r: any) => r.key)).toEqual(expect.arrayContaining(['open_ended', 'late_payment', 'rush']));
+        await post('/freelance', { title: 'FIXTURE', contactId: '0123456789abcdef01234567' }).expect(400);
+        lead = (await post('/freelance', { title: 'FIXTURE Booking page', client: 'FIXTURE Clinic', brief: BRIEF, budget: '$2,000' }).expect(201)).body._id;
+        const d = (await get(`/freelance/${lead}`).expect(200)).body;
+        expect(d.analysis.questions.join()).not.toMatch(/What budget/);
+        await post('/freelance/projects', { title: 'FIXTURE Booking page', currency: 'USD', leadId: lead }).expect(400);
+        for (const status of ['contacted', 'discussion', 'won']) await patch(`/freelance/${lead}`, { status }).expect(200);
+        expect((await patch(`/freelance/${lead}`, { status: 'in_progress' }).expect(400)).body.message).toMatch(/Start a client project/);
+        const [one, two] = await Promise.all([1, 2].map(() => post('/freelance/projects', { title: 'FIXTURE Booking page', currency: 'USD', leadId: lead, pricing: 'fixed', price: 2000, hourlyRate: 50, status: 'active', deadline: iso(20) })));
+        expect([one!.status, two!.status].sort()).toEqual([201, 400]);
+        const p = (one!.status === 201 ? one! : two!).body;
+        id = p._id;
+        expect(p).toMatchObject({ clientName: 'FIXTURE Clinic', brief: BRIEF, money: { agreed: 2000, received: 0, earned: null }, lead: { status: 'in_progress' } });
+        expect(p.risks.map((r: any) => r.key)).toEqual(['scope_not_agreed', 'no_contract', 'nothing_received']);
+        await del(`/freelance/${lead}`).expect(400);
+      });
+
+      it('scope: suggested from the brief, agreed by the client, and open again after a change', async () => {
+        await post(`/freelance/projects/${id}/scope/agreed`, { on: iso(0), confirmAgreedByClient: true }).expect(400); // nothing written yet
+        const s = (await post(`/freelance/projects/${id}/scope/suggest`, {}).expect(201)).body;
+        expect(s).toMatchObject({ generatedBy: 'rules', scope: { deliverables: ['You will deliver the source code.'] } });
+        expect((await get(`/freelance/projects/${id}`).expect(200)).body.scope.inScope).toEqual([]); // a suggestion is not saved
+        await fakeAi(true);
+        llmReply = { summary: 'A booking page.', inScope: [{ text: 'Cancelling a visit', quote: 'patients must be able to cancel a visit' }, { text: 'Online payment', quote: 'Integrate Stripe' }], deliverables: [], outOfScope: ['Hosting'], assumptions: [], milestones: ['First version', 'Launch in 3 weeks'] };
+        const ai = (await post(`/freelance/projects/${id}/scope/suggest`, { useAi: true }).expect(201)).body;
+        expect(ai).toMatchObject({ generatedBy: 'llm:fake', milestones: ['First version'], scope: { inScope: ['Cancelling a visit'], outOfScope: ['Hosting'], deliverables: ['You will deliver the source code.'] } });
+        expect(ai.notice).toMatch(/^2 AI lines were dropped/);
+        await fakeAi(false);
+        const scope = { ...ai.scope, revisions: 1, acceptance: 'The clinic books a test visit.' };
+        const p = (await patch(`/freelance/projects/${id}`, { scope, milestones: [{ title: 'First version', dueDate: iso(-1), amount: 1000 }, { title: 'Launch', dueDate: iso(1), amount: 1000 }], estimate: [{ task: 'Build', lowHours: 2, highHours: 4 }] }).expect(200)).body;
+        expect(p).toMatchObject({ title: 'FIXTURE Booking page', price: 2000, estimate: { lowHours: 2, highHours: 4, low: 100, high: 200 }, scopeDoc: { open: [] }, progress: { done: 0, of: 2 } });
+        await post(`/freelance/projects/${id}/scope/agreed`, { on: iso(0) }).expect(400); // only on the user's word
+        await post(`/freelance/projects/${id}/scope/agreed`, { on: iso(3), confirmAgreedByClient: true }).expect(400);
+        expect((await post(`/freelance/projects/${id}/scope/agreed`, { on: iso(0), confirmAgreedByClient: true }).expect(201)).body.risks.map((r: any) => r.key)).not.toContain('scope_not_agreed');
+        const same = (await patch(`/freelance/projects/${id}`, { scope }).expect(200)).body;
+        expect(same.scopeAgreed.at).toBe(iso(0));
+        const changed = (await patch(`/freelance/projects/${id}`, { scope: { ...scope, inScope: [...scope.inScope, 'Reminders by text message'] } }).expect(200)).body;
+        expect(changed.scopeAgreed).toBeUndefined();
+        expect(changed.scopeVersions).toHaveLength(1);
+        expect(changed.scopeVersions[0]).toMatchObject({ agreedAt: iso(0), text: expect.not.stringContaining('Reminders') });
+        const pdf = await file(`/freelance/projects/${id}/scope/export?format=pdf`).expect(200);
+        expect(String(pdf.body.subarray(0, 5))).toBe('%PDF-');
+        expect(pdf.headers['content-disposition']).toContain('scope-fixture-booking-page.pdf');
+        const ms = changed.milestones.map((m: any) => ({ id: m._id, title: m.title, dueDate: m.dueDate, amount: m.amount }));
+        ms[0].doneAt = iso(0);
+        const done = (await patch(`/freelance/projects/${id}`, { milestones: ms }).expect(200)).body;
+        expect(done.milestones[0]._id).toBe(changed.milestones[0]._id);
+        expect(done.progress).toEqual({ done: 1, of: 2 });
+      });
+
+      it('invoices: numbered, fixed once sent, paid in parts, never overpaid', async () => {
+        const a = (await post('/freelance/invoices', { projectId: id, issueDate: iso(-20), dueDate: iso(-5), from: 'FIXTURE Me\nStreet 1', lines: [{ label: 'First version', qty: 1, unitPrice: 1000 }], taxLabel: 'VAT', taxPct: 10 }).expect(201)).body;
+        invoice = a._id;
+        expect(a).toMatchObject({ number: `${iso(0).slice(0, 4)}-001`, currency: 'USD', billTo: 'FIXTURE Clinic', status: 'draft', totals: { subtotal: 1000, tax: 100, total: 1100, state: 'draft' } });
+        const b = (await post('/freelance/invoices', { projectId: id, lines: [{ label: 'x', qty: 1, unitPrice: 5 }] }).expect(201)).body;
+        expect(b).toMatchObject({ number: `${iso(0).slice(0, 4)}-002`, from: 'FIXTURE Me\nStreet 1' });
+        await patch(`/freelance/invoices/${b._id}`, { number: a.number }).expect(409);
+        await patch(`/freelance/invoices/${b._id}`, { dueDate: '2001-01-01' }).expect(400);
+        await del(`/freelance/invoices/${b._id}`).expect(200);
+        await post(`/freelance/invoices/${invoice}/payments`, { date: iso(0), amount: 10 }).expect(409); // not sent yet
+        await post(`/freelance/invoices/${invoice}/sent`, { on: iso(-20) }).expect(400);
+        expect((await post(`/freelance/invoices/${invoice}/sent`, { on: iso(-20), confirmSentByUser: true }).expect(201)).body.totals.state).toBe('overdue');
+        await patch(`/freelance/invoices/${invoice}`, { lines: [{ label: 'x', qty: 1, unitPrice: 5 }] }).expect(409);
+        await del(`/freelance/invoices/${invoice}`).expect(409);
+        const part = (await post(`/freelance/invoices/${invoice}/payments`, { date: iso(0), amount: 550 }).expect(201)).body;
+        expect(part.totals).toMatchObject({ paid: 550, due: 550, state: 'overdue' });
+        expect((await post(`/freelance/invoices/${invoice}/payments`, { date: iso(0), amount: 551 }).expect(400)).body.message).toMatch(/Only USD 550\.00 is open/);
+        await post(`/freelance/invoices/${invoice}/cancel`).expect(409);
+        await patch(`/freelance/projects/${id}`, { currency: 'EUR' }).expect(409);
+        await del(`/freelance/projects/${id}`).expect(409);
+        const pdf = (await file(`/freelance/invoices/${invoice}/export?format=pdf`).expect(200)).body;
+        expect(String(pdf.subarray(0, 5))).toBe('%PDF-');
+      });
+
+      it('profit counts only recorded money and hours; currencies stay apart', async () => {
+        await post(`/freelance/projects/${id}/log`, { kind: 'time', date: iso(0), hours: 8, note: 'Build' }).expect(201);
+        await post(`/freelance/projects/${id}/log`, { kind: 'time', date: iso(0), hours: 0 }).expect(400);
+        const c = (await post(`/freelance/projects/${id}/log`, { kind: 'cost', date: iso(0), label: 'Domain', amount: 20 }).expect(201)).body;
+        expect(c.money).toMatchObject({ received: 550, taxReceived: 50, costs: 20, hours: 8, earned: 480, perHour: 60, outstanding: 550, overdue: 550, notInvoiced: 1000 });
+        expect(c.risks.map((r: any) => r.key)).toEqual(expect.arrayContaining(['invoice_overdue', 'over_estimate']));
+        const f = (await post(`/freelance/projects/${id}/log`, { kind: 'feedback', date: iso(0), text: 'FIXTURE Very clear updates' }).expect(201)).body;
+        expect(f.feedback[0]).toMatchObject({ mayQuote: false });
+        const less = (await del(`/freelance/projects/${id}/log/cost/${c.costs[0]._id}`).expect(200)).body;
+        expect(less.money).toMatchObject({ costs: 0, earned: 500 });
+        await post('/freelance/projects', { title: 'FIXTURE Other', clientName: 'fixture clinic', currency: 'EUR' }).expect(201);
+        const o = (await get('/freelance/business').expect(200)).body;
+        expect(o.totals.map((t: any) => [t.currency, t.received])).toEqual([['EUR', 0], ['USD', 550]]);
+        expect(o.clients).toEqual([{ name: expect.stringMatching(/fixture clinic/i), contactId: null, projects: 2, open: 2 }]);
+        expect(JSON.stringify(o)).not.toMatch(/Street 1/);
+        expect(o.note).toMatch(/not legal, tax or accounting advice/);
+      });
+
+      it('the assistant answers from these records, and reminders arrive once', async () => {
+        const r = (await post('/agents/chat', { message: 'Which invoices are unpaid?' }).expect(201)).body;
+        expect(r.agents).toEqual(['freelance']);
+        expect(r.answer).toMatch(/USD 550\.00 open, overdue/);
+        const rules = (await get('/automation/rules').expect(200)).body;
+        const run = () => post(`/automation/rules/${rules.find((x: any) => x.task === 'follow_up_reminders')._id}/run`).expect(201);
+        const l2 = (await post('/freelance', { title: 'FIXTURE Waiting', client: 'FIXTURE Shop' }).expect(201)).body._id;
+        await db.freelance.updateOne({ _id: l2 }, { $set: { status: 'proposal_sent', proposal: 'Hello', sentAt: new Date(Date.now() - 8 * 86400_000) } });
+        await run();
+        await run();
+        const notes = ((await db.notifications.find({ userId, type: 'freelance' }).lean()) as any[]).map((x) => x.title);
+        expect(notes.filter((t) => /is overdue$/.test(t))).toHaveLength(1);
+        expect(notes.filter((t) => /^Due soon: Launch$/.test(t))).toHaveLength(1);
+        expect(notes.filter((t) => /First version/.test(t))).toEqual([]); // done
+        expect(notes.filter((t) => t === 'No answer yet: FIXTURE Waiting')).toHaveLength(1);
+        // Lost, then opened again: a new proposal can be written, and the old one is kept.
+        await patch(`/freelance/${l2}`, { status: 'lost' }).expect(200);
+        const again = (await patch(`/freelance/${l2}`, { status: 'interested' }).expect(200)).body;
+        expect(again).toMatchObject({ sentAt: null, proposal: null, pastProposals: [{ text: 'Hello', outcome: 'lost' }] });
+        await patch(`/freelance/${l2}`, { proposal: 'A new one' }).expect(200);
+      });
+
+      it('finishing the project finishes the lead; a token may log time but not send, pay or read a client’s address', async () => {
+        const done = (await patch(`/freelance/projects/${id}`, { status: 'completed' }).expect(200)).body;
+        expect(done).toMatchObject({ lead: { status: 'completed' } });
+        expect(done.risks.map((r: any) => r.key)).toEqual(['invoice_overdue', 'not_invoiced']);
+        expect((await patch(`/freelance/projects/${id}`, { status: 'active' }).expect(200)).body.lead.status).toBe('in_progress');
+        const token = (await post('/mcp-tokens', { name: 'FIXTURE work', scopes: ['read', 'prepare'], expiresInDays: 7 }).expect(201)).body.token;
+        const call = (m: 'get' | 'post', url: string, b?: object) => { const r = request(app.getHttpServer())[m](`/api/v1${url}`).set('authorization', `Bearer ${token}`); return b ? r.send(b) : r; };
+        await call('post', `/freelance/projects/${id}/log`, { kind: 'time', date: iso(0), hours: 1 }).expect(201);
+        expect((await call('get', '/portfolio/health').expect(200)).body.score).toEqual(expect.any(Number));
+        for (const [url, b] of [[`/freelance/invoices/${invoice}/sent`, { on: iso(0), confirmSentByUser: true }], [`/freelance/invoices/${invoice}/payments`, { date: iso(0), amount: 1 }], [`/freelance/projects/${id}/scope/agreed`, { on: iso(0), confirmAgreedByClient: true }]] as const) await call('post', url, b).expect(403);
+        const text = (await get('/presence').expect(200)).body[0]._id;
+        await call('post', `/presence/${text}/approve`, {}).expect(403);
+      });
+
+      it('is exported with the rest and private to each user', async () => {
+        const out = JSON.parse(String((await file('/data/export').expect(200)).body));
+        expect([out.clientProjects.length, out.invoices.length, out.presence.length > 3]).toEqual([2, 1, true]);
+        const other = request.agent(app.getHttpServer());
+        const t = (await other.post('/api/v1/auth/register').send({ name: 'Ninth', email: 'ninth-v3@example.com', password: 'Another-Strong-Pass-9' }).expect(201)).body.csrfToken;
+        const as = (m: 'get' | 'post' | 'patch' | 'delete', url: string, b?: object) => other[m](`/api/v1${url}`).set('x-csrf-token', t).send(b ?? {});
+        await as('get', `/freelance/projects/${id}`).expect(404);
+        await as('patch', `/freelance/projects/${id}`, { title: 'not mine' }).expect(404);
+        await as('post', `/freelance/projects/${id}/log`, { kind: 'time', date: iso(0), hours: 1 }).expect(404);
+        await as('post', '/freelance/invoices', { projectId: id, lines: [{ label: 'x', qty: 1, unitPrice: 5 }] }).expect(404);
+        await as('get', `/freelance/invoices/${invoice}/export`).expect(404);
+        await as('post', '/freelance/projects', { title: 'FIXTURE', currency: 'USD', leadId: lead }).expect(404);
+        const text = (await get('/presence').expect(200)).body[0]._id;
+        await as('get', `/presence/${text}`).expect(404);
+        await as('delete', `/presence/${text}`).expect(404);
+        await as('get', `/portfolio/for-job/${jobId}`).expect(404);
+        expect((await as('get', '/freelance/business').expect(200)).body).toMatchObject({ projects: [], invoices: [], totals: [] });
+      });
     });
   });
 

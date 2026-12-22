@@ -97,7 +97,7 @@ export const NAV = [
   ] },
   { group: 'Business', items: [
     { href: '/jobs/freelance', label: 'Freelance Projects', icon: Handshake },
-    { href: '/freelance', label: 'Freelance Pipeline', icon: KanbanSquare },
+    { href: '/freelance', label: 'Freelance Work', icon: KanbanSquare },
   ] },
   { group: 'AI and Integrations', items: [
     { href: '/assistant', label: 'Career AI Assistant', icon: Bot },

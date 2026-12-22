@@ -35,12 +35,22 @@ export {
   JOURNAL_KIND_LABELS,
   REVIEW_TYPES,
   withoutMarks,
+  FREELANCE_STATUS_LABELS,
+  CLIENT_PROJECT_STATUSES,
+  PRICING_LABELS,
+  CURRENCIES,
+  INVOICE_STATE_LABELS,
+  BRIEF_PARTS,
+  formatAmount,
+  roundMoney,
+  PRESENCE_TYPES,
+  SUBJECT_TYPES,
 } from '@careeros/shared/dist/constants';
 export { recommendationFor, RECOMMENDATION_BANDS } from '@careeros/config';
 
 /** Tiers shown as choices (8 = international onsite is opt-in). */
 export const TIER_CHOICES = [1, 2, 3, 4, 5, 6, 7, 8] as const;
-export type { ApplicationStatus, CompanyStage, GoalHorizon, GoalKind, GoalStatus, JournalKind, LearningStatus, LearningType, MockLevel, ReviewType } from '@careeros/shared/dist/constants';
+export type { ApplicationStatus, BriefPart, ClientProjectStatus, FreelanceStatus, InvoiceState, PresenceType, Pricing, CompanyStage, GoalHorizon, GoalKind, GoalStatus, JournalKind, LearningStatus, LearningType, MockLevel, ReviewType } from '@careeros/shared/dist/constants';
 
 export const fmtDate = (d?: string | Date | null) => (d ? new Date(d).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Asia/Kolkata' }) : '—');
 /** For dates without a time (stored as midnight UTC): the same day everywhere. */

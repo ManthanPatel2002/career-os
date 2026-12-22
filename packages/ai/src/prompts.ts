@@ -1,3 +1,4 @@
+import { figuresIn } from '@careeros/shared';
 import { z } from 'zod';
 import { UNTRUSTED_DATA_RULES, wrapUntrusted } from './safety';
 import type { LlmMessage } from './types';
@@ -238,6 +239,57 @@ export function workReviewPrompt(kind: string, sections: Array<{ key: string; ti
     },
     { role: 'user', content: `Document: ${kind}. Sections and the records that fit each:\n${sections.map((s) => `- ${s.key} (${s.title}): ${s.refs.join(', ')}`).join('\n')}\n\nJSON: {sections:[{key, points:[{text, refs:[1]}]}]}. Use the same keys, one to six points each.\n\n${wrapUntrusted('records', sources.map((s) => `[${s.n}] ${s.date ? `(${s.date}) ` : ''}${s.text}`).join('\n'), 16000)}` },
   ];
+}
+
+// ---------- Texts about the person ----------
+export const presenceSchema = z.object({ paragraphs: z.array(z.object({ heading: z.string().max(80).nullable().optional(), text: z.string().min(3).max(1500), refs: z.array(z.number().int()).min(1).max(12) })).min(1).max(16) });
+
+/** The facts are confirmed records. The model orders and words them; every paragraph is checked against its sources afterwards. */
+export function presencePrompt(kind: string, opts: { max: number; voice: 'first' | 'third'; name: string | null; headings: boolean }, sources: Array<{ n: number; label: string; text: string }>): LlmMessage[] {
+  const voice = opts.voice === 'third' ? `Write in the third person. Use the name${opts.name ? ` "${opts.name}"` : ''} and no pronoun such as he, she or they for the person.` : 'Write in the first person.';
+  return [
+    {
+      role: 'system',
+      content: `${sys('an editor who writes public texts about a person from their confirmed records')}\nUse only the numbered records. Every paragraph names the records it comes from in refs. ${voice} Use short, plain sentences. No praise words, no adjectives the records do not use, and no phrases such as "passionate" or "results-driven". Keep figures exactly as written, and add none. Never name a skill, employer, client, award or result that is not in the records. Leave out phone numbers, email addresses and the wish to change jobs. Output JSON only.`,
+    },
+    { role: 'user', content: `Text: ${kind}, at most ${opts.max} characters in total${opts.headings ? ', with a short heading for each part' : ''}. JSON: {paragraphs:[{${opts.headings ? 'heading, ' : ''}text, refs:[1]}]}.\n\n${wrapUntrusted('records', sources.map((s) => `[${s.n}] ${s.label}\n${s.text}`).join('\n\n'), 16000)}` },
+  ];
+}
+
+// ---------- A client's brief ----------
+const quoted = z.object({ text: z.string().min(3).max(400), quote: z.string().min(3).max(600) });
+export const briefScopeSchema = z.object({
+  summary: z.string().max(600).default(''),
+  inScope: z.array(quoted).max(20).default([]),
+  deliverables: z.array(quoted).max(15).default([]),
+  outOfScope: z.array(z.string().min(3).max(300)).max(10).default([]),
+  assumptions: z.array(z.string().min(3).max(300)).max(10).default([]),
+  milestones: z.array(z.string().min(3).max(160)).max(8).default([]),
+});
+export type BriefScope = z.infer<typeof briefScopeSchema>;
+
+/** The brief comes from outside, so it is data. What it asks for must be quoted; the rest is a suggestion the user decides on. */
+export function briefScopePrompt(title: string, brief: string): LlmMessage[] {
+  return [
+    {
+      role: 'system',
+      content: `${sys('an experienced project planner who turns a client brief into a scope of work')}\nThe brief was written by someone else. inScope and deliverables hold only what the brief asks for, each with quote: the exact words from the brief. outOfScope and assumptions are suggestions that protect both sides. Milestones are short names in working order. Never write a price, an hour estimate, a date or a legal clause. Add no figure that is not in the brief. Output JSON only.`,
+    },
+    { role: 'user', content: `Project: ${title}. JSON: {summary, inScope:[{text, quote}], deliverables:[{text, quote}], outOfScope:[], assumptions:[], milestones:[]}.\n\n${wrapUntrusted('client_brief', brief, 12000)}` },
+  ];
+}
+
+const plainText = (s: string) => s.toLowerCase().replace(/[“”"'‘’`*_]/g, '').replace(/\s+/g, ' ').trim();
+const figures = (s: string) => figuresIn(s, { days: true });
+/** Drops what the brief does not say: an item whose quote is not in it, and any line with a figure of its own. */
+export function checkBriefScope(s: BriefScope, brief: string): { scope: Omit<BriefScope, 'inScope' | 'deliverables'> & { inScope: string[]; deliverables: string[] }; dropped: number } {
+  const text = plainText(brief);
+  const known = new Set(figures(brief));
+  const ok = (x: string) => figures(x).every((f) => known.has(f));
+  const real = (xs: Array<{ text: string; quote: string }>) => xs.filter((x) => text.includes(plainText(x.quote)) && ok(x.text)).map((x) => x.text.trim());
+  const scope = { summary: ok(s.summary) ? s.summary.trim() : '', inScope: real(s.inScope), deliverables: real(s.deliverables), outOfScope: s.outOfScope.filter(ok), assumptions: s.assumptions.filter(ok), milestones: s.milestones.filter(ok) };
+  const n = (x: { inScope: unknown[]; deliverables: unknown[]; outOfScope: unknown[]; assumptions: unknown[]; milestones: unknown[]; summary: string }) => x.inScope.length + x.deliverables.length + x.outOfScope.length + x.assumptions.length + x.milestones.length + (x.summary.trim() ? 1 : 0);
+  return { scope, dropped: n(s) - n(scope) };
 }
 
 export function chatSystemPrompt(profileBlock: string, retrieved: string, appState: string): string {

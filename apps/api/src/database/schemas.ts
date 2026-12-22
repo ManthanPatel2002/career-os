@@ -11,7 +11,7 @@ import {
   PROFILE_ITEM_TYPES,
   RECRUITER_STATUSES,
   VERIFICATION_STATES,
-  WORK_MODES, DOCUMENT_CATEGORIES, EVIDENCE_KINDS, COMPANY_STAGES, CONTACT_CATEGORIES, RESEARCH_TOPICS, KNOWLEDGE_SOURCES, JOURNAL_KIND_LABELS, REVIEW_TYPES, GOAL_HORIZONS, GOAL_KIND_LABELS, GOAL_STATUS_LABELS, LEARNING_STATUS_LABELS, LEARNING_TYPE_LABELS } from '@careeros/shared';
+  WORK_MODES, PRESENCE_TYPES, FREELANCE_STATUSES, CLIENT_PROJECT_STATUSES, PRICING_LABELS, CURRENCIES, DOCUMENT_CATEGORIES, EVIDENCE_KINDS, COMPANY_STAGES, CONTACT_CATEGORIES, RESEARCH_TOPICS, KNOWLEDGE_SOURCES, JOURNAL_KIND_LABELS, REVIEW_TYPES, GOAL_HORIZONS, GOAL_KIND_LABELS, GOAL_STATUS_LABELS, LEARNING_STATUS_LABELS, LEARNING_TYPE_LABELS } from '@careeros/shared';
 
 const { ObjectId, Mixed } = Schema.Types;
 const opts = { timestamps: true, versionKey: false } as const;
@@ -233,6 +233,10 @@ export const GithubRepoSchema = new Schema(
     readmeExcerpt: String,
     manifestDeps: [String],
     detectedSkills: [String],
+    /** What the file list and README show (see RepoChecks). Missing until the first sync that read them. */
+    checks: Mixed,
+    /** Commits on the default branch by the user's GitHub account. Activity, not proof of employment. */
+    contributions: { mine: Number, total: Number, contributors: Number },
     summary: String,
     included: { type: Boolean, default: false },
     projectItemId: { type: ObjectId, ref: 'ProfileItem' },
@@ -1027,13 +1031,16 @@ export const PortfolioItemSchema = new Schema(
 );
 PortfolioItemSchema.index({ userId: 1, updatedAt: -1 });
 
-export const FREELANCE_STATUSES = ['discovered', 'interested', 'proposal_preparing', 'proposal_ready', 'proposal_sent', 'discussion', 'negotiation', 'won', 'lost', 'archived'] as const;
 export const FreelanceProposalSchema = new Schema(
   {
     userId: uid,
     jobId: { type: ObjectId, index: true },
     title: { type: String, required: true },
     client: String,
+    /** The client in Contacts, when known. */
+    contactId: ObjectId,
+    /** What the client wrote, as pasted. Quoted in the analysis, never rewritten. */
+    brief: String,
     platform: String,
     url: String,
     budget: String,
@@ -1044,11 +1051,99 @@ export const FreelanceProposalSchema = new Schema(
     rate: String,
     notes: String,
     sentAt: Date,
+    /** Proposals sent in earlier rounds, when a lost lead was opened again. */
+    pastProposals: [{ _id: false, text: String, sentAt: Date, outcome: String }],
     history: [{ status: String, at: Date, note: String }],
   },
   { ...opts, collection: 'freelance_proposals' },
 );
 FreelanceProposalSchema.index({ userId: 1, status: 1, updatedAt: -1 });
+
+/** Texts about the person or a project (v3 M8). CareerOS never posts them; the user copies them. */
+export const PresenceTextSchema = new Schema(
+  {
+    userId: uid,
+    type: { type: String, enum: Object.keys(PRESENCE_TYPES), required: true },
+    /** The project or repository a case study or README is about. */
+    subject: { kind: { type: String, enum: ['project', 'github'] }, id: ObjectId, title: String },
+    voice: { type: String, enum: ['first', 'third'], default: 'first' },
+    /** What is published today, pasted by the user, to compare with. */
+    original: String,
+    text: { type: String, default: '' },
+    sources: [{ _id: false, n: Number, kind: { type: String }, id: String, label: String, text: String }],
+    trace: [{ _id: false, text: String, refs: [Number] }],
+    missing: [String],
+    generatedBy: String,
+    notice: String,
+    version: { type: Number, default: 1 },
+    versions: [{ _id: false, version: Number, text: String, at: Date, by: String }],
+    status: { type: String, enum: ['draft', 'approved'], default: 'draft' },
+    approvedAt: Date,
+  },
+  { ...opts, collection: 'presence_texts' },
+);
+PresenceTextSchema.index({ userId: 1, updatedAt: -1 });
+
+/** Work for a client (v3 M8). Totals, profit and risks are worked out on read from what is recorded here and on the invoices. */
+export const ClientProjectSchema = new Schema(
+  {
+    userId: uid,
+    title: { type: String, required: true },
+    clientName: String,
+    contactId: ObjectId,
+    /** The lead this came from. */
+    leadId: ObjectId,
+    status: { type: String, enum: Object.keys(CLIENT_PROJECT_STATUSES), default: 'planned' },
+    pricing: { type: String, enum: Object.keys(PRICING_LABELS), default: 'fixed' },
+    currency: { type: String, enum: CURRENCIES, required: true },
+    price: Number,
+    hourlyRate: Number,
+    startDate: String,
+    deadline: String,
+    completedAt: Date,
+    brief: String,
+    scope: { summary: String, inScope: [String], deliverables: [String], outOfScope: [String], assumptions: [String], acceptance: String, revisions: Number },
+    /** Set when the user records that the client agreed. Any later change to the scope clears it. */
+    scopeAgreed: { at: String, note: String },
+    scopeVersions: [{ _id: false, at: Date, text: String, agreedAt: String }],
+    estimate: [{ _id: false, task: String, lowHours: Number, highHours: Number }],
+    milestones: [{ title: String, dueDate: String, amount: Number, doneAt: String }],
+    /** A record that terms were agreed. CareerOS writes no contracts. */
+    contract: { signedOn: String, documentId: ObjectId, note: String },
+    time: [{ date: String, hours: Number, note: String }],
+    costs: [{ date: String, label: String, amount: Number }],
+    feedback: [{ date: String, text: String, mayQuote: Boolean }],
+    notes: String,
+  },
+  { ...opts, collection: 'client_projects' },
+);
+ClientProjectSchema.index({ userId: 1, status: 1, updatedAt: -1 });
+ClientProjectSchema.index({ userId: 1, leadId: 1 });
+
+export const InvoiceSchema = new Schema(
+  {
+    userId: uid,
+    projectId: { type: ObjectId, ref: 'ClientProject', required: true },
+    number: { type: String, required: true },
+    currency: { type: String, enum: CURRENCIES, required: true },
+    issueDate: { type: String, required: true },
+    dueDate: String,
+    from: String,
+    billTo: String,
+    lines: [{ _id: false, label: String, qty: Number, unitPrice: Number }],
+    taxLabel: String,
+    taxPct: Number,
+    notes: String,
+    /** `sent` only when the user says that they sent it. Paid and overdue are worked out. */
+    status: { type: String, enum: ['draft', 'sent', 'cancelled'], default: 'draft' },
+    sentOn: String,
+    payments: [{ date: String, amount: Number, note: String }],
+  },
+  { ...opts, collection: 'invoices' },
+);
+InvoiceSchema.index({ userId: 1, number: 1 }, { unique: true });
+InvoiceSchema.index({ userId: 1, projectId: 1 });
+InvoiceSchema.index({ userId: 1, status: 1, dueDate: 1 });
 
 /** Goals (v3 M6). Progress is worked out on read from criteria, tasks and confirmed skills; it is never stored. */
 export const GoalSchema = new Schema(
@@ -1221,6 +1316,9 @@ export const MODELS = [
   { name: 'Meeting', schema: MeetingSchema },
   { name: 'ReviewDraft', schema: ReviewDraftSchema },
   { name: 'PromotionCase', schema: PromotionCaseSchema },
+  { name: 'PresenceText', schema: PresenceTextSchema },
+  { name: 'ClientProject', schema: ClientProjectSchema },
+  { name: 'Invoice', schema: InvoiceSchema },
 ] as const;
 
 export type ModelName = (typeof MODELS)[number]['name'];

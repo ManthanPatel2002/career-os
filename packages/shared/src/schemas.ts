@@ -27,6 +27,10 @@ import {
   LEARNING_TYPE_LABELS,
   MOCK_LEVELS,
   REVIEW_TYPES,
+  CLIENT_PROJECT_STATUSES,
+  CURRENCIES,
+  PRESENCE_TYPES,
+  PRICING_LABELS,
 } from './constants';
 
 const optStr = (max = 500) => z.string().trim().max(max).optional().nullable();
@@ -596,3 +600,62 @@ export const promotionSchema = z.object({
   expectations: z.array(z.object({ id: objectId.optional(), text: z.string().trim().min(3).max(500), refs: z.array(z.object({ kind: z.string().max(20), id: objectId })).max(10).default([]) })).max(30).default([]),
 });
 export type PromotionInput = z.infer<typeof promotionSchema>;
+
+// ---------- Texts about you, client work (v3 M8) ----------
+
+export const presenceDraftSchema = z
+  .object({ type: z.enum(keysOf(PRESENCE_TYPES)), subjectId: objectId.optional(), voice: z.enum(['first', 'third']).optional(), useAi: z.boolean().default(false) })
+  .refine((v) => !['case_study', 'readme'].includes(v.type) || v.subjectId, { message: 'Choose the project or repository', path: ['subjectId'] });
+export type PresenceDraftInput = z.infer<typeof presenceDraftSchema>;
+export const presenceUpdateSchema = z.object({ text: z.string().max(20000).optional(), original: z.string().trim().max(20000).optional().nullable() });
+
+const money = z.number().min(0).max(1e12);
+const lines = (max: number) => z.array(z.string().trim().min(2).max(500)).max(max).default([]);
+export const scopeSchema = z.object({ summary: optStr(2000), inScope: lines(60), deliverables: lines(40), outOfScope: lines(40), assumptions: lines(40), acceptance: optStr(1000), revisions: z.number().int().min(0).max(50).optional().nullable() });
+export type ScopeFields = z.infer<typeof scopeSchema>;
+
+export const clientProjectSchema = z.object({
+  title: z.string().trim().min(2).max(300),
+  clientName: optStr(200),
+  contactId: objectId.optional().nullable(),
+  leadId: objectId.optional().nullable(),
+  status: z.enum(keysOf(CLIENT_PROJECT_STATUSES)).default('planned'),
+  pricing: z.enum(keysOf(PRICING_LABELS)).default('fixed'),
+  currency: z.enum(CURRENCIES),
+  price: money.optional().nullable(),
+  hourlyRate: money.optional().nullable(),
+  startDate: day.optional().nullable(),
+  deadline: day.optional().nullable(),
+  brief: optStr(40000),
+  scope: scopeSchema.optional(),
+  estimate: z.array(z.object({ task: z.string().trim().min(2).max(300), lowHours: z.number().min(0).max(10000), highHours: z.number().min(0).max(10000) })).max(60).default([]),
+  milestones: z.array(z.object({ id: objectId.optional(), title: z.string().trim().min(2).max(300), dueDate: day.optional().nullable(), amount: money.optional().nullable(), doneAt: day.optional().nullable() })).max(60).default([]),
+  contract: z.object({ signedOn: day.optional().nullable(), documentId: objectId.optional().nullable(), note: optStr(1000) }).optional(),
+  notes: optStr(10000),
+});
+export const clientProjectUpdateSchema = updateOf(clientProjectSchema);
+export type ClientProjectInput = z.infer<typeof clientProjectSchema>;
+
+export const projectLogSchema = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('time'), date: day, hours: z.number().positive().max(200), note: optStr(500) }),
+  z.object({ kind: z.literal('cost'), date: day, label: z.string().trim().min(2).max(200), amount: money.positive() }),
+  z.object({ kind: z.literal('feedback'), date: day, text: z.string().trim().min(3).max(4000), mayQuote: z.boolean().default(false) }),
+]);
+export type ProjectLogInput = z.infer<typeof projectLogSchema>;
+
+export const invoiceSchema = z.object({
+  projectId: objectId,
+  /** The next free number when left out. */
+  number: z.string().trim().min(1).max(40).optional(),
+  issueDate: day.optional(),
+  dueDate: day.optional().nullable(),
+  from: optStr(1000),
+  billTo: optStr(1000),
+  lines: z.array(z.object({ label: z.string().trim().min(1).max(300), qty: z.number().positive().max(1e6), unitPrice: money })).min(1, 'Add at least one line').max(60),
+  taxLabel: optStr(40),
+  taxPct: z.number().min(0).max(100).optional().nullable(),
+  notes: optStr(2000),
+});
+export const invoiceUpdateSchema = updateOf(invoiceSchema.omit({ projectId: true }));
+export type InvoiceFields = z.infer<typeof invoiceSchema>;
+export const paymentSchema = z.object({ date: day, amount: money.positive(), note: optStr(300) });

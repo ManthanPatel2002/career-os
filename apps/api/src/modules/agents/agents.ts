@@ -17,9 +17,11 @@ import { EvidenceModule } from '../evidence/evidence';
 import { InterviewsModule } from '../interviews/interviews';
 import { KnowledgeModule, KnowledgeService } from '../knowledge/knowledge';
 import { MatchingModule } from '../matching/matching';
+import { PortfolioModule } from '../portfolio/portfolio';
 import { ProfileModule, ProfileService } from '../profile/profile';
 import { RecruitersModule } from '../recruiters/recruiters';
 import { SkillIntelligenceModule } from '../skills/skills';
+import { FreelanceModule } from '../freelance/freelance';
 import { GrowthModule } from '../growth/growth';
 import { JournalModule } from '../journal/journal';
 import { AgentTools, type AgentTool } from './tools';
@@ -227,7 +229,7 @@ export class AgentsController {
 }
 
 @Module({
-  imports: [AiModule, KnowledgeModule, ProfileModule, EvidenceModule, MatchingModule, CompaniesModule, RecruitersModule, InterviewsModule, SkillIntelligenceModule, GrowthModule, JournalModule, AnalyticsModule],
+  imports: [AiModule, KnowledgeModule, ProfileModule, EvidenceModule, MatchingModule, CompaniesModule, RecruitersModule, InterviewsModule, SkillIntelligenceModule, GrowthModule, JournalModule, FreelanceModule, PortfolioModule, AnalyticsModule],
   providers: [AgentRuns, AgentTools, AgentsService],
   controllers: [AgentsController],
   exports: [AgentsService],

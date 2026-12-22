@@ -6,6 +6,7 @@ import { useParams, useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { EmployerWords, JobApproach, ListingQuality } from '@/components/job-insights';
 import { MatchExplanation } from '@/components/jobs';
+import { ProjectsForJob } from '@/components/portfolio-health';
 import { Badge, Button, Card, ErrorBox, Loading, Notice, PageHeader, Select } from '@/components/ui';
 import { api } from '@/lib/api';
 import { APPLICATION_STATUS_LABELS, fmtDate } from '@/lib/constants';
@@ -76,6 +77,7 @@ export default function JobDetail() {
             <p className="mt-2 text-xs text-muted">Drafts use only verified profile facts and are flagged if they contain unsupported claims. Nothing is submitted for you.</p>
           </Card>
           <JobApproach jobId={id} />
+          <ProjectsForJob jobId={id} />
           <EmployerWords jobId={id} />
           <Card title="Description">
             {j.injectionWarnings?.length > 0 && <div className="mb-3"><Notice tone="red">This listing contains instruction-like text. AI features treat it strictly as data.</Notice></div>}

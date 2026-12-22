@@ -3,6 +3,7 @@
 import { CheckCircle2, Download, GitCompare, Star } from 'lucide-react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { Suspense, useEffect, useState } from 'react';
+import { ProfileTexts } from '@/components/profile-texts';
 import { Badge, Button, Card, Empty, ErrorBox, Field, Input, Loading, Modal, Notice, PageHeader, Select, Tabs, Textarea } from '@/components/ui';
 import { api, download } from '@/lib/api';
 import { fmtDate } from '@/lib/constants';
@@ -238,12 +239,14 @@ function Documents({ focus }: { focus?: string | null }) {
 function Studio() {
   const params = useSearchParams();
   const router = useRouter();
-  const [tab, setTab] = useState<'resumes' | 'docs'>(params.get('doc') ? 'docs' : 'resumes');
+  const text = params.get('text');
+  const tab = params.get('doc') || params.get('tab') === 'docs' ? 'docs' : text || params.get('tab') === 'texts' ? 'texts' : 'resumes';
+  const go = (q: string) => router.replace(`/resume-studio${q}`, { scroll: false });
   return (
     <>
-      <PageHeader title="Resume Studio" subtitle="Versioned resumes and application documents built only from verified facts. Review, approve, then export." />
-      <div className="mb-4"><Tabs value={tab} onChange={(t) => { setTab(t); router.replace('/resume-studio'); }} items={[{ value: 'resumes', label: 'Resume versions' }, { value: 'docs', label: 'Cover letters & answers' }]} /></div>
-      {tab === 'resumes' ? <Versions focus={params.get('version')} /> : <Documents focus={params.get('doc')} />}
+      <PageHeader title="Resume Studio" subtitle="Resumes, application documents and texts about you, built only from verified facts. Review, approve, then export." />
+      <div className="mb-4"><Tabs value={tab} onChange={(t) => go(t === 'resumes' ? '' : `?tab=${t}`)} items={[{ value: 'resumes', label: 'Resume versions' }, { value: 'docs', label: 'Cover letters & answers' }, { value: 'texts', label: 'LinkedIn & profile texts' }]} /></div>
+      {tab === 'resumes' ? <Versions focus={params.get('version')} /> : tab === 'docs' ? <Documents focus={params.get('doc')} /> : <ProfileTexts focus={text} start={{ type: params.get('type'), subject: params.get('subject') }} onOpen={(id) => go(id ? `?text=${id}` : '?tab=texts')} />}
     </>
   );
 }

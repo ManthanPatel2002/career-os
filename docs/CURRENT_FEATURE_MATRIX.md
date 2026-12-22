@@ -40,10 +40,10 @@ Legend:
 | 16 | Mock interview with rubric, difficulty, history | ✅ | V3-M6 |
 | 17 | Document vault with versions and tags | 🟡 | upload, index, categories; no versions or tags |
 | 18 | Resume studio, cover letters, grounding warnings | ✅ | |
-| 18 | LinkedIn headline/About, biography, case studies | ❌ | |
+| 18 | LinkedIn headline/About, biography, case studies | ✅ | V3-M8: eight kinds of text from confirmed records; copied by you, never posted |
 | 19 | GitHub sync and portfolio publishing | ✅ | approved PRs only |
-| 19 | Portfolio health score | ❌ | |
-| 20 | Freelance pipeline and proposals | 🟡 | no clients, projects, invoices, payments |
+| 19 | Portfolio health score | ✅ | V3-M8: seven checks on presentation, with what to improve; projects worth showing per job |
+| 20 | Freelance leads, proposals, clients, projects, invoices | ✅ | V3-M8: brief analysis, scope with agreement, estimate, milestones, hours, costs, payments, profit per currency |
 | 21 | Learning plans, courses, certifications progress | ✅ | V3-M6; no course recommendations by design |
 | 22 | Work journal, performance review prep, OKRs, meetings, promotion readiness | ✅ | V3-M7; examples per expectation, no readiness score by design |
 | 23 | Dashboard and reports from real data | ✅ | no goal, learning or skill-growth metrics yet |

@@ -11,9 +11,9 @@ They are thin clients of the CareerOS REST API. Every call goes through the same
 | Server | Tools | Scope needed |
 | --- | --- | --- |
 | `jobs` | search_jobs, search_jobs_by_location, search_remote_jobs, search_freelance_projects, get_job_details, verify_job_status | read |
-| | import_job_url | prepare |
-| `profile` | get_career_profile (email, phone and salary removed), get_verified_skills, get_experience, get_projects, get_github_projects, get_resume | read |
-| | add_journal_entry, add_meeting_note (they add; no tool can read the work journal) | prepare |
+| | import_job_url, log_project_time | prepare |
+| `profile` | get_career_profile (email, phone and salary removed), get_verified_skills, get_experience, get_projects, get_github_projects, get_resume, get_portfolio_health | read |
+| | add_journal_entry, add_meeting_note (they add; no tool can read the work journal), draft_profile_text (saves a draft; nothing is posted) | prepare |
 | `match` | calculate_job_match, identify_skill_gaps, recommend_resume_version, get_career_goals, get_development_plan | read |
 | | explain_job_match | prepare |
 | `apply` | check_application_capability, open_external_application, get_application_status | read |
@@ -23,7 +23,7 @@ They are thin clients of the CareerOS REST API. Every call goes through the same
 | `notify` | generate_daily_report | read |
 | | create_notification, schedule_follow_up | prepare |
 
-That is 41 tools. Run `careeros-mcp all` to expose every server at once.
+That is 44 tools. Run `careeros-mcp all` to expose every server at once.
 
 ### What these tools never do
 

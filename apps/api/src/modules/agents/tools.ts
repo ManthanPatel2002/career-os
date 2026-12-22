@@ -7,20 +7,21 @@
  */
 import { ForbiddenException, Injectable } from '@nestjs/common';
 import type { AgentKey, ToolLevel } from '@careeros/ai';
-import { COMPANY_STAGE_LABELS, GAP_LABELS, JOURNAL_KIND_LABELS, PACE_LABELS, type CompanyStage, type JournalKind } from '@careeros/shared';
+import { CLIENT_PROJECT_STATUSES, COMPANY_STAGE_LABELS, formatAmount, FREELANCE_STATUSES, FREELANCE_STATUS_LABELS, GAP_LABELS, INVOICE_STATE_LABELS, JOURNAL_KIND_LABELS, PACE_LABELS, PRESENCE_TYPES, type CompanyStage, type InvoiceState, type JournalKind, type PresenceType } from '@careeros/shared';
 import { z } from 'zod';
 import type { OpenRun } from '../../common/agent-run';
 import { oid } from '../../common/common';
 import { config } from '../../config';
 import { DbService } from '../../database/database.module';
-import { FREELANCE_STATUSES } from '../../database/schemas';
 import { AnalyticsService } from '../analytics/analytics';
 import { CompaniesService } from '../companies/companies';
 import { EvidenceService } from '../evidence/evidence';
+import { ClientWorkService } from '../freelance/business';
 import { GrowthService } from '../growth/growth';
 import { JournalService } from '../journal/journal';
 import { InterviewsService } from '../interviews/interviews';
 import { MatchingService } from '../matching/matching';
+import { PortfolioService } from '../portfolio/portfolio';
 import { ProfileService } from '../profile/profile';
 import { RecruitersService } from '../recruiters/recruiters';
 import { SkillIntelligenceService } from '../skills/skills';
@@ -60,6 +61,8 @@ export class AgentTools {
     analytics: AnalyticsService,
     growth: GrowthService,
     journal: JournalService,
+    clientWork: ClientWorkService,
+    portfolio: PortfolioService,
   ) {
     this.all = [
       {
@@ -143,14 +146,14 @@ export class AgentTools {
       },
       {
         name: 'portfolio.status', agent: 'portfolio', level: 'read', label: 'Read portfolio entries and repositories',
-        output: z.object({ entries: z.record(s, n), repositories: n, included: n, withoutDescription: z.array(s) }),
+        output: z.object({ entries: z.record(s, n), repositories: n, included: n, withoutDescription: z.array(s), health: n.nullable(), projects: n, improve: z.array(z.object({ what: s, projects: n })), texts: z.record(s, n) }),
         run: async (u) => {
-          const [items, repos]: any[][] = await Promise.all([this.db.portfolio.find({ userId: u, status: { $ne: 'archived' } }).select('status').lean(), this.db.repos.find({ userId: u }).select('name fullName included description').lean()]);
+          const [items, repos, texts, h]: [any[], any[], any[], Awaited<ReturnType<PortfolioService['health']>>] = await Promise.all([this.db.portfolio.find({ userId: u, status: { $ne: 'archived' } }).select('status').lean(), this.db.repos.find({ userId: u }).select('name fullName included description').lean(), this.db.presence.find({ userId: u }).select('type status').lean(), portfolio.health(u)]);
           const entries: Record<string, number> = {};
           for (const i of items) entries[i.status] = (entries[i.status] ?? 0) + 1;
-          return { entries, repositories: repos.length, included: repos.filter((r) => r.included).length, withoutDescription: repos.filter((r) => r.included && !r.description).map((r) => r.fullName ?? r.name).slice(0, 6) };
+          return { entries, repositories: repos.length, included: repos.filter((r) => r.included).length, withoutDescription: repos.filter((r) => r.included && !r.description).map((r) => r.fullName ?? r.name).slice(0, 6), health: h.score, projects: h.projects.length, improve: h.todo.slice(0, 4).map((t) => ({ what: t.todo, projects: t.projects.length })), texts: Object.fromEntries(texts.map((t) => [PRESENCE_TYPES[t.type as PresenceType].label, texts.filter((x) => x.type === t.type).length])) };
         },
-        say: (d) => [`**Portfolio:** ${counts(d.entries) || 'no entries yet'}. **GitHub:** ${d.included} of ${plural(d.repositories, 'repository', 'repositories')} included.${d.withoutDescription.length ? ` Without a description: ${d.withoutDescription.join(', ')}.` : ''}`],
+        say: (d) => [`**Portfolio:** ${counts(d.entries) || 'no entries yet'}. **GitHub:** ${d.included} of ${plural(d.repositories, 'repository', 'repositories')} included.${d.withoutDescription.length ? ` Without a description: ${d.withoutDescription.join(', ')}.` : ''}`, ...(d.health == null ? [] : [`**Presentation:** ${d.health} of 100 over ${plural(d.projects, 'project')}. This is about how projects are shown, not about your ability.`, ...d.improve.map((i: any) => `- ${i.what} (${plural(i.projects, 'project')})`)]), ...(Object.keys(d.texts).length ? [`**Texts about you:** ${counts(d.texts)}. CareerOS never posts them.`] : [])],
       },
       {
         name: 'applications.status', agent: 'application', level: 'read', label: 'Read application statuses',
@@ -238,18 +241,36 @@ export class AgentTools {
         ],
       },
       {
-        name: 'freelance.pipeline', agent: 'freelance', level: 'read', label: 'Read the freelance pipeline',
-        output: z.object({ byStatus: z.record(s, n), deadlines: z.array(z.object({ title: s, deadline: s })) }),
+        name: 'freelance.pipeline', agent: 'freelance', level: 'read', label: 'Read the freelance pipeline and client projects',
+        output: z.object({
+          byStatus: z.record(s, n),
+          deadlines: z.array(z.object({ title: s, deadline: s })),
+          projects: z.array(z.object({ title: s, client: s.nullable(), status: s, deadline: s.nullable(), milestones: s, risks: z.array(s) })),
+          money: z.array(z.object({ currency: s, received: s, open: s, overdue: s, projects: n })),
+          openInvoices: z.array(z.object({ number: s, project: s.nullable(), state: s, due: s, dueDate: s.nullable() })),
+        }),
         run: async (u) => {
-          const xs: any[] = await this.db.freelance.find({ userId: u }).select('title status deadline').sort({ deadline: 1 }).limit(500).lean();
+          const [xs, b]: [any[], Awaited<ReturnType<ClientWorkService['overview']>>] = await Promise.all([this.db.freelance.find({ userId: u }).select('title status deadline').sort({ deadline: 1 }).limit(500).lean(), clientWork.overview(u)]);
           const byStatus: Record<string, number> = {};
           for (const k of FREELANCE_STATUSES) {
             const c = xs.filter((x) => x.status === k).length;
-            if (c) byStatus[k] = c;
+            if (c) byStatus[FREELANCE_STATUS_LABELS[k].toLowerCase()] = c;
           }
-          return { byStatus, deadlines: xs.filter((x) => x.deadline && +x.deadline > Date.now() && +x.deadline < Date.now() + 14 * 86400_000).slice(0, 5).map((x) => ({ title: x.title, deadline: when(x.deadline) })) };
+          return {
+            byStatus,
+            deadlines: xs.filter((x) => x.deadline && +x.deadline > Date.now() && +x.deadline < Date.now() + 14 * 86400_000).slice(0, 5).map((x) => ({ title: x.title, deadline: when(x.deadline) })),
+            projects: b.projects.filter((p) => ['planned', 'active', 'on_hold'].includes(p.status)).slice(0, 6).map((p) => ({ title: p.title, client: p.clientName ?? null, status: CLIENT_PROJECT_STATUSES[p.status], deadline: p.deadline ?? null, milestones: `${p.progress.done} of ${p.progress.of}`, risks: p.risks.slice(0, 3).map((r) => r.label) })),
+            money: b.totals.map((t) => ({ currency: t.currency, received: formatAmount(t.received, t.currency), open: formatAmount(t.outstanding, t.currency), overdue: formatAmount(t.overdue, t.currency), projects: t.projects })),
+            openInvoices: b.invoices.filter((i: any) => ['sent', 'part_paid', 'overdue'].includes(i.totals.state)).slice(0, 8).map((i: any) => ({ number: i.number, project: i.projectTitle, state: INVOICE_STATE_LABELS[i.totals.state as InvoiceState], due: formatAmount(i.totals.due, i.currency), dueDate: i.dueDate ?? null })),
+          };
         },
-        say: (d) => [`**Freelance:** ${counts(d.byStatus) || 'no projects yet'}.`, ...d.deadlines.map((x: any) => `- ${x.title}: due ${x.deadline}`)],
+        say: (d) => [
+          `**Freelance leads:** ${counts(d.byStatus) || 'none yet'}.`,
+          ...d.deadlines.map((x: any) => `- ${x.title}: due ${x.deadline}`),
+          ...(d.projects.length ? ['**Client projects**', ...d.projects.map((p: any) => `- ${p.title}${p.client ? ` for ${p.client}` : ''}: ${p.status.toLowerCase()}, ${p.milestones} milestones done${p.deadline ? `, due ${p.deadline}` : ''}${p.risks.length ? `. Look at: ${p.risks.join('; ')}` : ''}`)] : []),
+          ...d.money.map((m: any) => `**${m.currency}:** ${m.received} received, ${m.open} open, ${m.overdue} overdue.`),
+          ...d.openInvoices.map((i: any) => `- Invoice ${i.number}${i.project ? ` (${i.project})` : ''}: ${i.due} open, ${i.state.toLowerCase()}${i.dueDate ? `, due ${i.dueDate}` : ''}`),
+        ],
       },
       {
         name: 'analytics.last30', agent: 'analytics', level: 'read', label: 'Count the last 30 days',
@@ -287,12 +308,14 @@ export class AgentTools {
       { name: 'companies.research', agent: 'company', level: 'prepare', label: 'Gather public facts for you to accept' },
       { name: 'companies.brief', agent: 'company', level: 'prepare', label: 'Summarise the research you kept' },
       { name: 'portfolio.draft', agent: 'portfolio', level: 'prepare', label: 'Draft a portfolio entry' },
+      { name: 'presence.draft', agent: 'portfolio', level: 'prepare', label: 'Draft a text about you from confirmed records' },
       { name: 'documents.draft', agent: 'application', level: 'prepare', label: 'Draft a cover letter or answers' },
       { name: 'messages.compose', agent: 'outreach', level: 'prepare', label: 'Draft a message in several versions' },
       { name: 'interviews.prepare', agent: 'interview', level: 'prepare', label: 'Prepare questions and review answers' },
       { name: 'growth.roadmap', agent: 'growth', level: 'prepare', label: 'Spread the development plan over weeks' },
       { name: 'journal.review', agent: 'journal', level: 'prepare', label: 'Draft a review from recorded work' },
       { name: 'freelance.proposal', agent: 'freelance', level: 'prepare', label: 'Draft a proposal' },
+      { name: 'freelance.scope', agent: 'freelance', level: 'prepare', label: 'Suggest a scope from a client’s brief' },
       { name: 'email.send', agent: 'communication', level: 'external', label: 'Send an email' },
       { name: 'portfolio.publish', agent: 'portfolio', level: 'external', label: 'Open a pull request on GitHub' },
       { name: 'mcp.external_tool', agent: 'mcp', level: 'external', label: 'Use an MCP tool that changes something' },

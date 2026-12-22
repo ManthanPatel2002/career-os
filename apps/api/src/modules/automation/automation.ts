@@ -12,6 +12,8 @@ import { JobSourcesModule, JobSourcesService } from '../job-sources/job-sources'
 import { JobsModule, JobsService } from '../jobs/jobs';
 import { MatchingModule, MatchingService } from '../matching/matching';
 import { NotificationsModule, NotificationsService } from '../notifications/notifications';
+import { ClientWorkService } from '../freelance/business';
+import { FreelanceModule } from '../freelance/freelance';
 import { GrowthModule, GrowthService } from '../growth/growth';
 import { JournalModule, JournalService } from '../journal/journal';
 import { GROWTH_RULE, JOURNAL_RULE, V2_SCHEDULE_RULES } from '../auth/bootstrap.service';
@@ -80,6 +82,7 @@ export class AutomationRunner {
     private readonly notifications: NotificationsService,
     private readonly growth: GrowthService,
     private readonly journal: JournalService,
+    private readonly clientWork: ClientWorkService,
   ) {}
 
   async execute(data: RunData, attempt = 1): Promise<{ runId: string; result: unknown }> {
@@ -223,7 +226,8 @@ export class AutomationRunner {
     const chosen: any[] = await this.db.interviews.find({ userId, outcome: { $in: ['pending', 'passed'] }, followUpAt: { $ne: null, $lte: soon } }).select('company title followUpAt').lean();
     for (const i of chosen) await this.notifications.notify(userId, { type: 'follow_up', title: `Follow up on your interview${i.company ? ` with ${i.company}` : ''}`, body: 'You chose this date.', link: `/interviews/${i._id}`, dedupeKey: `iv_fu:${i._id}:${i.followUpAt.toISOString().slice(0, 10)}` });
     const journal = await this.journal.remind(userId);
-    return { applications: apps.length, recruiters: recs.length, interviews: interviews.length, interviewFollowUps: chosen.length, ...after, meetingActions: journal.actions, meetingFollowUps: journal.meetings };
+    const client = await this.clientWork.remind(userId);
+    return { applications: apps.length, recruiters: recs.length, interviews: interviews.length, interviewFollowUps: chosen.length, ...after, meetingActions: journal.actions, meetingFollowUps: journal.meetings, overdueInvoices: client.invoices, clientMilestones: client.milestones, unansweredProposals: client.proposals };
   }
 
   /** One reminder for a thank-you within three days of an interview, and one to ask for news after a week without an outcome. */
@@ -523,7 +527,7 @@ export class AutomationController {
 }
 
 @Module({
-  imports: [JobSourcesModule, JobsModule, MatchingModule, AnalyticsModule, NotificationsModule, GrowthModule, JournalModule],
+  imports: [JobSourcesModule, JobsModule, MatchingModule, AnalyticsModule, NotificationsModule, GrowthModule, JournalModule, FreelanceModule],
   providers: [AutomationRunner, AutomationScheduler, AutomationService],
   controllers: [AutomationController],
   exports: [AutomationRunner, AutomationScheduler],

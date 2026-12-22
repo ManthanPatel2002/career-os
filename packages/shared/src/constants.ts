@@ -294,3 +294,68 @@ export const PROMOTION_AREAS = {
   next_level: { label: 'Next-level expectations', ask: 'What does your employer expect at the next level, and where have you already done it?' },
 } as const;
 export type PromotionArea = keyof typeof PROMOTION_AREAS;
+
+// ---------- independent work ----------
+
+export const FREELANCE_STATUSES = ['discovered', 'interested', 'contacted', 'proposal_preparing', 'proposal_ready', 'proposal_sent', 'discussion', 'negotiation', 'won', 'in_progress', 'completed', 'lost', 'archived'] as const;
+export type FreelanceStatus = (typeof FREELANCE_STATUSES)[number];
+export const FREELANCE_STATUS_LABELS: Record<FreelanceStatus, string> = {
+  discovered: 'New lead',
+  interested: 'Researching',
+  contacted: 'Contacted',
+  proposal_preparing: 'Writing proposal',
+  proposal_ready: 'Proposal ready',
+  proposal_sent: 'Proposal sent',
+  discussion: 'In discussion',
+  negotiation: 'Negotiating',
+  won: 'Won',
+  in_progress: 'In progress',
+  completed: 'Completed',
+  lost: 'Lost',
+  archived: 'Archived',
+};
+
+export const CLIENT_PROJECT_STATUSES = { planned: 'Planned', active: 'Active', on_hold: 'On hold', completed: 'Completed', cancelled: 'Cancelled' } as const;
+export type ClientProjectStatus = keyof typeof CLIENT_PROJECT_STATUSES;
+export const PRICING_LABELS = { fixed: 'Fixed price', hourly: 'By the hour' } as const;
+export type Pricing = keyof typeof PRICING_LABELS;
+
+export const NOT_ADVICE = 'A working draft from your own records. It is not legal, tax or accounting advice. Have a professional check it before you rely on it.';
+export const CURRENCIES = ['USD', 'EUR', 'GBP', 'INR', 'CAD', 'AUD', 'SGD', 'AED', 'CHF', 'JPY', 'NZD', 'SEK', 'NOK', 'DKK', 'PLN', 'ZAR', 'BRL', 'MXN'] as const;
+const DECIMALS: Record<string, number> = { JPY: 0 };
+const factor = (currency: string) => 10 ** (DECIMALS[currency] ?? 2);
+/** Rounds to the smallest unit of the currency, so that sums do not drift. */
+export const roundMoney = (n: number, currency: string) => Math.round((n + Number.EPSILON * Math.sign(n)) * factor(currency)) / factor(currency);
+export const formatAmount = (n: number, currency: string) => `${currency} ${n.toLocaleString('en-US', { minimumFractionDigits: DECIMALS[currency] ?? 2, maximumFractionDigits: DECIMALS[currency] ?? 2 })}`;
+export type BriefPart = 'requirement' | 'deliverable' | 'deadline' | 'budget' | 'terms';
+export const BRIEF_PARTS: Record<BriefPart, string> = { requirement: 'What they ask for', deliverable: 'What you hand over', deadline: 'Dates', budget: 'Budget', terms: 'Working terms' };
+export type InvoiceState = 'draft' | 'sent' | 'part_paid' | 'paid' | 'overdue' | 'cancelled';
+export const INVOICE_STATE_LABELS: Record<InvoiceState, string> = { draft: 'Draft', sent: 'Sent', part_paid: 'Part paid', paid: 'Paid', overdue: 'Overdue', cancelled: 'Cancelled' };
+
+// ---------- public texts about you ----------
+
+/** Texts you paste somewhere yourself. `max` is what the place accepts, or a sensible length where there is no limit. */
+export const PRESENCE_TYPES = {
+  linkedin_headline: { label: 'LinkedIn headline', max: 220, hint: 'LinkedIn accepts up to 220 characters.' },
+  linkedin_about: { label: 'LinkedIn About', max: 2600, hint: 'LinkedIn accepts up to 2,600 characters and shows only the first lines until someone opens the rest.' },
+  biography_short: { label: 'Short biography', max: 600, hint: 'For a speaker page or a guest post.' },
+  biography: { label: 'Biography', max: 2000, hint: 'For a website or a proposal.' },
+  freelance_profile: { label: 'Freelance profile', max: 5000, hint: 'For a freelance platform or your own site.' },
+  portfolio_profile: { label: 'Portfolio introduction', max: 800, hint: 'For the top of your portfolio.' },
+  case_study: { label: 'Project case study', max: 8000, hint: 'One project, told from the problem to the result.' },
+  readme: { label: 'README improvements', max: 12000, hint: 'Sections your repository’s README does not have yet.' },
+} as const;
+export type PresenceType = keyof typeof PRESENCE_TYPES;
+/** Types about one project or repository, not about the person. */
+export const SUBJECT_TYPES: readonly PresenceType[] = ['case_study', 'readme'];
+
+export const HEALTH_CHECKS = {
+  description: 'Project description',
+  documentation: 'Documentation',
+  demo: 'Something to try or look at',
+  organisation: 'Repository organisation',
+  relevance: 'Relevance to your target roles',
+  functionality: 'Evidence that it works',
+  completeness: 'Your part and the result',
+} as const;
+export type HealthCheckKey = keyof typeof HEALTH_CHECKS;

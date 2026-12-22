@@ -4,7 +4,7 @@
  */
 import { BadRequestException, Controller, Get, Injectable, Module, Query } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
-import { fieldsFor, inField, isRole, needsRefresh, relatedSkills, risingSkills, roleDemand, roleGap, roleTokens, skillKey, type MySkill, type RolePost } from '@careeros/shared';
+import { fieldsFor, inField, isRole, MIN_SAMPLE, needsRefresh, relatedSkills, risingSkills, roleDemand, roleGap, roleTokens, skillKey, type MySkill, type RolePost } from '@careeros/shared';
 import { z } from 'zod';
 import { AuthUser, CurrentUser, TokenScope, ZodPipe } from '../../common/common';
 import { DbService } from '../../database/database.module';
@@ -90,6 +90,14 @@ export class SkillIntelligenceService {
       targets,
       skills: mine.map((s) => ({ id: s.id, name: s.name, category: s.category, strength: s.strength, proficiency: s.proficiency, lastUsed: s.lastUsed, confirmed: s.confirmed, refresh: needsRefresh(s.lastUsed), employers: asked.get(skillKey(s.name)) ?? 0, related: relatedSkills(s.name).filter((x) => owned.has(skillKey(x))) })),
     };
+  }
+
+  /** Skills that at least one in ten employers of your target roles names. Null while there are too few posts to say. */
+  async targetDemand(userId: string): Promise<{ skills: string[]; posts: number } | null> {
+    const [posts, targets] = await Promise.all([this.posts(userId), this.targets(userId)]);
+    const d = roleDemand(posts.filter((p) => targets.some((t) => isRole(p.title, t))), 500);
+    if (d.employers < MIN_SAMPLE) return null;
+    return { posts: d.posts, skills: d.skills.filter((s) => s.employers >= Math.max(2, d.employers * 0.1)).map((s) => s.skill) };
   }
 
   /** Skills more employers in your fields name now than before. Says so when there is too little data. */

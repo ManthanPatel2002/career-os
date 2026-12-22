@@ -3,6 +3,7 @@
  * Everything here is deterministic; nothing is guessed or filled in on the user's behalf.
  */
 import { extractSkills, mentionsSkill, normalizeSkill } from './skills';
+import { figuresIn } from './text';
 
 export const EVIDENCE_KINDS = ['experience', 'project', 'certification', 'achievement', 'document', 'github', 'link'] as const;
 export type EvidenceKind = (typeof EVIDENCE_KINDS)[number];
@@ -102,9 +103,7 @@ export function claimsIn(text: string): string[] {
   return [...new Set((text.match(CLAIM_RE) ?? []).map((c) => c.replace(/\s+/g, ' ').trim()))];
 }
 
-/** Number tokens as written, without thousands separators: "1,200" and "1200" are the same; "5" and "50" are not. */
-const numberTokens = (s: string) => (s.match(/\d[\d,]*(?:\.\d+)?/g) ?? []).map((n) => n.replace(/,/g, ''));
-const claimKeys = (s: string) => [...numberTokens(s), ...(s.toLowerCase().match(/\b(?:doubled|tripled|quadrupled|halved)\b/g) ?? [])];
+const claimKeys = (s: string) => [...figuresIn(s), ...(s.toLowerCase().match(/\b(?:doubled|tripled|quadrupled|halved)\b/g) ?? [])];
 
 /** Claims in `text` whose numbers do not all appear in `allowed`. */
 export function unsupportedClaims(text: string, allowed: string): string[] {

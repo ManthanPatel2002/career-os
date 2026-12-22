@@ -3,6 +3,7 @@
  * project), checked before review, and rendered into a file in the user's own portfolio
  * repository. Publishing happens through a pull request the user approves; CareerOS never merges.
  */
+import { figuresIn } from '@careeros/shared';
 import { METRIC_RE } from './messages';
 
 export const PORTFOLIO_FORMATS = ['json', 'markdown'] as const;
@@ -112,22 +113,20 @@ export function checkPortfolioEntry(e: Pick<PortfolioEntry, 'title' | 'summary' 
     else if (!allowed.has(normUrl(l.url))) out.push({ level: 'error', code: 'unknown_link', message: `Link is not this repository, its homepage or a link in your profile: ${l.url}` });
   }
   for (const u of text.match(/https?:\/\/[^\s)>\]]+/g) ?? []) if (!allowed.has(normUrl(u))) out.push({ level: 'error', code: 'unknown_link', message: `Link in the text is not from this repository or your profile: ${u}` });
-  const ev = ctx.evidenceText.toLowerCase();
+  const given = new Set(figuresIn(ctx.evidenceText));
   const flagged = new Set<string>();
   for (const m of new Set(text.match(METRIC_RE) ?? [])) {
-    const core = m.replace(/\s+/g, ' ').trim().toLowerCase();
-    const digits = core.match(/\d[\d,.]*/)?.[0]?.replace(/[.,]+$/, '') ?? '';
-    if (digits && !ev.includes(core) && !ev.includes(digits)) {
-      flagged.add(digits);
+    const unknown = figuresIn(m).filter((d) => !given.has(d));
+    if (unknown.length) {
+      unknown.forEach((d) => flagged.add(d));
       out.push({ level: 'error', code: 'unsupported_number', message: `“${m.trim()}” is not in the repository or your profile. Remove it or add the evidence first.` });
     }
   }
   // Stricter than messages: any number of 3+ characters (counts, years, amounts) must be in the evidence.
   const prose = text.replace(/https?:\/\/\S+/g, '');
-  for (const raw of new Set(prose.match(/\d[\d,.]*\d|\d/g) ?? [])) {
-    const n = raw.replace(/[.,]+$/, '');
-    if (n.length < 3 || flagged.has(n) || ev.includes(n)) continue;
-    const words = prose.slice(prose.indexOf(raw)).match(/^[\d,.]+\s*[%+xk]?\s*[\p{L}-]*/u)?.[0]?.trim() ?? n;
+  for (const n of new Set(figuresIn(prose))) {
+    if (n.length < 3 || flagged.has(n) || given.has(n)) continue;
+    const words = (prose.match(/\d[\d,.]*\s*[%+xk]?\s*[\p{L}-]*/gu) ?? []).find((w) => figuresIn(w)[0] === n)?.trim() ?? n;
     out.push({ level: 'error', code: 'unsupported_number', message: `“${words}” is not in the repository or your profile. Remove it or add the evidence first.` });
   }
   if (ctx.privateRepo) out.push({ level: 'warning', code: 'private_repo', message: 'This repository is private. The portfolio entry will not link to it.' });

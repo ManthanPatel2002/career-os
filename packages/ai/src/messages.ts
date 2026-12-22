@@ -1,3 +1,4 @@
+import { figuresIn } from '@careeros/shared';
 import { z } from 'zod';
 import { UNTRUSTED_DATA_RULES, wrapUntrusted } from './safety';
 import type { LlmMessage } from './types';
@@ -574,11 +575,9 @@ export function checkMessage(d: { subject?: string | null; body: string }, facts
   for (const u of text.match(URL_RE) ?? []) if (!allowed.has(normUrl(u))) out.push({ level: 'warning', code: 'unknown_link', message: `Link not from your profile or this job: ${u.replace(/[.,;:!?)]+$/, '')}` });
   const emails = new Set([facts.me.email, facts.recipient?.email].filter(Boolean).map((e) => e!.toLowerCase()));
   for (const e of text.match(EMAIL_RE) ?? []) if (!emails.has(e.toLowerCase())) out.push({ level: 'warning', code: 'unknown_email', message: `Email address not from your profile or this contact: ${e}` });
-  const ev = facts.evidence.toLowerCase();
+  const given = new Set(figuresIn(facts.evidence));
   for (const m of new Set(text.match(METRIC_RE) ?? [])) {
-    const core = m.replace(/\s+/g, ' ').trim().toLowerCase();
-    const digits = core.match(/\d[\d,.]*/)?.[0] ?? '';
-    if (digits && !ev.includes(core) && !ev.includes(digits)) out.push({ level: 'warning', code: 'unsupported_number', message: `“${m.trim()}” is not in your profile. Remove it or add the evidence to your profile first.` });
+    if (!figuresIn(m).every((d) => given.has(d))) out.push({ level: 'warning', code: 'unsupported_number', message: `“${m.trim()}” is not in your profile. Remove it or add the evidence to your profile first.` });
   }
   const recorded = [...facts.thread.map((t) => t.at), facts.interview?.at, facts.appliedAt].filter(Boolean) as string[];
   const known = new Set(datesIn([...recorded.flatMap((d) => [fmtDate(d), fmtDate(d, facts.timeZone)]), facts.evidence, facts.extra ?? ''].join('; ')).map((d) => d.key));
