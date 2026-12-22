@@ -112,7 +112,7 @@ export const SKILL_TAXONOMY: Record<string, { aliases: string[]; category: strin
   'People Management': { aliases: ['people management', 'line management', 'managing a team', 'direct reports'], category: 'Leadership' },
   'Team Leadership': { aliases: ['team leadership', 'leading teams', 'team lead experience'], category: 'Leadership' },
   Mentoring: { aliases: ['mentoring', 'mentorship', 'coaching junior'], category: 'Leadership' },
-  Hiring: { aliases: ['technical hiring', 'interviewing candidates', 'recruitment process'], category: 'Leadership' },
+  Hiring: { aliases: ['technical hiring', 'interviewing candidates', 'hiring plan', 'hiring engineers', 'team hiring', 'hiring and mentoring', 'hiring and coaching', 'recruiting and hiring', 'full-cycle recruitment', 'end-to-end recruitment'], category: 'Leadership' },
   'Public Speaking': { aliases: ['public speaking', 'presentation skills', 'conference speaking'], category: 'Communication' },
   Negotiation: { aliases: ['negotiation', 'negotiating'], category: 'Business' },
   'Account Management': { aliases: ['account management', 'key account management'], category: 'Business' },
@@ -129,7 +129,7 @@ export const SKILL_TAXONOMY: Record<string, { aliases: string[]; category: strin
   'Supply Chain Management': { aliases: ['supply chain management', 'inventory management', 'demand planning'], category: 'Operations' },
   'Customer Support': { aliases: ['customer support', 'ticketing systems', 'zendesk', 'freshdesk'], category: 'Operations' },
   'Regulatory Compliance': { aliases: ['regulatory compliance', 'gdpr', 'hipaa', 'iso 27001', 'soc 2'], category: 'Domain' },
-  Healthcare: { aliases: ['healthcare domain', 'ehr', 'emr', 'hl7', 'fhir'], category: 'Domain' },
+  Healthcare: { aliases: ['healthcare domain', 'healthcare industry', 'healthcare data', 'healthcare systems', 'ehr', 'emr', 'hl7', 'fhir'], category: 'Domain' },
   Fintech: { aliases: ['fintech', 'payments domain', 'banking domain'], category: 'Domain' },
   'E-commerce': { aliases: ['e-commerce', 'ecommerce', 'online retail'], category: 'Domain' },
 };
@@ -159,6 +159,9 @@ export function mentionsSkill(text: string, skill: string): boolean {
   return k.length > 1 && new RegExp(`(^|[^a-z0-9+#])${k}(?![a-z0-9+#])`, 'i').test(hay);
 }
 
+/** Skill names that posts mostly use for something else: "our hiring process", "healthcare benefits". Their other aliases still count. */
+const BOILERPLATE = new Set(['hiring', 'healthcare']);
+
 /** Return a canonical skill name for any alias, or null if unknown. */
 export function canonicalSkill(name: string): string | null {
   const n = name.trim().toLowerCase();
@@ -184,7 +187,7 @@ export function extractSkills(text: string): string[] {
   const found = new Set<string>();
   const hay = ` ${text} `;
   for (const { alias, canonical, re } of aliasIndex) {
-    if (found.has(canonical)) continue;
+    if (found.has(canonical) || BOILERPLATE.has(alias)) continue;
     if (AMBIGUOUS.has(alias)) {
       // only accept when written in a technical way (e.g. "Go," inside a skills list is too risky)
       if (alias === 'go' || alias === 'ml' || alias === 'zoom') continue;

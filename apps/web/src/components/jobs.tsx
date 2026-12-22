@@ -67,6 +67,7 @@ export function JobCard({ job }: { job: any }) {
           <Badge title="Source">{job.sourceLabel ?? job.source}{job.sources?.length > 1 ? ` +${job.sources.length - 1}` : ''}</Badge>
           {job.salaryText && <Badge tone="green">{job.salaryText}</Badge>}
           {job.budget && <Badge tone="green">{job.budget}</Badge>}
+          {job.wordingWarnings?.length > 0 && <Badge tone="amber" title="The post asks for something worth checking, such as a payment or contact outside the site. Open the job to see the sentence.">Check the wording</Badge>}
           {job.injectionWarnings?.length > 0 && <Badge tone="red" title="This listing contains instruction-like text; it is treated as data only.">⚠ suspicious text</Badge>}
         </div>
         {job.match?.result && (

@@ -10,7 +10,7 @@ import type { ExtractedRequirements } from './requirements';
 import { skillKey } from './skills';
 import { payFit } from './salary';
 import { clamp, cosineBow } from './text';
-import { fieldOf, fieldsFor } from './fields';
+import { fieldOf, fieldsFor, inField as isInField } from './fields';
 
 export interface MatchProfileInput {
   /** Verified (or user-entered) skills with evidence counts. */
@@ -73,7 +73,7 @@ export interface MatchResult {
 
 export type SimilarityFn = (a: string, b: string) => number;
 
-export const MATCH_ALGORITHM_VERSION = 'v5-deterministic';
+export const MATCH_ALGORITHM_VERSION = 'v6-deterministic';
 
 const TECH_ROLE = /\b(develop(er|ment)|engineer(ing)?|software|programmer|coder|full[- ]?stack|front[- ]?end|back[- ]?end|web|mobile|android|ios|devops|sre|cloud|data|machine learning|ml|ai|llm|architect|sde|qa|test automation|mern|mean|react|node|python|java|typescript|javascript|php|golang|\.net|technical lead|tech lead|cto)\b/i;
 const TITLE_STOP = new Set(['senior', 'junior', 'jr', 'sr', 'lead', 'principal', 'staff', 'associate', 'intern', 'remote', 'the', 'and', 'of', 'for', 'with', 'in', 'a', 'mid', 'level', 'i', 'ii', 'iii', 'f', 'm', 'd', 'w', 'x']);
@@ -87,6 +87,7 @@ const SPECIALISATIONS: Array<{ label: string; title: RegExp; mine: RegExp }> = [
   { label: 'mobile development', title: /\b(android|ios|mobile|react native|flutter|swift|kotlin)\b/i, mine: /\b(android|ios|mobile|react native|flutter|swift|kotlin)\b/i },
   { label: 'security', title: /\b(secops|devsecops|security|appsec|infosec|penetration|soc|threat|vulnerability|malware|detection engineer)\b/i, mine: /\b(secops|security|appsec|infosec|penetration|soc)\b/i },
   { label: 'technical support', title: /\b(support|help ?desk|customer success|customer engineer|customer experience|technical services|implementation|escalation)\b/i, mine: /\b(support|help ?desk|customer success)\b/i },
+  { label: 'developer relations', title: /\b((developer|dev) (relations|advoca\w*|evangelis\w*|marketing|community|success)|devrel|evangelist)\b/i, mine: /\b(developer (relations|advoca\w*|evangelis\w*)|devrel|evangelist)\b/i },
   { label: 'sales or solutions engineering', title: /\b(sales|solutions?|pre-?sales|compensation|revenue|account executive)\b/i, mine: /\b(sales|solutions?|pre-?sales)\b/i },
   { label: 'Salesforce development', title: /\bsalesforce\b/i, mine: /\bsalesforce\b/i },
   { label: 'testing / QA', title: /\b(qa|sdet|in test|test engineer|test automation|quality assurance|quality engineer)\b/i, mine: /\b(qa|sdet|selenium|cypress|playwright|test automation|quality assurance)\b/i },
@@ -107,7 +108,7 @@ export function roleFit(jobTitle: string, targetTitles: string[], matchedSkillCo
   const best = targets.reduce((m, t) => Math.max(m, titleTokens(t).filter((w) => jt.has(w)).length), 0);
   // "Your field" is the field of your target titles (or the fields you chose); software only when that is what you target.
   const fields = fieldsFor(targets, careerFields);
-  const inField = fields.length ? fields.some((f) => f.roles.test(jobTitle)) : !targets.length && TECH_ROLE.test(jobTitle);
+  const inField = fields.length ? fields.some((f) => isInField(f, jobTitle)) : !targets.length && TECH_ROLE.test(jobTitle);
   const myText = [...targets, ...mySkills].join(' | ');
   // Specialisations narrow a broad field (mostly software); a job in another field you target is never penalised by them.
   const inOtherOwnField = fields.some((f) => f.key !== 'software' && f.key === fieldOf(jobTitle)?.key);

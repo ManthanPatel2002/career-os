@@ -226,10 +226,11 @@ const match: ToolDef[] = [
   {
     name: 'identify_skill_gaps',
     title: 'Identify skill gaps',
-    description: 'For one job: required skills you do not have verified. Without a job: the skills most often missing across your top matches.',
+    description: 'For one job: required skills you do not have verified. For a role: what saved job posts ask for and how your profile compares. With neither: the skills most often missing across your top matches.',
     tier: 'read',
-    input: { jobId: id.optional() },
+    input: { jobId: id.optional(), role: z.string().trim().min(2).max(80).optional() },
     run: async (c, a) => {
+      if (!a.jobId && a.role) return c.get(`/skill-intelligence/gap?role=${encodeURIComponent(a.role)}`);
       if (!a.jobId) return c.get('/job-matches/skill-gaps');
       const m = matchOut(await c.get(`/job-matches/${a.jobId}`));
       return { jobId: a.jobId, missingSkills: m.missingSkills, unverifiedSkillMatches: m.unverifiedSkillMatches, hint: 'Unverified matches are skills on your profile that are not verified yet; verifying them in Career Profile lets CareerOS use them.' };

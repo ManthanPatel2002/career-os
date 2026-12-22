@@ -203,3 +203,9 @@ export const COMPANY_STAGE_LABELS: Record<CompanyStage, string> = {
 };
 export const RESEARCH_TOPICS = ['overview', 'product', 'technology', 'team', 'culture', 'size', 'funding', 'news', 'interview_process', 'other'] as const;
 export type ResearchTopic = (typeof RESEARCH_TOPICS)[number];
+
+/** How a skill a role asks for stands in your profile. */
+export const GAP_LABELS = { backed: 'Shown in your work', refresh: 'Not used in the last 2 years', claimed: 'No work shows it yet', unconfirmed: 'Imported, not confirmed', missing: 'Not in your profile' } as const;
+
+/** Below this many records, counts are shown without a percentage. */
+export const MIN_SAMPLE = 10;

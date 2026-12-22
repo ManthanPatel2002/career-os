@@ -12,3 +12,8 @@ export * from './evidence';
 export * from './salary';
 export * from './company';
 export * from './application-quality';
+export * from './stats';
+export * from './outcomes';
+export * from './job-quality';
+export * from './skill-graph';
+export * from './role-profile';

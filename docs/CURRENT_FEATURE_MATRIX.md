@@ -19,17 +19,17 @@ Legend:
 | 5 | Achievement assistant (raw note → statement, asks for evidence) | ✅ | V3-M1: `POST /evidence/assist`; drops AI drafts that add numbers or skills |
 | 6 | Career goals and development plans | ❌ | |
 | 7 | Skill taxonomy, normalisation, synonyms | 🟡 | 86 tech-centric skills with aliases |
-| 7 | Skill gap per target role, skill matrix | 🟡 | per-job missing skills only; no role-level gap dashboard |
+| 7 | Skill gap per target role, skill matrix | ✅ | V3-M3: `/skills`, counted per employer from saved posts. Relations between skills are a small own list; ESCO/O*NET import is still open |
 | 8 | Job discovery adapters with capabilities | ✅ | `packages/integrations` registry |
 | 8 | Configurable locations for any user | ❌ | tiers hard-coded to Gujarat |
 | 8 | Schedule 08:00 full / incremental / 21:00 final | ✅ | automation rules, user-editable |
-| 9 | Explainable score | ✅ | V3-M2: 8 factors, pay on its own (v5); weights 25/20/15/15/10/5/5/5, editable |
-| 9 | Job quality indicators (completeness, salary transparency, suspicious) | 🟡 | freshness and expiry only |
+| 9 | Explainable score | ✅ | V3-M2: 8 factors, pay on its own (v5; v6 since V3-M3); weights 25/20/15/15/10/5/5/5, editable |
+| 9 | Job quality indicators (completeness, salary transparency, suspicious) | ✅ | V3-M3: seven signals on the job page, warning wording quoted, badge in lists |
 | 10 | Company intelligence / target-company pipeline | ✅ | V3-M2: `companies`, `/companies` with 9 stages, sourced research notes, comparison, alerts. Facts are entered by you; nothing is researched automatically yet |
 | 11 | Application lifecycle | ✅ | V3-M0: 12 statuses with `researching`; outcome stored separately |
 | 11 | Quality checklist before submit | ✅ | V3-M2: ten checks on the application page, saved with the submission; the assistant keeps its own validation step |
 | 11 | Frozen application version history | ✅ | V3-M0: `application_versions` |
-| 11 | Outcome analytics with sample sizes | 🟡 | funnel and source stats; no uncertainty shown |
+| 11 | Outcome analytics with sample sizes | ✅ | V3-M3: outcomes from history, Wilson ranges, no rate under 10 applications |
 | 12 | Apply assistant with approval and verification | ✅ | 10 steps, modes A–D, never auto-submits |
 | 13 | Recruiter CRM | ✅ | dedup, follow-ups; now the recruiter view of Contacts |
 | 13 | General professional network (mentors, colleagues, clients) | ✅ | V3-M2: nine categories, tags, goals, calls/meetings/events, "gone quiet" filter |

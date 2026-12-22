@@ -248,7 +248,8 @@ describe('CareerOS API (e2e)', () => {
     expect(d.body.applicationsByStatus.applied).toBe(1);
     const a = await get('/analytics?days=30').expect(200);
     expect(a.body.funnel.applied).toBe(1);
-    expect(a.body.note).toMatch(/not statistically meaningful/);
+    expect(a.body.note).toMatch(/too few for percentages/);
+    expect(a.body.rates.responseRate).toMatchObject({ n: 1, pct: null });
   });
 
   it('data export removes secrets', async () => {

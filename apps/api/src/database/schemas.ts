@@ -331,6 +331,8 @@ export const JobSchema = new Schema(
     duration: String,
     deadline: Date,
     injectionWarnings: [String],
+    /** Kinds of request in the post that are worth checking (see wordingFlags). */
+    wordingWarnings: { type: [String], default: undefined },
     notifiedAt: Date,
     notifiedScore: Number,
     importedManually: { type: Boolean, default: false },

@@ -414,6 +414,54 @@ describe('CareerOS UI', () => {
     assert.ok(code.length >= 20);
     await page.getByRole('button', { name: 'Done' }).click();
   });
+  test('skill gaps, listing quality and rates: counted from saved posts, with small samples marked', async () => {
+    const call = (path, method, body) => page.evaluate(async ([path, method, body]) => {
+      const csrf = document.cookie.split('; ').find((c) => c.startsWith('cos_csrf='))?.slice(9) ?? '';
+      const r = await fetch(`/api/v1${path}`, { method, headers: { 'content-type': 'application/json', 'x-csrf-token': csrf }, body: JSON.stringify(body) });
+      return { status: r.status, body: await r.json() };
+    }, [path, method, body]);
+    const ids = [];
+    for (const [i, company] of ['FIXTURE North Clinic', 'FIXTURE South Clinic'].entries()) {
+      const r = await call('/jobs/import', 'POST', { title: 'FIXTURE Ward Coordinator', company, location: 'Remote', description: 'You need Tableau and Power BI for the weekly report.\nCandidates must pay a registration fee of 500.\nYou will report to the head of nursing.', url: `https://jobs.example.com/ward/${i}` });
+      assert.equal(r.status, 201);
+      ids.push(r.body._id ?? r.body.job?._id ?? r.body.id);
+    }
+    assert.equal((await call('/profile/items', 'POST', { type: 'skill', title: 'Tableau' })).status, 201);
+
+    await page.goto(`${WEB}/skills`);
+    await page.getByLabel('Or check another role').fill('Ward Coordinator');
+    await page.getByRole('button', { name: 'Check' }).click();
+    await page.getByText('Only 2 employers so far.').waitFor();
+    const row = page.getByRole('row').filter({ hasText: 'Power BI' });
+    assert.match(await row.textContent(), /2 of 2.*Not in your profile/);
+    assert.match(await page.getByRole('row').filter({ hasText: 'Tableau' }).textContent(), /No work shows it yet/);
+    await page.getByText(/Knowing Tableau helps/).waitFor();
+    await page.getByLabel('Or check another role').fill('Astronaut');
+    await page.getByRole('button', { name: 'Check' }).click();
+    await page.getByText('No saved job posts for “Astronaut”').waitFor();
+
+    await page.getByRole('tab', { name: 'Skill matrix' }).click();
+    await page.getByRole('button', { name: 'Tableau', exact: true }).click();
+    await page.getByLabel('Your rating').selectOption('4');
+    await toast('Rating saved').waitFor();
+    await page.getByRole('button', { name: /Rated 4–5, no work shows it \(1\)/ }).click();
+    await page.getByRole('columnheader', { name: '4 · Advanced' }).waitFor();
+    await page.getByRole('tab', { name: 'Rising skills' }).click();
+    await page.getByText('Not enough job posts to see a change').waitFor();
+
+    await page.goto(`${WEB}/job/${ids[0]}`);
+    await page.getByText('Listing quality').waitFor();
+    assert.equal(await page.locator('blockquote', { hasText: 'Candidates must pay a registration fee of 500.' }).count(), 1);
+    await page.locator('blockquote', { hasText: 'You will report to the head of nursing.' }).waitFor();
+    await page.getByText('Check the employer first.').waitFor();
+    await page.getByText('What is the pay range for this role?').waitFor();
+    await page.goto(`${WEB}/jobs`);
+    await page.getByText('Check the wording').first().waitFor();
+
+    await page.goto(`${WEB}/analytics`);
+    await page.getByText(/too few for percentages to mean anything/).waitFor();
+    assert.equal(await page.getByText(/\d%/).count(), 0);
+  });
   test('portfolio: entry from a verified project, checks block invented numbers, nothing reaches GitHub without a token and an approval', async () => {
     await page.goto(`${WEB}/portfolio`);
     // A project the user entered themselves (verification "user").

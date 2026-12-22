@@ -1,4 +1,4 @@
-import { fieldsFor, stripHtml } from '@careeros/shared';
+import { fieldsFor, inField, stripHtml } from '@careeros/shared';
 
 /** Normalised result every adapter returns. Missing data stays null; nothing is invented. */
 export interface RawJob {
@@ -108,7 +108,7 @@ export const dateOrNull = (v: unknown): Date | null => {
   return isNaN(d.getTime()) ? null : d;
 };
 
-const RELEVANT = /(full[\s-]?stack|front[\s-]?end|back[\s-]?end|react|node|javascript|typescript|software|developer|engineer|mern|nest|api|web|ai|ml|llm|saas)/i;
+const RELEVANT = /(full[\s-]?stack|front[\s-]?end|back[\s-]?end|react|node|javascript|typescript|software|developer|engineer|mern|\bnest(js)?\b|\bapis?\b|\bweb|\b(ai|ml|llms?|saas)\b)/i;
 const TITLE_STOP = new Set(['senior', 'junior', 'jr', 'sr', 'lead', 'principal', 'staff', 'associate', 'intern', 'head', 'remote', 'the', 'and', 'of', 'for', 'with', 'in', 'mid', 'level', 'ii', 'iii', 'i']);
 const titleWords = (t: string) => t.toLowerCase().split(/[^a-z0-9.+#]+/).filter((w) => w.length > 1 && !TITLE_STOP.has(w));
 const isSoftware = (titles: string[]) => !titles.length || fieldsFor(titles).some((f) => f.key === 'software');
@@ -120,7 +120,7 @@ const isSoftware = (titles: string[]) => !titles.length || fieldsFor(titles).som
 export const titleRelevant = (t: string, titles: string[] = []) => {
   if (isSoftware(titles) && RELEVANT.test(t)) return true;
   const fields = fieldsFor(titles).filter((f) => f.key !== 'software');
-  if (fields.some((f) => f.roles.test(t))) return true;
+  if (fields.some((f) => inField(f, t))) return true;
   const words = new Set(titles.flatMap(titleWords));
   return titles.length > 0 && !isSoftware(titles) && titleWords(t).some((w) => words.has(w));
 };

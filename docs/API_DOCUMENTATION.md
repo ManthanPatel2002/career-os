@@ -232,6 +232,7 @@ _modules/matching/matching.ts_
 | `GET` | `/job-matches/skill-gaps` | session |
 | `POST` | `/job-matches/recompute` | session |
 | `GET` | `/job-matches/:jobId` | session |
+| `GET` | `/job-matches/:jobId/insights` | session |
 | `POST` | `/job-matches/:jobId/explain` | session |
 | `POST` | `/job-matches/:jobId/refine` | session |
 
@@ -260,6 +261,18 @@ _modules/profile/profile.ts_
 | `DELETE` | `/profile/items/:id` | session |
 | `POST` | `/profile/items/verify` | session |
 | `POST` | `/profile/items/reorder` | session |
+
+### Skill intelligence  
+_modules/skills/skills.ts_
+
+| Method | Path | Auth |
+| --- | --- | --- |
+| `GET` | `/skill-intelligence/roles` | session |
+| `GET` | `/skill-intelligence/gap?role=` | session |
+| `GET` | `/skill-intelligence/matrix` | session |
+| `GET` | `/skill-intelligence/rising` | session |
+
+All four are also open to MCP access tokens with the `read` scope.
 
 ### Companies  
 _modules/companies/companies.ts_

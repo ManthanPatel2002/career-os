@@ -1,5 +1,6 @@
 /**
- * CareerOS v3 (e2e): Evidence Vault, skill evidence, timeline, document versions; contacts, target companies, pay, quality checklist.
+ * CareerOS v3 (e2e): Evidence Vault, skill evidence, timeline, document versions; contacts, target companies, pay, quality checklist;
+ * skill gaps by role, listing quality and questions, rates with sample sizes.
  * Real MongoDB (database careeros_v3_e2e). The AI provider is a FAKE local server (mocked), all data are FIXTURES.
  */
 import type { INestApplication } from '@nestjs/common';
@@ -22,6 +23,7 @@ const { createApp } = load('../dist/main.js');
 const { DataUpgrades } = load('../dist/database/upgrades.js');
 const { JobSourcesService } = load('../dist/modules/job-sources/job-sources.js');
 const { DbService } = load('../dist/database/database.module.js');
+const { MatchingService } = load('../dist/modules/matching/matching.js');
 
 describe('CareerOS v3 (e2e)', () => {
   let app: INestApplication;
@@ -302,6 +304,118 @@ describe('CareerOS v3 (e2e)', () => {
       await other.get(`/api/v1/companies/${c._id}`).expect(404);
       await other.post(`/api/v1/companies/${c._id}/stage`).set('x-csrf-token', t).send({ stage: 'offer' }).expect(404);
       expect(JSON.stringify((await get('/data/export')).body)).toContain('FIXTURE Hospital Group North');
+    });
+  });
+
+  describe('M3', () => {
+    let userId = '';
+    const ids: string[] = [];
+    const imp = async (title: string, company: string | undefined, description: string, extra: object = {}) => {
+      const r = (await post('/jobs/import', { title, company, location: 'Remote', description, url: `https://jobs.example.com/m3/${ids.length}`, ...extra }).expect(201)).body;
+      ids.push((r._id ?? r.job?._id ?? r.id) as string);
+      return ids.at(-1)!;
+    };
+
+    it('skill gap: counted per employer from saved posts, compared with confirmed work', async () => {
+      userId = (await get('/auth/me').expect(200)).body.id;
+      const ask = 'You need people management, negotiation, Tableau and Power BI. 5+ years of experience.';
+      await imp('FIXTURE Clinic Manager', 'FIXTURE One', ask);
+      await imp('Senior FIXTURE Clinic Manager (Nights)', 'FIXTURE Two', `${ask} Also Kafka.`);
+      // Same employer again: it does not count twice.
+      await imp('FIXTURE Clinic Manager Pune', 'FIXTURE Two', `${ask} Kafka is a must.`);
+      await imp('FIXTURE Clinic Receptionist', 'FIXTURE Three', ask);
+      const g = (await get('/skill-intelligence/gap?role=FIXTURE%20Clinic%20Manager').expect(200)).body;
+      expect(g).toMatchObject({ posts: 3, employers: 2, years: { median: 5, posts: 3 } });
+      const by = Object.fromEntries(g.rows.map((r: any) => [r.skill, r]));
+      // Last used 2023-01, only a certificate, imported project only, absent.
+      expect(by['People Management']).toMatchObject({ state: 'refresh', employers: 2, required: 2, pct: 100, proficiency: 4 });
+      expect(by.Negotiation.state).toBe('claimed');
+      expect(by.Tableau.state).toBe('claimed');
+      expect(by['Power BI']).toMatchObject({ state: 'missing', helpedBy: ['Tableau'], learnFirst: ['Microsoft Excel'] });
+      expect(by.Kafka).toBeUndefined();
+      expect(g.next.learn.map((r: any) => r.skill)).toEqual(['Power BI']);
+      expect(g.examples.map((e: any) => e.company).sort()).toEqual(['FIXTURE One', 'FIXTURE Two']);
+      await get('/skill-intelligence/gap?role=x').expect(400);
+      await get('/skill-intelligence/gap?role=Senior').expect(400);
+      expect((await get('/skill-intelligence/gap?role=Astronaut').expect(200)).body).toMatchObject({ posts: 0, rows: [] });
+    });
+
+    it('target roles, skill matrix and rising skills', async () => {
+      await agent.put('/api/v1/profile').set('x-csrf-token', csrf).send({ preferences: { jobTitles: ['FIXTURE Clinic Manager', 'Senior FIXTURE Clinic Manager', 'FIXTURE Pilot'] } }).expect(200);
+      expect((await get('/skill-intelligence/roles').expect(200)).body).toEqual([{ role: 'FIXTURE Clinic Manager', posts: 3, employers: 2 }, { role: 'FIXTURE Pilot', posts: 0, employers: 0 }]);
+      const m = (await get('/skill-intelligence/matrix').expect(200)).body;
+      expect(m.employers).toBe(2);
+      expect(m.skills.find((s: any) => s.name === 'People Management')).toMatchObject({ strength: 'demonstrated', proficiency: 4, refresh: true, employers: 2 });
+      expect((await get('/skill-intelligence/rising').expect(200)).body).toMatchObject({ enough: false, rising: [] });
+    });
+
+    it('listing quality: says what is missing, quotes wording worth checking, never accuses', async () => {
+      const id = await imp('FIXTURE Data Clerk', undefined, 'Easy work from home for everyone, start now.\nCandidates must pay a registration fee of 500.\nShare your resume on WhatsApp +91 90000 00000.');
+      const r = (await get(`/job-matches/${id}/insights`).expect(200)).body;
+      const sig = Object.fromEntries(r.quality.signals.map((s: any) => [s.key, s]));
+      expect(sig.wording).toMatchObject({ state: 'warn', quotes: ['Candidates must pay a registration fee of 500.', 'Share your resume on WhatsApp +91 90000 00000.'] });
+      expect(sig.link.detail).toMatch(/has not confirmed/);
+      expect(JSON.stringify(r)).not.toMatch(/fraud|scam/i);
+      expect(r.questions).toEqual(expect.arrayContaining(['Who is the hiring company?', 'What is the pay range for this role?']));
+      expect(r.strategy.steps[0].text).toMatch(/Check the employer first/);
+      expect((await get(`/jobs?q=${encodeURIComponent('FIXTURE Data Clerk')}`).expect(200)).body.items[0].wordingWarnings).toEqual(['fee', 'chat_only']);
+    });
+
+    it('insights: relevant achievements, people you know, the employer’s own site, repeated listings', async () => {
+      await post('/contacts', { name: 'FIXTURE Insider', company: 'FIXTURE One', category: 'colleague' });
+      await post('/companies', { name: 'FIXTURE One', website: 'https://example.com' }).expect(201);
+      const a = (await post('/evidence/achievements', { title: 'FIXTURE Rota redesign', situation: 'Nights were short of staff.', action: 'I rebuilt the rota using people management practice.', result: 'Shifts were covered.', evidenceRefs: [{ kind: 'experience', id: expId }], skills: ['People Management'], visibility: 'shareable' }).expect(201)).body;
+      await post(`/evidence/achievements/${a._id}/ready`, { ready: true }).expect(201);
+      const r = (await get(`/job-matches/${ids[0]}/insights`).expect(200)).body;
+      expect(r.achievements).toEqual([{ id: a._id, title: 'FIXTURE Rota redesign', skills: ['People Management'] }]);
+      expect(r.quality.signals.find((s: any) => s.key === 'employer').state).toBe('good');
+      const steps = r.strategy.steps.map((s: any) => s.text).join('\n');
+      expect(steps).toMatch(/Lead with “FIXTURE Rota redesign”/);
+      expect(steps).toMatch(/Tableau experience carries over to Power BI/);
+      expect(steps).toMatch(/You know FIXTURE Insider/);
+      expect(r.questions.join(' ')).toMatch(/How much Power BI experience is needed from day one/);
+    });
+
+    it('older readings are refreshed, AI-refined ones are kept', async () => {
+      const db = app.get(DbService);
+      await db.jobs.updateOne({ _id: ids[0] }, { $set: { 'requirements.requiredSkills': ['Hiring'] }, $unset: { 'requirements.version': 1 } });
+      await db.jobs.updateOne({ _id: ids[1] }, { $set: { 'requirements.requiredSkills': ['Negotiation'], 'requirements.method': 'llm+deterministic' }, $unset: { 'requirements.version': 1 } });
+      await db.matches.updateMany({ userId }, { $set: { 'result.algorithmVersion': 'v5-deterministic', weightsHash: 'old' } });
+      expect(await app.get(MatchingService).refreshOutdated()).toBeGreaterThan(4);
+      expect((await db.jobs.findById(ids[0]).lean()).requirements.requiredSkills).toEqual(['Negotiation', 'People Management', 'Power BI', 'Tableau']);
+      expect((await db.jobs.findById(ids[1]).lean()).requirements).toMatchObject({ requiredSkills: ['Negotiation'], version: 2 });
+      expect(await app.get(MatchingService).refreshOutdated()).toBe(0);
+    });
+
+    it('rates: history decides, small samples give no percentage, groups are compared only when it is fair', async () => {
+      const db = app.get(DbService);
+      const uid = new mongoose.Types.ObjectId(userId);
+      await db.applications.deleteMany({ userId });
+      const day = (n: number) => new Date(Date.now() - n * 86400_000);
+      const row = (source: string, status: string, steps: string[] = []) => ({ userId: uid, title: 'FIXTURE', company: 'FIXTURE', source, status, appliedAt: day(20), activity: [{ type: 'status', to: 'applied', at: day(20) }, ...steps.map((to, i) => ({ type: 'status', to, at: day(14 - i) }))] });
+      await db.applications.collection.insertMany([row('Board A', 'rejected', ['interview', 'rejected']), row('Board A', 'applied'), row('Board B', 'withdrawn')]);
+      let r = (await get('/analytics?days=30').expect(200)).body;
+      expect(r.funnel).toEqual({ applied: 3, responded: 1, interviewed: 1, offers: 0, rejected: 1, waiting: 1 });
+      expect(r.rates.responseRate).toEqual({ k: 1, n: 3, pct: null, low: null, high: null });
+      expect(r.daysToResponse).toEqual({ median: 6, n: 1 });
+      expect(r.bySource.verdict).toMatch(/Too few/);
+      await db.applications.collection.insertMany([...Array.from({ length: 40 }, () => row('Board A', 'interview', ['interview'])), ...Array.from({ length: 40 }, () => row('Board B', 'applied'))]);
+      r = (await get('/analytics?days=30').expect(200)).body;
+      expect(r.note).toBeNull();
+      expect(r.rates.responseRate.pct).toBe(49.4);
+      expect(r.rates.responseRate.low).toBeLessThan(r.rates.responseRate.pct);
+      expect(r.bySource.verdict).toMatch(/^Board A gets more responses than Board B/);
+      expect((await get('/job-matches/skill-gaps').expect(200)).body.every((g: any) => g.of >= g.jobs)).toBe(true);
+      await get('/job-matches?tier=8').expect(200);
+    });
+
+    it('belongs to one user', async () => {
+      const other = request.agent(app.getHttpServer());
+      await other.post('/api/v1/auth/register').send({ name: 'Fourth', email: 'fourth-v3@example.com', password: 'Another-Strong-Pass-9' }).expect(201);
+      await other.get(`/api/v1/job-matches/${ids[0]}/insights`).expect(404);
+      expect((await other.get('/api/v1/skill-intelligence/gap?role=FIXTURE%20Clinic%20Manager').expect(200)).body.posts).toBe(0);
+      expect((await other.get('/api/v1/skill-intelligence/matrix').expect(200)).body.skills).toEqual([]);
+      await request(app.getHttpServer()).get('/api/v1/skill-intelligence/roles').expect(401);
     });
   });
 

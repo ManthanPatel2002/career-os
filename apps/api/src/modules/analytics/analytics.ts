@@ -1,14 +1,16 @@
 import { Controller, Get, Injectable, Module, Query } from '@nestjs/common';
 import { ADAPTER_MAP } from '@careeros/integrations';
 import { ApiTags } from '@nestjs/swagger';
-import { APPLICATION_STATUSES } from '@careeros/shared';
+import { APPLICATION_STATUSES, MIN_SAMPLE, compareGroups, median, outcomeOf, rateOf, type ApplicationOutcome } from '@careeros/shared';
 import { z } from 'zod';
 import { AuthUser, CurrentUser, ZodPipe, oid, TokenScope } from '../../common/common';
+import { config } from '../../config';
 import { DbService } from '../../database/database.module';
 import { MatchingModule, MatchingService } from '../matching/matching';
 import { ProfileModule, ProfileService } from '../profile/profile';
 
-const RESPONDED = ['assessment', 'interview', 'offer', 'rejected'];
+/** Match-score bands, the same as the recommendation bands. */
+const BANDS: Array<[number, string]> = [[80, '80–100'], [65, '65–79'], [50, '50–64'], [0, 'Below 50']];
 
 @Injectable()
 export class AnalyticsService {
@@ -46,22 +48,17 @@ export class AnalyticsService {
   async overview(userId: string, days: number) {
     const uid = oid(userId);
     const since = new Date(Date.now() - days * 86400_000);
-    const [applied, statusRows, perWeek, bySource, jobsPerDay, scoreDist, gaps, outreach, ai] = await Promise.all([
-      this.db.applications.countDocuments({ userId, deletedAt: null, appliedAt: { $gte: since } }),
-      this.db.applications.aggregate([{ $match: { userId: uid, deletedAt: null, appliedAt: { $gte: since } } }, { $group: { _id: '$status', n: { $sum: 1 } } }]),
+    const tz = config().TZ_DEFAULT;
+    const [apps, perWeek, jobsPerDay, scoreDist, gaps, outreach, ai] = await Promise.all([
+      this.db.applications.find({ userId, deletedAt: null, appliedAt: { $gte: since } }).select('status source jobId appliedAt activity outcome resumeVersionId').lean() as Promise<any[]>,
       this.db.applications.aggregate([
         { $match: { userId: uid, deletedAt: null, appliedAt: { $gte: since } } },
-        { $group: { _id: { $dateToString: { format: '%G-W%V', date: '$appliedAt', timezone: 'Asia/Kolkata' } }, n: { $sum: 1 } } },
+        { $group: { _id: { $dateToString: { format: '%G-W%V', date: '$appliedAt', timezone: tz } }, n: { $sum: 1 } } },
         { $sort: { _id: 1 } },
-      ]),
-      this.db.applications.aggregate([
-        { $match: { userId: uid, deletedAt: null, appliedAt: { $gte: since } } },
-        { $group: { _id: { $ifNull: ['$source', 'unknown'] }, applied: { $sum: 1 }, responded: { $sum: { $cond: [{ $in: ['$status', RESPONDED] }, 1, 0] } }, interviews: { $sum: { $cond: [{ $in: ['$status', ['interview', 'offer']] }, 1, 0] } } } },
-        { $sort: { applied: -1 } },
       ]),
       this.db.jobs.aggregate([
         { $match: { userId: uid, createdAt: { $gte: since } } },
-        { $group: { _id: { $dateToString: { format: '%Y-%m-%d', date: '$createdAt', timezone: 'Asia/Kolkata' } }, n: { $sum: 1 } } },
+        { $group: { _id: { $dateToString: { format: '%Y-%m-%d', date: '$createdAt', timezone: tz } }, n: { $sum: 1 } } },
         { $sort: { _id: 1 } },
       ]),
       this.matching.distribution(userId),
@@ -69,31 +66,47 @@ export class AnalyticsService {
       this.db.outreach.aggregate([{ $match: { userId: uid, createdAt: { $gte: since } } }, { $group: { _id: '$status', n: { $sum: 1 } } }]),
       this.db.aiUsage.aggregate([{ $match: { userId: uid, createdAt: { $gte: since } } }, { $group: { _id: '$providerId', calls: { $sum: 1 }, cost: { $sum: '$costUsd' }, failures: { $sum: { $cond: ['$ok', 0, 1] } } } }]),
     ]);
-    const st = Object.fromEntries((statusRows as any[]).map((r) => [r._id, r.n]));
-    const responded = RESPONDED.reduce((s, k) => s + (st[k] ?? 0), 0);
-    const interviewed = (st.interview ?? 0) + (st.offer ?? 0);
-    const rate = (n: number) => (applied ? Math.round((n / applied) * 1000) / 10 : null);
-    const scoreVsOutcome = await this.db.applications.aggregate([
-      { $match: { userId: uid, deletedAt: null, appliedAt: { $gte: since }, jobId: { $ne: null } } },
-      { $lookup: { from: 'job_matches', let: { j: '$jobId' }, pipeline: [{ $match: { $expr: { $and: [{ $eq: ['$jobId', '$$j'] }, { $eq: ['$userId', uid] }] } } }, { $project: { score: 1 } }], as: 'm' } },
-      { $unwind: '$m' },
-      { $project: { bucket: { $multiply: [{ $floor: { $divide: ['$m.score', 10] } }, 10] }, responded: { $in: ['$status', RESPONDED] } } },
-      { $group: { _id: '$bucket', applied: { $sum: 1 }, responded: { $sum: { $cond: ['$responded', 1, 0] } } } },
-      { $sort: { _id: 1 } },
+    const [snapshots, matches, resumes]: any[][] = await Promise.all([
+      this.db.appVersions.find({ userId, applicationId: { $in: apps.map((a) => a._id) } }).select('applicationId version match.score').sort({ version: 1 }).lean(),
+      this.db.matches.find({ userId, jobId: { $in: apps.map((a) => a.jobId).filter(Boolean) } }).select('jobId score').lean(),
+      this.db.resumes.find({ userId, _id: { $in: apps.map((a) => a.resumeVersionId).filter(Boolean) } }).select('name').lean(),
     ]);
+    // The score as it was when you applied, or today's when no snapshot was kept.
+    const now = new Map(matches.map((m) => [String(m.jobId), m.score as number]));
+    const then = new Map<string, number>();
+    for (const v of snapshots) if (v.match?.score != null && !then.has(String(v.applicationId))) then.set(String(v.applicationId), v.match.score);
+    const names = new Map(resumes.map((r) => [String(r._id), r.name as string]));
+    const rows = apps.map((a) => ({ a, o: outcomeOf(a), score: then.get(String(a._id)) ?? now.get(String(a.jobId)) ?? null }));
+    const count = (xs: typeof rows, k: keyof ApplicationOutcome) => xs.filter((x) => x.o[k]).length;
+    const group = (key: (x: (typeof rows)[number]) => string | null) => {
+      const by = new Map<string, typeof rows>();
+      for (const x of rows) {
+        const k = key(x);
+        if (k) by.set(k, [...(by.get(k) ?? []), x]);
+      }
+      return [...by].map(([name, xs]) => ({ name, applied: xs.length, responded: count(xs, 'responded'), interviews: count(xs, 'interviewed'), response: rateOf(count(xs, 'responded'), xs.length) })).sort((x, y) => y.applied - x.applied);
+    };
+    const withVerdict = (groups: ReturnType<typeof group>) => ({ groups, verdict: compareGroups(groups.map((g) => ({ name: g.name, rate: g.response }))) });
+    const applied = rows.length;
+    const waits = rows.map((r) => r.o.daysToResponse).filter((d): d is number => d != null);
+    const scoreGroups = group((x) => (x.score == null ? null : BANDS.find(([min]) => x.score! >= min)![1]));
+    scoreGroups.sort((x, y) => BANDS.findIndex((b) => b[1] === x.name) - BANDS.findIndex((b) => b[1] === y.name));
     return {
       periodDays: days,
-      funnel: { applied, responded, interviewed, offers: st.offer ?? 0, rejected: st.rejected ?? 0 },
-      rates: { responseRate: rate(responded), interviewRate: rate(interviewed), offerRate: rate(st.offer ?? 0) },
+      minSample: MIN_SAMPLE,
+      funnel: { applied, responded: count(rows, 'responded'), interviewed: count(rows, 'interviewed'), offers: count(rows, 'offer'), rejected: count(rows, 'rejected'), waiting: count(rows, 'waiting') },
+      rates: { responseRate: rateOf(count(rows, 'responded'), applied), interviewRate: rateOf(count(rows, 'interviewed'), applied), offerRate: rateOf(count(rows, 'offer'), applied) },
+      daysToResponse: { median: median(waits), n: waits.length },
       applicationsPerWeek: (perWeek as any[]).map((r) => ({ week: r._id, count: r.n })),
-      sourcePerformance: (bySource as any[]).map((r) => ({ source: r._id, applied: r.applied, responded: r.responded, interviews: r.interviews })),
+      bySource: withVerdict(group((x) => ADAPTER_MAP.get(x.a.source)?.info.label ?? x.a.source ?? 'Added by you')),
+      byScore: withVerdict(scoreGroups),
+      byResume: withVerdict(group((x) => (x.a.resumeVersionId ? (names.get(String(x.a.resumeVersionId)) ?? 'Deleted resume') : null))),
       jobsDiscoveredPerDay: (jobsPerDay as any[]).map((r) => ({ date: r._id, count: r.n })),
       matchScoreDistribution: scoreDist,
-      matchScoreVsResponse: (scoreVsOutcome as any[]).map((r) => ({ bucket: `${r._id}-${r._id + 9}`, applied: r.applied, responded: r.responded })),
       topSkillGaps: gaps,
       outreach: Object.fromEntries((outreach as any[]).map((r) => [r._id, r.n])),
       aiUsage: ai,
-      note: applied < 10 ? 'Fewer than 10 applications in this period: rates are not statistically meaningful yet.' : null,
+      note: applied < MIN_SAMPLE ? `Fewer than ${MIN_SAMPLE} applications in this period: too few for percentages to mean anything, so only counts are shown.` : null,
     };
   }
 

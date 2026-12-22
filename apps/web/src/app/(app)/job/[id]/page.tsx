@@ -4,6 +4,7 @@ import { ExternalLink, Sparkles } from 'lucide-react';
 import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
 import { useState } from 'react';
+import { EmployerWords, JobApproach, ListingQuality } from '@/components/job-insights';
 import { MatchExplanation } from '@/components/jobs';
 import { Badge, Button, Card, ErrorBox, Loading, Notice, PageHeader, Select } from '@/components/ui';
 import { api } from '@/lib/api';
@@ -74,6 +75,8 @@ export default function JobDetail() {
             </div>
             <p className="mt-2 text-xs text-muted">Drafts use only verified profile facts and are flagged if they contain unsupported claims. Nothing is submitted for you.</p>
           </Card>
+          <JobApproach jobId={id} />
+          <EmployerWords jobId={id} />
           <Card title="Description">
             {j.injectionWarnings?.length > 0 && <div className="mb-3"><Notice tone="red">This listing contains instruction-like text. AI features treat it strictly as data.</Notice></div>}
             <div className="max-h-[60vh] overflow-y-auto whitespace-pre-wrap text-sm leading-relaxed text-text/90">{j.description}</div>
@@ -83,6 +86,7 @@ export default function JobDetail() {
           <Card title="Match explanation" actions={<Button size="sm" onClick={() => explain.mutate(undefined)} loading={explain.isPending}>AI narrative</Button>}>
             <MatchExplanation match={j.match} />
           </Card>
+          <ListingQuality jobId={id} />
           <Card title="Tracking">
             {j.applications?.length ? (
               j.applications.map((a: any) => (

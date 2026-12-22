@@ -38,6 +38,7 @@ import {
   Users,
   Workflow,
   GitBranch,
+  Radar,
 } from 'lucide-react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
@@ -85,6 +86,7 @@ export const NAV = [
     { href: '/portfolio', label: 'Portfolio', icon: FolderGit2 },
   ] },
   { group: 'Growth', items: [
+    { href: '/skills', label: 'Skill Gap Analysis', icon: Radar },
     { href: '/interviews', label: 'Interview Prep', icon: Mic },
   ] },
   { group: 'Business', items: [

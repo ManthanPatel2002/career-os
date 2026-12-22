@@ -1,6 +1,6 @@
 import type { EmploymentType, Seniority } from './constants';
 import { extractSalary, type Salary } from './salary';
-import { extractSkills } from './skills';
+import { canonicalSkill, extractSkills } from './skills';
 
 export interface ExtractedRequirements {
   requiredSkills: string[];
@@ -14,6 +14,8 @@ export interface ExtractedRequirements {
   certifications: string[];
   salary: Salary | null;
   method: 'deterministic' | 'llm' | 'llm+deterministic';
+  /** REQUIREMENTS_VERSION at extraction; missing on older records. */
+  version?: number;
 }
 
 const PREFERRED_HEAD = /(nice[\s-]to[\s-]have|preferred|bonus|good[\s-]to[\s-]have|plus\b|desirable|optional)/i;
@@ -69,11 +71,20 @@ export function detectEmploymentType(text: string): EmploymentType {
   return 'unknown';
 }
 
+/** Raise when extraction changes, so stored requirements are read again when the job is next scored. */
+export const REQUIREMENTS_VERSION = 2;
+
+/** "GitLab" in GitLab's own posts names the employer, not a skill. Only names that read as a skill are taken out. */
+function withoutEmployerName(text: string, company?: string | null): string {
+  const names = company ? [company.trim(), company.trim().split(/[\s,(]/)[0]].filter((n) => canonicalSkill(n)) : [];
+  return names.reduce((t, n) => t.replace(new RegExp(`(^|[^A-Za-z0-9])${n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![A-Za-z0-9])`, 'gi'), '$1 '), text);
+}
+
 /**
  * Deterministic requirement extraction from a job description.
  * Skills listed under "nice to have" headings are treated as preferred, everything else as required.
  */
-export function extractRequirements(title: string, description: string): ExtractedRequirements {
+export function extractRequirements(title: string, description: string, company?: string | null): ExtractedRequirements {
   const secs = sections(description);
   const preferredText: string[] = [];
   const requiredText: string[] = [title];
@@ -99,8 +110,8 @@ export function extractRequirements(title: string, description: string): Extract
         .slice(0, 12),
     );
   }
-  const required = extractSkills(requiredText.join('\n'));
-  const preferred = extractSkills(preferredText.join('\n')).filter((s) => !required.includes(s));
+  const required = extractSkills(withoutEmployerName(requiredText.join('\n'), company));
+  const preferred = extractSkills(withoutEmployerName(preferredText.join('\n'), company)).filter((s) => !required.includes(s));
   const years = extractYears(description);
   const certs = [...description.matchAll(/\b(AWS Certified[\w\s-]{0,40}|Azure[\w\s-]{0,20}Certified|CKA|CKAD|PMP|Google Cloud Certified[\w\s-]{0,30})/g)].map((m) => m[1].trim());
   return {
@@ -115,5 +126,6 @@ export function extractRequirements(title: string, description: string): Extract
     certifications: [...new Set(certs)],
     salary: extractSalary(description),
     method: 'deterministic',
+    version: REQUIREMENTS_VERSION,
   };
 }

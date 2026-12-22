@@ -8,6 +8,7 @@ import helmet from 'helmet';
 import { AppModule } from './app.module';
 import { config } from './config';
 import { AutomationScheduler } from './modules/automation/automation';
+import { MatchingService } from './modules/matching/matching';
 
 export async function createApp() {
   const cfg = config();
@@ -33,6 +34,8 @@ async function bootstrap() {
   await app.listen(cfg.API_PORT, cfg.API_HOST);
   Logger.log(`CareerOS API on http://${cfg.API_HOST}:${cfg.API_PORT}/api/v1 (docs: /api/docs)`, 'Bootstrap');
   await app.get(AutomationScheduler).start({ worker: cfg.RUN_WORKER_IN_API });
+  // Runs behind the first requests; until it finishes, older scores are shown.
+  app.get(MatchingService).refreshOutdated().catch((e: Error) => Logger.error(`Re-scoring failed: ${e.message}`, 'Bootstrap'));
 }
 
 if (require.main === module) {

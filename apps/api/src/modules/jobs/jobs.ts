@@ -31,6 +31,7 @@ import {
   stripHtml,
   type JobImportInput,
   type JobQuery,
+  wordingFlags,
 } from '@careeros/shared';
 import { detectInjection, hiringPostPrompt, hiringPostSchema } from '@careeros/ai';
 import { ProfileModule, ProfileService } from '../profile/profile';
@@ -124,7 +125,7 @@ export class JobsService {
   normalize(raw: RawJob, source: string, sourceLabel: string, now = new Date(), prefs?: LocationPreferences) {
     const description = stripHtml(raw.description ?? '').slice(0, 50000);
     const title = stripHtml(raw.title).slice(0, 300);
-    const requirements = extractRequirements(title, description);
+    const requirements = extractRequirements(title, description, raw.company);
     const employmentType = raw.kind === 'freelance' ? 'freelance' : raw.kind === 'contract' ? 'contract' : detectEmploymentType(`${raw.employmentType ?? ''} ${title} ${description.slice(0, 1500)}`);
     const kind = raw.kind ?? (employmentType === 'freelance' ? 'freelance' : employmentType === 'contract' ? 'contract' : 'job');
     // Some feeds put markup in location/company (seen: "Remote (HQ </strong> Remote - India)").
@@ -165,6 +166,7 @@ export class JobsService {
       authorName: raw.authorName ?? null,
       budget: raw.budget ?? null,
       injectionWarnings: detectInjection(description),
+      wordingWarnings: wordingFlags(description).map((f) => f.key),
     };
   }
 
@@ -210,7 +212,7 @@ export class JobsService {
         // A feed re-sighting refreshes status; a manual re-import never upgrades an unverified listing.
         if (!source.startsWith('manual') && !existing.importedManually && (existing.status === 'possibly_active' || existing.status === 'unverified')) set.status = n.status;
         const changed = reason === 'source_id' && n.descriptionHash !== existing.descriptionHash;
-        if (changed) Object.assign(set, { description: n.description, descriptionHash: n.descriptionHash, requirements: n.requirements });
+        if (changed) Object.assign(set, { description: n.description, descriptionHash: n.descriptionHash, requirements: n.requirements, wordingWarnings: n.wordingWarnings });
         await this.db.jobs.updateOne({ _id: existing._id }, { $set: set });
         if (reason === 'source_id') res.updated++;
         else res.duplicates++;
@@ -263,7 +265,7 @@ export class JobsService {
     ];
     if (q.minScore != null) pipeline.push({ $match: { 'match.score': { $gte: q.minScore } } });
     const [items, count] = await Promise.all([
-      this.db.jobs.aggregate([...pipeline, { $sort: { ...sort, _id: -1 } }, { $skip: (q.page - 1) * q.limit }, { $limit: q.limit }, { $project: { description: { $substrCP: ['$description', 0, 400] }, title: 1, company: 1, location: 1, locationTier: 1, city: 1, workMode: 1, indiaEligible: 1, kind: 1, source: 1, sourceLabel: 1, sources: 1, url: 1, status: 1, postedAt: 1, firstSeenAt: 1, employmentType: 1, salaryText: 1, saved: 1, budget: 1, authorName: 1, deadline: 1, tags: 1, match: 1, injectionWarnings: 1 } }]),
+      this.db.jobs.aggregate([...pipeline, { $sort: { ...sort, _id: -1 } }, { $skip: (q.page - 1) * q.limit }, { $limit: q.limit }, { $project: { description: { $substrCP: ['$description', 0, 400] }, title: 1, company: 1, location: 1, locationTier: 1, city: 1, workMode: 1, indiaEligible: 1, kind: 1, source: 1, sourceLabel: 1, sources: 1, url: 1, status: 1, postedAt: 1, firstSeenAt: 1, employmentType: 1, salaryText: 1, saved: 1, budget: 1, authorName: 1, deadline: 1, tags: 1, match: 1, injectionWarnings: 1, wordingWarnings: 1 } }]),
       this.db.jobs.aggregate([...pipeline, { $count: 'n' }]),
     ]);
     return paged(items, count[0]?.n ?? 0, q.page, q.limit);

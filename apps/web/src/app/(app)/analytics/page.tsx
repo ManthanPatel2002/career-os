@@ -1,15 +1,14 @@
 'use client';
 
-import { Bar, BarChart, CartesianGrid, Legend, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
+import { Bar, BarChart, CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { useState } from 'react';
+import { RateRanges, rateText } from '@/components/rate-ranges';
 import { Card, Empty, ErrorBox, Loading, Notice, PageHeader, Select, Stat } from '@/components/ui';
 import { useApi } from '@/lib/hooks';
 
 const AX = { stroke: '#8b8ba7', fontSize: 11, tickLine: false, axisLine: false } as const;
 const TT = { contentStyle: { background: '#17172a', border: '1px solid #2a2a44', borderRadius: 8, fontSize: 12 }, labelStyle: { color: '#e6e6f0' }, cursor: { fill: 'rgba(139,92,246,0.08)' } } as const;
 const C1 = '#8b5cf6';
-const C2 = '#ef4444';
-const C3 = '#22c55e';
 
 function Chart({ title, data, children, empty = 'No data for this period yet.' }: { title: string; data: unknown[] | undefined; children: React.ReactElement; empty?: string }) {
   return (
@@ -18,8 +17,6 @@ function Chart({ title, data, children, empty = 'No data for this period yet.' }
     </Card>
   );
 }
-
-const pct = (v: number | null) => (v == null ? '—' : `${v}%`);
 
 export default function Analytics() {
   const [days, setDays] = useState(30);
@@ -41,12 +38,18 @@ export default function Analytics() {
       {d && (
         <div className="space-y-4">
           {d.note && <Notice tone="amber">{d.note}</Notice>}
-          <div className="grid grid-cols-2 gap-3 md:grid-cols-5">
+          <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
             <Stat label="Applied" value={d.funnel.applied} />
-            <Stat label="Responded" value={d.funnel.responded} hint={pct(d.rates.responseRate)} />
-            <Stat label="Interviews" value={d.funnel.interviewed} hint={pct(d.rates.interviewRate)} />
-            <Stat label="Offers" value={d.funnel.offers} hint={pct(d.rates.offerRate)} />
-            <Stat label="Rejected" value={d.funnel.rejected} />
+            <Stat label="Answered" value={d.funnel.responded} hint={rateText(d.rates.responseRate)} />
+            <Stat label="Interviewed" value={d.funnel.interviewed} hint={rateText(d.rates.interviewRate)} />
+            <Stat label="Offers" value={d.funnel.offers} hint={rateText(d.rates.offerRate)} />
+            <Stat label="Still waiting" value={d.funnel.waiting} hint="No answer yet, so rates can still rise" />
+            <Stat label="Days to first answer" value={d.daysToResponse.median ?? '—'} hint={d.daysToResponse.n ? `Middle value of ${d.daysToResponse.n}` : 'No dated answers yet'} />
+          </div>
+          <RateRanges title="Where applications get answers" {...d.bySource} minSample={d.minSample} empty="Appears after your first application in this period." />
+          <div className="grid gap-4 lg:grid-cols-2">
+            <RateRanges title="By match score" {...d.byScore} minSample={d.minSample} empty="Appears once you apply to scored jobs." />
+            <RateRanges title="By resume version" {...d.byResume} minSample={d.minSample} empty="Appears once applications name the resume they used." />
           </div>
           <div className="grid gap-4 lg:grid-cols-2">
             <Chart title="Applications per week" data={d.applicationsPerWeek}>
@@ -58,22 +61,16 @@ export default function Analytics() {
             <Chart title="Match score distribution (all matches)" data={d.matchScoreDistribution}>
               <BarChart data={d.matchScoreDistribution}><CartesianGrid stroke="#2a2a44" vertical={false} /><XAxis dataKey="range" {...AX} /><YAxis allowDecimals={false} {...AX} width={28} /><Tooltip {...TT} /><Bar dataKey="count" name="Jobs" fill={C1} radius={[4, 4, 0, 0]} /></BarChart>
             </Chart>
-            <Chart title="Match score vs. response" data={d.matchScoreVsResponse} empty="Appears once applications linked to matched jobs exist.">
-              <BarChart data={d.matchScoreVsResponse}><CartesianGrid stroke="#2a2a44" vertical={false} /><XAxis dataKey="bucket" {...AX} /><YAxis allowDecimals={false} {...AX} width={28} /><Tooltip {...TT} /><Legend wrapperStyle={{ fontSize: 12 }} /><Bar dataKey="applied" name="Applied" fill={C1} radius={[4, 4, 0, 0]} /><Bar dataKey="responded" name="Responded" fill={C3} radius={[4, 4, 0, 0]} /></BarChart>
-            </Chart>
-            <Chart title="Source performance" data={d.sourcePerformance}>
-              <BarChart data={d.sourcePerformance}><CartesianGrid stroke="#2a2a44" vertical={false} /><XAxis dataKey="source" {...AX} /><YAxis allowDecimals={false} {...AX} width={28} /><Tooltip {...TT} /><Legend wrapperStyle={{ fontSize: 12 }} /><Bar dataKey="applied" name="Applied" fill={C1} /><Bar dataKey="responded" name="Responded" fill={C3} /><Bar dataKey="interviews" name="Interviews" fill={C2} /></BarChart>
-            </Chart>
             <Card title="Top skill gaps in good-fit jobs (score ≥ 50)">
               {d.topSkillGaps?.length ? (
                 <ul className="space-y-1.5">
                   {d.topSkillGaps.slice(0, 12).map((g: any) => {
-                    const max = d.topSkillGaps[0].jobs;
+                    const max = g.of;
                     return (
                       <li key={g.skill} className="flex items-center gap-3 text-sm">
                         <span className="w-32 truncate">{g.skill}</span>
-                        <div className="h-2 flex-1 rounded bg-panel-2"><div className="h-2 rounded bg-accent/80" style={{ width: `${(g.jobs / max) * 100}%` }} /></div>
-                        <span className="w-14 text-right text-xs text-muted">{g.jobs} jobs</span>
+                        <div className="h-2 flex-1 rounded bg-panel-2"><div className="h-2 rounded bg-brand" style={{ width: `${(g.jobs / max) * 100}%` }} /></div>
+                        <span className="w-20 whitespace-nowrap text-right text-xs text-muted">{g.jobs} of {g.of}</span>
                       </li>
                     );
                   })}

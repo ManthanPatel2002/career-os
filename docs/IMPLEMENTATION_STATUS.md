@@ -11,7 +11,17 @@ _Last updated: 2026-12-22. Plan: [PLAN_V2.md](PLAN_V2.md); all milestones M1–M
 | **V3-M0** foundation | ✅ | Configurable home country and priority areas; 13 career fields used by role fit, source filters and search keywords; 128-skill taxonomy with non-technical skills; frozen submission snapshots, confirmation evidence and outcomes; `researching` status; backup and restore of the Docker uploads volume |
 | **V3-M1** Evidence Vault | ✅ | `/evidence` page: achievements as STAR records, skill evidence, career timeline. A number needs a linked proof or a stated basis before a record can be marked ready. Records are private by default; only ready and shareable ones reach documents, AI prompts or the knowledge base. Skill rating 1–5, last used and covering work derived from confirmed items. Certification credential ID and expiry. Document versions, tags and nine categories |
 | **V3-M2** companies, contacts, applications | ✅ | Target Companies (`/companies`): nine stages, sourced or own research notes, open roles, skills, stated pay and posting counts from the posts CareerOS has seen, comparison of up to four, one alert per company and scan. Contacts (`/contacts`) with nine categories; `/recruiters` is the recruiter view. Pay is its own match factor with a rewritten salary reader. Ten-point quality checklist, saved with each submission. Ten navigation workspaces |
-| V3-M3 … V3-M9 | not started | |
+| **V3-M3** skill and job intelligence | ✅ | Skill Gap Analysis (`/skills`): what a role asks for, counted per employer from saved posts, next to your confirmed work; skill matrix with your own rating; rising skills. Job pages show listing quality (seven signals), a suggested approach, questions to ask, and what the post says about team, growth and stability, quoted. Analytics read each application's history and show rates only from 10 applications, with a 95% range. "Business development" and "Developer Relations" titles no longer count as software development (matching v6) |
+| V3-M4 … V3-M9 | not started | |
+
+Known limits after V3-M3:
+- Role profiles describe the posts CareerOS has saved, not the whole market. Your sources and searches decide what is in them.
+- Skills are found by name in the post. A post naming a skill shows demand, not how much of it the job needs.
+- Which skills build on or resemble each other comes from a small list written for CareerOS, not from ESCO or O*NET. A full taxonomy import is planned for the PC.
+- Listing quality never calls an employer fraudulent. It quotes wording worth checking (payments, chat-only contact, personal email, bank or identity details). None of the 746 saved posts triggers it, so it has been proven on test texts only. It reads English.
+- "Last seen open" means a source listed the job then. CareerOS does not open every link.
+- "Learn next" gives no course links, and progress is not tracked yet (planned for V3-M6).
+- After an update, jobs scored by older rules are scored again in the background at the first start.
 
 Known limits after V3-M2:
 - Company facts and research are typed in by you. There is no automatic company research yet (planned with the agents, V3-M4).
@@ -32,8 +42,7 @@ Known limits after V3-M1:
 Known limits after V3-M0:
 - Matching reads the new fields, but the interview question bank and several templates are still software-oriented.
 - Applications marked applied before V3-M0 have no snapshot: what was sent then cannot be reconstructed.
-- "Developer Relations" titles still count as software roles (planned for V3-M3).
-- Date groupings use Asia/Kolkata, not the user's timezone.
+- Dates on screen use Asia/Kolkata. Analytics groups by the server setting `TZ_DEFAULT`.
 - The Locations editor and the backup scripts were tested in the cloud sandbox, not on the owner's PC.
 
 ## Feature matrix

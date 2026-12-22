@@ -1,7 +1,7 @@
 import { Body, Controller, Get, Injectable, Logger, Module, NotFoundException, Param, Post, Query } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import { createHash } from 'node:crypto';
-import { MATCH_ALGORITHM_VERSION, computeMatch, cosine, extractRequirements, extractSalary, type MatchProfileInput, type MatchWeights } from '@careeros/shared';
+import { MATCH_ALGORITHM_VERSION, REQUIREMENTS_VERSION, applicationStrategy, computeMatch, cosine, extractRequirements, extractSalary, extractSkills, jobQuality, postFacts, questionsToClarify, similarSkills, skillKey, wordingFlags, type MatchProfileInput, type MatchWeights } from '@careeros/shared';
 import { jobExtractionPrompt, jobExtractionSchema } from '@careeros/ai';
 import { z } from 'zod';
 import { AuthUser, CurrentUser, ObjectIdPipe, ZodPipe, oid, paged, TokenScope } from '../../common/common';
@@ -28,9 +28,27 @@ export class MatchingService {
     return extractSalary(`${job.salaryText ?? ''}\n${(job.description ?? '').slice(0, 6000)}`);
   }
 
+  /** Requirements read by an older version of the extractor are read again. Those refined by AI are kept. */
+  private async refreshReading(job: any) {
+    if (job.requirements && (job.requirements.version ?? 1) >= REQUIREMENTS_VERSION && job.wordingWarnings) return;
+    const refined = String(job.requirements?.method ?? '').startsWith('llm');
+    job.requirements = refined ? { ...job.requirements, version: REQUIREMENTS_VERSION } : extractRequirements(job.title, job.description ?? '', job.company);
+    job.wordingWarnings = wordingFlags(job.description ?? '').map((f) => f.key);
+    await this.db.jobs.updateOne({ _id: job._id }, { $set: { requirements: job.requirements, wordingWarnings: job.wordingWarnings } });
+  }
+
+  /** After an update: score again the jobs whose match came from an older version of the rules. */
+  async refreshOutdated() {
+    const users: unknown[] = await this.db.matches.distinct('userId', { 'result.algorithmVersion': { $ne: MATCH_ALGORITHM_VERSION } });
+    let computed = 0;
+    for (const u of users) computed += (await this.matchJobs(String(u))).computed;
+    if (computed) this.logger.log(`Scored ${computed} jobs again with ${MATCH_ALGORITHM_VERSION}`);
+    return computed;
+  }
+
   /** Score one job. Deterministic; similarity uses local hashing embeddings (no network). */
   scoreJob(profile: MatchProfileInput, job: any, weights: MatchWeights) {
-    const requirements = { ...(job.requirements ?? extractRequirements(job.title, job.description ?? '')), salary: this.pay(job) };
+    const requirements = { ...(job.requirements ?? extractRequirements(job.title, job.description ?? '', job.company)), salary: this.pay(job) };
     const sim = (a: string, b: string) => Math.max(0, cosine(hashingEmbedding(a), hashingEmbedding(b)));
     return computeMatch(
       profile,
@@ -53,6 +71,7 @@ export class MatchingService {
     for (const job of jobs) {
       const prev: any = existing.get(String(job._id));
       if (!opts.force && prev && prev.profileVersion === profile.profileVersion && prev.weightsHash === wh) continue;
+      await this.refreshReading(job);
       const result = this.scoreJob(profile, job, weights);
       await this.db.matches.updateOne(
         { userId, jobId: job._id },
@@ -77,11 +96,64 @@ export class MatchingService {
     return m;
   }
 
+  /** Beyond the score: how complete and checkable the listing is, what the post says, what to ask, and how to approach it. */
+  async insights(userId: string, jobId: string) {
+    const job: any = await this.db.jobs.findOne({ _id: jobId, userId }).lean();
+    if (!job) throw new NotFoundException('Job not found');
+    await this.refreshReading(job);
+    const m = await this.get(userId, jobId);
+    const [similar, company, contacts, applied, vault, prefs, mine] = await Promise.all([
+      job.companyNorm ? this.db.jobs.countDocuments({ userId, _id: { $ne: job._id }, companyNorm: job.companyNorm, title: job.title, hidden: { $ne: true }, status: { $nin: ['expired', 'closed'] } }) : 0,
+      job.companyNorm ? (this.db.companies.findOne({ userId, $or: [{ companyNorm: job.companyNorm }, { aliasNorms: job.companyNorm }] }).select('website').lean() as Promise<any>) : null,
+      job.companyNorm ? (this.db.recruiters.find({ userId, companyNorm: job.companyNorm, deletedAt: null, status: { $ne: 'do_not_contact' } }).select('name').limit(3).lean() as Promise<any[]>) : [],
+      this.db.applications.exists({ userId, jobId, deletedAt: null, status: { $in: ['applied', 'assessment', 'interview', 'offer', 'rejected'] } }),
+      this.profile.usableAchievements(userId),
+      this.profile.locationPrefs(userId),
+      this.profile.matchInput(userId),
+    ]);
+    const description: string = job.description ?? '';
+    const req = job.requirements;
+    const salary = this.pay(job);
+    const manual = !!job.importedManually;
+    const quality = jobQuality({
+      title: job.title, company: job.company ?? null, location: job.location ?? null, description, requirements: req, salary, postedAt: job.postedAt ?? null, expiresAt: job.expiresAt ?? null, status: job.status ?? null,
+      lastConfirmedAt: manual ? null : (job.lastVerifiedAt ?? job.lastSeenAt ?? null), importedManually: manual, url: job.url ?? null, applyUrl: job.applyUrl ?? null,
+      sources: [...new Set<string>([job.source, ...(job.sources ?? []).map((s: any) => s.source)])], companyWebsite: company?.website ?? null, similar,
+    });
+    const facts = postFacts(description);
+    const wanted = new Map<string, string>([...req.preferredSkills, ...req.requiredSkills].map((s: string) => [skillKey(s), s]));
+    const achievements = vault
+      .map((a) => {
+        const own: string[] = [...(a.skills ?? []), ...extractSkills([a.title, a.situation, a.task, a.action, a.result].filter(Boolean).join('\n'))];
+        return { id: String(a._id), title: a.title as string, skills: [...new Set(own.map((s) => wanted.get(skillKey(s))).filter((s): s is string => !!s))] };
+      })
+      .filter((a) => a.skills.length)
+      .sort((a, b) => b.skills.length - a.skills.length)
+      .slice(0, 3);
+    const r = m.result;
+    const owned = new Set(mine.skills.filter((s) => s.verified).map((s) => skillKey(s.name)));
+    const state = (key: string) => quality.signals.find((s) => s.key === key)?.state;
+    const projects = (r.relevantProjects ?? []).filter((p: any) => p.sharedSkills.length).map((p: any) => ({ name: p.name, skills: p.sharedSkills }));
+    return {
+      quality,
+      facts,
+      achievements,
+      questions: questionsToClarify({ salary, workMode: job.workMode ?? 'unknown', eligible: !!job.indiaEligible, homeCountry: prefs.homeCountry.name, employmentType: job.employmentType ?? 'unknown', minYears: req.minYears ?? null, responsibilities: req.responsibilities ?? [], missingSkills: r.missingSkills ?? [], facts, employerKnown: !!job.company }),
+      strategy: applicationStrategy({
+        score: m.score, closed: ['expired', 'closed'].includes(job.status), company: job.company ?? null, employerDirect: state('employer') === 'good', wordingWarning: state('wording') === 'warn',
+        age: job.postedAt ? Math.floor((Date.now() - +new Date(job.postedAt)) / 86400_000) : null,
+        lead: [...achievements.map((a) => ({ name: a.title, skills: a.skills })), ...projects],
+        missing: (r.missingSkills ?? []).map((skill: string) => ({ skill, similarOwned: similarSkills(skill).filter((s) => owned.has(skillKey(s))) })),
+        contacts: contacts.map((c) => ({ id: String(c._id), name: c.name })), applied: !!applied,
+      }),
+    };
+  }
+
   /** Optional AI refinement of the job's requirements (LLM extracts, deterministic code scores). */
   async refineRequirements(userId: string, jobId: string) {
     const job: any = await this.db.jobs.findOne({ _id: jobId, userId }).lean();
     if (!job) throw new NotFoundException('Job not found');
-    const base = extractRequirements(job.title, job.description ?? '');
+    const base = extractRequirements(job.title, job.description ?? '', job.company);
     const { data } = await this.ai.structured(userId, { task: 'job_extraction', messages: jobExtractionPrompt(job.title, job.description ?? ''), containsPersonalData: false, temperature: 0 }, jobExtractionSchema);
     const merged = {
       ...base,
@@ -142,8 +214,9 @@ export class MatchingService {
     return rows.map((r: any) => ({ range: labels[String(r._id)] ?? String(r._id), count: r.count }));
   }
 
-  /** Aggregate skill gaps across good-fit jobs. */
+  /** Skills missing most often across good-fit jobs; `of` is how many jobs were counted. */
   async skillGaps(userId: string, minScore = 50) {
+    const of = await this.db.matches.countDocuments({ userId, score: { $gte: minScore } });
     const rows = await this.db.matches.aggregate([
       { $match: { userId: oid(userId), score: { $gte: minScore } } },
       { $project: { missing: '$result.missingSkills' } },
@@ -152,11 +225,11 @@ export class MatchingService {
       { $sort: { jobs: -1 } },
       { $limit: 25 },
     ]);
-    return rows.map((r: any) => ({ skill: r._id, jobs: r.jobs }));
+    return rows.map((r: any) => ({ skill: r._id as string, jobs: r.jobs as number, of }));
   }
 }
 
-const listSchema = z.object({ page: z.coerce.number().int().min(1).default(1), limit: z.coerce.number().int().min(1).max(100).default(20), minScore: z.coerce.number().min(0).max(100).optional(), tier: z.coerce.number().int().min(0).max(6).optional() });
+const listSchema = z.object({ page: z.coerce.number().int().min(1).default(1), limit: z.coerce.number().int().min(1).max(100).default(20), minScore: z.coerce.number().min(0).max(100).optional(), tier: z.coerce.number().int().min(0).max(8).optional() });
 const recomputeSchema = z.object({ force: z.boolean().default(false) });
 
 @ApiTags('job-matches')
@@ -186,6 +259,11 @@ export class MatchingController {
   @Get(':jobId')
   get(@CurrentUser() u: AuthUser, @Param('jobId', ObjectIdPipe) id: string) {
     return this.svc.get(u.id, id);
+  }
+  @TokenScope('read')
+  @Get(':jobId/insights')
+  insights(@CurrentUser() u: AuthUser, @Param('jobId', ObjectIdPipe) id: string) {
+    return this.svc.insights(u.id, id);
   }
   @TokenScope('prepare')
   @Post(':jobId/explain')

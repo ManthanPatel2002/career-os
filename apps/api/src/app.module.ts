@@ -30,6 +30,7 @@ import { NotificationsModule } from './modules/notifications/notifications';
 import { ProfileModule } from './modules/profile/profile';
 import { RecruitersModule } from './modules/recruiters/recruiters';
 import { ResumeModule } from './modules/resume/resume';
+import { SkillIntelligenceModule } from './modules/skills/skills';
 import { SystemModule } from './modules/system/system';
 
 /** Domain modules shared by the API process and the worker process. */
@@ -39,6 +40,7 @@ export const DOMAIN_MODULES = [
   AiModule,
   ProfileModule,
   EvidenceModule,
+  SkillIntelligenceModule,
   ResumeModule,
   GithubModule,
   KnowledgeModule,

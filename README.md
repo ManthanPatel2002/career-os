@@ -27,7 +27,9 @@ A private, self-hosted workspace for one person's job search: research jobs from
 | MCP | MCP Manager for official servers (tiers, logs, approvals), and CareerOS's own 6 MCP servers for Claude Desktop / Claude Code with scoped tokens — [docs/MCP_ARCHITECTURE.md](docs/MCP_ARCHITECTURE.md) |
 | Portfolio | Entries from your repos and verified projects, published only as a GitHub pull request you approve — [docs/PORTFOLIO.md](docs/PORTFOLIO.md) |
 | Approvals | Every external action (send, publish, external MCP tool) shows its exact content and runs once, only after you approve |
-| Analytics | Funnel, rates, sources, score vs. response, skill gaps, AI usage — all counted from your records |
+| Skill Gap Analysis | What your target roles ask for, counted per employer from saved posts, next to what your confirmed work shows |
+| Job insights | Listing quality signals, questions to ask, a suggested approach, and what the post says about team and growth, quoted |
+| Analytics | Funnel, answers by source, score and resume with sample sizes and ranges, skill gaps, AI usage: all counted from your records |
 
 ## Quick start (development)
 

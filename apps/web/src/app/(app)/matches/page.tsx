@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import { useState } from 'react';
 import { Bar, BarChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { JobCard } from '@/components/jobs';
@@ -20,7 +21,7 @@ export default function Matches() {
   const recompute = useAction(() => api('/job-matches/recompute', { body: { force: true } }), { success: (r: any) => `Re-scored ${r.computed} of ${r.total} jobs`, invalidate: [['matches'], ['match-dist'], ['skill-gaps'], ['jobs']] });
   return (
     <>
-      <PageHeader title="AI Job Matches" subtitle="Deterministic weighted score: skills 30 · experience 20 · projects 15 · responsibilities 15 · seniority 10 · location 5 · other 5. Not a hiring probability." actions={<Button onClick={() => recompute.mutate(undefined)} loading={recompute.isPending}>Re-score all</Button>} />
+      <PageHeader title="AI Job Matches" subtitle={<>A weighted comparison of your profile with each job. You set the weights in <Link href="/settings" className="text-brand-2 hover:underline">Settings</Link>. It is not a hiring probability.</>} actions={<Button onClick={() => recompute.mutate(undefined)} loading={recompute.isPending}>Re-score all</Button>} />
       <div className="mb-4 grid gap-4 lg:grid-cols-2">
         <Card title="Score distribution">
           <div className="h-44">
@@ -36,6 +37,7 @@ export default function Matches() {
         </Card>
         <Card title="Most requested skills you are missing (jobs scoring 50+)">
           {gaps.data?.length ? (
+            <>
             <div className="flex flex-wrap gap-1.5">
               {gaps.data.map((g) => (
                 <Badge key={g.skill} tone="red">
@@ -43,6 +45,8 @@ export default function Matches() {
                 </Badge>
               ))}
             </div>
+            <p className="mt-3 text-xs text-muted">Missing in this many of {gaps.data[0].of} jobs. See <Link href="/skills" className="text-brand-2 hover:underline">Skill Gap Analysis</Link> for one role at a time.</p>
+            </>
           ) : (
             <p className="text-sm text-muted">No gaps yet — score some jobs first.</p>
           )}

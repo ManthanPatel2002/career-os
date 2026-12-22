@@ -68,7 +68,7 @@ function ReportView({ r }: { r: any }) {
           )}
         </Card>
         <Card title="Skill gaps to work on">
-          {!r.topSkillGaps?.length ? <p className="text-sm text-muted">None yet.</p> : <div className="flex flex-wrap gap-1.5">{r.topSkillGaps.map((g: any) => <Badge key={g.skill} tone="red">{g.skill} · {g.jobs}</Badge>)}</div>}
+          {!r.topSkillGaps?.length ? <p className="text-sm text-muted">None yet.</p> : <div className="flex flex-wrap gap-1.5">{r.topSkillGaps.map((g: any) => <Badge key={g.skill} tone="red">{g.skill} · {g.jobs}{g.of ? ` of ${g.of}` : ''} jobs</Badge>)}</div>}
         </Card>
       </div>
     </div>
