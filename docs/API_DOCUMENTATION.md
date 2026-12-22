@@ -262,6 +262,14 @@ _modules/apply/apply.ts_
 | `POST` | `/apply/sessions/:id/acknowledge-duplicate` | session |
 | `POST` | `/apply/sessions/:id/prepare` | session, or a token with `prepare` |
 | `POST` | `/apply/sessions/:id/confirm` | session |
+| `GET` | `/apply/sessions/:id/composer` | session |
+| `PUT` | `/apply/sessions/:id/channel` | session |
+| `POST` | `/apply/sessions/:id/checklist` | session |
+| `POST` | `/apply/sessions/:id/checklist/tick` | session |
+| `POST` | `/apply/sessions/:id/write` | session |
+| `PUT` | `/apply/sessions/:id/draft` | session |
+| `POST` | `/apply/sessions/:id/email` | session |
+| `POST` | `/apply/sessions/:id/sent` | session |
 | `POST` | `/apply/sessions/:id/abandon` | session |
 
 ### JobStatus
@@ -398,9 +406,16 @@ _modules/email/email.ts_
 | `ANY` | `/email/email` | session |
 | `GET` | `/email/status` | session, or a token with `read` |
 | `POST` | `/email/gmail/connect` | session |
+| `POST` | `/email/gmail/reading` | session |
+| `POST` | `/email/gmail/check-replies` | session |
 | `GET` | `/email/gmail/callback` | session |
 | `POST` | `/email/gmail/disconnect` | session |
 | `POST` | `/email/preview` | session |
+| `POST` | `/email/pending/:approvalId` | session |
+| `POST` | `/email/schedule` | session |
+| `POST` | `/email/schedule/confirm` | session |
+| `GET` | `/email/scheduled` | session |
+| `DELETE` | `/email/scheduled/:id` | session |
 | `POST` | `/email/send` | session, or a token with `send_approved` |
 
 ### Evidence
@@ -514,6 +529,21 @@ _modules/home/home.ts_
 | `GET` | `/home/nav` | session |
 | `GET` | `/home/today` | session |
 | `POST` | `/home/done` | session |
+
+### Inbox
+
+_modules/inbox/inbox.ts_
+
+| Method | Path | Auth |
+| --- | --- | --- |
+| `ANY` | `/inbox/inbox` | session |
+| `GET` | `/inbox` | session |
+| `GET` | `/inbox/thread` | session |
+| `POST` | `/inbox/draft` | session |
+| `POST` | `/inbox/send` | session |
+| `POST` | `/inbox/sent` | session |
+| `POST` | `/inbox/received` | session |
+| `POST` | `/inbox/settle` | session |
 
 ### Interviews
 
@@ -790,6 +820,7 @@ _modules/resume/resume.ts_
 | `ANY` | `/resumes/resumes` | session |
 | `POST` | `/resumes/upload` | session |
 | `GET` | `/resumes` | session, or a token with `read` |
+| `GET` | `/resumes/studio` | session |
 | `POST` | `/resumes/versions` | session |
 | `POST` | `/resumes/versions/from-profile` | session |
 | `GET` | `/resumes/versions/:a/compare/:b` | session |
@@ -840,3 +871,16 @@ _modules/system/system.ts_
 | `GET` | `/audit-logs` | session |
 | `GET` | `/data/export` | session |
 | `POST` | `/data/delete` | session |
+
+### Templates
+
+_modules/templates/templates.ts_
+
+| Method | Path | Auth |
+| --- | --- | --- |
+| `ANY` | `/templates/templates` | session |
+| `GET` | `/templates` | session |
+| `POST` | `/templates` | session |
+| `PATCH` | `/templates/:id` | session |
+| `DELETE` | `/templates/:id` | session |
+| `POST` | `/templates/:key/fill` | session |

@@ -17,7 +17,7 @@ A private, self-hosted workspace for one person's job search: research jobs from
 | Target companies | Nine-stage pipeline, research from public sources that you accept or dismiss, open roles, skills and pay from the posts seen, comparison, alerts for new roles |
 | Pipeline | Kanban tracker with duplicate detection and a ten-point quality checklist; "Applied" requires you to confirm you submitted it yourself |
 | Contacts and recruiter CRM | Recruiters, managers, mentors, clients and colleagues; calls, meetings and messages, follow-ups, outreach drafts with channel limits; never sent automatically |
-| Email | Gmail send-only OAuth; every message needs a preview and a single-use approval token |
+| Email | Gmail sending, now or at a planned time; every message needs a preview and a single-use approval. Reading answers is optional and off by default |
 | Goals and learning | Goals with measurable criteria, a development plan from saved job posts, learning log, revision and certificate reminders ([docs/GROWTH.md](docs/GROWTH.md)) |
 | Interviews | Questions for any profession, mock rounds with a four-point rubric, weak areas, a page per interview |
 | AI assistant | 20 agents with fixed tools, answers from your own records with sources, checks for invented sources and figures, an activity log and a switch per knowledge source |

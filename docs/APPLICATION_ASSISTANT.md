@@ -4,6 +4,16 @@
 
 Start it from a job card or the job page (**Apply with assistant**). One session per job; it can be resumed or stopped.
 
+## Three ways to apply
+
+The page suggests the way that fits: **email** when the post or a contact gives an address, **LinkedIn** when the post is there, otherwise the **portal**.
+
+- **Email and LinkedIn** share one editor. The first text is written from your profile and the post. *Concise*, *Warm* and *Formal* write it again; *Start from a template* fills one of your templates. What CareerOS does not know stays in [brackets], and an open bracket blocks sending. Text you changed is not replaced without asking.
+- **Before you submit** checks resume, attachments, address, duplicates and whether the job is still open. A LinkedIn message carries no file, so the resume lines do not count there.
+- **Email** goes out through Gmail after you approve the exact text, now or at a planned time. Without Gmail you copy it and confirm that you sent it.
+- **LinkedIn**: the text is copied and the page opens. The job moves to *Applied* only when you say that you sent it.
+- **Portal**: the ten steps below.
+
 | # | Step | What happens |
 | --- | --- | --- |
 | 1 | Job still open? | Greenhouse, Lever and Ashby: asked of the company's public board API (**open** / **closed**). Other sites: the page is only fetched, so the answer is **reachable** (not proof it is open) or **unknown** (e.g. the site blocks automated checks). A passed deadline means closed. |

@@ -59,7 +59,9 @@ Contacts marked Do Not Contact are refused, by record and by email address. A wa
 - **Email:** **Review approval & send** rechecks the draft and opens an approval for that exact text, recipient and attachments (listed by name). Gmail sends only that, once.
 - **After a send**, the contact's log and the application's activity get one line each, and a follow-up is set for seven days later unless you already planned one.
 - **One history** of emails, messages and logged talks appears on contact, application and company pages.
-- **Email Center** links an email to a contact by exact address, lets you file it under an application, and can search and re-file earlier emails. CareerOS has send-only access to Gmail: it cannot show replies. Log those on the contact.
+- **Email Center** links an email to a contact by exact address, lets you file it under an application, and can search and re-file earlier emails. Answers come in by themselves only when reading answers is on ([INTEGRATIONS.md](INTEGRATIONS.md)). Otherwise add them in the inbox.
+- **Outreach inbox** (`/inbox`): one conversation per person, or per application when no contact is saved. *Needs reply* means that they wrote last. Suggested answers use your saved facts and leave the rest in [brackets].
+- **Templates** (`/templates`): eight built in, plus your own. Editing a built-in one saves your copy beside it. A reply counts when an answer is in the conversation; a percentage shows from 10 uses on, plain counts before that.
 - **Reminders:** the daily follow-up rule suggests a thank-you within three days of an interview, and asks after seven days without an outcome.
 
 ## Verified on 2026-12-22

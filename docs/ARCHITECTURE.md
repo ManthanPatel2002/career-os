@@ -11,7 +11,7 @@ Browser ──HTTPS──> Next.js web (apps/web, :3000)
                      │        └─ BullMQ ──> Redis ──> Worker (in-process or apps/api/dist/worker.js)
                      ├─> Job-source adapters (official APIs/feeds only)
                      ├─> LLM router ──> Ollama (local) | OpenAI-compatible | Anthropic (consent-gated)
-                     ├─> Gmail API (send-only OAuth)
+                     ├─> Gmail API (sending; reading answers only if allowed)
                      └─> GitHub REST API (public repos; optional token)
 ```
 

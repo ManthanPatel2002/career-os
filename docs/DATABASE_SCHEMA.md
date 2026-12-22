@@ -500,9 +500,54 @@ Indexes: `{"userId":1}`; `{"userId":1,"nameNorm":1,"companyNorm":1}`; `{"userId"
 | `sentAt` | Date |
 | `sentVia` | String |
 | `emailMessageId` | ObjectId → EmailMessage |
+| `templateId` | String |
+| `threadKey` | String |
+| `attachmentIds` | [String] |
+| `replies` | [at, body, channel] |
+| `repliedAt` | Date |
 | `revisions` | [at, subject, body] |
 
 Indexes: `{"userId":1}`; `{"userId":1,"recruiterId":1,"createdAt":-1}`; `{"userId":1,"applicationId":1}`; `{"userId":1,"interviewId":1}`
+
+## `message_templates` (MessageTemplate)
+
+| Field | Type |
+| --- | --- |
+| `userId` | ObjectId → User, required |
+| `name` | String, required |
+| `channel` | String (email \| linkedin_message \| linkedin_connection \| other), required |
+| `whenToUse` | String |
+| `subject` | String |
+| `body` | String, required |
+| `copiedFrom` | String |
+| `deletedAt` | Date |
+
+Indexes: `{"userId":1}`; `{"userId":1,"name":1}`
+
+## `scheduled_messages` (ScheduledMessage)
+
+| Field | Type |
+| --- | --- |
+| `userId` | ObjectId → User, required |
+| `emailId` | ObjectId → EmailMessage, required |
+| `approvalId` | ObjectId, required |
+| `outreachId` | ObjectId → Outreach |
+| `sendAt` | Date, required |
+| `status` | String (scheduled \| sending \| sent \| missed \| changed \| cancelled \| failed) |
+| `reason` | String |
+| `finishedAt` | Date |
+
+Indexes: `{"userId":1}`; `{"status":1,"sendAt":1}`; `{"userId":1,"sendAt":-1}`; `{"approvalId":1}` unique
+
+## `inbox_marks` (InboxMark)
+
+| Field | Type |
+| --- | --- |
+| `userId` | ObjectId → User, required |
+| `key` | String, required |
+| `handledAt` | Date, required |
+
+Indexes: `{"userId":1}`; `{"userId":1,"key":1}` unique
 
 ## `email_accounts` (EmailAccount)
 
@@ -517,6 +562,10 @@ Indexes: `{"userId":1}`; `{"userId":1,"recruiterId":1,"createdAt":-1}`; `{"userI
 | `connectedAt` | Date |
 | `lastError` | String |
 | `oauthState` | String, never returned |
+| `reading.enabled` | Boolean |
+| `reading.enabledAt` | Date |
+| `reading.lastCheckedAt` | Date |
+| `reading.lastError` | String |
 
 Indexes: `{"userId":1}`; `{"userId":1,"provider":1}` unique
 
@@ -532,20 +581,25 @@ Indexes: `{"userId":1}`; `{"userId":1,"provider":1}` unique
 | `body` | String |
 | `attachmentIds` | [String] |
 | `attachmentNames` | [String] |
-| `status` | String (pending_approval \| sending \| sent \| failed \| draft_saved \| received) |
+| `status` | String (pending_approval \| scheduled \| sending \| sent \| failed \| cancelled \| draft_saved \| received) |
 | `approvalTokenHash` | String, never returned |
 | `approvalId` | ObjectId |
 | `payloadHash` | String |
 | `approvalExpiresAt` | Date |
 | `gmailId` | String |
 | `threadId` | String |
+| `messageIdHeader` | String |
+| `inReplyTo` | String |
+| `approvedFrom` | String |
+| `attachmentHash` | String |
+| `sendAt` | Date |
 | `applicationId` | ObjectId → Application |
 | `recruiterId` | ObjectId → Recruiter |
 | `outreachId` | ObjectId → Outreach |
 | `sentAt` | Date |
 | `error` | String |
 
-Indexes: `{"userId":1}`; `{"userId":1,"createdAt":-1}`; `{"userId":1,"applicationId":1}`; `{"userId":1,"recruiterId":1}`
+Indexes: `{"userId":1}`; `{"userId":1,"createdAt":-1}`; `{"userId":1,"gmailId":1}`; `{"userId":1,"applicationId":1}`; `{"userId":1,"recruiterId":1}`
 
 ## `interviews` (Interview)
 
@@ -879,6 +933,9 @@ Indexes: `{"userId":1}`; `{"userId":1,"platform":1}` unique
 | `coverLetterId` | ObjectId → ApplicationDocument |
 | `answersDocId` | ObjectId → ApplicationDocument |
 | `outreachId` | ObjectId → Outreach |
+| `channel` | String (email \| linkedin \| portal) |
+| `countsAsApplication` | Boolean |
+| `qualityChecks` | [key, detail, at] |
 | `questionsSource` | String |
 | `questions` | Mixed |
 | `answers` | Mixed |
@@ -923,7 +980,7 @@ Indexes: `{"userId":1}`; `{"tokenHash":1}` unique
 | `payload` | Mixed |
 | `payloadHash` | String |
 | `requestedBy` | String (user \| ai \| automation) |
-| `status` | String (pending \| approved \| rejected \| expired \| executed \| failed) |
+| `status` | String (pending \| approved \| rejected \| expired \| executed \| failed \| replaced \| cancelled) |
 | `tokenHash` | String, never returned |
 | `decidedAt` | Date |
 | `expiresAt` | Date |

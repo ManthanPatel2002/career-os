@@ -16,7 +16,7 @@ Each integration's status in the UI (**Integrations** page) is based on a real c
 | **v2 (M4)** Bundesagentur für Arbeit (Germany) | **Refused** (HTTP 403, empty body) from this cloud network, even with plain curl | Try from your own network |
 | **v2 (M4)** Findwork, Reed (UK), USAJobs (US), Adzuna worldwide (`countries` option) | Implemented, fixture-tested; live not verified | Free API keys; USAJobs also needs the email you registered with (sent as its required User-Agent) |
 | **v2 (M3)** Dice official MCP (`mcp.dice.com`) | **Live-verified**: connected, 3 read tools, real search used as a custom source (30 jobs). On 2026-12-21 one call got Dice's own "rate limit exceeded for client anonymous" error; the circuit breaker counts such failures | Nothing (no sign-in) |
-| Gmail (send-only) | Implemented with OAuth, token encryption, refresh, revoke. Preview, approval-token checks and the not-connected refusal are tested; a real send has not been verified (no OAuth client in the build environment) | Google OAuth client (below) |
+| Gmail (sending; reading answers optional) | Implemented with OAuth, token encryption, refresh, revoke. Preview, approval-token checks and the not-connected refusal are tested; a real send has not been verified (no OAuth client in the build environment) | Google OAuth client (below) |
 | GitHub | Implemented (public repos; optional token for private repos/higher limits) | Optional personal access token |
 | Ollama / OpenAI-compatible / Anthropic | Implemented, router unit-tested with mocks; no live model available in the build environment | Ollama running locally, or an API key + consent |
 | LinkedIn, Naukri, Indeed, Wellfound, Glassdoor, Foundit, Cutshort, Instahyre, Hirist, Internshala, Upwork, Freelancer, Fiverr | **Manual only**, by design: no permitted personal-use API | Use deep links, Import job, Hiring posts |
@@ -45,15 +45,19 @@ There is no LinkedIn API (or MCP connector) that allows personal job search or r
 2. Copy a post or job and paste it into **LinkedIn Hiring Posts** (extracts company, role, contact, skills, location) or **Import job**.
 3. Track the poster in the **Recruiter CRM**; CareerOS drafts a connection note or message within LinkedIn's length limits, and you send it yourself, then click *Mark sent*.
 
-## Gmail (send-only OAuth)
+## Gmail
 
 1. In Google Cloud Console create a project → *APIs & Services* → enable **Gmail API**.
 2. *OAuth consent screen*: External, add your Google account as a test user. Scopes: `gmail.send`, `openid`, `email`.
 3. *Credentials* → *Create OAuth client ID* → Web application. Authorized redirect URI: `http://localhost:3000/api/v1/email/gmail/callback` (or your domain).
 4. Put `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_REDIRECT_URI` in `.env`, restart the API.
-5. **Integrations → Accounts & AI → Connect Gmail**. CareerOS cannot read your inbox. Disconnect revokes the token at Google.
+5. **Integrations → Accounts & AI → Connect Gmail**. This asks for sending only: CareerOS cannot read your inbox. Disconnect revokes the token at Google.
 
-Every email: compose → **Preview** (exact recipients, subject, body, attachments) → **Approve & send**. The approval token is single-use, expires after 15 minutes and is bound to the previewed content.
+Every email: compose → **Preview** (exact recipients, subject, body, attachments) → **Approve & send**. A request waits up to 24 hours for your decision. The approval works once, for 15 minutes, and only for exactly the previewed content.
+
+**Planned emails.** You approve the text, the address and the time together. Any change ends the approval. CareerOS sends within the minute if it is running; if it was off for more than ten minutes, nothing is sent late and a new request waits for you. Planned emails can be cancelled in the Outreach inbox under *Sent*.
+
+**Reading answers (optional, off by default).** *Allow in Google* asks for one more permission, `gmail.readonly`; add it to the consent screen first. Google gives this permission for the whole mailbox. CareerOS uses it only to search for emails from your saved contacts and in conversations it started, keeps those emails in your own database, and never changes or deletes anything. Switch it off at any time; to take the permission back, disconnect Gmail.
 
 ## GitHub
 
