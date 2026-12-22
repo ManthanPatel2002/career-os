@@ -98,6 +98,8 @@ export const PROFILE_ITEM_TYPES = [
   'certification',
   'project',
   'achievement',
+  /** A promotion, a change of field or another turning point, with its own date. */
+  'milestone',
 ] as const;
 export type ProfileItemType = (typeof PROFILE_ITEM_TYPES)[number];
 
@@ -196,6 +198,20 @@ export const DOCUMENT_CATEGORY_LABELS: Record<(typeof DOCUMENT_CATEGORIES)[numbe
 /** A person's own rating of a skill. */
 export const PROFICIENCY_LABELS: Record<number, string> = { 1: 'Learning', 2: 'Basic', 3: 'Working', 4: 'Advanced', 5: 'Expert' };
 
+/** What kind of achievement it is. The words fit any profession. */
+export const ACHIEVEMENT_CATEGORIES = {
+  improvement: 'Performance improvement',
+  delivery: 'Delivered work',
+  leadership: 'Leadership',
+  impact: 'Business impact',
+  cost: 'Cost saving',
+  open_source: 'Open source',
+  award: 'Awards & talks',
+} as const;
+export type AchievementCategory = keyof typeof ACHIEVEMENT_CATEGORIES;
+export const MILESTONE_LABELS = { promotion: 'Promotion', transition: 'Change of role or field', award: 'Award', other: 'Milestone' } as const;
+export type MilestoneKind = keyof typeof MILESTONE_LABELS;
+
 /** Pipeline for target companies. */
 export const COMPANY_STAGES = ['interested', 'researching', 'following', 'networking', 'job_found', 'applied', 'interviewing', 'offer', 'not_interested'] as const;
 export type CompanyStage = (typeof COMPANY_STAGES)[number];
@@ -214,7 +230,7 @@ export const RESEARCH_TOPICS = ['overview', 'product', 'technology', 'team', 'cu
 export type ResearchTopic = (typeof RESEARCH_TOPICS)[number];
 
 /** How a skill a role asks for stands in your profile. */
-export const GAP_LABELS = { backed: 'Shown in your work', refresh: 'Not used in the last 2 years', claimed: 'No work shows it yet', unconfirmed: 'Imported, not confirmed', missing: 'Not in your profile' } as const;
+export const GAP_LABELS = { backed: 'Shown in your work', refresh: 'Not used in the last 12 months', claimed: 'No work shows it yet', unconfirmed: 'Imported, not confirmed', missing: 'Not in your profile' } as const;
 
 /** Below this many records, counts are shown without a percentage. */
 export const MIN_SAMPLE = 10;

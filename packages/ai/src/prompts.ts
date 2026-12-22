@@ -309,6 +309,39 @@ ${appState}
 </APP_STATE>`;
 }
 
+// ---------- Wording of a review draft ----------
+export const reviewWordingSchema = z.object({ points: z.array(z.object({ i: z.number().int().min(0), text: z.string().min(3).max(900) })).min(1).max(120) });
+
+/** One point in, one point out. The source marks are put back by CareerOS, so the model cannot move a claim to another record. */
+export function reviewWordingPrompt(mode: 'shorter' | 'specific', points: Array<{ i: number; text: string; sources: string[] }>): LlmMessage[] {
+  const how = mode === 'shorter' ? 'Make each point shorter: one or two sentences, only what was done and what changed.' : 'Make each point more specific, using details that its own records contain. Leave a point as it is when its records say no more.';
+  return [
+    {
+      role: 'system',
+      content: `${sys('an editor who helps an employee word a work review')}\n${how} Use only the point and its own records. Keep figures exactly as written, and add none. Add no skill, name, praise or outcome that is not there. Keep the first person. Output JSON only.`,
+    },
+    { role: 'user', content: `JSON: {points:[{i, text}]}, one for each point, with the same i.\n\n${wrapUntrusted('points', points.map((p) => `#${p.i} ${p.text}${p.sources.map((s) => `\n  record: ${s}`).join('')}`).join('\n'), 16000)}` },
+  ];
+}
+
+// ---------- One line for a resume ----------
+export const achievementLineSchema = z.object({ line: z.string().min(5).max(400) });
+const LINE_HOW: Record<string, string> = {
+  standard: 'one sentence of at most 30 words',
+  shorter: 'one sentence of at most 16 words',
+  technical: 'one sentence of at most 35 words that names the methods and tools the record names',
+  manager: 'one sentence of at most 30 words that starts with what changed, in words a manager outside the field understands',
+};
+export function achievementLinePrompt(style: string, record: string): LlmMessage[] {
+  return [
+    {
+      role: 'system',
+      content: `${sys('an editor who words one line of a resume')}\nUse only what the record says. Never add numbers, outcomes, skills, names or causes that are not in it. Start with a verb or with the result, without \"I\". No praise words. Output JSON only.`,
+    },
+    { role: 'user', content: `Return JSON {line}: ${LINE_HOW[style] ?? LINE_HOW.standard}.\n\n${wrapUntrusted('record', record, 6000)}` },
+  ];
+}
+
 // ---------- Achievement Assistant ----------
 export const achievementDraftSchema = z.object({ title: z.string().min(1).max(200), situation: z.string().max(2000).default(''), task: z.string().max(2000).default(''), action: z.string().max(3000).default(''), result: z.string().max(2000).default('') });
 

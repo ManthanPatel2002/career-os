@@ -25,6 +25,7 @@ import {
   formatRange,
   parseResumeText,
   renderResumeDocx,
+  fromJsonResume,
   renderResumePdf,
   renderResumeText,
   sniffDocument,
@@ -32,14 +33,15 @@ import {
   type ResumeDocument,
 } from '@careeros/document-engine';
 import { resumeExtractionPrompt, resumeExtractionSchema } from '@careeros/ai';
-import { keywordDemand, keywordMatch, normalizeSkill, resumeVersionSchema, skillCategory, type ResumeVersionInput } from '@careeros/shared';
+import { PRESENCE_TYPES, keywordDemand, keywordMatch, normalizeSkill, openClaims, resumeVersionSchema, skillCategory, skillKey, type OpenClaim, type PresenceType, type ResumeVersionInput } from '@careeros/shared';
 import { AgentTask } from '../../common/agent-run';
 import { AuthUser, CurrentUser, ObjectIdPipe, ZodPipe, TokenScope, oid } from '../../common/common';
 import { config } from '../../config';
 import { DbService } from '../../database/database.module';
 import { AuditService } from '../../database/audit.service';
 import { AiModule, AiService } from '../ai/ai';
-import { ProfileModule, ProfileService } from '../profile/profile';
+import { EvidenceModule, EvidenceService } from '../evidence/evidence';
+import { ProfileModule, ProfileService, TRUSTED } from '../profile/profile';
 import { StorageService } from '../storage/storage.service';
 
 const importSchema = z.object({
@@ -62,13 +64,17 @@ export class ResumeService {
     private readonly profile: ProfileService,
     private readonly ai: AiService,
     private readonly audit: AuditService,
+    private readonly evidence: EvidenceService,
   ) {}
 
   async upload(userId: string, file: Express.Multer.File | undefined, useAi: boolean) {
     if (!file) throw new BadRequestException('No file uploaded (field "file")');
     if (file.size > config().MAX_UPLOAD_MB * 1024 * 1024) throw new BadRequestException(`File exceeds ${config().MAX_UPLOAD_MB} MB`);
     const kind = sniffDocument(file.buffer);
-    if (!kind) throw new BadRequestException('Only PDF and DOCX files are accepted');
+    // A career profile exported from here, or a file from another tool that writes the open JSON Resume format.
+    const json = kind ? null : fromJsonResume(file.buffer.toString('utf8'));
+    if (json) return this.uploadJson(userId, file, json);
+    if (!kind) throw new BadRequestException('Only PDF, DOCX and JSON Resume files are accepted');
     const { path, sha256 } = await this.storage.save('resumes', userId, file.buffer, kind);
     const dup = await this.db.resumes.findOne({ userId, sha256, kind: 'upload', deletedAt: null }).lean();
     const name = file.originalname.replace(/[^\w.\- ()]/g, '_').slice(0, 120);
@@ -96,6 +102,55 @@ export class ResumeService {
       await this.db.resumes.updateOne({ _id: doc._id }, { status: 'failed', parsed: { warnings: [(e as Error).message] } });
       throw new BadRequestException(`Could not read the document: ${(e as Error).message}`);
     }
+  }
+
+  private async uploadJson(userId: string, file: Express.Multer.File, parsed: ParsedResume) {
+    const { path, sha256 } = await this.storage.save('resumes', userId, file.buffer, 'json');
+    const dup: any = await this.db.resumes.findOne({ userId, sha256, kind: 'upload', deletedAt: null }).lean();
+    const name = file.originalname.replace(/[^\w.\- ()]/g, '_').slice(0, 120);
+    const text = [parsed.headline, parsed.summary, ...parsed.experiences.flatMap((e) => [[e.title, e.organization].filter(Boolean).join(', '), ...e.bullets]), ...parsed.projects.flatMap((p) => [p.title, ...p.bullets, p.skills.join(', ')]), parsed.skills.map((s) => s.name).join(', ')].filter(Boolean).join('\n');
+    const doc = await this.db.resumes.create({ userId, kind: 'upload', name, fileName: name, mime: 'application/json', size: file.size, storagePath: path, sha256, status: 'parsed', extractedText: text, parsed, parseMethod: 'json_resume' });
+    await this.audit.log({ userId, action: 'resume.upload', entity: 'resume', entityId: String(doc._id), meta: { size: file.size, kind: 'json', duplicateOf: dup ? String(dup._id) : null } });
+    return { id: String(doc._id), status: 'parsed', parseMethod: 'json_resume', parsed, duplicateOf: dup ? String(dup._id) : null };
+  }
+
+  /**
+   * Lines in the documents people see that claim something no proof backs: the default resume, cover letters of open
+   * applications and texts about the person. A figure counts as backed when an achievement proves it or says how it is known,
+   * or when its role or project has a document attached.
+   */
+  async claims(userId: string) {
+    const [versions, letters, texts, achievements, items, skills]: [any[], any[], any[], any[], any[], Awaited<ReturnType<EvidenceService['skills']>>] = await Promise.all([
+      this.db.resumes.find({ userId, kind: 'version', deletedAt: null }).select('name content isDefault').sort({ isDefault: -1, updatedAt: -1 }).limit(1).lean(),
+      this.db.appDocs.find({ userId, type: 'cover_letter', deletedAt: null }).select('title content jobId updatedAt').sort({ updatedAt: -1 }).limit(20).lean(),
+      this.db.presence.find({ userId }).select('type text').sort({ updatedAt: -1 }).limit(12).lean(),
+      this.evidence.list(userId),
+      this.profile.listItems(userId).then((xs: any[]) => xs.filter((i) => TRUSTED.includes(i.verification))),
+      this.evidence.skills(userId),
+    ]);
+    const jobs: any[] = await this.db.jobs.find({ userId, _id: { $in: letters.map((l) => l.jobId).filter(Boolean) } }).select('title company').lean();
+    const shown = new Set(skills.skills.filter((s) => s.strength === 'demonstrated').map((s) => skillKey(s.name)));
+    const withProof = await Promise.all(items.map(async (i) => ((await this.profile.resolveRefs(userId, i.evidenceRefs ?? [])).some((r) => r.found) ? [i.title, i.description, ...(i.bullets ?? [])].filter(Boolean).join('\n') : '')));
+    // Only what an achievement can prove: its open figures are taken out of the text that backs others.
+    const proven = achievements.map((a) => { const text = [a.title, a.situation, a.task, a.action, a.result].filter(Boolean).join('\n'); return a.openFigures.reduce((s: string, c: string) => s.split(c).join(' '), text); });
+    const backed = [...proven, ...withProof].join('\n');
+    const owner = (line: string) => {
+      const i = items.find((x) => ['experience', 'project'].includes(x.type) && (x.bullets ?? []).some((b: string) => b.trim() === line.trim()));
+      return i ? { id: String(i._id), type: i.type as string, title: i.title as string } : null;
+    };
+    const out: Array<OpenClaim & { document: { kind: 'resume' | 'cover_letter' | 'text'; id: string; name: string; href: string }; entry: { id: string; type: string; title: string } | null }> = [];
+    const scan = (text: string, document: (typeof out)[number]['document']) => { for (const c of openClaims(text, backed, shown)) out.push({ ...c, document, entry: owner(c.line) }); };
+    for (const v of versions) {
+      const d = await this.buildDocument(userId, v.content ?? {});
+      scan([d.summary, ...d.experience.flatMap((e) => e.bullets), ...d.projects.flatMap((p) => p.bullets)].filter(Boolean).join('\n'), { kind: 'resume', id: String(v._id), name: v.name, href: `/resume-studio?version=${v._id}` });
+    }
+    for (const l of letters) {
+      const j = jobs.find((x) => String(x._id) === String(l.jobId));
+      const text = typeof l.content === 'string' ? l.content : (l.content?.text ?? '');
+      if (text) scan(text, { kind: 'cover_letter', id: String(l._id), name: `Cover letter${j ? `: ${[j.title, j.company].filter(Boolean).join(', ')}` : ''}`, href: l.jobId ? `/jobs/${l.jobId}` : '/applications' });
+    }
+    for (const t of texts) scan(t.text ?? '', { kind: 'text', id: String(t._id), name: PRESENCE_TYPES[t.type as PresenceType]?.label ?? 'Text about you', href: '/resume-studio?tab=texts' });
+    return { documents: versions.length + letters.length + texts.length, total: out.length, claims: out.slice(0, 40) };
   }
 
   /** Save the user-confirmed extraction into the career profile, avoiding duplicates. */
@@ -383,6 +438,10 @@ export class ResumeController {
   list(@CurrentUser() u: AuthUser, @Query('kind') kind?: string) {
     return this.svc.list(u.id, kind === 'upload' || kind === 'version' ? kind : undefined);
   }
+  @Get('claims')
+  claims(@CurrentUser() u: AuthUser) {
+    return this.svc.claims(u.id);
+  }
   @Get('studio')
   studio(@CurrentUser() u: AuthUser) {
     return this.svc.studio(u.id);
@@ -443,5 +502,5 @@ export class ResumeController {
   }
 }
 
-@Module({ imports: [ProfileModule, AiModule], providers: [ResumeService, StorageService], controllers: [ResumeController], exports: [ResumeService, StorageService] })
+@Module({ imports: [ProfileModule, AiModule, EvidenceModule], providers: [ResumeService, StorageService], controllers: [ResumeController], exports: [ResumeService, StorageService] })
 export class ResumeModule {}

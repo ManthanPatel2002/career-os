@@ -54,7 +54,7 @@ const heading = (text: string) =>
   new Paragraph({
     spacing: { before: 200, after: 80 },
     border: { bottom: { color: '7C3AED', space: 2, style: BorderStyle.SINGLE, size: 6 } },
-    children: [new TextRun({ text: text.toUpperCase(), bold: true, size: 22, color: '4C1D95' })],
+    children: [new TextRun({ text: text.toUpperCase(), bold: true, size: 22, color: '0B5F4F' })],
   });
 
 const rightTab = (left: TextRun[], right: string) =>
@@ -307,7 +307,7 @@ export async function renderDocPdf(d: PlainDocument): Promise<Buffer> {
   for (const b of d.blocks) {
     if (b.kind === 'heading') {
       room(48);
-      doc.moveDown(0.4).font('Helvetica-Bold').fontSize(b.level === 1 ? 14 : 12).fillColor('#4C1D95').text(pdfSafe(b.text), left, doc.y, { width });
+      doc.moveDown(0.4).font('Helvetica-Bold').fontSize(b.level === 1 ? 14 : 12).fillColor('#0B5F4F').text(pdfSafe(b.text), left, doc.y, { width });
       doc.moveDown(0.3).fillColor('#111111');
     } else if (b.kind === 'paragraph') {
       doc.font('Helvetica').fontSize(10.5).text(pdfSafe(b.text), left, doc.y, { width, lineGap: 2 });
@@ -356,7 +356,7 @@ export async function renderDocDocx(d: PlainDocument): Promise<Buffer> {
   const children: Array<Paragraph | Table> = [new Paragraph({ spacing: { after: 60 }, children: [run(d.title, { bold: true, size: 34 })] })];
   if (d.subtitle) children.push(new Paragraph({ spacing: { after: 200 }, children: [run(d.subtitle, { size: 19, color: '555555' })] }));
   for (const b of d.blocks) {
-    if (b.kind === 'heading') children.push(new Paragraph({ heading: b.level === 1 ? HeadingLevel.HEADING_1 : HeadingLevel.HEADING_2, spacing: { before: 240, after: 100 }, children: [run(b.text, { bold: true, size: b.level === 1 ? 28 : 24, color: '4C1D95' })] }));
+    if (b.kind === 'heading') children.push(new Paragraph({ heading: b.level === 1 ? HeadingLevel.HEADING_1 : HeadingLevel.HEADING_2, spacing: { before: 240, after: 100 }, children: [run(b.text, { bold: true, size: b.level === 1 ? 28 : 24, color: '0B5F4F' })] }));
     else if (b.kind === 'paragraph') children.push(new Paragraph({ spacing: { after: 140 }, children: [run(b.text)] }));
     else if (b.kind === 'bullets') for (const x of b.items) children.push(new Paragraph({ bullet: { level: 0 }, spacing: { after: 40 }, children: [run(x)] }));
     else if (b.kind === 'code') for (const l of b.text.split('\n')) children.push(new Paragraph({ children: [run(l, { font: 'Courier New', size: 18 })] }));

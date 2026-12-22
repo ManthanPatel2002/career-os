@@ -7,11 +7,13 @@
  *  - Finishing a course proves nothing by itself: the skill counts once confirmed work or a certificate shows it.
  *  - CareerOS names no courses. Links and titles are the user's own; it adds only official documentation home pages.
  */
-import { BadRequestException, Body, Controller, Delete, Get, Injectable, Module, NotFoundException, Param, Patch, Post, Query } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Delete, Get, Injectable, Module, NotFoundException, Param, Patch, Post, Query, Res, StreamableFile } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
+import type { Response } from 'express';
 import { roadmapPrompt, roadmapSchema } from '@careeros/ai';
+import { markdownBlocks, renderDocDocx, renderDocPdf } from '@careeros/document-engine';
 import {
-  GOAL_HORIZONS, certificateState, checkRoadmap, competencyGaps, criterionProgress, developmentPlan, goalPace, goalProgress, goalReviewSchema, goalSchema, goalStatusSchema, goalTickSchema, goalUpdateSchema, learnedSkillSchema, learningPace, learningProgress, learningSchema, learningSessionSchema, learningUpdateSchema, nextReview, nextRevision, normalizeSkill, planQuerySchema, revisionSchema, skillKey, targetFor,
+  GOAL_HORIZONS, certificateState, checkRoadmap, competencyGaps, criterionProgress, dayIn, developmentPlan, goalPace, goalProgress, goalReviewSchema, goalSchema, goalStatusSchema, goalTickSchema, goalUpdateSchema, learnedSkillSchema, learningPace, learningProgress, learningSchema, learningSessionSchema, learningUpdateSchema, nextReview, nextRevision, normalizeSkill, planExportSchema, planMarkdown, planMilestones, planQuerySchema, revisionSchema, skillKey, targetFor,
   type GoalInput, type GoalStatus, type LearningInput,
 } from '@careeros/shared';
 import { z } from 'zod';
@@ -175,15 +177,33 @@ export class GrowthService {
   // ---------- Development plan ----------
 
   async plan(userId: string, role: string, horizon: z.infer<typeof planQuerySchema>['horizon']) {
-    const [gap, ids, work, projects] = await Promise.all([
+    const [gap, ids, work, today, vault, projects] = await Promise.all([
       this.skills.gap(userId, role),
       this.skills.postIds(userId, role),
       this.evidence.sources(userId),
+      this.db.timeZone(userId).then((tz) => dayIn(tz)),
+      this.evidence.list(userId),
       this.db.items.find({ userId, deletedAt: null, type: 'project', verification: { $in: TRUSTED } }).select('title skills').lean() as Promise<any[]>,
     ]);
     const posts: any[] = await this.db.jobs.find({ userId, _id: { $in: ids.slice(0, 400) } }).select('company description').lean();
     const competencies = competencyGaps(posts.map((p) => ({ company: p.company ?? null, text: p.description ?? '' })), work.filter((w) => w.kind !== 'document').map((w) => ({ kind: w.kind, id: w.id, label: w.label, text: w.text })));
-    return developmentPlan({ role, gap, competencies, projects: projects.map((p) => ({ title: p.title, skills: p.skills ?? [] })), horizon });
+    const plan = developmentPlan({ role, gap, competencies, projects: projects.map((p) => ({ title: p.title, skills: p.skills ?? [] })), horizon });
+    const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+    const bare = vault.filter((a) => a.strength === 'self_reported').length;
+    const open = vault.filter((a) => a.openFigures.length).length;
+    const evidenceGaps = [...(bare ? [`${count(bare, 'achievement has', 'achievements have')} no evidence linked`] : []), ...(open ? [`${count(open, 'achievement gives a figure', 'achievements give figures')} without proof`] : [])];
+    return { ...plan, horizon, milestones: planMilestones(plan, today), evidenceGaps };
+  }
+
+  async exportPlan(userId: string, q: z.infer<typeof planExportSchema>) {
+    const plan = await this.plan(userId, q.role, q.horizon);
+    if (!plan.posts) throw new BadRequestException('There are no saved posts for this role yet, so there is nothing to export.');
+    const md = planMarkdown(plan, plan.milestones);
+    const title = `Development plan: ${q.role}`;
+    const name = `Development_plan_${q.role.replace(/[^\w]+/g, '_').slice(0, 60)}.${q.format}`;
+    if (q.format === 'md') return { buf: Buffer.from(`# ${title}\n\n${md}\n`, 'utf8'), name, mime: 'text/markdown; charset=utf-8' };
+    const doc = { title, blocks: markdownBlocks(md) };
+    return q.format === 'pdf' ? { buf: await renderDocPdf(doc), name, mime: 'application/pdf' } : { buf: await renderDocDocx(doc), name, mime: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' };
   }
 
   /** The same plan spread over weeks by a model, when one is allowed. Anything it adds makes the whole answer unusable. */
@@ -400,6 +420,12 @@ export class GrowthController {
   @Get('plan')
   plan(@CurrentUser() u: AuthUser, @Query(new ZodPipe(planQuerySchema)) q: z.infer<typeof planQuerySchema>) {
     return this.svc.plan(u.id, q.role, q.horizon);
+  }
+  @Get('plan/export')
+  async exportPlan(@CurrentUser() u: AuthUser, @Query(new ZodPipe(planExportSchema)) q: z.infer<typeof planExportSchema>, @Res({ passthrough: true }) res: Response) {
+    const f = await this.svc.exportPlan(u.id, q);
+    res.set({ 'Content-Type': f.mime, 'Content-Disposition': `attachment; filename="${f.name}"` });
+    return new StreamableFile(f.buf);
   }
   @AgentTask('growth', 'Spread the development plan over weeks')
   @Post('plan/roadmap')

@@ -181,13 +181,13 @@ describe('roles', () => {
     expect(g.rows.find((r) => r.skill === 'Kubernetes')).toMatchObject({ helpedBy: ['Docker'], learnFirst: ['Linux'] });
     expect([g.covered, g.backed]).toEqual([3, 1]);
   });
-  it('refresh starts after two years', () => {
-    expect([needsRefresh('present', now), needsRefresh(null, now), needsRefresh('2025-01', now), needsRefresh('2024-11', now)]).toEqual([false, false, false, true]);
+  it('refresh starts after a year', () => {
+    expect([needsRefresh('present', now), needsRefresh(null, now), needsRefresh('2026-01', now), needsRefresh('2025-11', now)]).toEqual([false, false, false, true]);
   });
   it('reports rising skills only with enough posts in both periods', () => {
     const many = (n: number, age: number, withAi: number) => Array.from({ length: n }, (_, i) => post(i < withAi ? ['AI Agents', 'SQL'] : ['SQL'], [], { postedAt: daysAgo(age) }));
     expect(risingSkills([...many(100, 5, 50), ...many(20, 60, 1)], now)).toMatchObject({ enough: false, rising: [] });
-    expect(risingSkills([...many(100, 5, 50), ...many(100, 60, 10)], now).rising).toEqual([{ skill: 'AI Agents', recentPct: 50, earlierPct: 10 }]);
+    expect(risingSkills([...many(100, 5, 50), ...many(100, 60, 10)], now).rising).toEqual([{ skill: 'AI Agents', recentPct: 50, earlierPct: 10, recentN: 50, earlierN: 10 }]);
   });
 });
 

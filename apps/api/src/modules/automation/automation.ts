@@ -2,7 +2,7 @@ import { BadRequestException, Body, Controller, Delete, Get, Injectable, Logger,
 import { ApiTags } from '@nestjs/swagger';
 import { Queue, Worker, type Job } from 'bullmq';
 import { createHash } from 'node:crypto';
-import { DEFAULT_LOCATION_TIERS, NO_SCAN_RULES, alertChannel, alertOn, digestText, laneOf, readScanCrons, recheckHours, scanCrons, scanRulesSchema, scanScheduleSchema, tierLabels, type ScanRules, automationRuleSchema, dayIn, interviewName, paginationSchema, startOfDayIn, timeZones, timeZoneSchema, updateOf } from '@careeros/shared';
+import { DEFAULT_LOCATION_TIERS, NO_SCAN_RULES, alertChannel, alertOn, digestText, laneOf, readScanCrons, recheckHours, scanCrons, scanRulesSchema, scanScheduleSchema, tierLabels, type ScanRules, automationRuleSchema, captureSchema, dayIn, interviewName, paginationSchema, startOfDayIn, timeZones, timeZoneSchema, updateOf } from '@careeros/shared';
 import { z } from 'zod';
 import { AuthUser, CurrentUser, ObjectIdPipe, ZodPipe, paged } from '../../common/common';
 import { nextOccurrence, previousOccurrence, validateCron } from '../../common/cron';
@@ -132,7 +132,7 @@ export class AutomationRunner {
       case 'growth_reminders':
         return this.growth.remind(userId);
       case 'journal_weekly':
-        return this.journal.weekly(userId);
+        return this.journal.weekly(userId, !!p.ask);
       case 'weekly_report': {
         const report = await this.analytics.report(userId, 'weekly');
         const overview = await this.analytics.overview(userId, 7);
@@ -494,6 +494,7 @@ export class AutomationService {
     private readonly profile: ProfileService,
     private readonly email: EmailService,
     private readonly audit: AuditService,
+    private readonly journal: JournalService,
   ) {}
 
   private async scanRules(userId: string) {
@@ -608,6 +609,30 @@ export class AutomationService {
     return r;
   }
 
+  /** The weekly question about new achievements: when it comes, and what this week's journal already offers. */
+  async capture(userId: string) {
+    const [r, candidates, zone]: [any, Awaited<ReturnType<JournalService['candidates']>>, string] = await Promise.all([this.db.rules.findOne({ userId, task: 'journal_weekly' }).sort({ createdAt: 1 }).lean(), this.journal.candidates(userId), this.db.timeZone(userId)]);
+    const m = r && /^(\d{1,2}) (\d{1,2}) \* \* (\d)$/.exec(r.cron);
+    return {
+      // On only when it also asks: the plain summary stays silent without a journal.
+      enabled: !!r?.enabled && !!r.params?.ask,
+      weekday: m ? Number(m[3]) % 7 : 5,
+      time: m ? `${m[2].padStart(2, '0')}:${m[1].padStart(2, '0')}` : '17:05',
+      nextAt: r?.enabled && r.params?.ask ? nextOccurrence(r.cron, r.timezone || zone) : null,
+      candidates,
+    };
+  }
+
+  async setCapture(userId: string, input: z.infer<typeof captureSchema>) {
+    const [h, min] = input.time.split(':').map(Number);
+    const cron = `${min} ${h} * * ${input.weekday}`;
+    const cur: any = await this.db.rules.findOne({ userId, task: 'journal_weekly' }).sort({ createdAt: 1 }).lean();
+    // Turning the question off leaves the summary for people who keep a journal as it was.
+    if (cur) await this.update(userId, String(cur._id), input.enabled ? { enabled: true, cron, params: { ...(cur.params ?? {}), ask: true } } : { cron, params: { ...(cur.params ?? {}), ask: false } });
+    else if (input.enabled) await this.create(userId, { name: 'Work week summary', enabled: true, cron, task: 'journal_weekly', params: { ask: true } } as RuleInput);
+    return this.capture(userId);
+  }
+
   async remove(userId: string, id: string) {
     const r = await this.db.rules.findOneAndDelete({ _id: id, userId });
     if (r) await this.scheduler.removeRule(id);
@@ -681,6 +706,14 @@ export class AutomationController {
   @Post('rules/:id/run')
   run(@CurrentUser() u: AuthUser, @Param('id', ObjectIdPipe) id: string) {
     return this.svc.runNow(u.id, id);
+  }
+  @Get('capture')
+  capture(@CurrentUser() u: AuthUser) {
+    return this.svc.capture(u.id);
+  }
+  @Put('capture')
+  setCapture(@CurrentUser() u: AuthUser, @Body(new ZodPipe(captureSchema)) b: z.infer<typeof captureSchema>) {
+    return this.svc.setCapture(u.id, b);
   }
   @Get('runs')
   runs(@CurrentUser() u: AuthUser, @Query(new ZodPipe(runsQuery)) q: z.infer<typeof runsQuery>) {

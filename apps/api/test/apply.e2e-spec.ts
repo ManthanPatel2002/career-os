@@ -242,6 +242,20 @@ describe('CareerOS redesign: apply and communicate (e2e)', () => {
       expect((await get('/email/scheduled').expect(200)).body[0]).toMatchObject({ status: 'sent', to: 'hr@ok.fixture.example' });
     });
 
+    it('a send that was interrupted is reported and never repeated on its own; one that runs now is left alone', async () => {
+      const p = await plan('stuck', inMin(60));
+      await confirm(p).expect(201);
+      const n = mails.length;
+      const s: any = await rowOf(p.approvalId);
+      await db.scheduled.updateOne({ _id: s._id }, { $set: { status: 'sending' } });
+      expect(await email.runDue(inMin(600))).toEqual([]);
+      await db.scheduled.collection.updateOne({ _id: s._id }, { $set: { updatedAt: new Date(Date.now() - 11 * MIN) } });
+      expect(await email.runDue(new Date())).toEqual([{ id: String(s._id), status: 'failed' }]);
+      expect(await rowOf(p.approvalId)).toMatchObject({ status: 'failed', reason: expect.stringContaining('Sent') });
+      await db.notifications.deleteMany({ userId, dedupeKey: { $regex: String(s._id) } });
+      expect(mails.length).toBe(n);
+    });
+
     it('is not sent late: CareerOS asks again instead', async () => {
       const at = inMin(60);
       const p = await plan('late', at);

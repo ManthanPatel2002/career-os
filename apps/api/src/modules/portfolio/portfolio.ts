@@ -176,7 +176,8 @@ export class PortfolioService {
         slug: portfolioSlug(p.title),
         title: p.title,
         summary: (p.description || p.bullets?.[0] || '').slice(0, 600),
-        highlights: (p.bullets ?? []).slice(0, 6).map((b: string) => b.slice(0, 200)),
+        // Achievements the user marked public for this project come first, then the lines of the project itself.
+        highlights: [...new Set([...(await this.publicLines(userId, String(p._id))), ...(p.bullets ?? [])].map((b: string) => b.trim().slice(0, 200)))].slice(0, 6),
         techStack: (p.skills ?? []).slice(0, 12),
         links: p.url && /^https:\/\//.test(p.url) ? [{ label: 'Project', url: p.url }] : [],
         repo: null,
@@ -189,6 +190,11 @@ export class PortfolioService {
     const doc = await this.db.portfolio.create({ userId, ...source, slug: draft.slug, title: draft.title, summary: draft.summary, highlights: draft.highlights, techStack: draft.techStack, links: draft.links, evidence: draft.evidence, status: 'draft' });
     await this.audit.log({ userId, action: 'portfolio.generated', entity: 'portfolio', entityId: String(doc._id), meta: source });
     return this.withIssues(userId, doc.toObject());
+  }
+
+  private async publicLines(userId: string, projectId: string): Promise<string[]> {
+    const xs = (await this.profile.usableAchievements(userId)).filter((a) => a.visibility === 'public' && String(a.projectId) === projectId);
+    return xs.map((a) => (a.line?.trim() || [a.action, a.result].filter(Boolean).join(' ')).trim()).filter(Boolean);
   }
 
   async update(userId: string, id: string, input: z.infer<typeof updateSchema>) {

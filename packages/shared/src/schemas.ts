@@ -1,9 +1,11 @@
+import { LINE_STYLES } from './achievement-text';
 import { EVIDENCE_KINDS } from './evidence';
 import { isTimeZone, zoneName } from './time';
 import { ALERT_CHANNELS, DAILY_LIMITS } from './alerts';
 import { LANES } from './scan';
 import { z } from 'zod';
 import {
+  ACHIEVEMENT_CATEGORIES,
   APPLY_METHOD_LABELS,
   APPLICATION_STATUSES,
   EMPLOYMENT_TYPES,
@@ -153,6 +155,16 @@ export const profileSchema = z.object({
 });
 export type ProfileInput = z.infer<typeof profileSchema>;
 
+/** A pointer to something that backs a claim: a record in CareerOS, or an https page. */
+export const evidenceRefSchema = z
+  .object({
+    kind: z.enum(EVIDENCE_KINDS),
+    id: z.string().regex(/^[a-f0-9]{24}$/).optional().nullable(),
+    url: z.string().trim().url().max(500).regex(/^https:\/\//i, 'Use an https link').optional().nullable(),
+    label: optStr(200),
+  })
+  .refine((r) => (r.kind === 'link' ? !!r.url : !!r.id), { message: 'A link needs a url; other evidence needs an id' });
+
 export const profileItemSchema = z.object({
   type: z.enum(PROFILE_ITEM_TYPES),
   title: z.string().trim().min(1).max(200),
@@ -177,19 +189,13 @@ export const profileItemSchema = z.object({
   order: z.number().int().optional(),
   /** Projects: false keeps it in the profile but out of resumes, messages and answers to employers. */
   inApplications: z.boolean().optional(),
+  /** Roles: full-time, contract and so on. */
+  employmentType: z.enum(EMPLOYMENT_TYPES).optional().nullable(),
+  /** A certificate, letter or page that shows this entry is true. */
+  evidenceRefs: z.array(evidenceRefSchema).max(10).optional(),
 });
 export type ProfileItemInput = z.infer<typeof profileItemSchema>;
 export const profileItemUpdateSchema = updateOf(profileItemSchema);
-
-/** A pointer to something that backs a claim: a record in CareerOS, or an https page. */
-export const evidenceRefSchema = z
-  .object({
-    kind: z.enum(EVIDENCE_KINDS),
-    id: z.string().regex(/^[a-f0-9]{24}$/).optional().nullable(),
-    url: z.string().trim().url().max(500).regex(/^https:\/\//i, 'Use an https link').optional().nullable(),
-    label: optStr(200),
-  })
-  .refine((r) => (r.kind === 'link' ? !!r.url : !!r.id), { message: 'A link needs a url; other evidence needs an id' });
 
 export const achievementSchema = z.object({
   title: z.string().trim().min(3).max(200),
@@ -201,9 +207,19 @@ export const achievementSchema = z.object({
   skills: z.array(z.string().trim().min(1).max(80)).max(30).optional(),
   evidenceRefs: z.array(evidenceRefSchema).max(20).optional(),
   metrics: z.array(z.object({ claim: z.string().trim().min(1).max(200), evidenceIndex: z.number().int().min(0).max(19).optional().nullable(), basis: optStr(500) })).max(20).optional(),
-  visibility: z.enum(['private', 'shareable']).optional(),
+  /** `public` may also stand in the portfolio entry of its project; `shareable` only in applications. */
+  visibility: z.enum(['private', 'shareable', 'public']).optional(),
+  category: z.enum(keysOf(ACHIEVEMENT_CATEGORIES)).optional().nullable(),
+  /** The role and the project it belongs to. */
+  employerId: objectId.optional().nullable(),
+  projectId: objectId.optional().nullable(),
+  /** One line for a resume, chosen by the user. */
+  line: optStr(600),
 });
 export type AchievementInput = z.infer<typeof achievementSchema>;
+export const achievementLineSchema = achievementSchema.pick({ situation: true, task: true, action: true, result: true, skills: true, metrics: true, evidenceRefs: true }).extend({ title: optStr(200), style: z.enum(LINE_STYLES).default('standard') });
+/** The weekly question about new achievements. */
+export const captureSchema = z.object({ enabled: z.boolean(), weekday: z.number().int().min(0).max(6), time: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Use a time such as 18:00') });
 
 export const jobImportSchema = z.object({
   url: url,
@@ -445,6 +461,8 @@ export const automationRuleSchema = z.object({
       titles: z.array(z.string()).optional(),
       tiers: z.array(z.number().int()).optional(),
       minMatchScore: z.number().min(0).max(100).optional(),
+      /** The weekly summary also asks people who do not keep a journal. */
+      ask: z.boolean().optional(),
       includeFreelance: z.boolean().optional(),
       employmentTypes: z.array(z.string()).optional(),
       remoteOnly: z.boolean().optional(),
@@ -556,6 +574,7 @@ export const goalStatusSchema = z.object({ status: z.enum(keysOf(GOAL_STATUS_LAB
 export const goalReviewSchema = z.object({ note: z.string().trim().min(3, 'Write a sentence about how it is going').max(3000), targetDate: isoDate });
 export const goalTickSchema = z.object({ criterionId: objectId.optional(), taskId: objectId.optional(), done: z.boolean().optional(), current: z.number().finite().optional() }).refine((t) => !!t.criterionId !== !!t.taskId, 'Name one criterion or one task').refine((t) => t.done !== undefined || (!!t.criterionId && t.current !== undefined), 'Say what changed');
 export const planQuerySchema = z.object({ role: z.string().trim().min(2, 'Name a role').max(80), horizon: z.enum(keysOf(GOAL_HORIZONS)).default('90d') });
+export const planExportSchema = planQuerySchema.extend({ format: z.enum(['docx', 'pdf', 'md']).default('docx') });
 
 export const learningSchema = z.object({
   type: z.enum(keysOf(LEARNING_TYPE_LABELS)).default('course'),
@@ -605,6 +624,21 @@ export const journalEntrySchema = z.object({
   sensitive: z.boolean().default(false),
 });
 export const journalEntryUpdateSchema = updateOf(journalEntrySchema);
+/** One form for a day. Each filled part becomes an entry of its own kind. */
+const dayText = z.string().max(4000).default('');
+export const journalDraftSchema = z.object({
+  date: day.optional(),
+  did: dayText,
+  result: z.string().max(2000).default(''),
+  decisions: dayText,
+  learned: dayText,
+  blockers: dayText,
+  projectId: objectId.optional().nullable(),
+  goalId: objectId.optional().nullable(),
+  sensitive: z.boolean().default(false),
+});
+export const journalDaySchema = journalDraftSchema.refine((d) => [d.did, d.decisions, d.learned, d.blockers].some((x) => x.trim().length >= 3), 'Write a few words');
+export type JournalDayInput = z.infer<typeof journalDraftSchema>;
 export type JournalEntryInput = z.infer<typeof journalEntrySchema>;
 export const journalQuerySchema = z.object({ kind: z.enum(keysOf(JOURNAL_KIND_LABELS)).optional(), q: z.string().trim().max(100).optional(), from: day.optional(), to: day.optional(), limit: z.coerce.number().int().min(1).max(1000).default(60) });
 
@@ -626,7 +660,8 @@ export type MeetingInput = z.infer<typeof meetingSchema>;
 export const meetingTextSchema = z.object({ text: z.string().trim().min(10, 'Paste the notes').max(60000) });
 
 export const reviewDraftSchema = z.object({ type: z.enum(keysOf(REVIEW_TYPES)), from: day, to: day, useAi: z.boolean().default(false) }).refine((r) => r.from < r.to, 'The period must end after it starts');
-export const reviewTextSchema = z.object({ title: z.string().trim().min(2).max(200).optional(), text: z.string().max(60000).optional() });
+export const reviewTextSchema = z.object({ title: z.string().trim().min(2).max(200).optional(), text: z.string().max(60000).optional(), /** Keep the text as it was before as a version. */ version: z.boolean().optional() });
+export const reviewWordingSchema = z.object({ mode: z.enum(['shorter', 'specific']), text: z.string().trim().min(3).max(60000), useAi: z.boolean().default(false) });
 
 export const promotionSchema = z.object({
   target: optStr(200),

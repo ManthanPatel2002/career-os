@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { markdownBlocks, parseMonth, renderDocDocx, renderDocPdf, parseResumeText, renderLetterDocx, renderLetterPdf, renderResumeDocx, renderResumePdf, sniffDocument, extractText, formatRange } from './index';
+import { fromJsonResume, toJsonResume, markdownBlocks, parseMonth, renderDocDocx, renderDocPdf, parseResumeText, renderLetterDocx, renderLetterPdf, renderResumeDocx, renderResumePdf, sniffDocument, extractText, formatRange } from './index';
 
 // Synthetic resume text (not a real person) laid out like a typical single-column PDF export,
 // including headings extracted out of order and wrapped lines.
@@ -152,5 +152,30 @@ describe('rendering', () => {
   });
   it('rejects non-documents', () => {
     expect(sniffDocument(Buffer.from('MZ\x90\x00 not a doc'))).toBeNull();
+  });
+});
+
+describe('JSON Resume', () => {
+  const items = [
+    { type: 'experience', title: 'Ward manager', organization: 'City Hospital', startDate: '2022-01', current: true, bullets: ['Runs a ward with 20 beds'] },
+    { type: 'project', title: 'Rota planner', skills: ['Excel'], url: 'https://example.com/rota' },
+    { type: 'education', title: 'Nursing degree', organization: 'City College', endDate: '2016-06' },
+    { type: 'certification', title: 'First aid', organization: 'Red Cross', startDate: '2024-03' },
+    { type: 'skill', title: 'Planning', category: 'Management' },
+  ];
+  it('goes out and comes back with the same facts', () => {
+    const out = toJsonResume({ name: 'Test Person', headline: 'Ward manager', summary: null, email: 'test@example.com', phone: null, location: 'Leeds', links: [], items });
+    expect(out.work[0]).toEqual({ name: 'City Hospital', position: 'Ward manager', startDate: '2022-01', highlights: ['Runs a ward with 20 beds'] });
+    const back = fromJsonResume(JSON.stringify(out))!;
+    expect(back).toMatchObject({ fullName: 'Test Person', location: 'Leeds', experiences: [{ title: 'Ward manager', organization: 'City Hospital', current: true, bullets: ['Runs a ward with 20 beds'] }], certifications: [{ title: 'First aid', organization: 'Red Cross' }], skills: [{ name: 'Planning', category: 'Management' }], warnings: [] });
+  });
+  it('refuses other files and leaves out entries without a title', () => {
+    expect(fromJsonResume('hello')).toBeNull();
+    expect(fromJsonResume('[1]')).toBeNull();
+    expect(fromJsonResume('{"a":1}')).toBeNull();
+    const r = fromJsonResume('{"work":[{"name":"Shop"},{"position":"Clerk","startDate":"2020","highlights":[5,"Sold bread"]},null],"skills":[{"name":"Baking"}]}')!;
+    expect(r.experiences).toEqual([{ title: 'Clerk', organization: null, location: null, startDate: '2020', endDate: null, current: true, bullets: ['Sold bread'] }]);
+    expect(r.skills).toEqual([{ name: 'Baking', category: null }]);
+    expect(r.warnings[0]).toContain('1 entry has no title');
   });
 });

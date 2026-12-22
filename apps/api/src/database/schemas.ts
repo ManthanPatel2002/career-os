@@ -11,7 +11,7 @@ import {
   PROFILE_ITEM_TYPES,
   RECRUITER_STATUSES,
   VERIFICATION_STATES,
-  WORK_MODES, PRESENCE_TYPES, FREELANCE_STATUSES, CLIENT_PROJECT_STATUSES, PRICING_LABELS, CURRENCIES, DOCUMENT_CATEGORIES, EVIDENCE_KINDS, COMPANY_STAGES, CONTACT_CATEGORIES, RESEARCH_TOPICS, KNOWLEDGE_SOURCES, JOURNAL_KIND_LABELS, REVIEW_TYPES, GOAL_HORIZONS, GOAL_KIND_LABELS, GOAL_STATUS_LABELS, LEARNING_STATUS_LABELS, LEARNING_TYPE_LABELS } from '@careeros/shared';
+  WORK_MODES, PRESENCE_TYPES, FREELANCE_STATUSES, CLIENT_PROJECT_STATUSES, PRICING_LABELS, CURRENCIES, DOCUMENT_CATEGORIES, EVIDENCE_KINDS, COMPANY_STAGES, CONTACT_CATEGORIES, RESEARCH_TOPICS, KNOWLEDGE_SOURCES, JOURNAL_KIND_LABELS, REVIEW_TYPES, GOAL_HORIZONS, ACHIEVEMENT_CATEGORIES, GOAL_KIND_LABELS, GOAL_STATUS_LABELS, LEARNING_STATUS_LABELS, LEARNING_TYPE_LABELS } from '@careeros/shared';
 
 const { ObjectId, Mixed } = Schema.Types;
 const opts = { timestamps: true, versionKey: false } as const;
@@ -139,6 +139,10 @@ export const ProfileItemSchema = new Schema(
     credentialId: String,
     /** Projects: false keeps it out of resumes and messages. Not set means it may be used. */
     inApplications: Boolean,
+    /** Roles only. */
+    employmentType: { type: String, enum: [...EMPLOYMENT_TYPES, null] },
+    /** What shows that this entry is true: a certificate, a letter, a page. */
+    evidenceRefs: { type: [new Schema({ kind: { type: String, enum: EVIDENCE_KINDS, required: true }, id: String, url: String, label: String }, { _id: false, id: false })], default: undefined },
     source: { type: String, enum: ['resume', 'github', 'manual', 'seed', 'ai'], default: 'manual' },
     sourceRef: String,
     order: { type: Number, default: 0 },
@@ -162,8 +166,13 @@ export const AchievementSchema = new Schema(
     skills: [String],
     evidenceRefs: [new Schema({ kind: { type: String, enum: EVIDENCE_KINDS, required: true }, id: String, url: String, label: String }, { _id: false, id: false })],
     metrics: [new Schema({ claim: { type: String, required: true }, evidenceIndex: Number, basis: String }, { _id: false })],
-    visibility: { type: String, enum: ['private', 'shareable'], default: 'private' },
+    visibility: { type: String, enum: ['private', 'shareable', 'public'], default: 'private' },
     status: { type: String, enum: ['draft', 'ready'], default: 'draft' },
+    category: { type: String, enum: [...Object.keys(ACHIEVEMENT_CATEGORIES), null] },
+    employerId: { type: ObjectId, ref: 'ProfileItem' },
+    projectId: { type: ObjectId, ref: 'ProfileItem' },
+    /** The line for a resume that the user chose. */
+    line: String,
     deletedAt: Date,
   },
   { ...opts, collection: 'achievements' },
@@ -182,7 +191,7 @@ export const ResumeSchema = new Schema(
     sha256: String,
     extractedText: { type: String, select: false },
     parsed: Mixed,
-    parseMethod: { type: String, enum: ['heuristic', 'llm', 'llm+heuristic', null] },
+    parseMethod: { type: String, enum: ['heuristic', 'llm', 'llm+heuristic', 'json_resume', null] },
     status: { type: String, enum: ['uploaded', 'parsed', 'reviewed', 'failed', 'draft', 'approved'], default: 'uploaded' },
     parentId: { type: ObjectId, ref: 'Resume' },
     version: { type: Number, default: 1 },
@@ -1324,6 +1333,12 @@ export const JournalEntrySchema = new Schema(
 );
 JournalEntrySchema.index({ userId: 1, date: -1, _id: -1 });
 
+/** What stands in the day form and is not saved as an entry yet. One per user, replaced as the user types. */
+export const JournalDraftSchema = new Schema(
+  { userId: { ...uid, unique: true }, date: String, did: String, result: String, decisions: String, learned: String, blockers: String, projectId: { type: ObjectId, ref: 'ProfileItem' }, goalId: { type: ObjectId, ref: 'Goal' }, sensitive: Boolean },
+  { ...opts, collection: 'journal_drafts' },
+);
+
 export const MeetingSchema = new Schema(
   {
     userId: uid,
@@ -1356,6 +1371,8 @@ export const ReviewDraftSchema = new Schema(
     missing: [String],
     generatedBy: String,
     notice: String,
+    /** Earlier texts, oldest first. */
+    versions: [{ _id: false, at: Date, text: String }],
   },
   { ...opts, collection: 'review_drafts' },
 );
@@ -1417,6 +1434,7 @@ export const MODELS = [
   { name: 'SavedSearch', schema: SavedSearchSchema },
   { name: 'LearningItem', schema: LearningItemSchema },
   { name: 'JournalEntry', schema: JournalEntrySchema },
+  { name: 'JournalDraft', schema: JournalDraftSchema },
   { name: 'Meeting', schema: MeetingSchema },
   { name: 'ReviewDraft', schema: ReviewDraftSchema },
   { name: 'PromotionCase', schema: PromotionCaseSchema },

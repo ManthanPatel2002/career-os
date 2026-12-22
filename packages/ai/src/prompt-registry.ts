@@ -18,6 +18,8 @@ export const PROMPTS = {
   interview_feedback: { version: 2, fingerprint: '3ae8e1b12eae' },
   development_roadmap: { version: 1, fingerprint: 'd2dc3fac8829' },
   work_review: { version: 1, fingerprint: '676ed406956c' },
+  review_wording: { version: 1, fingerprint: '826b7e40c059' },
+  achievement_line: { version: 1, fingerprint: '1d30830730d1' },
   presence_text: { version: 1, fingerprint: '8e46dd2a666b' },
   brief_scope: { version: 1, fingerprint: '0d8ec790f331' },
   achievement_assist: { version: 1, fingerprint: 'f233400d970b' },

@@ -4,7 +4,7 @@
  */
 import { BadRequestException, Controller, Get, Injectable, Module, Query } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
-import { fieldsFor, inField, isRole, MIN_SAMPLE, needsRefresh, relatedSkills, risingSkills, roleDemand, roleGap, roleTokens, skillKey, type MySkill, type RolePost } from '@careeros/shared';
+import { extractSkills, fieldsFor, inField, isRole, MIN_SAMPLE, needsRefresh, relatedSkills, risingSkills, roleDemand, roleGap, roleTokens, skillCategory, skillKey, type MySkill, type RolePost } from '@careeros/shared';
 import { z } from 'zod';
 import { AuthUser, CurrentUser, TokenScope, ZodPipe } from '../../common/common';
 import { DbService } from '../../database/database.module';
@@ -104,8 +104,29 @@ export class SkillIntelligenceService {
     return {
       employers: demand.employers,
       targets,
-      skills: mine.map((s) => ({ id: s.id, name: s.name, category: s.category, strength: s.strength, proficiency: s.proficiency, lastUsed: s.lastUsed, confirmed: s.confirmed, refresh: needsRefresh(s.lastUsed), employers: asked.get(skillKey(s.name)) ?? 0, related: relatedSkills(s.name).filter((x) => owned.has(skillKey(x))) })),
+      skills: mine.map((s) => ({ kinds: new Set(s.refs.map((r) => r.kind)).size, backedBy: s.refs.slice(0, 6), id: s.id, name: s.name, category: s.category, strength: s.strength, proficiency: s.proficiency, lastUsed: s.lastUsed, confirmed: s.confirmed, refresh: needsRefresh(s.lastUsed), employers: asked.get(skillKey(s.name)) ?? 0, related: relatedSkills(s.name).filter((x) => owned.has(skillKey(x))) })),
     };
+  }
+
+  /** Skills that your confirmed records or your newest resume name and your profile does not list. The user picks which to add. */
+  async found(userId: string) {
+    const [mine, sources, resume]: [any[], Awaited<ReturnType<EvidenceService['sources']>>, any] = await Promise.all([
+      this.db.items.find({ userId, deletedAt: null, type: 'skill' }).select('title').lean(),
+      this.evidence.sources(userId),
+      this.db.resumes.findOne({ userId, kind: 'upload', deletedAt: null, extractedText: { $nin: [null, ''] } }).select('name extractedText').sort({ createdAt: -1 }).lean(),
+    ]);
+    const have = new Set(mine.map((s) => skillKey(s.title)));
+    const out = new Map<string, { name: string; category: string; places: string[] }>();
+    const add = (name: string, place: string) => {
+      const k = skillKey(name);
+      if (have.has(k)) return;
+      const row = out.get(k) ?? { name, category: skillCategory(name) ?? 'Other', places: [] };
+      if (row.places.length < 4 && !row.places.includes(place)) row.places.push(place);
+      out.set(k, row);
+    };
+    if (resume) for (const s of extractSkills(resume.extractedText)) add(s, resume.name);
+    for (const s of sources) for (const k of new Set([...s.skills, ...extractSkills(s.text)])) add(k, s.label);
+    return { resume: resume?.name ?? null, skills: [...out.values()].sort((a, b) => b.places.length - a.places.length || a.name.localeCompare(b.name)).slice(0, 80) };
   }
 
   /** Skills that at least one in ten employers of your target roles names. Null while there are too few posts to say. */
@@ -144,6 +165,10 @@ export class SkillIntelligenceController {
   @Get('matrix')
   matrix(@CurrentUser() u: AuthUser) {
     return this.svc.matrix(u.id);
+  }
+  @Get('found')
+  found(@CurrentUser() u: AuthUser) {
+    return this.svc.found(u.id);
   }
   @TokenScope('read')
   @Get('rising')

@@ -484,8 +484,9 @@ export class EmailService {
    */
   async runDue(now = new Date()): Promise<Array<{ id: string; status: string }>> {
     const out: Array<{ id: string; status: string }> = [];
-    // Stopped in the middle of a send: nobody knows if Gmail got it, so it is never tried again on its own.
-    const stuck: any[] = await this.db.scheduled.find({ status: 'sending', updatedAt: { $lt: new Date(+now - SCHEDULE_GRACE_MS) } }).lean();
+    // Stopped in the middle of a send: nobody knows if Gmail got it, so it is never tried again on its own. When a send began is
+    // real time, so it is compared with the real clock and not with `now`: another run may be sending at this moment.
+    const stuck: any[] = await this.db.scheduled.find({ status: 'sending', updatedAt: { $lt: new Date(Date.now() - SCHEDULE_GRACE_MS) } }).lean();
     for (const s of stuck) out.push(await this.finish(s, 'failed', 'CareerOS stopped while sending. Look in your Gmail “Sent” folder before you send it again.'));
     for (;;) {
       const s: any = await this.db.scheduled.findOneAndUpdate({ status: 'scheduled', sendAt: { $lte: now } }, { $set: { status: 'sending' } }, { sort: { sendAt: 1 }, new: true }).lean();

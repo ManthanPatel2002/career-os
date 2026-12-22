@@ -267,6 +267,31 @@ export interface PlanPhase {
   milestone: string;
 }
 
+export interface PlanMilestone {
+  /** YYYY-MM-DD */
+  by: string;
+  title: string;
+  proof: string;
+}
+/** The phases as dated milestones, counted from the day the plan is looked at. */
+export const planMilestones = (p: Pick<DevelopmentPlan, 'phases'>, today: string): PlanMilestone[] =>
+  p.phases.map((x) => ({ by: new Date(Date.parse(`${today}T00:00:00Z`) + x.to * DAY).toISOString().slice(0, 10), title: x.title, proof: x.milestone }));
+
+/** The plan as Markdown, for a file. */
+export function planMarkdown(p: DevelopmentPlan & { from?: string | null; evidenceGaps?: string[] }, milestones: PlanMilestone[]): string {
+  const part = (title: string, rows: string[], empty: string) => `## ${title}\n\n${rows.length ? rows.map((r) => `- ${r}`).join('\n') : empty}`;
+  return [
+    `From ${p.posts} saved job posts by ${p.employers} employers, compared with your confirmed records.`,
+    part('Strengths to lead with', p.strengths.map((s) => `${s.skill} (${s.employers} of ${p.employers} employers name it)`), 'Nothing yet. Confirm your experience first.'),
+    part('Skills to learn', [...p.learn.map((s) => `${s.skill}. ${s.why}${s.docs ? ` Official documentation: ${s.docs}` : ''}`), ...p.refresh.map((s) => `${s.skill}. ${s.why}`)], 'Every skill these employers name is in your profile.'),
+    part('Design and leadership', p.notShown.map((c) => `${c.label}: ${c.employers} of ${c.of} employers mention it. ${c.idea}.`), 'Nothing they ask for is missing from your records.'),
+    part('Evidence to add', [...p.prove.map((s) => `${s.skill}. ${s.why}`), ...(p.evidenceGaps ?? [])], 'Your confirmed work shows what you claim.'),
+    part('Work that would show it', p.projects.map((x) => `${x.title}. ${x.why}`), 'No gap that needs a project.'),
+    `## Steps\n\n${p.phases.map((x) => `### ${x.title}\n\n${x.actions.map((a) => `- ${a}`).join('\n')}`).join('\n\n')}`,
+    part('Milestones', milestones.map((m) => `By ${m.by}: ${m.title}. Proof: ${m.proof}`), 'None'),
+  ].join('\n\n');
+}
+
 const list = (xs: string[]) => (xs.length > 1 ? `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}` : (xs[0] ?? ''));
 
 /** Work that would show missing skills: your own project where one is close, otherwise a small new one. */
@@ -338,7 +363,7 @@ export function developmentPlan(i: { role: string; gap: RoleGap; competencies: C
     strengths: gap.rows.filter((r) => r.state === 'backed').slice(0, 8).map((r) => ({ skill: r.skill, employers: r.employers })),
     learn: learn.map(toSkill((r) => [`${r.employers} of ${of} employers name it.`, r.learnFirst.length ? `Usually after ${list(r.learnFirst)}.` : '', r.helpedBy.length ? `Knowing ${list(r.helpedBy.slice(0, 3))} helps.` : ''].filter(Boolean).join(' '))),
     prove: prove.map(toSkill((r) => (r.state === 'unconfirmed' ? 'Imported and not confirmed yet.' : 'In your profile, but no confirmed work shows it.'))),
-    refresh: refresh.map(toSkill(() => 'Your work last shows it more than two years ago.')),
+    refresh: refresh.map(toSkill(() => 'Your work last shows it more than a year ago.')),
     shown: i.competencies.filter((c) => c.shown.length),
     notShown,
     projects,

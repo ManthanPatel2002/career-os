@@ -119,6 +119,8 @@ describe('prompt versions', () => {
     achievement_assist: P.achievementDraftPrompt('NOTE'),
     development_roadmap: P.roadmapPrompt('ROLE', 12, 'PLAN'),
     work_review: P.workReviewPrompt('KIND', [{ key: 'delivered', title: 'TITLE', refs: [1] }], [{ n: 1, date: '2026-01-02', text: 'RECORD' }]),
+    review_wording: P.reviewWordingPrompt('shorter', [{ i: 0, text: 'POINT', sources: ['RECORD'] }]),
+    achievement_line: P.achievementLinePrompt('standard', 'RECORD'),
     presence_text: P.presencePrompt('KIND', { max: 220, voice: 'third', name: 'N', headings: true }, [{ n: 1, label: 'LABEL', text: 'RECORD' }]),
     brief_scope: P.briefScopePrompt('TITLE', 'BRIEF'),
   };

@@ -1,4 +1,4 @@
-import { Global, Injectable, Module } from '@nestjs/common';
+import { Global, Injectable, Logger, Module, type OnModuleInit } from '@nestjs/common';
 import { InjectConnection, MongooseModule } from '@nestjs/mongoose';
 import type { Connection, Model } from 'mongoose';
 import { isTimeZone } from '@careeros/shared';
@@ -9,8 +9,22 @@ import { AuditService } from './audit.service';
 
 /** Typed access to all collections. Every query in services must filter by userId. */
 @Injectable()
-export class DbService {
+export class DbService implements OnModuleInit {
   constructor(@InjectConnection() readonly connection: Connection) {}
+
+  /**
+   * Unique indexes are what keeps a notification, a reminder or a draft from being stored twice, so work starts only once they
+   * exist. On a new database that takes a moment; later starts find them in place. A build that fails or takes long does not
+   * keep the app from starting.
+   */
+  async onModuleInit() {
+    const log = new Logger('Database');
+    const built = Promise.allSettled(MODELS.map(async (m) => this.connection.model(m.name).init().catch((e: Error) => { log.warn(`Index of ${m.name}: ${e.message}`); })));
+    let timer: NodeJS.Timeout | undefined;
+    await Promise.race([built, new Promise((r) => { timer = setTimeout(r, 60_000); })]);
+    clearTimeout(timer);
+  }
+
   private m(name: ModelName): Model<any> {
     return this.connection.model(name);
   }
@@ -61,6 +75,7 @@ export class DbService {
   get goals() { return this.m('Goal'); }
   get learning() { return this.m('LearningItem'); }
   get journal() { return this.m('JournalEntry'); }
+  get journalDrafts() { return this.m('JournalDraft'); }
   get meetings() { return this.m('Meeting'); }
   get reviews() { return this.m('ReviewDraft'); }
   get promotions() { return this.m('PromotionCase'); }

@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, Get, Injectable, Module, NotFoundException, Param, Patch, Post, Put, Query } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Delete, Get, Injectable, Module, NotFoundException, Param, Patch, Post, Put, Query } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import { PROFILE_ITEM_TYPES, normalizeSkill, profileItemSchema, profileItemUpdateSchema, profileSchema, seniorityFromYears, skillCategory, skillKey, type LocationTier, type MatchProfileInput, type ProfileInput, type ProfileItemInput, type ProfileItemType, type WorkMode, DEFAULT_LOCATION_TIERS, cleanLocationPreferences, DEFAULT_LOCATION_PREFERENCES, type LocationPreferences, checkAchievement, coveredMonths, isExpired, skillEvidence, type EvidenceRef, type EvidenceSource, type ResolvedRef } from '@careeros/shared';
 import { z } from 'zod';
@@ -12,6 +12,9 @@ export const TRUSTED = ['verified', 'user'];
 export function evidenceSource(i: any): EvidenceSource {
   return { kind: i.type, id: String(i._id), label: `${i.title}${i.organization ? ` @ ${i.organization}` : ''}`, text: [i.title, i.description, ...(i.bullets ?? [])].filter(Boolean).join('\n'), skills: i.skills ?? [], startDate: i.startDate, endDate: i.endDate, current: i.current };
 }
+
+/** An email as evidence: who wrote it and what it was about. The text stays in the inbox. */
+export const emailLabel = (e: any): string => `Email ${e.direction === 'inbound' ? `from ${e.from ?? 'unknown'}` : `to ${e.to ?? 'unknown'}`}: ${e.subject || 'no subject'}`.slice(0, 200);
 
 @Injectable()
 export class ProfileService {
@@ -65,13 +68,23 @@ export class ProfileService {
       if (existing && source === 'manual' && existing.verification === 'extracted') return this.updateItem(userId, String(existing._id), { verification: input.verification ?? 'user' });
       if (existing) return existing.toObject();
     }
+    await this.checkProof(userId, input.evidenceRefs);
     const item = await this.db.items.create({ ...input, userId, source, verification: input.verification ?? (source === 'manual' ? 'user' : 'extracted'), ...(input.verification === 'verified' ? { verifiedAt: new Date() } : {}) });
     await this.bumpVersion(userId);
     return item.toObject();
   }
 
+  /** What is linked to an entry as proof must be the user's own, exist, and be something other than the entry itself. */
+  private async checkProof(userId: string, refs?: EvidenceRef[], itemId?: string) {
+    if (!refs?.length) return;
+    if (refs.some((r) => r.id && r.id === itemId)) throw new BadRequestException('An entry cannot prove itself. Link a document, page or repository.');
+    const known = itemId ? new Set((((await this.db.items.findOne({ _id: itemId, userId }).select('evidenceRefs').lean()) as any)?.evidenceRefs ?? []).map((r: any) => `${r.kind}:${r.id}`)) : new Set();
+    if ((await this.resolveRefs(userId, refs)).some((r) => !r.found && !known.has(`${r.kind}:${r.id}`))) throw new BadRequestException('Evidence not found');
+  }
+
   async updateItem(userId: string, id: string, input: Partial<ProfileItemInput>) {
     if (input.type === 'skill' && input.title) input.title = normalizeSkill(input.title);
+    await this.checkProof(userId, input.evidenceRefs, id);
     const set = { ...input, ...(input.verification ? { verifiedAt: input.verification === 'verified' ? new Date() : null } : {}) };
     const item = await this.db.items.findOneAndUpdate({ _id: id, userId, deletedAt: null }, { $set: set }, { new: true }).lean();
     if (!item) throw new NotFoundException('Item not found');
@@ -196,17 +209,19 @@ export class ProfileService {
   /** Look up evidence links. A deleted, foreign or unconfirmed record comes back as found: false. */
   async resolveRefs(userId: string, refs: EvidenceRef[]): Promise<ResolvedRef[]> {
     const ids = (...kinds: string[]) => refs.filter((r) => kinds.includes(r.kind) && r.id).map((r) => r.id as string);
-    const [items, docs, repos, achievements]: any[][] = await Promise.all([
+    const [items, docs, repos, achievements, emails]: any[][] = await Promise.all([
       this.db.items.find({ userId, deletedAt: null, verification: { $in: TRUSTED }, _id: { $in: ids('experience', 'project', 'certification') } }).select('type title organization').lean(),
       this.db.documents.find({ userId, deletedAt: null, _id: { $in: ids('document') } }).select('title').lean(),
       this.db.repos.find({ userId, _id: { $in: ids('github') } }).select('fullName').lean(),
       this.db.achievements.find({ userId, deletedAt: null, _id: { $in: ids('achievement') } }).select('title').lean(),
+      this.db.emails.find({ userId, _id: { $in: ids('email') } }).select('direction from to subject').lean(),
     ]);
     const label = new Map<string, string>([
       ...items.map((i): [string, string] => [`${i.type}:${i._id}`, `${i.title}${i.organization ? ` @ ${i.organization}` : ''}`]),
       ...docs.map((d): [string, string] => [`document:${d._id}`, d.title]),
       ...repos.map((r): [string, string] => [`github:${r._id}`, r.fullName]),
       ...achievements.map((a): [string, string] => [`achievement:${a._id}`, a.title]),
+      ...emails.map((e): [string, string] => [`email:${e._id}`, emailLabel(e)]),
     ]);
     return refs.map((r) => {
       if (r.kind === 'link') return { ...r, label: r.label || r.url, found: !!r.url };
@@ -217,7 +232,7 @@ export class ProfileService {
 
   /** Vault achievements that may appear in applications: ready, shareable, and still passing every check. */
   async usableAchievements(userId: string): Promise<any[]> {
-    const xs: any[] = await this.db.achievements.find({ userId, deletedAt: null, status: 'ready', visibility: 'shareable' }).sort({ date: -1, updatedAt: -1 }).limit(50).lean();
+    const xs: any[] = await this.db.achievements.find({ userId, deletedAt: null, status: 'ready', visibility: { $in: ['shareable', 'public'] } }).sort({ date: -1, updatedAt: -1 }).limit(50).lean();
     const ok = await Promise.all(xs.map(async (a) => !checkAchievement(a, await this.resolveRefs(userId, a.evidenceRefs ?? [])).issues.some((i) => i.level === 'error')));
     return xs.filter((_, i) => ok[i]);
   }

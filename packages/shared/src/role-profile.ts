@@ -97,7 +97,7 @@ export interface MySkill {
 }
 
 /** Months after which a skill counts as due for a refresh. */
-export const REFRESH_AFTER_MONTHS = 24;
+export const REFRESH_AFTER_MONTHS = 12;
 export function needsRefresh(lastUsed: string | null, now = new Date()): boolean {
   if (!lastUsed || lastUsed === 'present') return false;
   const m = monthIndex(lastUsed);
@@ -149,7 +149,7 @@ export function roleGap(posts: RolePost[], mine: MySkill[], now = new Date()): R
 export const TREND_MIN_EMPLOYERS = 30;
 
 /** Skills named by clearly more employers in the last 30 days than in the 90 days before. */
-export function risingSkills(posts: RolePost[], now = new Date()): { recent: number; earlier: number; enough: boolean; rising: Array<{ skill: string; recentPct: number; earlierPct: number }> } {
+export function risingSkills(posts: RolePost[], now = new Date()): { recent: number; earlier: number; enough: boolean; rising: Array<{ skill: string; recentPct: number; earlierPct: number; /** Employers that name it in each period. */ recentN: number; earlierN: number }> } {
   const age = (p: RolePost) => (p.postedAt ? (+now - +new Date(p.postedAt)) / 86400_000 : NaN);
   const recent = countByEmployer(posts.filter((p) => age(p) >= 0 && age(p) <= 30));
   const earlier = countByEmployer(posts.filter((p) => age(p) > 30 && age(p) <= 120));
@@ -161,6 +161,6 @@ export function risingSkills(posts: RolePost[], now = new Date()): { recent: num
         .filter((x) => clearlyHigher(x.a, x.b))
         .sort((x, y) => y.a.pct! - y.b.pct! - (x.a.pct! - x.b.pct!))
         .slice(0, 10)
-        .map((x) => ({ skill: x.skill, recentPct: Math.round(x.a.pct!), earlierPct: Math.round(x.b.pct!) }));
+        .map((x) => ({ skill: x.skill, recentPct: Math.round(x.a.pct!), earlierPct: Math.round(x.b.pct!), recentN: x.a.k, earlierN: x.b.k }));
   return { recent: recent.employers, earlier: earlier.employers, enough, rising };
 }

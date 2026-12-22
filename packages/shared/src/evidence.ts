@@ -5,7 +5,7 @@
 import { extractSkills, mentionsSkill, normalizeSkill } from './skills';
 import { figuresIn } from './text';
 
-export const EVIDENCE_KINDS = ['experience', 'project', 'certification', 'achievement', 'document', 'github', 'link'] as const;
+export const EVIDENCE_KINDS = ['experience', 'project', 'certification', 'achievement', 'document', 'github', 'link', 'email'] as const;
 export type EvidenceKind = (typeof EVIDENCE_KINDS)[number];
 
 // ---------- dates ----------
@@ -145,7 +145,7 @@ export interface EvidenceIssue {
 
 export type AchievementStrength = 'proven' | 'linked' | 'self_reported';
 /** Kinds that show something outside the user's own profile text. */
-const PROOF: EvidenceKind[] = ['document', 'github', 'link', 'certification'];
+export const PROOF: EvidenceKind[] = ['document', 'github', 'link', 'email', 'certification'];
 
 /** Check an achievement. An error keeps it a draft, so it is never used in applications. */
 export function checkAchievement(a: AchievementContent, refs: ResolvedRef[]): { issues: EvidenceIssue[]; strength: AchievementStrength } {
@@ -231,12 +231,12 @@ export interface TimelineInput extends DatedSpan {
   organization?: string | null;
   verification?: string | null;
 }
-export type TimelineEntry = TimelineInput & { sort: number };
+export type TimelineEntry<T extends TimelineInput = TimelineInput> = T & { sort: number };
 
 /** Dated entries newest first, undated ones apart, and months between jobs or studies that no entry covers. */
-export function buildTimeline(xs: TimelineInput[], now = new Date(), minGapMonths = 4) {
-  const entries: TimelineEntry[] = [];
-  const undated: TimelineInput[] = [];
+export function buildTimeline<T extends TimelineInput>(xs: T[], now = new Date(), minGapMonths = 4) {
+  const entries: Array<TimelineEntry<T>> = [];
+  const undated: T[] = [];
   for (const x of xs) {
     const at = x.current ? nowIndex(now) : (monthIndex(x.endDate, 'end') ?? monthIndex(x.startDate, 'start'));
     if (at === null) undated.push(x);
