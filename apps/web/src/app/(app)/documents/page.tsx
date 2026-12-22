@@ -98,7 +98,10 @@ function Panel({ kind, id, onGone }: { kind: string; id: string; onGone: () => v
   const main = d.downloads[0];
   return (
     <section aria-label="File" className="rounded-card border border-line bg-panel p-5">
-      {d.text ? <button type="button" onClick={() => setDialog('text')} aria-label="Read the whole text" className="flex h-64 w-full items-start overflow-hidden whitespace-pre-wrap break-words rounded-btn border border-line bg-head p-4 text-left text-[11px] leading-relaxed text-soft hover:border-brand/50 [mask-image:linear-gradient(#000_80%,transparent)]">{d.text.slice(0, 1800)}</button> : <div className="grid h-32 place-items-center rounded-btn border border-line bg-head px-4 text-center text-[13px] text-soft">No readable text in this file. Download it to see it.</div>}
+      {d.text ? <div className="relative h-64 rounded-btn border border-line bg-head hover:border-brand/50">
+        <div aria-hidden="true" className="h-full overflow-hidden whitespace-pre-wrap break-words p-4 text-[11px] leading-relaxed text-soft [mask-image:linear-gradient(#000_80%,transparent)]">{d.text.slice(0, 1800)}</div>
+        <button type="button" onClick={() => setDialog('text')} aria-label="Read the whole text" className="absolute inset-0 rounded-btn" />
+      </div> : <div className="grid h-32 place-items-center rounded-btn border border-line bg-head px-4 text-center text-[13px] text-soft">No readable text in this file. Download it to see it.</div>}
       <h2 className="mt-3.5 break-words text-[17px] font-bold">{d.name}</h2>
       {d.shown !== d.version && <div className="mt-2"><Notice tone="amber">You see version {d.shown} of {d.version}. <button type="button" className="font-semibold underline" onClick={() => setVersion(null)}>Show the newest</button></Notice></div>}
       <dl className="mt-2.5 space-y-1.5 text-[13px] text-text [&_dt]:inline [&_dt]:text-soft [&_dd]:inline">

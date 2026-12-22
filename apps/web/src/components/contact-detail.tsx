@@ -59,7 +59,7 @@ export function ContactDetail() {
   const into = r.error instanceof ApiError && r.error.body?.code === 'CONTACT_MERGED' ? String(r.error.body.into) : null;
   useEffect(() => { if (into) router.replace(`/contacts/${into}`); }, [into, router]);
   if (r.isLoading || into) return <Loading rows={5} />;
-  if (r.isError) return <ErrorBox error={r.error} retry={() => r.refetch()} />;
+  if (r.isError) return <ErrorBox error={r.error} retry={() => r.refetch()} back={{ href: '/contacts', label: 'All contacts' }} />;
   const x = r.data;
   // The types that usually fit this kind of contact; a follow-up needs something on record first.
   const keys: string[] = meta.data?.forContact?.[x.category] ?? meta.data?.forContact?.professional ?? [];

@@ -48,7 +48,7 @@ export default function Matches() {
             <p className="mt-3 text-xs text-muted">Missing in this many of {gaps.data[0].of} jobs. See <Link href="/skills" className="text-brand-2 hover:underline">Skill Gap Analysis</Link> for one role at a time.</p>
             </>
           ) : (
-            <p className="text-sm text-muted">No gaps yet — score some jobs first.</p>
+            <p className="text-sm text-muted">{gaps.isSuccess ? 'No gaps yet. Score some jobs first.' : gaps.isError ? 'Could not be loaded.' : 'Loading…'}</p>
           )}
         </Card>
       </div>

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   canonicalizeUrl,
+  titlesFromProfile,
   chunkText,
   classifyLocation,
   computeMatch,
@@ -217,5 +218,16 @@ describe('interviewer names', () => {
     expect(interviewerNames('Priya Shah - Engineering; the hiring panel')).toEqual(['Priya Shah']);
     expect(interviewerNames('HR Team, Engineering Manager')).toEqual([]);
     expect(interviewerNames(null)).toEqual([]);
+  });
+});
+
+describe('titles for the setup', () => {
+  it('come from the latest role and the headline, never from a fixed list', () => {
+    const roles = [{ title: 'Nursing Assistant', endDate: '2019-04' }, { title: 'Ward Nurse', startDate: '2019-05', current: true }];
+    expect(titlesFromProfile('Clinic Manager | FIXTURE | Leeds', roles)).toEqual(['Ward Nurse', 'Clinic Manager']);
+    expect(titlesFromProfile('ward nurse at FIXTURE Clinic', roles)).toEqual(['Ward Nurse']);
+    expect(titlesFromProfile(null, [roles[0]])).toEqual(['Nursing Assistant']);
+    expect(titlesFromProfile('I help teams to deliver better care for every patient', [])).toEqual([]);
+    expect(titlesFromProfile(undefined, [])).toEqual([]);
   });
 });

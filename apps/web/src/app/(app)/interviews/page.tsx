@@ -27,7 +27,8 @@ function InterviewCard({ i, first, active, onOpen }: { i: any; first: boolean; a
   const under = [i.title, i.round?.of ? `round ${i.round.n} of ${i.round.of}` : i.round?.n > 1 && i.stage ? `round ${i.round.n}` : null, i.location && !i.meetingUrl ? i.location : null].filter(Boolean).join(' · ');
   const past = i.scheduledAt && new Date(i.scheduledAt) < new Date();
   return (
-    <button type="button" aria-pressed={active} aria-label={`Open the interview with ${i.company ?? i.title ?? 'no name'}`} onClick={onOpen} className={cn('flex min-w-0 flex-col justify-start rounded-card border bg-panel px-4.5 py-4 text-left', active ? 'border-brand ring-1 ring-brand' : 'border-line hover:border-brand/50')}>
+    <button type="button" aria-pressed={active} onClick={onOpen} className={cn('flex min-w-0 flex-col justify-start rounded-card border bg-panel px-4.5 py-4 text-left', active ? 'border-brand ring-1 ring-brand' : 'border-line hover:border-brand/50')}>
+      <span className="sr-only">Open the interview with {i.company ?? i.title ?? 'no name'}</span>
       <span className="flex flex-wrap gap-2"><Badge tone={past ? 'amber' : first ? 'green' : 'default'}>{whenOf(i.scheduledAt)}</Badge><Badge>{placeOf(i)}</Badge>{past && <Badge>How did it go?</Badge>}</span>
       <span className="mt-2.5 block break-words text-[15px] font-semibold">{[i.company ?? 'Interview', stageOf(i)].join(' · ')}</span>
       <span className="mt-0.5 block break-words text-xs text-muted">{under || 'No role set'}</span>

@@ -57,7 +57,7 @@ function Schedule({ s, save, busy }: { s: any; save: (b: object) => void; busy: 
         <span>No scans on</span>
         <span className="flex flex-wrap gap-1.5">{[1, 2, 3, 4, 5, 6, 0].map((d) => {
           const off = sc.daysOff.includes(d);
-          return <button key={d} type="button" aria-pressed={off} aria-label={`No scans on ${DAYS[d]}`} disabled={busy || (!off && sc.daysOff.length >= 6)} onClick={() => put({ daysOff: off ? sc.daysOff.filter((x: number) => x !== d) : [...sc.daysOff, d].sort() })} className={`h-8 rounded-full border px-2.5 text-xs font-semibold ${off ? 'border-ink bg-ink text-white' : 'border-line-strong bg-panel text-soft hover:bg-panel-2'}`}>{DAYS[d].slice(0, 3)}</button>;
+          return <button key={d} type="button" aria-pressed={off} aria-label={`${DAYS[d].slice(0, 3)}: no scans on ${DAYS[d]}`} disabled={busy || (!off && sc.daysOff.length >= 6)} onClick={() => put({ daysOff: off ? sc.daysOff.filter((x: number) => x !== d) : [...sc.daysOff, d].sort() })} className={`h-8 rounded-full border px-2.5 text-xs font-semibold ${off ? 'border-ink bg-ink text-white' : 'border-line-strong bg-panel text-soft hover:bg-panel-2'}`}>{DAYS[d].slice(0, 3)}</button>;
         })}</span>
       </Row>
       <Row label="Email me what is new" on={s.digest.on} busy={busy} disabled={!s.digest.gmailConnected && !s.digest.on} onChange={(v) => (!v || confirm(`CareerOS will send one email a day from your Gmail address to ${s.digest.to}, and to nobody else. You can stop it here at any time. Switch it on?`)) && save({ digest: { on: v, time: s.digest.time } })}>

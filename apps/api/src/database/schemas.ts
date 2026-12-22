@@ -682,7 +682,7 @@ export const EmailAccountSchema = new Schema(
     /** Where in CareerOS the user started connecting. */
     oauthFrom: String,
     /** Reading answers from Gmail. Off until the user switches it on. */
-    reading: { enabled: { type: Boolean, default: false }, enabledAt: Date, lastCheckedAt: Date, lastError: String },
+    reading: { enabled: { type: Boolean, default: false }, enabledAt: Date, /** The last good check. */ lastCheckedAt: Date, /** The last check that failed. */ triedAt: Date, lastError: String },
   },
   { ...opts, collection: 'email_accounts' },
 );

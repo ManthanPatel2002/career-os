@@ -5,7 +5,25 @@ import { AlertTriangle, Inbox, Loader2, X } from 'lucide-react';
 import Link from 'next/link';
 import { type AnchorHTMLAttributes, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes, forwardRef, useEffect, useRef, useState, useId } from 'react';
 
+import { ApiError } from '@/lib/api';
+import { useShowsError } from '@/lib/shown-errors';
+
 export const cn = clsx;
+
+/** A box that scrolls sideways when it is too narrow. Then the keyboard can reach it as well. */
+function SideScroll({ className, children }: { className?: string; children: ReactNode }) {
+  const box = useRef<HTMLDivElement>(null);
+  const [scrolls, setScrolls] = useState(false);
+  useEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    const seen = new ResizeObserver(() => setScrolls(el.scrollWidth > el.clientWidth));
+    seen.observe(el);
+    if (el.firstElementChild) seen.observe(el.firstElementChild);
+    return () => seen.disconnect();
+  }, []);
+  return <div ref={box} tabIndex={scrolls ? 0 : undefined} className={cn('relative overflow-x-auto', className)}>{children}</div>;
+}
 
 export function Card({ className, children, title, actions, flush }: { className?: string; children: ReactNode; title?: ReactNode; actions?: ReactNode; /** No padding: for tables that reach the edge. */ flush?: boolean }) {
   return (
@@ -16,7 +34,7 @@ export function Card({ className, children, title, actions, flush }: { className
           <div className="flex flex-wrap items-center gap-2">{actions}</div>
         </header>
       )}
-      <div className={flush ? cn((title || actions) && 'mt-3', 'relative overflow-x-auto') : cn('px-5 pb-5', title || actions ? 'pt-3' : 'pt-5')}>{children}</div>
+      {flush ? <SideScroll className={cn((title || actions) && 'mt-3')}>{children}</SideScroll> : <div className={cn('px-5 pb-5', title || actions ? 'pt-3' : 'pt-5')}>{children}</div>}
     </section>
   );
 }
@@ -222,12 +240,17 @@ export function Loading({ rows = 3 }: { rows?: number }) {
   );
 }
 
-export function ErrorBox({ error, retry }: { error: unknown; retry?: () => void }) {
+export function ErrorBox({ error, retry, back }: { error: unknown; retry?: () => void; /** Where to go when the record itself does not exist (any more). */ back?: { href: string; label: string } }) {
+  const text = (error as Error)?.message ?? 'Something went wrong';
+  // Asking again does not bring back what was deleted.
+  const gone = error instanceof ApiError && (error.status === 404 || (error.status === 400 && text === 'Invalid id'));
+  useShowsError(text);
   return (
-    <div className="flex items-start gap-3 rounded-xl bg-accent-soft p-3.5 text-sm text-accent">
+    <div role="alert" className="flex items-start gap-3 rounded-xl bg-accent-soft p-3.5 text-sm text-accent">
       <AlertTriangle className="mt-0.5 size-4 shrink-0 text-accent" />
-      <div className="min-w-0 flex-1 break-words">{(error as Error)?.message ?? 'Something went wrong'}</div>
-      {retry && (
+      <div className="min-w-0 flex-1 break-words">{gone && back ? `${text === 'Invalid id' ? 'There is no such record' : text}. It may have been deleted, or the address is wrong.` : text}</div>
+      {gone && back && <LinkButton size="sm" href={back.href}>{back.label}</LinkButton>}
+      {retry && !(gone && back) && (
         <Button size="sm" onClick={retry}>
           Retry
         </Button>

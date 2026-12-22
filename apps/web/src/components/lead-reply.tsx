@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { ApprovalDialog } from '@/components/approval';
-import { Button, Field, Input, Loading, Notice, Select, Textarea } from '@/components/ui';
+import { Button, ErrorBox, Field, Input, Loading, Notice, Select, Textarea } from '@/components/ui';
 import { api } from '@/lib/api';
 import { FREELANCE_STATUS_LABELS } from '@/lib/constants';
 import { useAction, useApi } from '@/lib/hooks';
@@ -17,6 +17,7 @@ const INV = [['jobs'], ['outreach'], ['communications'], ['freelance']];
 /** One text that belongs to the lead: loads the saved draft, or writes one from templates the first time. */
 function useText(lead: any, type: 'lead_dm' | 'post_comment', channel: string | undefined, saved: any[] | undefined) {
   const [state, setState] = useState<{ id: string | null; body: string; subject: string; stored: string; variants: any[]; variant: string; by: string; ai: string | null } | null>(null);
+  const [error, setError] = useState<Error | null>(null);
   const key = `${lead._id}:${type}:${channel ?? ''}`;
   const done = useRef('');
   const load = (useAi: boolean) =>
@@ -30,7 +31,7 @@ function useText(lead: any, type: 'lead_dm' | 'post_comment', channel: string | 
     done.current = key;
     const d = saved.find((m) => m.messageType === type && ['draft', 'approved'].includes(m.status) && (!channel || m.channel === channel));
     if (d) setState({ id: d._id, body: d.body, subject: d.subject ?? '', stored: `${d.subject ?? ''}\n${d.body}`, variants: [], variant: d.variant ?? 'recommended', by: d.generatedBy ?? 'template', ai: null });
-    else { setState(null); load(false).catch((e) => toast.error(e.message)); }
+    else { setState(null); setError(null); load(false).catch(setError); }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key, saved]);
   const changed = !!state && state.stored !== `${state.subject}\n${state.body}`;
@@ -45,7 +46,8 @@ function useText(lead: any, type: 'lead_dm' | 'post_comment', channel: string | 
     setState((s) => s && { ...s, id: m._id, stored: `${s.subject}\n${s.body}` });
     return m._id as string;
   };
-  return { state, setState, load, store, changed };
+  const retry = () => { setError(null); load(false).catch(setError); };
+  return { state, setState, load, store, changed, error, retry };
 }
 
 /** Write to the person behind a post. CareerOS sends only an email you approve; on other platforms you send it yourself. */
@@ -99,7 +101,7 @@ export function LeadReply({ lead, focus, nudge, onSent }: { lead: any; focus: 'l
         <p className="mt-1.5 text-[13px] text-muted">{found.length ? `Found in the post: ${found.join(' · ')}.` : 'The post names no budget, time or skills.'}</p>
         {sent.length > 0 && <p className="mt-1.5 text-[13px] text-ok">You already wrote to them. Another message may read as pressure.</p>}
       </div>
-      {!s ? <Loading rows={3} /> : (
+      {saved.isError ? <ErrorBox error={saved.error} retry={() => saved.refetch()} /> : !s && dm.error ? <ErrorBox error={dm.error} retry={dm.retry} /> : !s ? <Loading rows={3} /> : (
         <>
           <div ref={boxDm} className="space-y-2">
             <div className="flex flex-wrap items-center justify-between gap-2">

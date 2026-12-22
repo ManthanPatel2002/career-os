@@ -45,7 +45,7 @@ export function GmailPanel({ from, onRevoke }: { from: 'accounts' | 'onboarding'
         </div>
       )}
       <div className="flex flex-wrap justify-end gap-2">
-        {g.connected ? onRevoke && <Button variant="danger" onClick={onRevoke}>Disconnect Gmail</Button> : <Button variant="primary" disabled={!g.oauthConfigured} loading={connect.isPending} onClick={() => connect.mutate(false)}>Connect Gmail</Button>}
+        {g.connected ? onRevoke && <Button variant="danger" onClick={onRevoke}>Disconnect Gmail</Button> : <Button variant="primary" disabled={!g.oauthConfigured} loading={connect.isPending} onClick={() => connect.mutate(false)}>{g.account?.status === 'error' ? 'Sign in again' : 'Connect Gmail'}</Button>}
       </div>
     </div>
   );

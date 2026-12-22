@@ -62,7 +62,7 @@ function Apply() {
   const setChannel = useAction((channel: Channel) => api(`/apply/sessions/${id}/channel`, { method: 'PUT', body: { channel } }), { invalidate: [['apply', id]] });
   const abandon = useAction(() => api(`/apply/sessions/${id}/abandon`, { method: 'POST' }), { success: 'Stopped', invalidate: [['apply', id], ['apply-session', id], ['apply-sessions']] });
   if (q.isLoading) return <Loading rows={8} />;
-  if (q.error) return <ErrorBox error={q.error} retry={() => q.refetch()} />;
+  if (q.error) return <ErrorBox error={q.error} retry={() => q.refetch()} back={{ href: '/applications', label: 'All applications' }} />;
   const data = q.data!;
   const channel = picked ?? (asked === 'email' || asked === 'linkedin' ? asked : data.channel);
   const applied = data.application?.appliedAt;

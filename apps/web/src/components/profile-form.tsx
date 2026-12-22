@@ -38,8 +38,8 @@ export function ProfileForm({ onSaved }: { onSaved: () => void }) {
       }),
     { success: 'Profile saved', invalidate: PROFILE_KEYS, onSuccess: onSaved },
   );
+  if (p.isError) return <ErrorBox error={p.error} retry={() => p.refetch()} />;
   if (p.isLoading || !f) return <Loading rows={5} />;
-  if (p.isError) return <ErrorBox error={p.error} />;
   const set = (k: string, v: any) => setF({ ...f, [k]: v });
   const pref = f.preferences ?? {};
   const setPref = (k: string, v: any) => setF({ ...f, preferences: { ...pref, [k]: v } });

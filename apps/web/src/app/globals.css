@@ -62,6 +62,15 @@
     accent-color: var(--color-brand);
   }
 }
+/* A link inside a sentence is not told apart by its colour alone. */
+:is(p, li, dd, td, header > div > div) a.text-brand-2.hover\:underline:not(.block, .flex, .inline-flex) {
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, currentColor 40%, transparent);
+  text-underline-offset: 3px;
+}
+:is(p, li, dd, td, header > div > div) a.text-brand-2.hover\:underline:hover {
+  text-decoration-color: currentColor;
+}
 ::selection {
   background: color-mix(in oklab, var(--color-brand) 22%, transparent);
 }

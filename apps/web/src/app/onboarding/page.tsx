@@ -7,10 +7,11 @@ import { toast } from 'sonner';
 import { GMAIL_RESULT, useGmailConnect } from '@/components/gmail';
 import { GithubSettings } from '@/components/github-settings';
 import { PAY_CURRENCIES } from '@/components/profile-form';
+import { LoadTrouble } from '@/components/load-trouble';
 import { ResumeImport } from '@/components/resume-import';
 import { Badge, Button, ErrorBox, Field, Input, LinkButton, Loading, Notice, Select, Textarea, cn } from '@/components/ui';
 import { api } from '@/lib/api';
-import { setTimeZone, timeZone } from '@/lib/constants';
+import { DEFAULT_JOB_TITLES, setTimeZone, timeZone, titlesFromProfile } from '@/lib/constants';
 import { useAction, useApi, type LocationSettings } from '@/lib/hooks';
 
 const STEPS = ['Resume', 'Accounts', 'Preferences', 'Daily scan'];
@@ -76,19 +77,23 @@ function Chips({ label, all, value, onChange }: { label: string; all: Array<[str
 function PreferencesStep({ onSave }: StepProps) {
   const loc = useApi<LocationSettings>(['location-settings'], '/jobs/location-settings');
   const prof = useApi<any>(['profile'], '/profile');
+  const items = useApi<any[]>(['items'], '/profile/items');
   const [places, setPlaces] = useState<Place[] | null>(null);
   const [country, setCountry] = useState<any>(null);
   const [f, setF] = useState<any>(null);
   const [city, setCity] = useState('');
   useEffect(() => {
-    if (!loc.data || !prof.data || places) return;
+    if (!loc.data || !prof.data || !items.data || places) return;
     const pr = loc.data.preferences;
     const p = prof.data.preferences ?? {};
     const tiers: number[] = p.locationTiers?.length ? p.locationTiers : [1, 2, 3, 4, 5, 6, 7];
     setCountry(pr.homeCountry);
     setPlaces(tiers.filter((t) => t >= 1 && t <= 8 && (t > 3 || pr.areas[t - 1])).map((t) => (t <= 3 ? { key: `a${t}`, label: pr.areas[t - 1].label, area: pr.areas[t - 1] } : { key: `t${t}`, label: '', tier: t })));
-    setF({ titles: (p.jobTitles ?? []).join(', '), types: p.employmentTypes ?? [], modes: p.workModes ?? [], years: prof.data.totalYearsExperience ?? '', currency: p.salaryCurrency ?? 'INR', pay: p.expectedSalaryMin ?? '', notice: p.noticePeriodDays ?? '' });
-  }, [loc.data, prof.data, places]);
+    // A new account starts with CareerOS's own list. Here your resume says more than that list.
+    const own = (p.jobTitles ?? []).join('|') !== DEFAULT_JOB_TITLES.join('|');
+    const titles: string[] = own ? (p.jobTitles ?? []) : titlesFromProfile(prof.data.headline, items.data.filter((i) => i.type === 'experience'));
+    setF({ titles: titles.join(', '), types: p.employmentTypes ?? [], modes: p.workModes ?? [], years: prof.data.totalYearsExperience ?? '', currency: p.salaryCurrency ?? 'INR', pay: p.expectedSalaryMin ?? '', notice: p.noticePeriodDays ?? '' });
+  }, [loc.data, prof.data, items.data, places]);
   const state = useRef({ places, country, f });
   state.current = { places, country, f };
   useEffect(() => {
@@ -104,7 +109,7 @@ function PreferencesStep({ onSave }: StepProps) {
       await api('/profile', { method: 'PUT', body: { totalYearsExperience: v.years === '' ? null : Number(v.years), preferences: { locationTiers: tiers, jobTitles: titles, employmentTypes: v.types, workModes: v.modes, salaryCurrency: v.currency, expectedSalaryMin: v.pay === '' ? null : Number(v.pay), noticePeriodDays: v.notice === '' ? null : Number(v.notice) } } });
     });
   }, [onSave, loc.data]);
-  if (loc.isError || prof.isError) return <ErrorBox error={loc.error ?? prof.error} />;
+  if (loc.isError || prof.isError || items.isError) return <ErrorBox error={loc.error ?? prof.error ?? items.error} />;
   if (!places || !f || !country) return <Loading rows={4} />;
   const areas = places.filter((x) => 'area' in x).length;
   const name = (x: Place) => ('area' in x ? x.label : ({ 4: `Remote, ${country.name}`, 5: `Anywhere else in ${country.name}`, 6: 'Remote, worldwide', 7: 'Freelance and contract', 8: 'Another country, on-site' } as Record<number, string>)[x.tier]);
@@ -122,7 +127,7 @@ function PreferencesStep({ onSave }: StepProps) {
     <>
       <Head title="What are you looking for?">Matching uses these. Put the places you like most at the top. {!loc.data?.saved && 'The list below is only a start: change it to your own places.'}</Head>
       <div className="space-y-5">
-        <Field label="Roles you look for" hint="with a comma between them. The scan searches for these words"><Textarea rows={2} value={f.titles} onChange={(e) => set('titles', e.target.value)} /></Field>
+        <Field label="Roles you look for" hint="with a comma between them. The scan searches for these words"><Textarea rows={2} placeholder="For example: Ward Nurse, Clinic Manager" value={f.titles} onChange={(e) => set('titles', e.target.value)} /></Field>
         <fieldset>
           <legend className="mb-2 text-xs font-semibold text-soft">Places, in order</legend>
           <ol className="divide-y divide-line-soft rounded-xl border border-line">
@@ -232,6 +237,7 @@ function Onboarding() {
         })}
       </ol>
       <section className="w-full max-w-[760px] rounded-[18px] border border-line bg-panel p-9 max-sm:p-5">
+        <LoadTrouble />
         {settings.isError ? <ErrorBox error={settings.error} retry={() => settings.refetch()} /> : !Step ? <Loading rows={4} /> : <Step onSave={setter.current} />}
         {step > 0 && (
           <div className="mt-7 flex flex-wrap items-center gap-2.5 border-t border-line-soft pt-5">

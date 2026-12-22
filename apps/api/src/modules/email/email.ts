@@ -1,4 +1,4 @@
-import { BadRequestException, Body, Controller, Delete, ForbiddenException, Get, Injectable, Logger, Module, NotFoundException, Param, Post, Query, Res } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Delete, ForbiddenException, Get, Injectable, Logger, Module, NotFoundException, Param, Post, Query, Res, ServiceUnavailableException } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import type { Response } from 'express';
 import { emailSendSchema, limitText } from '@careeros/shared';
@@ -28,6 +28,15 @@ const SEND_URL = 'https://gmail.googleapis.com/gmail/v1/users/me/messages/send';
 export const SCHEDULE_GRACE_MS = 10 * 60_000;
 const SCHEDULE_MIN_MS = 2 * 60_000;
 const SCHEDULE_MAX_MS = 90 * 86400_000;
+
+/** Google did not answer, for example because there is no internet. The sign-in may be fine, so it stays, and nothing has left. */
+export class GmailUnreachable extends ServiceUnavailableException {
+  constructor() {
+    super({ message: 'Gmail cannot be reached. Nothing was sent. Check the internet connection and try again.', code: 'GMAIL_UNREACHABLE' });
+  }
+}
+/** Failures before a request leaves this computer. Every other break in the line leaves open whether Gmail got it. */
+const neverLeft = (e: unknown) => ['ENOTFOUND', 'EAI_AGAIN', 'ECONNREFUSED', 'ENETUNREACH', 'EHOSTUNREACH', 'UND_ERR_CONNECT_TIMEOUT'].includes(((e as any)?.cause?.code ?? (e as any)?.code) as string);
 
 type SendInput = z.infer<typeof emailSendSchema>;
 const previewSchema = emailSendSchema.omit({ approvalId: true, approvalToken: true });
@@ -111,6 +120,9 @@ export class EmailService {
 
   async connectUrl(userId: string, read = false, from?: string) {
     if (!this.configured()) throw new BadRequestException('Gmail OAuth is not configured on this server (GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET).');
+    // A sign-in that ended is renewed as it was: who had answers read does not have to switch that on again.
+    const old: any = await this.db.emailAccounts.findOne({ userId, provider: 'gmail' }).select('status reading').lean();
+    read ||= old?.status === 'error' && !!old.reading?.enabled;
     const state = this.crypto.token(24);
     await this.db.emailAccounts.updateOne({ userId, provider: 'gmail' }, { $set: { oauthState: this.crypto.hash(state), oauthFrom: from ?? null }, $setOnInsert: { status: 'revoked' } }, { upsert: true });
     const c = config();
@@ -157,28 +169,40 @@ export class EmailService {
     return { ok: true };
   }
 
-  async accessToken(userId: string): Promise<{ token: string; email: string | null }> {
+  /** `renew` asks for a new one even when the stored one should still work: Gmail just refused it. */
+  async accessToken(userId: string, renew = false): Promise<{ token: string; email: string | null }> {
     const acc: any = await this.db.emailAccounts.findOne({ userId, provider: 'gmail', status: 'connected' }).select('+tokenEnc').lean();
-    if (!acc) throw new BadRequestException({ message: 'Gmail is not connected. Connect it in Settings → Integrations, or copy the draft into your mail client.', code: 'GMAIL_NOT_CONNECTED' });
+    if (!acc) throw new BadRequestException({ message: 'Gmail is not connected. Connect it in Accounts, or copy the text into your own mail program.', code: 'GMAIL_NOT_CONNECTED' });
     const t = JSON.parse(this.crypto.decrypt(acc.tokenEnc) ?? '{}');
-    if (t.access_token && t.expires_at > Date.now() + 60_000) return { token: t.access_token, email: acc.email };
-    if (!t.refresh_token) throw new BadRequestException('Gmail authorization expired; reconnect Gmail.');
+    if (!renew && t.access_token && t.expires_at > Date.now() + 60_000) return { token: t.access_token, email: acc.email };
+    if (!t.refresh_token) return this.signInEnded(userId, acc, 'no lasting permission');
     const c = config();
     const r = await fetch('https://oauth2.googleapis.com/token', {
       method: 'POST',
       headers: { 'content-type': 'application/x-www-form-urlencoded' },
       body: new URLSearchParams({ client_id: c.GOOGLE_CLIENT_ID!, client_secret: c.GOOGLE_CLIENT_SECRET!, refresh_token: t.refresh_token, grant_type: 'refresh_token' }),
       signal: AbortSignal.timeout(20000),
-    });
-    const j: any = await r.json().catch(() => ({}));
-    if (!r.ok || !j.access_token) {
-      await this.db.emailAccounts.updateOne({ _id: acc._id }, { status: 'error', lastError: `Refresh failed (${r.status}) ${j.error ?? ''}` });
-      throw new BadRequestException('Gmail token refresh failed; reconnect Gmail.');
+    }).catch(() => null);
+    const j: any = await r?.json().catch(() => ({}));
+    if (!r?.ok || !j?.access_token) {
+      // Only a clear no ends the sign-in. A Google that is down, busy or out of reach does not.
+      if (!r || ![400, 401, 403].includes(r.status)) throw new GmailUnreachable();
+      return this.signInEnded(userId, acc, `${j?.error ?? r.status}`);
     }
     t.access_token = j.access_token;
     t.expires_at = Date.now() + (j.expires_in ?? 3600) * 1000;
     await this.db.emailAccounts.updateOne({ _id: acc._id }, { tokenEnc: this.crypto.encrypt(JSON.stringify(t)) });
     return { token: t.access_token, email: acc.email };
+  }
+
+  /** Google ended the sign-in: after 7 days while the Google project is in test mode, after a new password, or when the user removed CareerOS there. */
+  private async signInEnded(userId: string, acc: any, why: string): Promise<never> {
+    await this.db.emailAccounts.updateOne({ _id: acc._id }, { status: 'error', lastError: `Google ended the sign-in (${why}).` });
+    await this.notifications.notify(userId, {
+      type: 'integration_failure', title: 'Gmail: please sign in again', link: '/accounts?open=gmail',
+      body: `Google ended the sign-in. Until you connect Gmail again, CareerOS sends no email${acc.reading?.enabled ? ' and reads no answers' : ''}.`, dedupeKey: `gmail_ended:${+new Date(acc.connectedAt ?? 0)}`,
+    });
+    throw new BadRequestException({ message: 'Google ended the sign-in. Nothing was sent. Connect Gmail again in Accounts.', code: 'GMAIL_SIGN_IN' });
   }
 
   async disconnect(userId: string) {
@@ -378,7 +402,7 @@ export class EmailService {
   }
 
   /** Hand one approved and claimed email to Gmail and write down what Gmail answered. */
-  private async deliver(userId: string, msg: any, { token, email }: { token: string; email: string | null }) {
+  private async deliver(userId: string, msg: any, { token, email }: { token: string; email: string | null }, /** Put it back on the clock when it could not leave. */ again = false) {
     const approvalId = String(msg.approvalId);
     let gmailId: string;
     try {
@@ -394,12 +418,19 @@ export class EmailService {
         }),
       );
       const raw = buildMime({ from: email, to: msg.to, subject: msg.subject, body: msg.body, inReplyTo: msg.inReplyTo, attachments });
-      const r = await fetch(SEND_URL, {
-        method: 'POST',
-        headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
-        body: JSON.stringify({ raw, ...(msg.threadId ? { threadId: msg.threadId } : {}) }),
-        signal: AbortSignal.timeout(30000),
-      });
+      const post = (key: string) =>
+        fetch(SEND_URL, {
+          method: 'POST',
+          headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json' },
+          body: JSON.stringify({ raw, ...(msg.threadId ? { threadId: msg.threadId } : {}) }),
+          signal: AbortSignal.timeout(30000),
+        }).catch((e: Error) => {
+          if (neverLeft(e)) throw new GmailUnreachable();
+          throw new Error('the line broke while sending. Look in your Gmail “Sent” folder before you send it again.');
+        });
+      let r = await post(token);
+      // Refused before it was read: ask Google once whether the sign-in still holds.
+      if (r.status === 401) r = await post((await this.accessToken(userId, true)).token);
       const j: any = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error(`Gmail API ${r.status}: ${j?.error?.message ?? 'send failed'}`);
       gmailId = j.id;
@@ -409,11 +440,15 @@ export class EmailService {
       await this.afterSent(userId, msg, now);
       await this.audit.log({ userId, action: 'email.sent', entity: 'email_message', entityId: String(msg._id), meta: { to: msg.to, attachments: (msg.attachmentIds ?? []).length, approvalId } });
     } catch (e) {
+      if (again && e instanceof GmailUnreachable) {
+        await this.db.emails.updateOne({ _id: msg._id }, { $set: { status: 'scheduled' } });
+        throw e;
+      }
       const err = (e as Error).message.slice(0, 300);
       await this.db.emails.updateOne({ _id: msg._id }, { status: 'failed', error: err });
       await this.approvals.recordResult(userId, approvalId, false, { error: err });
       this.log.warn(`send failed: ${err}`);
-      if (e instanceof BadRequestException) throw e;
+      if (e instanceof BadRequestException || e instanceof GmailUnreachable) throw e;
       throw new BadRequestException({ message: `Email was not sent: ${err}`, code: 'SEND_FAILED' });
     }
     // The email is out. A problem in the bookkeeping of another module must not report it as failed.
@@ -499,9 +534,12 @@ export class EmailService {
     // real time, so it is compared with the real clock and not with `now`: another run may be sending at this moment.
     const stuck: any[] = await this.db.scheduled.find({ status: 'sending', updatedAt: { $lt: new Date(Date.now() - SCHEDULE_GRACE_MS) } }).lean();
     for (const s of stuck) out.push(await this.finish(s, 'failed', 'CareerOS stopped while sending. Look in your Gmail “Sent” folder before you send it again.'));
+    // What could not leave now waits for the next turn, not for the next round of this loop.
+    const tried: unknown[] = [];
     for (;;) {
-      const s: any = await this.db.scheduled.findOneAndUpdate({ status: 'scheduled', sendAt: { $lte: now } }, { $set: { status: 'sending' } }, { sort: { sendAt: 1 }, new: true }).lean();
+      const s: any = await this.db.scheduled.findOneAndUpdate({ status: 'scheduled', sendAt: { $lte: now }, _id: { $nin: tried } }, { $set: { status: 'sending' } }, { sort: { sendAt: 1 }, new: true }).lean();
       if (!s) return out;
+      tried.push(s._id);
       out.push(await this.sendDue(s, now));
     }
   }
@@ -511,15 +549,20 @@ export class EmailService {
     const msg: any = await this.db.emails.findOne({ _id: s.emailId, userId, status: 'scheduled' }).lean();
     if (!msg) return this.finish(s, 'changed', 'The email is no longer there.');
     if (+now - +new Date(s.sendAt) > SCHEDULE_GRACE_MS) {
-      const done = await this.finish(s, 'missed', 'CareerOS was not running at that time.', msg);
+      const done = await this.finish(s, 'missed', s.reason ? 'Gmail could not be reached at that time.' : 'CareerOS was not running at that time.', msg);
       // Ask again: the same email, waiting for a new decision.
       await this.editPending(userId, String(msg.approvalId), {}, 'automation').catch((e: Error) => this.log.warn(`ask again: ${e.message}`));
       return done;
     }
+    const later = async () => {
+      await this.db.scheduled.updateOne({ _id: s._id }, { $set: { status: 'scheduled', reason: 'Gmail cannot be reached. CareerOS tries again for ten minutes.' } });
+      return { id: String(s._id), status: 'waiting' };
+    };
     let account: { token: string; email: string | null };
     try {
       account = await this.accessToken(userId);
     } catch (e) {
+      if (e instanceof GmailUnreachable) return later();
       return this.finish(s, 'failed', (e as Error).message.slice(0, 200), msg);
     }
     const { email: left } = await limitsOf(this.db, userId, now);
@@ -532,8 +575,9 @@ export class EmailService {
     if (changed) return this.finish(s, 'changed', changed, msg);
     await this.db.emails.updateOne({ _id: msg._id }, { $set: { status: 'sending' } });
     try {
-      await this.deliver(userId, msg, account);
+      await this.deliver(userId, msg, account, true);
     } catch (e) {
+      if (e instanceof GmailUnreachable) return later();
       return this.finish(s, 'failed', (e as Error).message.slice(0, 200), msg);
     }
     return this.finish(s, 'sent', null, msg);
@@ -604,7 +648,7 @@ export class GmailRepliesService {
       return { checked: false, found: 0 };
     }
     const last = acc.reading?.lastCheckedAt ? +new Date(acc.reading.lastCheckedAt) : 0;
-    if (!force && +now - last < READ_EVERY_MS) return { checked: false, found: 0 };
+    if (!force && +now - Math.max(last, +new Date(acc.reading?.triedAt ?? 0)) < READ_EVERY_MS) return { checked: false, found: 0 };
     try {
       const { token } = await this.email.accessToken(userId);
       // An hour of overlap: Gmail can index a message late. A message is stored once, by its Gmail id.
@@ -632,9 +676,10 @@ export class GmailRepliesService {
       await this.db.emailAccounts.updateOne({ _id: acc._id }, { $set: { 'reading.lastCheckedAt': now, 'reading.lastError': null } });
       return { checked: true, found };
     } catch (e) {
+      // The time of the last good check stays, so nothing that came in meanwhile is skipped.
       const error = (e as Error).message.slice(0, 200);
       this.log.warn(`reading failed: ${error}`);
-      await this.db.emailAccounts.updateOne({ _id: acc._id }, { $set: { 'reading.lastCheckedAt': now, 'reading.lastError': error } });
+      await this.db.emailAccounts.updateOne({ _id: acc._id }, { $set: { 'reading.triedAt': now, 'reading.lastError': error } });
       if (force) throw new BadRequestException(`Gmail could not be read: ${error}`);
       return { checked: true, found: 0, error };
     }

@@ -126,9 +126,10 @@ function Facts({ title, facts }: { title: string; facts: Fact[] }) {
     <Card title={title} className="min-w-0">
       <dl className="space-y-2.5 text-sm">
         {facts.map((f) => (
-          <div key={f.label}>
-            <div className="flex items-baseline justify-between gap-3"><dt className="text-muted"><Link href={f.href} className="hover:text-brand-2">{f.label}</Link></dt><dd className="shrink-0 font-semibold tabular-nums">{f.value}</dd></div>
-            {f.note && <dd className="text-xs text-muted">{f.note}</dd>}
+          <div key={f.label} className="grid grid-cols-[minmax(0,1fr)_auto] items-baseline gap-x-3">
+            <dt className="text-muted"><Link href={f.href} className="hover:text-brand-2">{f.label}</Link></dt>
+            <dd className="font-semibold tabular-nums">{f.value}</dd>
+            {f.note && <dd className="col-span-2 text-xs text-muted">{f.note}</dd>}
           </div>
         ))}
       </dl>

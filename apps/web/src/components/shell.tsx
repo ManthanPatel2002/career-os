@@ -9,6 +9,7 @@ import { api } from '@/lib/api';
 import { fmtTime, localDay, setTimeZone, calendarDay, timeZone, fmtDate } from '@/lib/constants';
 import { useApi, useLocationLabels } from '@/lib/hooks';
 import { isLocked, setLocked, useLocked } from '@/lib/lock';
+import { LoadTrouble } from './load-trouble';
 import { IdleWatch, LockScreen, lockNow } from './lock';
 import { cn } from './ui';
 
@@ -323,7 +324,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       </aside>
       {mobile && <div className="fixed inset-0 z-30 bg-ink/50 lg:hidden" onClick={() => setMobile(false)} />}
       <DesktopAlerts />
-      <main id="content" className="w-full min-w-0 max-w-[1240px] flex-1 px-4 pb-12 pt-6 md:px-9 md:pt-7">{children}</main>
+      <main id="content" className="w-full min-w-0 max-w-[1240px] flex-1 px-4 pb-12 pt-6 md:px-9 md:pt-7"><LoadTrouble />{children}</main>
     </div>
     </>
   );

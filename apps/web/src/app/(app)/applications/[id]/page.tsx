@@ -30,8 +30,8 @@ export default function ApplicationDetail() {
   const save = useAction(() => api(`/applications/${id}`, { method: 'PATCH', body: { followUpAt: f.followUpAt || null, notes: f.notes || null, salary: f.salary || null, resumeVersionId: f.resumeVersionId || null, mode: f.mode } }), { success: 'Saved', invalidate: inv });
   const addNote = useAction(() => api(`/applications/${id}/notes`, { body: { note } }), { success: 'Note added', invalidate: inv, onSuccess: () => setNote('') });
   const remove = useAction(() => api(`/applications/${id}`, { method: 'DELETE' }), { success: 'Deleted', onSuccess: () => router.push('/applications') });
+  if (app.isError) return <ErrorBox error={app.error} retry={() => app.refetch()} back={{ href: '/applications', label: 'All applications' }} />;
   if (app.isLoading || !f) return <Loading rows={6} />;
-  if (app.isError) return <ErrorBox error={app.error} />;
   const a = app.data;
   const changeStatus = (s: string) => (s === 'applied' && a.status !== 'applied' ? setConfirmOpen(true) : setStatus.mutate({ status: s }));
   return (
@@ -66,7 +66,7 @@ export default function ApplicationDetail() {
                 </div>
                 {kit.data.relevantProjects?.length > 0 && <div className="text-xs text-muted">Mention these projects: {kit.data.relevantProjects.map((p: any) => p.title).join(', ')}</div>}
               </div>
-            ) : <Loading rows={2} />}
+            ) : kit.isError ? <ErrorBox error={kit.error} retry={() => kit.refetch()} /> : <Loading rows={2} />}
           </Card>
           {APPLICATION_STATUSES.indexOf(a.status) < APPLICATION_STATUSES.indexOf('applied') && <QualityCard applicationId={id} />}
           <Card title="Details">

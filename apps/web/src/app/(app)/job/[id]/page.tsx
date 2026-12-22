@@ -52,7 +52,7 @@ export default function JobDetail() {
   const answers = useAction(() => api('/application-documents/answers', { body: { jobId: id, tone } }), { success: 'Answers drafted', onSuccess: (d: any) => router.push(`/resume-studio?doc=${d._id}`) });
   const change = useAction((body: Record<string, unknown>) => api(`/jobs/${id}`, { method: 'PATCH', body }), { invalidate: inv, success: 'Saved' });
   if (job.isLoading) return <Loading rows={6} />;
-  if (job.isError) return <ErrorBox error={job.error} retry={() => job.refetch()} />;
+  if (job.isError) return <ErrorBox error={job.error} retry={() => job.refetch()} back={{ href: '/jobs', label: 'All jobs' }} />;
   const j = job.data;
   const years = j.requirements?.minYears != null ? `${j.requirements.minYears}${j.requirements.maxYears ? `–${j.requirements.maxYears}` : '+'} years` : null;
   const lead = ['freelance', 'hiring_post'].includes(j.kind);

@@ -106,7 +106,7 @@ export default function CompaniesPage() {
               <p className="mt-1 text-[13px] text-soft">Posted 3 or more roles that match your profile in the last 60 days. Add one to start tracking it.</p>
             </div>
             {ideas.isLoading ? <span className="text-sm text-muted">Looking…</span> : strong.map((i) => (
-              <button key={i.name} type="button" disabled={adding(i.name)} aria-label={`Add ${i.name}`} onClick={() => addIdea.mutate(i.name)} className="inline-flex min-h-8 items-center gap-1.5 rounded-full bg-panel-2 px-3 py-1 text-left text-[13px] font-semibold hover:bg-brand/10 disabled:opacity-50"><Plus className="size-3.5 shrink-0" /> {i.name} · {plural(i.recentFits, 'role')}</button>
+              <button key={i.name} type="button" disabled={adding(i.name)} onClick={() => addIdea.mutate(i.name)} className="inline-flex min-h-8 items-center gap-1.5 rounded-full bg-panel-2 px-3 py-1 text-left text-[13px] font-semibold hover:bg-brand/10 disabled:opacity-50"><Plus className="size-3.5 shrink-0" /> <span className="sr-only">Add</span> {i.name} · {plural(i.recentFits, 'role')}</button>
             ))}
           </div>
           {ideas.isError && <ErrorBox error={ideas.error} retry={() => ideas.refetch()} />}

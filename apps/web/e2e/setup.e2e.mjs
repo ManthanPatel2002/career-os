@@ -85,6 +85,8 @@ describe('Setup, profile, portfolio, accounts, alerts and insights', () => {
   test('preferences: own places in own order, checked before going on, and kept', async () => {
     await button('Continue').click();
     await step(3);
+    // From the resume, not from CareerOS's own list.
+    assert.equal(await page.getByLabel(/^Roles you look for/).inputValue(), 'Backend Developer');
     await page.getByLabel(/^Roles you look for/).fill('');
     await button('Continue').click();
     await toast('Write at least one role you look for.').waitFor();

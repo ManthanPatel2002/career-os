@@ -142,6 +142,17 @@ export const DEFAULT_JOB_TITLES = [
   'API Developer',
 ];
 
+/** Titles to suggest in the setup: your latest role and what your headline says. Nothing known means nothing suggested. */
+export function titlesFromProfile(headline: string | null | undefined, roles: { title: string; current?: boolean | null; startDate?: string | null; endDate?: string | null }[]): string[] {
+  const latest = [...roles].sort((a, b) => Number(!!b.current) - Number(!!a.current) || (b.endDate ?? b.startDate ?? '').localeCompare(a.endDate ?? a.startDate ?? ''))[0];
+  // "Ward Nurse | 8 years | Leeds" and "Ward Nurse at FIXTURE Clinic": the title comes first. A whole sentence is not a title.
+  const said = (headline ?? '').split(/\s*[|•·,;:]\s*|\s+[-–—@]\s+|\s+at\s+/i)[0].trim();
+  const out: string[] = [];
+  for (const t of [latest?.title.trim(), said.split(/\s+/).length <= 5 ? said : ''])
+    if (t && t.length >= 2 && !/\d/.test(t) && !out.some((x) => x.toLowerCase() === t.toLowerCase())) out.push(t);
+  return out;
+}
+
 export const INTERVIEW_TYPES = ['phone', 'technical', 'hr', 'managerial', 'assignment', 'onsite', 'other'] as const;
 /** 'hr' → 'HR', 'phone' → 'Phone': how an interview type is written everywhere. */
 export const interviewLabel = (type?: string | null) => (type === 'hr' ? 'HR' : type ? type.charAt(0).toUpperCase() + type.slice(1).replace(/_/g, ' ') : 'Other');

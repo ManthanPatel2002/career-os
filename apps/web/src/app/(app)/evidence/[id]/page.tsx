@@ -10,5 +10,5 @@ export default function EditAchievement() {
   const q = useApi<AchievementForm>(['achievement', id], `/evidence/achievements/${id}`);
   if (q.data && !q.isFetching) return <AchievementEditor key={id} item={q.data} />;
   // Another record is never opened in place of a missing one.
-  return <><PageHeader back={{ href: '/evidence', label: 'Evidence vault' }} title="Edit achievement" />{q.isError ? <ErrorBox error={q.error} retry={() => q.refetch()} /> : <Loading rows={5} />}</>;
+  return <><PageHeader back={{ href: '/evidence', label: 'Evidence vault' }} title="Edit achievement" />{q.isError ? <ErrorBox error={q.error} retry={() => q.refetch()} back={{ href: '/evidence', label: 'Evidence vault' }} /> : <Loading rows={5} />}</>;
 }

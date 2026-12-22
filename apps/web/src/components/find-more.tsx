@@ -38,7 +38,7 @@ export function FindMore() {
           ))}
         </div>
         <p className="my-3 text-[13px] text-muted">
-          Reads: {enabled.length ? enabled.map((s) => s.label).join(', ') : <Link href="/automation" className="text-brand-2 underline">no source yet, choose some</Link>}
+          Reads: {enabled.length ? enabled.map((s) => s.label).join(', ') : sources.isSuccess ? <Link href="/automation" className="text-brand-2 underline">no source yet, choose some</Link> : '…'}
         </p>
         <Button variant="primary" onClick={() => run.mutate(undefined)} loading={run.isPending}><Play className="size-4" /> Run search</Button>
       </Card>
@@ -63,7 +63,7 @@ export function FindMore() {
             ))}
           </ul>
         ) : (
-          <p className="text-sm text-muted">No searches yet.</p>
+          <p className="text-sm text-muted">{history.isSuccess ? 'No searches yet.' : history.isError ? 'Could not be loaded.' : 'Loading…'}</p>
         )}
       </Card>
       <Card title="Search manually on other platforms">

@@ -26,8 +26,8 @@ export function LocationsCard() {
     success: (r) => `Locations saved · ${r.reclassified} jobs re-classified. Recompute matches to refresh scores.`,
     invalidate: [['location-settings'], ['jobs'], ['matches'], ['dashboard'], ['profile']],
   });
+  if (q.isError) return <ErrorBox error={q.error} retry={() => q.refetch()} />;
   if (q.isLoading || !f) return <Loading rows={3} />;
-  if (q.isError) return <ErrorBox error={q.error} />;
   const setArea = (i: number, v: { label: string; terms: string[] }) => setF({ ...f, areas: f.areas.map((a, j) => (j === i ? v : a)) });
   return (
     <Card title="Locations and career field" actions={!q.data?.saved && <Badge tone="amber">using defaults</Badge>}>

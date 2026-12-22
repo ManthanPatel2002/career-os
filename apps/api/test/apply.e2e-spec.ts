@@ -15,13 +15,15 @@ process.env.NODE_ENV = 'test';
 process.env.ENABLE_QUEUES = 'false';
 process.env.STORAGE_DIR = `${__dirname}/../.e2e-storage-apply`;
 process.env.OLLAMA_URL = 'http://127.0.0.1:9';
+process.env.GOOGLE_CLIENT_ID = 'fixture';
+process.env.GOOGLE_CLIENT_SECRET = 'fixture';
 
 const load = createRequire(__filename);
 const { createApp } = load('../dist/main.js');
 const { DbService } = load('../dist/database/database.module.js');
 const { JobsService } = load('../dist/modules/jobs/jobs.js');
 const { CryptoService } = load('../dist/common/crypto.service.js');
-const { EmailService } = load('../dist/modules/email/email.js');
+const { EmailService, GmailRepliesService } = load('../dist/modules/email/email.js');
 
 const MIN = 60_000;
 const DAY = 86400_000;
@@ -45,12 +47,24 @@ describe('CareerOS redesign: apply and communicate (e2e)', () => {
   const mails: Array<{ raw: string; threadId?: string }> = [];
   const mailbox = new Map<string, any>();
   let searches: string[] = [];
+  let renewals = 0;
+  /** What the fake Google does: 'ended' and 'busy' for the sign-in; 'offline', 'broke' and 'refuses old' for Gmail. */
+  const google = { token: '', gmail: '' };
   const realFetch = globalThis.fetch;
   const received = (id: string, threadId: string, from: string, subject: string, body: string, at = new Date()) =>
     mailbox.set(id, { id, threadId, labelIds: ['INBOX'], internalDate: String(+at), snippet: body.slice(0, 50), payload: { mimeType: 'text/plain', headers: [{ name: 'From', value: from }, { name: 'Subject', value: subject }, { name: 'Message-ID', value: `<${id}@mail.fixture>` }], body: { data: Buffer.from(body).toString('base64url') } } });
   const fakeGoogle = (async (u: any, init: any) => {
     const url = String(u);
+    if (url === 'https://oauth2.googleapis.com/token') {
+      renewals++;
+      if (google.token === 'ended') return new Response('{"error":"invalid_grant"}', { status: 400 });
+      if (google.token === 'busy') return new Response('try later', { status: 503 });
+      return new Response('{"access_token":"new","expires_in":3600}', { status: 200 });
+    }
     if (!url.startsWith('https://gmail.googleapis.com/')) return realFetch(u, init);
+    if (google.gmail === 'offline') throw Object.assign(new TypeError('fetch failed'), { cause: { code: 'ENOTFOUND' } });
+    if (google.gmail === 'broke') throw Object.assign(new TypeError('fetch failed'), { cause: { code: 'ECONNRESET' } });
+    if (google.gmail === 'refuses old' && init.headers.authorization === 'Bearer old') return new Response('{"error":{"message":"Invalid Credentials"}}', { status: 401 });
     const json = (x: unknown) => new Response(JSON.stringify(x), { status: 200, headers: { 'content-type': 'application/json' } });
     if (url.endsWith('/messages/send')) {
       const b = JSON.parse(init.body);
@@ -297,6 +311,115 @@ describe('CareerOS redesign: apply and communicate (e2e)', () => {
       await connect();
       expect(mails.length).toBe(n);
       expect(await db.applications.countDocuments({ userId, title: /Planned role (draft|file|stop|acc)/, status: 'applied' })).toBe(0);
+    });
+  });
+
+  describe('when Google does not play along', () => {
+    const inMin = (n: number) => new Date(Date.now() + n * MIN);
+    /** By default the stored key has run out, so the next use asks Google for a new one. */
+    const runOut = (expires_at = 0) => db.emailAccounts.updateOne({ userId, provider: 'gmail' }, { $set: { tokenEnc: app.get(CryptoService).encrypt(JSON.stringify({ access_token: 'old', refresh_token: 'lasting', expires_at })) } });
+    const waiting = async (key: string, sendAt?: Date) => (await post(sendAt ? '/email/schedule' : '/email/preview', { to: `${key}@fixture.example`, subject: `About ${key}`, body: `Text ${key}.`, attachmentIds: [], ...(sendAt ? { sendAt: sendAt.toISOString() } : {}) }).expect(201)).body;
+    const planned = async (key: string, at: Date) => {
+      const r = await waiting(key, at);
+      const approvalId = String(r.approval?._id ?? r.approval?.id ?? r.approvalId);
+      const a = await approve(approvalId);
+      await post('/email/schedule/confirm', { approvalId, approvalToken: a.approvalToken }).expect(201);
+      return approvalId;
+    };
+    const row = (approvalId: string) => db.scheduled.findOne({ userId, approvalId }).lean();
+    const account = () => db.emailAccounts.findOne({ userId }).lean();
+    afterEach(async () => { Object.assign(google, { token: '', gmail: '' }); await connect(); });
+
+    it('a Google that is down does not end the sign-in, and the approval stays good', async () => {
+      const r = await waiting('busy');
+      const id = String(r.approval?._id ?? r.approval?.id ?? r.approvalId);
+      const n = mails.length;
+      await runOut();
+      google.token = 'busy';
+      const a = await approve(id);
+      const mail = { approvalId: id, approvalToken: a.approvalToken, to: 'busy@fixture.example', subject: 'About busy', body: 'Text busy.', attachmentIds: [] };
+      expect((await post('/email/send', mail).expect(503)).body.code).toBe('GMAIL_UNREACHABLE');
+      expect((await account()).status).toBe('connected');
+      expect(mails.length).toBe(n);
+      google.token = '';
+      await post('/email/send', mail).expect(201);
+      expect(mails.length).toBe(n + 1);
+    });
+
+    it('an ended sign-in is said once, with the way back, and nothing goes out', async () => {
+      const r = await waiting('ended');
+      const id = String(r.approval?._id ?? r.approval?.id ?? r.approvalId);
+      const n = mails.length;
+      await db.emailAccounts.updateOne({ userId }, { $set: { 'reading.enabled': true } });
+      await runOut();
+      google.token = 'ended';
+      const a = await approve(id);
+      const mail = { approvalId: id, approvalToken: a.approvalToken, to: 'ended@fixture.example', subject: 'About ended', body: 'Text ended.', attachmentIds: [] };
+      expect((await post('/email/send', mail).expect(400)).body).toMatchObject({ code: 'GMAIL_SIGN_IN', message: expect.stringContaining('Connect Gmail again') });
+      expect((await post('/email/send', mail).expect(400)).body.code).toBe('GMAIL_NOT_CONNECTED');
+      expect((await account()).status).toBe('error');
+      expect(await db.notifications.find({ userId, title: 'Gmail: please sign in again' }).lean()).toHaveLength(1);
+      expect(mails.length).toBe(n);
+      const card = (await get('/accounts').expect(200)).body.accounts.find((c: any) => c.id === 'gmail');
+      expect(card.state).toBe('needs_auth');
+      // Signing in again asks for what was switched on before, and the same approval still works.
+      expect((await post('/email/gmail/connect', { read: false }).expect(201)).body.url).toContain('gmail.readonly');
+      google.token = '';
+      await connect();
+      await post('/email/send', mail).expect(201);
+      expect(mails.length).toBe(n + 1);
+    });
+
+    it('Gmail refuses the stored key: a new one is asked for and the email goes out once', async () => {
+      const at = inMin(60);
+      const id = await planned('oldkey', at);
+      const n = mails.length;
+      const before = renewals;
+      await runOut(Date.now() + 3600_000);
+      google.gmail = 'refuses old';
+      expect((await email.runDue(at)).map((x: any) => x.status)).toEqual(['sent']);
+      expect([mails.length, renewals]).toEqual([n + 1, before + 1]);
+      expect((await row(id)).status).toBe('sent');
+    });
+
+    it('no internet at the planned time: tried again for ten minutes, then asked again, never sent late', async () => {
+      const at = inMin(60);
+      const [soon, never] = [await planned('soon2', at), await planned('never', at)];
+      const n = mails.length;
+      google.gmail = 'offline';
+      expect((await email.runDue(at)).map((x: any) => x.status)).toEqual(['waiting', 'waiting']);
+      expect(await row(soon)).toMatchObject({ status: 'scheduled', reason: expect.stringContaining('tries again') });
+      expect((await db.emails.findOne({ approvalId: soon }).lean()).status).toBe('scheduled');
+      await db.scheduled.updateOne({ userId, approvalId: never }, { $set: { sendAt: new Date(+at - 9 * MIN) } });
+      google.gmail = '';
+      expect((await email.runDue(new Date(+at + 2 * MIN))).map((x: any) => x.status).sort()).toEqual(['missed', 'sent']);
+      expect(mails.length).toBe(n + 1);
+      expect((await row(never)).reason).toBe('Gmail could not be reached at that time.');
+      for (const w of (await get('/approvals?view=waiting').expect(200)).body.items) await post(`/approvals/${w.id}/decision`, { approve: false }).expect(201);
+    });
+
+    it('the line breaks while sending: not repeated, and the person is sent to the “Sent” folder', async () => {
+      const at = inMin(60);
+      const id = await planned('broke', at);
+      const n = mails.length;
+      google.gmail = 'broke';
+      expect((await email.runDue(at)).map((x: any) => x.status)).toEqual(['failed']);
+      google.gmail = '';
+      expect(await email.runDue(new Date(+at + MIN))).toEqual([]);
+      expect((await row(id)).reason).toMatch(/Look in your Gmail “Sent” folder/);
+      expect(mails.length).toBe(n);
+    });
+
+    it('a failed check of the mailbox does not move the time of the last good one', async () => {
+      const last = new Date(Date.now() - 5 * 3600_000);
+      await connect('me@fixture.example', [READ]);
+      await db.emailAccounts.updateOne({ userId }, { $set: { reading: { enabled: true, lastCheckedAt: last } } });
+      await runOut();
+      google.token = 'busy';
+      expect(await app.get(GmailRepliesService).check(userId)).toMatchObject({ checked: true, error: expect.stringContaining('cannot be reached') });
+      expect(await app.get(GmailRepliesService).check(userId)).toEqual({ checked: false, found: 0 }); // not every half minute
+      expect(+new Date((await account()).reading.lastCheckedAt)).toBe(+last);
+      await db.emailAccounts.updateOne({ userId }, { $set: { reading: { enabled: false } } });
     });
   });
 

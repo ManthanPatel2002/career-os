@@ -111,7 +111,7 @@ export class AccountsService {
       label: 'Gmail',
       group: 'communication',
       mode: 'oauth',
-      state: !gmail.oauthConfigured ? 'not_configured' : gmail.connected ? 'connected' : g?.status === 'revoked' ? 'revoked' : g?.status === 'error' ? 'error' : 'not_connected',
+      state: !gmail.oauthConfigured ? 'not_configured' : gmail.connected ? 'connected' : g?.status === 'revoked' ? 'revoked' : g?.status === 'error' ? 'needs_auth' : 'not_connected',
       identifier: g?.email ?? null,
       scopes: g?.scopes?.length ? g.scopes : gmail.scopes,
       can: capOf(CAPABILITY_MAP.get('email')),

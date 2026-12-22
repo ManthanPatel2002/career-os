@@ -30,7 +30,7 @@ export default function CompanyDetail() {
   const remove = useAction(() => api(`/companies/${id}`, { method: 'DELETE' }), { success: 'Company removed', invalidate: [['companies']], onSuccess: () => router.push('/companies') });
   const look = useResearch(id, inv);
   if (q.isLoading) return <Loading rows={6} />;
-  if (q.isError) return <ErrorBox error={q.error} retry={() => q.refetch()} />;
+  if (q.isError) return <ErrorBox error={q.error} retry={() => q.refetch()} back={{ href: '/companies', label: 'All companies' }} />;
   const c = q.data;
   const facts: Array<[string, string | null]> = [['Industry', c.industry], ['Size', c.size], ['Headquarters', c.headquarters], ['Locations', c.locations?.join(', ')], ['Products', c.products?.join(', ')], ['Also posts as', c.aliases?.join(', ')]];
   const known = facts.filter(([, v]) => v);
