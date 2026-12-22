@@ -39,3 +39,6 @@ export * from './alerts';
 export * from './achievement-text';
 export * from './career-timeline';
 export * from './review-text';
+export * from './career-report';
+export * from './private-text';
+export * from './data-care';

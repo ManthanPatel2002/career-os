@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { AGENTS, ANSWER_CASES, ROUTING_CASES, checkAnswer, checkBrief, companyBriefPrompt, fitContext, routeByRules, routingPrompt, routingSchema } from './index';
+import { AGENTS, ANSWER_CASES, ROUTING_CASES, agentDef, checkAnswer, checkBrief, companyBriefPrompt, fitContext, routeByRules, routingPrompt, routingSchema } from './index';
 import { MESSAGE_TYPES, messageVariantsPrompt, type MessageFacts } from './messages';
-import { PROMPTS, promptId } from './prompt-registry';
+import { AGENT_PROMPTS, PROMPTS, promptId } from './prompt-registry';
 import * as P from './prompts';
 import { LlmRouter } from './router';
 import { hashText } from './safety';
@@ -123,7 +123,13 @@ describe('prompt versions', () => {
     achievement_line: P.achievementLinePrompt('standard', 'RECORD'),
     presence_text: P.presencePrompt('KIND', { max: 220, voice: 'third', name: 'N', headings: true }, [{ n: 1, label: 'LABEL', text: 'RECORD' }]),
     brief_scope: P.briefScopePrompt('TITLE', 'BRIEF'),
+    match_explanation: P.matchExplanationPrompt({ title: 'TITLE', company: 'COMPANY' }, { score: 70, factors: [{ label: 'F', score: 0.5, detail: 'D' }], matchedSkills: ['A'], missingSkills: ['B'], concerns: ['C'] }, 'PROFILE'),
   };
+  it('every prompt belongs to exactly one agent that may use a model', () => {
+    const owned = Object.values(AGENT_PROMPTS).flat();
+    expect([...owned].sort()).toEqual(Object.keys(PROMPTS).sort());
+    for (const key of Object.keys(AGENT_PROMPTS)) expect(agentDef(key)?.usesLlm).not.toBe('no');
+  });
   it('changing a prompt needs a new version: update both numbers in prompt-registry.ts', () => {
     const now = Object.fromEntries(Object.entries(samples).map(([k, m]) => [k, hashText(JSON.stringify(m)).slice(0, 12)]));
     expect(now).toEqual(Object.fromEntries(Object.entries(PROMPTS).map(([k, p]) => [k, p.fingerprint])));

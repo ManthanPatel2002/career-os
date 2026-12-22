@@ -2,13 +2,17 @@
  * The assistant: picks specialists for a question, runs their lookups, searches the user's records, and answers with
  * sources. With a model the answer is checked before it is shown; without one it is a plain summary of the same data.
  */
-import { Body, Controller, Delete, Get, Injectable, Module, NotFoundException, Param, Post, Query } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Injectable, Module, NotFoundException, Param, Post, Query, Res, StreamableFile } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
-import { AGENTS, AGENT_KEYS, ROUTING_CASES, agentDef, chatSystemPrompt, checkAnswer, detectInjection, fitContext, routeByRules, routingPrompt, routingSchema, type AgentKey } from '@careeros/ai';
-import { chatSchema, paginationSchema } from '@careeros/shared';
+import { AGENTS, AGENT_KEYS, AGENT_PROMPTS, PROMPTS, ROUTING_CASES, agentDef, chatSystemPrompt, checkAnswer, detectInjection, fitContext, routeByRules, routingPrompt, routingSchema, type AgentKey } from '@careeros/ai';
+import { KNOWLEDGE_SOURCES, chatSchema, paginationSchema, type KnowledgeSource } from '@careeros/shared';
+import type { Response } from 'express';
 import { z } from 'zod';
 import { AgentRuns, type OpenRun } from '../../common/agent-run';
 import { AuthUser, CurrentUser, ObjectIdPipe, ZodPipe, oid, paged } from '../../common/common';
+import { csv } from '../../common/csv';
+import { safetyOf } from '../../common/safety';
+import { AuditService } from '../../database/audit.service';
 import { DbService } from '../../database/database.module';
 import { AiModule, AiService } from '../ai/ai';
 import { AnalyticsModule } from '../analytics/analytics';
@@ -28,7 +32,12 @@ import { AgentTools, type AgentTool } from './tools';
 
 const FIGURES = 7000;
 const ROUTING_DEADLINE = 15_000;
-const runsQuery = paginationSchema.extend({ agent: z.enum(AGENT_KEYS).optional(), status: z.enum(['ok', 'partial', 'failed']).optional() });
+const runsFilter = z.object({ agent: z.enum(AGENT_KEYS).optional(), status: z.enum(['ok', 'partial', 'failed', 'instructions']).optional() });
+const runsQuery = paginationSchema.extend(runsFilter.shape);
+/** How a warning starts when a record tried to give the assistant orders. */
+const ORDERS = /instruction-like text/;
+const FOLLOW_UP = /\b(follow[- ]?ups?|following up|chase|remind(?:er)?|nudge|get back to|heard (?:back|nothing)|no (?:answer|reply)|draft|write to|messages?)\b/i;
+const MAX_CSV = 20_000;
 
 @Injectable()
 export class AgentsService {
@@ -39,6 +48,7 @@ export class AgentsService {
     private readonly profile: ProfileService,
     private readonly tools: AgentTools,
     private readonly runs: AgentRuns,
+    private readonly audit: AuditService,
   ) {}
 
   /** Words first. A model is asked only when they find nothing or too much, and the words stand if it fails. */
@@ -119,13 +129,44 @@ export class AgentsService {
 
     const now = new Date();
     const sources = found.map(({ text, ...x }) => ({ ...x, snippet: text.slice(0, 240), cited: cited.includes(x.ref) }));
-    const messages = [{ role: 'user', content: message, at: now }, { role: 'assistant', content: answer, sources, agents, warnings, providerId, at: now }];
+    const used = { lookups: results.map((r) => r.tool.label), model: providerId === 'offline' ? null : providerId, ms: Date.now() - run.startedAt };
+    const people = FOLLOW_UP.test(message) && agents.some((a) => ['application', 'contacts', 'outreach', 'communication', 'orchestrator'].includes(a)) ? await this.followUps(userId) : [];
+    const messages = [{ role: 'user', content: message, at: now }, { role: 'assistant', content: answer, sources, agents, warnings, providerId, used, followUps: people, at: now }];
     let id: string;
     if (conv) {
       await this.db.conversations.updateOne({ _id: conv._id }, { $push: { messages: { $each: messages } } });
       id = String(conv._id);
     } else id = String((await this.db.conversations.create({ userId, title: message.slice(0, 80), messages }))._id);
-    return { conversationId: id, answer, intents: agents, agents, routedBy: by, sources, actions: agents.map((a) => agentDef(a)!.page), warnings, providerId };
+    return { conversationId: id, answer, intents: agents, agents, routedBy: by, sources, actions: agents.map((a) => agentDef(a)!.page), warnings, providerId, used, followUps: people };
+  }
+
+  /** Who is due a message, from the dates in your records. The text itself is written only when you ask for it. */
+  private async followUps(userId: string) {
+    const soon = new Date(Date.now() + 86400_000);
+    const [apps, contacts]: any[][] = await Promise.all([
+      this.db.applications.find({ userId, deletedAt: null, followUpAt: { $ne: null, $lte: soon }, status: { $in: ['applied', 'assessment', 'interview'] } }).select('title company followUpAt appliedAt').sort({ followUpAt: 1 }).limit(5).lean(),
+      this.db.recruiters.find({ userId, deletedAt: null, nextFollowUpAt: { $ne: null, $lte: soon }, status: { $nin: ['do_not_contact', 'cold'] } }).select('name company nextFollowUpAt email linkedinUrl').sort({ nextFollowUpAt: 1 }).limit(5).lean(),
+    ]);
+    return [
+      ...apps.map((a) => ({ kind: 'application', id: String(a._id), title: a.title, company: a.company, dueAt: a.followUpAt, since: a.appliedAt ?? null })),
+      ...contacts.map((c) => ({ kind: 'contact', id: String(c._id), title: c.name, company: c.company ?? null, dueAt: c.nextFollowUpAt, since: null, channel: c.email || !c.linkedinUrl ? 'email' : 'linkedin_message' })),
+    ]
+      .sort((a, b) => +a.dueAt - +b.dueAt)
+      .slice(0, 5);
+  }
+
+  /** What a question shares, and with whom. Shown beside the conversation. */
+  async sharing(userId: string) {
+    const [model, rules, sources] = await Promise.all([this.ai.current(userId), safetyOf(this.db, userId), this.kb.enabled(userId)]);
+    const on = (Object.keys(KNOWLEDGE_SOURCES) as KnowledgeSource[]).filter((k) => sources.has(k));
+    return {
+      model: 'none' in model ? null : model,
+      reason: 'none' in model ? model.none : null,
+      hidePrivate: rules.hidePrivate,
+      localOnly: rules.localOnly,
+      sources: on.map((k) => KNOWLEDGE_SOURCES[k].label),
+      documents: !('none' in model) && on.includes('document'),
+    };
   }
 
   /** Test the routing with fixed questions. The model is asked only about the ones words cannot settle. */
@@ -173,7 +214,11 @@ export class AgentsService {
       ]) as Promise<any[]>,
     ]);
     const by = new Map(rows.map((r) => [r._id, r]));
+    const levels = (key: string) => new Set(this.tools.all.filter((t) => t.agent === key).map((t) => t.level));
     return AGENTS.map((a) => ({
+      /** The most an agent may do. `external` happens only after an approval. */
+      may: levels(a.key).has('external') ? 'external' : levels(a.key).has('prepare') ? 'prepare' : 'read',
+      prompts: (AGENT_PROMPTS[a.key] ?? []).map((name) => ({ name, version: PROMPTS[name].version })),
       key: a.key,
       name: a.name,
       role: a.role,
@@ -187,8 +232,27 @@ export class AgentsService {
     }));
   }
 
+  private filter(userId: string, q: z.infer<typeof runsFilter>) {
+    return { userId, ...(q.agent ? { agents: q.agent } : {}), ...(q.status === 'instructions' ? { warnings: ORDERS } : q.status ? { status: q.status } : {}) };
+  }
+
+  /** The log as a table: which agent did what, with which tools, model and prompt version. No questions or answers are in it. */
+  async exportActivity(userId: string, q: z.infer<typeof runsFilter>) {
+    const rows: any[] = await this.db.agentRuns.find(this.filter(userId, q)).sort({ createdAt: -1 }).limit(MAX_CSV).lean();
+    await this.audit.log({ userId, action: 'agents.export', meta: { rows: rows.length } });
+    const name = (k: string) => agentDef(k)?.name ?? k;
+    const result = { ok: 'Done', partial: 'Partly done', failed: 'Failed' } as Record<string, string>;
+    return csv(
+      ['Time (UTC)', 'Agents', 'Task', 'Started by', 'Tools called', 'AI model', 'Prompt version', 'Duration (s)', 'Result', 'Notes'],
+      rows.map((r) => [
+        r.createdAt, (r.agents ?? []).map(name).join(', '), r.task, r.trigger === 'chat' ? 'A question' : 'A page', (r.steps ?? []).map((s: any) => `${s.tool}${s.ok ? '' : ' (failed)'}`).join(', '),
+        [...new Set((r.models ?? []).map((m: any) => m.model))].join(', '), [...new Set((r.models ?? []).map((m: any) => m.prompt).filter(Boolean))].join(', '), Math.round((r.ms ?? 0) / 100) / 10, result[r.status] ?? r.status, [r.error, ...(r.warnings ?? [])].filter(Boolean).join(' '),
+      ]),
+    );
+  }
+
   async activity(userId: string, q: z.infer<typeof runsQuery>) {
-    const f = { userId, ...(q.agent ? { agents: q.agent } : {}), ...(q.status ? { status: q.status } : {}) };
+    const f = this.filter(userId, q);
     const [items, total] = await Promise.all([this.db.agentRuns.find(f).sort({ createdAt: -1 }).skip((q.page - 1) * q.limit).limit(q.limit).lean(), this.db.agentRuns.countDocuments(f)]);
     return paged(items, total, q.page, q.limit);
   }
@@ -205,6 +269,16 @@ export class AgentsController {
   @Get('runs')
   runs(@CurrentUser() u: AuthUser, @Query(new ZodPipe(runsQuery)) q: z.infer<typeof runsQuery>) {
     return this.svc.activity(u.id, q);
+  }
+  @Get('runs/export')
+  async exportRuns(@CurrentUser() u: AuthUser, @Query(new ZodPipe(runsFilter)) q: z.infer<typeof runsFilter>, @Res({ passthrough: true }) res: Response) {
+    const buf = await this.svc.exportActivity(u.id, q);
+    res.set({ 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': `attachment; filename="careeros-agent-log-${new Date().toISOString().slice(0, 10)}.csv"` });
+    return new StreamableFile(buf);
+  }
+  @Get('sharing')
+  sharing(@CurrentUser() u: AuthUser) {
+    return this.svc.sharing(u.id);
   }
   @Post('check-routing')
   check(@CurrentUser() u: AuthUser) {

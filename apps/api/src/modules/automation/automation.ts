@@ -13,6 +13,8 @@ import { HomeModule, HomeService } from '../home/home';
 import { ProfileModule, ProfileService } from '../profile/profile';
 import { config } from '../../config';
 import { AnalyticsModule, AnalyticsService } from '../analytics/analytics';
+import { BackupService } from '../backup/backup';
+import { DataCareModule, DataCareService } from '../backup/data-care';
 import { CareerInsightsService } from '../analytics/career';
 import { JobSourcesModule, JobSourcesService } from '../job-sources/job-sources';
 import { JobsModule, JobsService } from '../jobs/jobs';
@@ -58,9 +60,11 @@ export class AutomationRunner {
     private readonly career: CareerInsightsService,
     private readonly home: HomeService,
     private readonly email: EmailService,
+    private readonly backup: BackupService,
   ) {}
 
   async execute(data: RunData, attempt = 1): Promise<{ runId: string; result: unknown }> {
+    await this.backup.settled(data.userId);
     const rule: any = await this.db.rules.findOne({ _id: data.ruleId, userId: data.userId }).lean();
     if (!rule) throw new Error('Rule not found');
     const scheduledFor = data.scheduledFor ? new Date(data.scheduledFor) : new Date();
@@ -304,10 +308,18 @@ export class AutomationScheduler implements OnApplicationShutdown {
     private readonly runner: AutomationRunner,
     private readonly email: EmailService,
     private readonly replies: GmailRepliesService,
-  ) {}
+    private readonly care: DataCareService,
+    private readonly backup: BackupService,
+  ) {
+    // Schedules follow the rules a restore brought back.
+    backup.onRestored = async () => {
+      await this.migrateV2Rules();
+      await this.syncAll();
+    };
+  }
 
   /**
-   * Scheduled emails, answers from Gmail and interview reminders. They need no Redis, so they work with queues switched off too. Only the
+   * Scheduled emails, answers from Gmail, interview reminders, the nightly backup and the clean-up. They need no Redis, so they work with queues switched off too. Only the
    * process that does the work runs this; each scheduled email is claimed before it is sent.
    */
   private startMail() {
@@ -315,6 +327,8 @@ export class AutomationScheduler implements OnApplicationShutdown {
     const tick = async () => {
       if (busy) return;
       busy = true;
+      await this.care.tick().catch((e: Error) => this.log.warn(`backup and clean-up: ${e.message}`));
+      await this.backup.settled().catch(() => undefined);
       await this.email.runDue().catch((e: Error) => this.log.warn(`scheduled email: ${e.message}`));
       await this.replies.checkAll().catch((e: Error) => this.log.warn(`reading answers: ${e.message}`));
       await this.runner.interviewReminders().catch((e: Error) => this.log.warn(`interview reminders: ${e.message}`));
@@ -746,7 +760,7 @@ export class AutomationController {
 }
 
 @Module({
-  imports: [JobSourcesModule, JobsModule, MatchingModule, AnalyticsModule, NotificationsModule, GrowthModule, JournalModule, FreelanceModule, HomeModule, EmailModule, ProfileModule],
+  imports: [JobSourcesModule, JobsModule, MatchingModule, AnalyticsModule, NotificationsModule, GrowthModule, JournalModule, FreelanceModule, HomeModule, EmailModule, ProfileModule, DataCareModule],
   providers: [AutomationRunner, AutomationScheduler, AutomationService],
   controllers: [AutomationController],
   exports: [AutomationRunner, AutomationScheduler],

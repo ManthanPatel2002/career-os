@@ -51,8 +51,12 @@ export interface SafetySettings {
   stopOnBlock: boolean;
   /** Online AI services are not used at all, even when one is switched on. */
   localOnly: boolean;
+  /** The phone number and pay figures are taken out of every text before it goes to an AI model. */
+  hidePrivate: boolean;
+  /** No AI model is asked at all, neither online nor on this computer. */
+  aiOff: boolean;
 }
-export const SAFETY_START: SafetySettings = { emailPerDay: DAILY_LIMITS.email.start, linkedinPerDay: DAILY_LIMITS.linkedin.start, stopOnBlock: true, localOnly: false };
+export const SAFETY_START: SafetySettings = { emailPerDay: DAILY_LIMITS.email.start, linkedinPerDay: DAILY_LIMITS.linkedin.start, stopOnBlock: true, localOnly: false, hidePrivate: true, aiOff: false };
 
 export const limitText = (kind: LimitKind, limit: number) =>
   kind === 'email'

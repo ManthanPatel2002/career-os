@@ -2,19 +2,25 @@ import { BadRequestException, Body, ConflictException, Controller, Delete, Get, 
 import { ApiConsumes, ApiTags } from '@nestjs/swagger';
 import { FileInterceptor } from '@nestjs/platform-express';
 import type { Response } from 'express';
+import { Readable } from 'node:stream';
 import { InjectConnection } from '@nestjs/mongoose';
 import type { Connection } from 'mongoose';
 import { extractText, sniffDocument } from '@careeros/document-engine';
 import { DOCUMENT_CATEGORIES, paginationSchema } from '@careeros/shared';
 import { z } from 'zod';
 import { AuthUser, CurrentUser, ObjectIdPipe, Public, ZodPipe, paged } from '../../common/common';
-import { DataUpgrades } from '../../database/upgrades';
 import { DbService } from '../../database/database.module';
 import { AuditService } from '../../database/audit.service';
 import { config } from '../../config';
 import { StorageService } from '../storage/storage.service';
+import { AuthModule } from '../auth/auth';
 import { AutomationModule, AutomationScheduler } from '../automation/automation';
+import { DataCareModule } from '../backup/data-care';
+import { EmailModule } from '../email/email';
+import { EvidenceModule } from '../evidence/evidence';
 import { KnowledgeModule, KnowledgeService } from '../knowledge/knowledge';
+import { McpModule } from '../mcp/mcp';
+import { MyDataService } from './my-data';
 
 const TEXT_MIME = /^text\/(plain|markdown)$/;
 
@@ -159,17 +165,7 @@ export class CareerDocumentsController {
   }
 }
 
-/** Collections exported / deleted per user (data portability + "delete my data"). */
-const USER_COLLECTIONS = ['profiles', 'items', 'achievements', 'companies', 'resumes', 'documents', 'repos', 'sources', 'searches', 'jobs', 'matches', 'applications', 'appVersions', 'appDocs', 'recruiters', 'contactMerges', 'outreach', 'emails', 'interviews', 'preps', 'conversations', 'aiUsage', 'agentRuns', 'chunks', 'rules', 'runs', 'notifications', 'reports', 'settings', 'cursors', 'mcpServers', 'mcpTools', 'mcpLogs', 'accounts', 'approvals', 'portfolio', 'freelance', 'applySessions', 'apiTokens', 'goals', 'learning', 'journal', 'journalDrafts', 'meetings', 'reviews', 'promotions', 'presence', 'clientProjects', 'invoices', 'savedSearches', 'templates', 'scheduled', 'inboxMarks'] as const;
-const SECRET_FIELDS = ['storagePath', 'tokenEnc', 'apiKeyEnc', 'credentialsEnc', 'approvalTokenHash', 'embedding', 'oauthState', 'authEnc', 'headersEnc', 'tokenHash', 'githubTokenEnc'];
-
-function scrub(v: any): any {
-  if (Array.isArray(v)) return v.map(scrub);
-  if (v && typeof v === 'object' && !(v instanceof Date) && v.constructor?.name !== 'ObjectId') {
-    return Object.fromEntries(Object.entries(v).filter(([k]) => !SECRET_FIELDS.includes(k)).map(([k, x]) => [k, scrub(x)]));
-  }
-  return v;
-}
+const deleteSchema = z.object({ confirm: z.literal('DELETE'), password: z.string().min(1, 'Type your password').max(200), keepBackups: z.boolean().default(true) });
 
 @ApiTags('system')
 @Controller()
@@ -178,8 +174,7 @@ export class SystemController {
     @InjectConnection() private readonly conn: Connection,
     private readonly db: DbService,
     private readonly scheduler: AutomationScheduler,
-    private readonly audit: AuditService,
-    private readonly storage: StorageService,
+    private readonly data: MyDataService,
   ) {}
 
   @Public()
@@ -206,30 +201,25 @@ export class SystemController {
   /** Full JSON export of the user's data (secrets and file paths removed). */
   @Get('data/export')
   async exportData(@CurrentUser() u: AuthUser, @Res({ passthrough: true }) res: Response) {
-    const out: Record<string, unknown> = { exportedAt: new Date().toISOString(), user: { name: u.name, email: u.email } };
-    for (const c of USER_COLLECTIONS) out[c] = scrub(await (this.db as any)[c].find({ userId: u.id }).lean());
-    await this.audit.log({ userId: u.id, action: 'data.export' });
+    const buf = await this.data.json(u);
     res.set({ 'Content-Type': 'application/json', 'Content-Disposition': `attachment; filename="careeros-export-${new Date().toISOString().slice(0, 10)}.json"` });
-    return new StreamableFile(Buffer.from(JSON.stringify(out, null, 2)));
+    return new StreamableFile(buf);
   }
 
-  /** Deletes all career data (keeps the login). Requires typing DELETE. */
+  /** The records, the uploaded files, a readable profile and tables, in one ZIP file. */
+  @Get('data/export.zip')
+  async exportZip(@CurrentUser() u: AuthUser, @Res({ passthrough: true }) res: Response) {
+    const parts = await this.data.zip(u);
+    res.set({ 'Content-Type': 'application/zip', 'Content-Disposition': `attachment; filename="careeros-export-${new Date().toISOString().slice(0, 10)}.zip"` });
+    return new StreamableFile(Readable.from(parts));
+  }
+
+  /** Deletes everything and disconnects every account. Keeps the login. Needs the password and the word DELETE. */
   @Post('data/delete')
-  async deleteData(@CurrentUser() u: AuthUser, @Body(new ZodPipe(z.object({ confirm: z.literal('DELETE') }))) _b: { confirm: 'DELETE' }) {
-    const counts: Record<string, number> = {};
-    const files: any[] = [...(await this.db.resumes.find({ userId: u.id }).select('+storagePath').lean()), ...(await this.db.documents.find({ userId: u.id }).select('+storagePath +previousVersions.storagePath').lean()).flatMap((d: any) => [d, ...(d.previousVersions ?? [])])];
-    for (const f of files) await this.storage.remove(f.storagePath);
-    counts.files = files.filter((f) => f.storagePath).length;
-    for (const c of USER_COLLECTIONS) {
-      if (c === 'settings' || c === 'rules' || c === 'profiles') continue;
-      const r = await (this.db as any)[c].deleteMany({ userId: u.id });
-      counts[c] = r.deletedCount;
-    }
-    await this.db.profiles.updateOne({ userId: u.id }, { $unset: { summary: 1, phone: 1, headline: 1 }, $inc: { version: 1 } });
-    await this.audit.log({ userId: u.id, action: 'data.delete', meta: counts });
-    return { ok: true, deleted: counts };
+  deleteData(@CurrentUser() u: AuthUser, @Body(new ZodPipe(deleteSchema)) b: z.infer<typeof deleteSchema>) {
+    return this.data.deleteEverything(u, b);
   }
 }
 
-@Module({ imports: [AutomationModule, KnowledgeModule], providers: [CareerDocumentsService, StorageService, DataUpgrades], controllers: [CareerDocumentsController, SystemController] })
+@Module({ imports: [AuthModule, AutomationModule, DataCareModule, EmailModule, EvidenceModule, KnowledgeModule, McpModule], providers: [CareerDocumentsService, MyDataService, StorageService], controllers: [CareerDocumentsController, SystemController] })
 export class SystemModule {}

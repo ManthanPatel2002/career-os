@@ -19,6 +19,9 @@ import { z, ZodError } from 'zod';
 
 export const IS_PUBLIC = 'isPublic';
 export const Public = () => SetMetadata(IS_PUBLIC, true);
+/** Works while the session is locked, and while a restore runs. */
+export const WHEN_LOCKED = 'whenLocked';
+export const AllowLocked = () => SetMetadata(WHEN_LOCKED, true);
 /**
  * Marks an endpoint as reachable with an MCP access token, and the scope it needs. Endpoints without it
  * are session-only: approving actions, confirming submissions, settings, accounts and token management.

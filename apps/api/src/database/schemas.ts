@@ -27,6 +27,11 @@ export const UserSchema = new Schema(
     failedLogins: { type: Number, default: 0 },
     lockedUntil: Date,
     deletedAt: Date,
+    /** Lock the app after this long without a click or a key. Not set: never. */
+    lockAfterMinutes: Number,
+    /** A backup or restore that runs now. `at` is renewed while it does; an old one was cut off. */
+    dataTask: new Schema({ what: { type: String, enum: ['backup', 'restore'] }, step: String, at: Date, safety: String, keptEnc: { type: String, select: false } }, { _id: false }),
+    lastDataTask: new Schema({ what: String, ok: Boolean, at: Date, detail: String, file: String }, { _id: false }),
   },
   { ...opts, collection: 'users' },
 );
@@ -41,6 +46,9 @@ export const SessionSchema = new Schema(
     userAgent: String,
     ip: String,
     lastSeenAt: Date,
+    /** The last click or key, unlike `lastSeenAt`, which pages renew on their own. */
+    activeAt: Date,
+    lockedAt: Date,
   },
   { ...opts, collection: 'sessions' },
 );
@@ -773,7 +781,7 @@ export const ConversationSchema = new Schema(
   {
     userId: uid,
     title: String,
-    messages: [{ role: String, content: String, sources: [Mixed], agents: [String], warnings: { type: [String], default: undefined }, providerId: String, at: Date }],
+    messages: [{ role: String, content: String, sources: [Mixed], agents: [String], warnings: { type: [String], default: undefined }, providerId: String, /** Lookups, model and time behind an answer. */ used: Mixed, /** Who was due a message then. */ followUps: { type: [Mixed], default: undefined }, at: Date }],
   },
   { ...opts, collection: 'ai_conversations' },
 );
@@ -957,7 +965,11 @@ export const SettingsSchema = new Schema(
     /** The daily email to your own connected address. `approvedAt`: when you switched it on, for `to` only. */
     digest: { enabled: Boolean, approvedAt: Date, to: String },
     /** The user's own daily limits and data rules (SafetySettings). */
-    safety: { emailPerDay: Number, linkedinPerDay: Number, stopOnBlock: Boolean, localOnly: Boolean },
+    safety: { emailPerDay: Number, linkedinPerDay: Number, stopOnBlock: Boolean, localOnly: Boolean, hidePrivate: Boolean, aiOff: Boolean },
+    /** The nightly backup. `keyEnc`: the key made from the backup password, never the password. */
+    backup: { enabled: Boolean, time: String, keep: Number, since: Date, lastAt: Date, lastError: String, lastErrorAt: Date, salt: { type: String, select: false }, keyEnc: { type: String, select: false } },
+    /** Automatic deletion. Empty: nothing is deleted. */
+    retention: { closedJobDays: Number, logDays: Number, lastAt: Date, lastJobs: Number, lastLogs: Number },
     /** Setup of a new account. Not set for accounts from before there was one. */
     onboarding: { step: Number, startedAt: Date, finishedAt: Date },
     /** Contributions of the last twelve months, as GitHub counts them. */
@@ -1020,6 +1032,8 @@ export const McpServerSchema = new Schema(
     lastSuccessAt: Date,
     lastError: String,
     lastErrorAt: Date,
+    /** The last check the user asked for. */
+    test: { at: Date, ok: Boolean, detail: String },
     approvedByUserAt: Date,
   },
   { ...opts, collection: 'mcp_servers' },

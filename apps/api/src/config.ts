@@ -27,6 +27,11 @@ const schema = z.object({
   /** auto = Secure cookies in production. Set false only for plain-HTTP access on a trusted LAN. */
   COOKIE_SECURE: z.enum(['auto', 'true', 'false']).default('auto'),
   STORAGE_DIR: z.string().default(resolve(__dirname, '../../../storage')),
+  /** Where backups go. Default: STORAGE_DIR/backups. Another disk is safer. */
+  BACKUP_DIR: z.string().optional(),
+  /** How that folder is called for the user, when it has another name outside the container. */
+  BACKUP_DIR_NAME: z.string().optional(),
+  MAX_BACKUP_MB: z.coerce.number().default(2048),
   MAX_UPLOAD_MB: z.coerce.number().default(5),
   ALLOW_REGISTRATION: z
     .string()

@@ -20,9 +20,9 @@ else
 fi
 # Files of an API running directly on the host.
 tar -czf "$OUT/files.tar.gz" -C "$ROOT/storage" --exclude=./backups .
-# Files of the Docker deployment (the API container keeps them in a volume).
+# Files of the Docker deployment (the API container keeps them in a volume). Backups made in the app are left out: they hold the same data.
 if docker volume inspect "$VOLUME" >/dev/null 2>&1; then
-  docker run --rm --network none -v "$VOLUME:/uploads:ro" --entrypoint tar mongo:7 -czf - -C /uploads . > "$OUT/uploads.tar.gz"
+  docker run --rm --network none -v "$VOLUME:/uploads:ro" --entrypoint tar mongo:7 -czf - --exclude=./backups -C /uploads . > "$OUT/uploads.tar.gz"
   echo "Uploads volume $VOLUME: $(tar -tzf "$OUT/uploads.tar.gz" | grep -vc '/$' || true) file(s)"
 elif [ -n "${UPLOADS_VOLUME:-}" ]; then
   echo "Docker volume $VOLUME not found" >&2; exit 1

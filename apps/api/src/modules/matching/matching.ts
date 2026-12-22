@@ -2,7 +2,7 @@ import { Body, Controller, Get, Injectable, Logger, Module, NotFoundException, P
 import { ApiTags } from '@nestjs/swagger';
 import { createHash } from 'node:crypto';
 import { MATCH_ALGORITHM_VERSION, REQUIREMENTS_VERSION, applicationStrategy, computeMatch, cosine, extractRequirements, extractSalary, extractSkills, jobQuality, keywordMatch, postFacts, questionsToClarify, similarSkills, skillEvidence, skillKey, wordingFlags, type EvidenceSource, type MatchProfileInput, type MatchWeights } from '@careeros/shared';
-import { jobExtractionPrompt, jobExtractionSchema } from '@careeros/ai';
+import { jobExtractionPrompt, jobExtractionSchema, matchExplanationPrompt } from '@careeros/ai';
 import { z } from 'zod';
 import { AgentTask } from '../../common/agent-run';
 import { AuthUser, CurrentUser, ObjectIdPipe, ZodPipe, oid, paged, TokenScope } from '../../common/common';
@@ -224,10 +224,7 @@ export class MatchingService {
       containsPersonalData: true,
       temperature: 0.3,
       maxTokens: 500,
-      messages: [
-        { role: 'system', content: 'You explain a job-match result to the candidate in 4-6 short bullet points. Use only the data given. The score is a profile-fit indicator, not a hiring probability; do not restate it as a probability. Never invent experience.' },
-        { role: 'user', content: `Job: ${job.title} at ${job.company ?? 'unknown'} (${job.location ?? 'n/a'})\nScore: ${r.score}/100\nFactors: ${r.factors.map((f: any) => `${f.label} ${Math.round(f.score * 100)}% (${f.detail})`).join('; ')}\nMatched: ${r.matchedSkills.join(', ')}\nMissing: ${r.missingSkills.join(', ')}\nConcerns: ${r.concerns.join(' ')}\n\n<VERIFIED_PROFILE>\n${profileText.slice(0, 5000)}\n</VERIFIED_PROFILE>` },
-      ],
+      messages: matchExplanationPrompt(job, r, profileText),
     });
     await this.db.matches.updateOne({ _id: m._id }, { narrative: res.text, narrativeProviderId: res.providerId });
     return { narrative: res.text, providerId: res.providerId };

@@ -17,7 +17,7 @@ import { ApiTags } from '@nestjs/swagger';
 import { McpClientManager, McpConnection, fenceUntrusted, redactArgs, type McpAuthState, type McpAuthStore, type McpServerConfig, type PermissionTier } from '@careeros/mcp-client';
 import type { Response } from 'express';
 import { z } from 'zod';
-import { AuthUser, CurrentUser, ObjectIdPipe, ZodPipe, paged } from '../../common/common';
+import { AuthUser, CurrentUser, ObjectIdPipe, ZodPipe, oid, paged } from '../../common/common';
 import { CryptoService } from '../../common/crypto.service';
 import { AuditService } from '../../database/audit.service';
 import { DbService } from '../../database/database.module';
@@ -85,6 +85,15 @@ const callSchema = z.object({
   approvalId: z.string().max(40).optional(),
   approvalToken: z.string().max(200).optional(),
 });
+
+/**
+ * In words what a tool does and whether it may. A server says itself which of its tools destroy something; one that says
+ * nothing about a changing tool is shown as changing.
+ */
+export function toolRights(t: { tier: string; enabled: boolean; annotations?: { destructiveHint?: boolean } | null }) {
+  const kind = t.tier === 'read' ? 'read' : t.tier === 'external' && t.annotations?.destructiveHint === true ? 'destructive' : 'write';
+  return { kind, permission: !t.enabled ? 'blocked' : t.tier === 'external' ? 'ask' : 'allowed' };
+}
 
 @Injectable()
 export class McpService implements OnModuleInit, OnModuleDestroy {
@@ -161,8 +170,44 @@ export class McpService implements OnModuleInit, OnModuleDestroy {
   async get(userId: string, id: string) {
     const s: any = await this.db.mcpServers.findOne({ _id: id, userId }).lean();
     if (!s) throw new NotFoundException('Server not found');
-    const tools = await this.db.mcpTools.find({ userId, serverId: id }).sort({ tier: 1, name: 1 }).lean();
-    return { ...this.view(s), tools };
+    const [tools, calls, secret]: any[] = await Promise.all([
+      this.db.mcpTools.find({ userId, serverId: id }).sort({ name: 1 }).lean(),
+      this.db.mcpLogs.aggregate([{ $match: { userId: oid(userId), serverId: oid(id), at: { $gte: new Date(Date.now() - 7 * 86400_000) } } }, { $group: { _id: '$tool', n: { $sum: 1 }, flagged: { $sum: { $size: { $ifNull: ['$flags', []] } } } } }]),
+      this.db.mcpServers.findById(id).select('+authEnc +headersEnc').lean(),
+    ]);
+    const by = new Map<string, any>(calls.map((c: any) => [c._id, c]));
+    const order = { read: 0, prepare: 1, external: 2 } as Record<string, number>;
+    return {
+      ...this.view(s),
+      credential: this.credential(secret),
+      tools: tools
+        .map((t: any) => ({ ...t, ...toolRights(t), calls7d: by.get(t.name)?.n ?? 0 }))
+        .sort((a: any, b: any) => order[a.tier] - order[b.tier] || Number(a.kind === 'destructive') - Number(b.kind === 'destructive') || a.name.localeCompare(b.name)),
+    };
+  }
+
+  /** What is stored for the sign-in, without showing it: only the last characters of a key. */
+  private credential(s: any): { kind: 'key' | 'sign_in'; hint: string | null } | null {
+    if (s?.headersEnc) {
+      const headers = JSON.parse(this.crypto.decrypt(s.headersEnc) ?? '{}') as Record<string, string>;
+      return { kind: 'key', hint: this.crypto.mask(Object.values(headers)[0]) };
+    }
+    if (!s?.authEnc) return null;
+    const token = (JSON.parse(this.crypto.decrypt(s.authEnc) ?? '{}') as any).tokens?.access_token;
+    return token ? { kind: 'sign_in', hint: this.crypto.mask(token) } : null;
+  }
+
+  /** Asks the server for an answer now. After a restart the line is closed although you connected it: it is opened again first. */
+  async test(userId: string, id: string) {
+    const s: any = await this.db.mcpServers.findOne({ _id: id, userId }).select('status').lean();
+    if (!s) throw new NotFoundException('Server not found');
+    let r = await this.health(userId, id);
+    if (!r.ok && s.status === 'connected') {
+      const c = await this.connect(userId, id);
+      r = c.status === 'connected' ? await this.health(userId, id) : { ok: false, detail: c.status === 'needs_auth' ? 'The sign-in has expired. Sign in again.' : c.error };
+    }
+    await this.db.mcpServers.updateOne({ _id: id }, { $set: { test: { at: new Date(), ...r } } });
+    return r;
   }
 
   private view(s: any) {
@@ -427,6 +472,10 @@ export class McpController {
   @Post('servers/:id/health')
   health(@CurrentUser() u: AuthUser, @Param('id', ObjectIdPipe) id: string) {
     return this.svc.health(u.id, id);
+  }
+  @Post('servers/:id/test')
+  test(@CurrentUser() u: AuthUser, @Param('id', ObjectIdPipe) id: string) {
+    return this.svc.test(u.id, id);
   }
   @Post('servers/:id/disconnect')
   disconnect(@CurrentUser() u: AuthUser, @Param('id', ObjectIdPipe) id: string, @Body(new ZodPipe(z.object({ revoke: z.boolean().default(false) }))) b: { revoke: boolean }) {

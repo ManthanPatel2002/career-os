@@ -3,7 +3,7 @@ import { ApiTags } from '@nestjs/swagger';
 import { cpus, freemem, totalmem } from 'node:os';
 import { statfsSync } from 'node:fs';
 import { LlmRouter, createProvider, hashingEmbedding, type LlmRequest, type ProviderConfig } from '@careeros/ai';
-import { DAILY_LIMITS, aiSettingsSchema, llmProviderSchema, normalizeWeights, notificationPrefsSchema, safetySchema, updateOf, type LlmProviderInput } from '@careeros/shared';
+import { DAILY_LIMITS, PrivateText, aiSettingsSchema, llmProviderSchema, normalizeWeights, notificationPrefsSchema, safetySchema, updateOf, type LlmProviderInput } from '@careeros/shared';
 import { z } from 'zod';
 import { AuthUser, CurrentUser, ZodPipe } from '../../common/common';
 import { noteModelCall } from '../../common/agent-run';
@@ -33,7 +33,9 @@ export class AiService {
     const cfg = (await this.providerConfigs(userId, true)).find((p) => p.id === id);
     if (!cfg) throw new NotFoundException('Provider not found');
     const p = createProvider(cfg);
-    if (!p.isLocal && (await safetyOf(this.db, userId)).localOnly) return { ok: false, detail: 'Not tested: you chose to keep your data on this computer, so online AI is not used. Change it in Accounts, Safety rules.', sample: null };
+    const rules = await safetyOf(this.db, userId);
+    if (rules.aiOff) return { ok: false, detail: 'Not tested: AI is switched off in Settings, AI & privacy.', sample: null };
+    if (!p.isLocal && rules.localOnly) return { ok: false, detail: 'Not tested: you chose to keep your data on this computer, so online AI is not used. Change it in Accounts, Safety rules.', sample: null };
     const health = await p.health();
     let sample: string | null = null;
     if (health.ok) {
@@ -48,7 +50,7 @@ export class AiService {
     return { ...health, sample };
   }
 
-  /** With “keep my data on this computer”, services on the internet count as switched off. `asSet`: as they were set up. */
+  /** With “keep my data on this computer”, services on the internet count as switched off; with AI off, all do. `asSet`: as they were set up. */
   async providerConfigs(userId: string, asSet = false): Promise<ProviderConfig[]> {
     const s = await this.settings(userId);
     const all: ProviderConfig[] = (s.ai?.providers ?? []).map((p: any) => ({
@@ -67,6 +69,7 @@ export class AiService {
       inputCostPerMTok: p.inputCostPerMTok ?? 0,
       outputCostPerMTok: p.outputCostPerMTok ?? 0,
     }));
+    if (s.safety?.aiOff && !asSet) return all.map((p) => ({ ...p, enabled: false }));
     return s.safety?.localOnly && !asSet ? all.map((p) => (p.enabled && !createProvider(p).isLocal ? { ...p, enabled: false } : p)) : all;
   }
 
@@ -85,19 +88,41 @@ export class AiService {
     return r.candidates({ task: 'check', containsPersonalData: personal }).length > 0;
   }
 
+  /** Phone numbers and pay are replaced by markers here, the one place every request passes, and put back in the answer. */
+  private async veil(userId: string): Promise<PrivateText | null> {
+    if (!(await safetyOf(this.db, userId)).hidePrivate) return null;
+    const p: any = await this.db.profiles.findOne({ userId }).select('phone preferences.expectedSalaryMin preferences.expectedSalaryMax').lean();
+    return new PrivateText({ phone: p?.phone, amounts: [p?.preferences?.expectedSalaryMin, p?.preferences?.expectedSalaryMax] });
+  }
+
+  /** The model that answers a request with personal data right now, or why there is none. */
+  async current(userId: string): Promise<{ label: string; model: string; local: boolean } | { none: 'off' | 'no_consent' | 'not_set_up' }> {
+    const p = (await this.router(userId)).candidates({ task: 'chat', containsPersonalData: true })[0];
+    if (p) return { label: p.config.label, model: p.config.model, local: p.isLocal };
+    if ((await safetyOf(this.db, userId)).aiOff) return { none: 'off' };
+    return { none: (await this.canRun(userId, false)) ? 'no_consent' : 'not_set_up' };
+  }
+
   async chat(userId: string, req: LlmRequest) {
-    return (await this.router(userId)).chat(req);
+    const [router, veil] = await Promise.all([this.router(userId), this.veil(userId)]);
+    if (!veil) return router.chat(req);
+    const r = await router.chat({ ...req, messages: req.messages.map((m) => ({ ...m, content: veil.hide(m.content) })) });
+    return { ...r, text: veil.show(r.text) };
   }
 
   async structured<T extends z.ZodTypeAny>(userId: string, req: LlmRequest, schema: T) {
-    return (await this.router(userId)).structured(req, schema);
+    const [router, veil] = await Promise.all([this.router(userId), this.veil(userId)]);
+    if (!veil) return router.structured(req, schema);
+    const r = await router.structured({ ...req, messages: req.messages.map((m) => ({ ...m, content: veil.hide(m.content) })) }, schema);
+    return { ...r, data: veil.show(r.data) };
   }
 
   /** Embeddings via configured provider, else deterministic local hashing (always available, offline). */
   async embed(userId: string, texts: string[]): Promise<{ vectors: number[][]; model: string }> {
     if (!texts.length) return { vectors: [], model: LOCAL_EMBEDDING_MODEL };
     try {
-      const r = await (await this.router(userId)).embed(texts);
+      const veil = await this.veil(userId);
+      const r = await (await this.router(userId)).embed(veil ? texts.map((t) => veil.hide(t)) : texts);
       if (r && r.vectors.length === texts.length) return { vectors: r.vectors, model: `${r.providerId}:${r.model}` };
     } catch {
       /* fall through */

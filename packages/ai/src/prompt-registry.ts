@@ -1,3 +1,5 @@
+import type { AgentKey } from './agents';
+
 /**
  * The version of each prompt. It is saved with every model call, so an answer can be traced to the wording behind it.
  * `fingerprint` is a hash of the prompt rendered with fixed sample input: changing the wording without raising the version
@@ -23,10 +25,28 @@ export const PROMPTS = {
   presence_text: { version: 1, fingerprint: '8e46dd2a666b' },
   brief_scope: { version: 1, fingerprint: '0d8ec790f331' },
   achievement_assist: { version: 1, fingerprint: 'f233400d970b' },
+  match_explanation: { version: 1, fingerprint: '8d82d88c04cb' },
 } as const satisfies Record<string, { version: number; fingerprint: string }>;
 
 /** `chat@2`, or null for a call without a CareerOS prompt (a health check). */
 export const promptId = (name: string): string | null => {
   const p = (PROMPTS as Record<string, { version: number }>)[name];
   return p ? `${name}@${p.version}` : null;
+};
+
+/** Which agent works with which prompts. */
+export const AGENT_PROMPTS: Partial<Record<AgentKey, Array<keyof typeof PROMPTS>>> = {
+  orchestrator: ['agent_routing', 'chat'],
+  resume: ['resume_extraction', 'resume_tailoring'],
+  evidence: ['achievement_line', 'achievement_assist'],
+  job_intelligence: ['job_extraction', 'hiring_post_extraction'],
+  matching: ['match_explanation'],
+  company: ['company_brief'],
+  portfolio: ['presence_text'],
+  application: ['cover_letter', 'application_answers'],
+  outreach: ['message_variants'],
+  interview: ['interview_prep', 'interview_feedback'],
+  growth: ['development_roadmap'],
+  journal: ['work_review', 'review_wording'],
+  freelance: ['brief_scope'],
 };

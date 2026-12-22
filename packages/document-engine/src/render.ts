@@ -334,7 +334,7 @@ export async function renderDocPdf(d: PlainDocument): Promise<Buffer> {
         room(h);
         const y = doc.y;
         cells.forEach((c, i) => doc.text(pdfSafe(c), left + (i ? wide + (i - 1) * rest : 0) + 2, y + 4, { width: (i ? rest : wide) - 8, align: b.right?.includes(i) ? 'right' : 'left' }));
-        doc.moveTo(left, y + h).lineTo(left + width, y + h).lineWidth(bold ? 0.8 : 0.4).strokeColor(bold ? '#8b5cf6' : '#dddddd').stroke();
+        doc.moveTo(left, y + h).lineTo(left + width, y + h).lineWidth(bold ? 0.8 : 0.4).strokeColor(bold ? '#0e7c66' : '#dddddd').stroke();
         doc.y = y + h;
       };
       row(b.head, true);

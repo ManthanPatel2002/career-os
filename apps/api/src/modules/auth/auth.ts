@@ -7,11 +7,13 @@ import {
   ForbiddenException,
   Get,
   HttpCode,
+  HttpException,
   Injectable,
   Module,
   NotFoundException,
   Param,
   Post,
+  Put,
   Req,
   Res,
   UnauthorizedException,
@@ -20,9 +22,9 @@ import { Reflector } from '@nestjs/core';
 import { ApiTags } from '@nestjs/swagger';
 import * as argon2 from 'argon2';
 import type { Request, Response } from 'express';
-import { changePasswordSchema, loginSchema, registerSchema, type LoginInput, type RegisterInput } from '@careeros/shared';
+import { changePasswordSchema, lockSchema, loginSchema, registerSchema, type LoginInput, type RegisterInput } from '@careeros/shared';
 import { config } from '../../config';
-import { AuthUser, CurrentUser, IS_PUBLIC, ObjectIdPipe, Public, TOKEN_SCOPE, ZodPipe, type TokenScopeName } from '../../common/common';
+import { AllowLocked, AuthUser, CurrentUser, IS_PUBLIC, WHEN_LOCKED, ObjectIdPipe, Public, TOKEN_SCOPE, ZodPipe, type TokenScopeName } from '../../common/common';
 import { z } from 'zod';
 import { CryptoService } from '../../common/crypto.service';
 import { DbService } from '../../database/database.module';
@@ -32,6 +34,9 @@ import { BootstrapService } from './bootstrap.service';
 export const SESSION_COOKIE = 'cos_session';
 export const CSRF_COOKIE = 'cos_csrf';
 const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
+/** The page reports activity once a minute; the server waits this much longer before it locks on its own. */
+const LOCK_GRACE_MS = 90_000;
+const MAX_FAILED = 5;
 
 @Injectable()
 export class AuthService {
@@ -71,8 +76,7 @@ export class AuthService {
     if (user.lockedUntil && user.lockedUntil > new Date()) throw new UnauthorizedException('Account temporarily locked after failed attempts. Try again later.');
     const ok = await argon2.verify(user.passwordHash, input.password);
     if (!ok) {
-      const failed = (user.failedLogins ?? 0) + 1;
-      await this.db.users.updateOne({ _id: user._id }, { failedLogins: failed, lockedUntil: failed >= 5 ? new Date(Date.now() + 15 * 60_000) : null });
+      await this.countFailure(user);
       return fail();
     }
     await this.db.users.updateOne({ _id: user._id }, { failedLogins: 0, lockedUntil: null, lastLoginAt: new Date() });
@@ -80,15 +84,69 @@ export class AuthService {
     return this.createSession(String(user._id), meta);
   }
 
+  private countFailure(user: { _id: unknown; failedLogins?: number | null }) {
+    const failed = (user.failedLogins ?? 0) + 1;
+    return this.db.users.updateOne({ _id: user._id }, { failedLogins: failed, lockedUntil: failed >= MAX_FAILED ? new Date(Date.now() + 15 * 60_000) : null });
+  }
+
+  /** The password again, for a step that must not happen by itself. Wrong attempts count like those at the login. */
+  async confirmPassword(userId: string, password: string, what: string) {
+    const u = await this.db.users.findById(userId).select('+passwordHash');
+    if (!u) throw new UnauthorizedException('Not signed in');
+    if (u.lockedUntil && u.lockedUntil > new Date()) throw new ForbiddenException({ message: 'Too many wrong passwords. Try again in 15 minutes.', code: 'WRONG_PASSWORD' });
+    if (!(await argon2.verify(u.passwordHash, password))) {
+      await this.countFailure(u);
+      await this.audit.log({ userId, action: 'auth.password_wrong', meta: { for: what } });
+      throw new ForbiddenException({ message: 'The password is not right.', code: 'WRONG_PASSWORD' });
+    }
+    if (u.failedLogins) await this.db.users.updateOne({ _id: u._id }, { failedLogins: 0, lockedUntil: null });
+  }
+
+  // ---------- lock after idle time ----------
+
+  /** Null switches it off. Every open session starts counting now. */
+  async setLock(user: AuthUser, minutes: number | null) {
+    await this.db.users.updateOne({ _id: user.id }, minutes ? { $set: { lockAfterMinutes: minutes } } : { $unset: { lockAfterMinutes: 1 } });
+    await this.db.sessions.updateMany({ userId: user.id, lockedAt: null }, { $set: { activeAt: new Date() } });
+    await this.audit.log({ userId: user.id, action: 'auth.lock_setting', meta: { minutes } });
+    return { lockAfterMinutes: minutes };
+  }
+
+  async active(sessionId: string) {
+    await this.db.sessions.updateOne({ _id: sessionId, lockedAt: null }, { $set: { activeAt: new Date() } });
+    return { ok: true };
+  }
+
+  /** A page thinks nobody is there. Another tab of the same browser may know better, so the server decides. */
+  async idle(user: AuthUser) {
+    const [u, s]: any[] = await Promise.all([this.db.users.findById(user.id).select('lockAfterMinutes').lean(), this.db.sessions.findById(user.sessionId).lean()]);
+    if (!s || s.lockedAt) return { locked: !!s?.lockedAt };
+    if (!u?.lockAfterMinutes || Date.now() - +new Date(s.activeAt ?? s.createdAt) < u.lockAfterMinutes * 60_000 - 5000) return { locked: false };
+    return this.lock(user, 'idle');
+  }
+
+  async lock(user: AuthUser, why: 'idle' | 'user' = 'user') {
+    const r = await this.db.sessions.updateOne({ _id: user.sessionId, lockedAt: null }, { $set: { lockedAt: new Date() } });
+    if (r.modifiedCount) await this.audit.log({ userId: user.id, action: 'auth.locked', meta: { why } });
+    return { locked: true };
+  }
+
+  async unlock(user: AuthUser, password: string) {
+    await this.confirmPassword(user.id, password, 'unlock');
+    await this.db.sessions.updateOne({ _id: user.sessionId }, { $set: { activeAt: new Date() }, $unset: { lockedAt: 1 } });
+    await this.audit.log({ userId: user.id, action: 'auth.unlocked' });
+    return { locked: false };
+  }
+
   async createSession(userId: string, meta: { ip?: string; ua?: string }) {
     const token = this.crypto.token(32);
     const csrfToken = this.crypto.token(24);
     const expiresAt = new Date(Date.now() + config().SESSION_TTL_DAYS * 86400_000);
-    const s = await this.db.sessions.create({ userId, tokenHash: this.crypto.hash(token), csrfToken, expiresAt, ip: meta.ip, userAgent: meta.ua?.slice(0, 300), lastSeenAt: new Date() });
+    const s = await this.db.sessions.create({ userId, tokenHash: this.crypto.hash(token), csrfToken, expiresAt, ip: meta.ip, userAgent: meta.ua?.slice(0, 300), lastSeenAt: new Date(), activeAt: new Date() });
     return { token, csrfToken, expiresAt, sessionId: String(s._id) };
   }
 
-  async resolve(token: string | undefined): Promise<{ user: AuthUser; csrfToken: string } | null> {
+  async resolve(token: string | undefined): Promise<{ user: AuthUser; csrfToken: string; locked: boolean; restoring: boolean } | null> {
     if (!token || token.length > 200) return null;
     const s = await this.db.sessions.findOne({ tokenHash: this.crypto.hash(token), expiresAt: { $gt: new Date() } });
     if (!s) return null;
@@ -97,7 +155,11 @@ export class AuthService {
     if (!s.lastSeenAt || Date.now() - s.lastSeenAt.getTime() > 5 * 60_000) {
       await this.db.sessions.updateOne({ _id: s._id }, { lastSeenAt: new Date(), expiresAt: new Date(Date.now() + config().SESSION_TTL_DAYS * 86400_000) });
     }
-    return { user: { id: String(u._id), email: u.email, name: u.name, sessionId: String(s._id) }, csrfToken: s.csrfToken };
+    const user = { id: String(u._id), email: u.email, name: u.name, sessionId: String(s._id) };
+    // A browser that was closed, or a computer that slept, never said that nobody was there.
+    const quiet = !s.lockedAt && !!u.lockAfterMinutes && Date.now() - +(s.activeAt ?? s.createdAt) > u.lockAfterMinutes * 60_000 + LOCK_GRACE_MS;
+    if (quiet) await this.lock(user, 'idle');
+    return { user, csrfToken: s.csrfToken, locked: quiet || !!s.lockedAt, restoring: u.dataTask?.what === 'restore' };
   }
 
   async logout(sessionId: string) {
@@ -106,7 +168,8 @@ export class AuthService {
 
   async changePassword(user: AuthUser, current: string, next: string) {
     const u = await this.db.users.findById(user.id).select('+passwordHash');
-    if (!u || !(await argon2.verify(u.passwordHash, current))) throw new UnauthorizedException('Current password is incorrect');
+    // Not 401: that would mean "not signed in", and the page would leave for the login.
+    if (!u || !(await argon2.verify(u.passwordHash, current))) throw new ForbiddenException({ message: 'Current password is incorrect', code: 'WRONG_PASSWORD' });
     await this.db.users.updateOne({ _id: u._id }, { passwordHash: await argon2.hash(next, { type: argon2.argon2id }) });
     await this.db.sessions.deleteMany({ userId: u._id, _id: { $ne: user.sessionId } });
     await this.audit.log({ userId: user.id, action: 'auth.password_changed' });
@@ -162,16 +225,18 @@ export class AccessTokenService {
     return { ok: true };
   }
 
-  async resolve(raw: string): Promise<{ user: AuthUser; scopes: TokenScopeName[] } | null> {
+  async resolve(raw: string): Promise<{ user: AuthUser; scopes: TokenScopeName[]; restoring: boolean } | null> {
     if (!raw.startsWith(TOKEN_PREFIX) || raw.length > 200) return null;
     const t: any = await this.db.apiTokens.findOne({ tokenHash: this.crypto.hash(raw), revokedAt: null, expiresAt: { $gt: new Date() } }).lean();
     if (!t) return null;
     const u = await this.db.users.findOne({ _id: t.userId, deletedAt: null });
     if (!u) return null;
     if (!t.lastUsedAt || Date.now() - new Date(t.lastUsedAt).getTime() > 60_000) await this.db.apiTokens.updateOne({ _id: t._id }, { lastUsedAt: new Date() });
-    return { user: { id: String(u._id), email: u.email, name: u.name, sessionId: `token:${t._id}`, via: 'token', tokenId: String(t._id) }, scopes: t.scopes };
+    return { user: { id: String(u._id), email: u.email, name: u.name, sessionId: `token:${t._id}`, via: 'token', tokenId: String(t._id) }, scopes: t.scopes, restoring: u.dataTask?.what === 'restore' };
   }
 }
+
+const RESTORING = () => new HttpException({ message: 'Your data is being restored. Wait until it has finished.', code: 'RESTORING' }, 409);
 
 /**
  * Global guard: session auth + CSRF double-submit check on state-changing requests, or an MCP access
@@ -197,6 +262,7 @@ export class AuthGuard implements CanActivate {
       const need = this.reflector.getAllAndOverride<TokenScopeName | undefined>(TOKEN_SCOPE, [ctx.getHandler(), ctx.getClass()]);
       if (!need) throw new ForbiddenException({ message: 'This action is not available to MCP access tokens. Do it in the CareerOS web app.', code: 'TOKEN_NOT_ALLOWED' });
       if (!t.scopes.includes(need)) throw new ForbiddenException({ message: `This access token does not have the “${need}” scope.`, code: 'TOKEN_SCOPE_MISSING' });
+      if (t.restoring && !SAFE_METHODS.has(req.method)) throw RESTORING();
       req.user = t.user;
       return true;
     }
@@ -208,6 +274,10 @@ export class AuthGuard implements CanActivate {
     if (!SAFE_METHODS.has(req.method)) {
       const header = req.headers['x-csrf-token'];
       if (typeof header !== 'string' || header !== resolved.csrfToken) throw new ForbiddenException('Missing or invalid CSRF token');
+    }
+    if (!this.reflector.getAllAndOverride<boolean>(WHEN_LOCKED, [ctx.getHandler(), ctx.getClass()])) {
+      if (resolved.locked) throw new HttpException({ message: 'CareerOS is locked. Type your password to go on.', code: 'SESSION_LOCKED' }, 423);
+      if (resolved.restoring && !SAFE_METHODS.has(req.method)) throw RESTORING();
     }
     return true;
   }
@@ -230,6 +300,8 @@ export class AccessTokenController {
     return this.svc.revoke(u.id, id);
   }
 }
+
+const passwordBody = z.object({ password: z.string().min(1).max(200) });
 
 @ApiTags('auth')
 @Controller('auth')
@@ -262,6 +334,7 @@ export class AuthController {
     return { ok: true, csrfToken: s.csrfToken };
   }
 
+  @AllowLocked()
   @Post('logout')
   @HttpCode(200)
   async logout(@CurrentUser() user: AuthUser, @Res({ passthrough: true }) res: Response) {
@@ -271,9 +344,39 @@ export class AuthController {
     return { ok: true };
   }
 
+  @AllowLocked()
   @Get('me')
   async me(@CurrentUser() user: AuthUser) {
-    return { id: user.id, email: user.email, name: user.name, timeZone: await this.db.timeZone(user.id) };
+    const [timeZone, u, s]: any[] = await Promise.all([this.db.timeZone(user.id), this.db.users.findById(user.id).select('lockAfterMinutes').lean(), this.db.sessions.findById(user.sessionId).select('lockedAt').lean()]);
+    return { id: user.id, email: user.email, name: user.name, timeZone, lockAfterMinutes: u?.lockAfterMinutes ?? null, locked: !!s?.lockedAt };
+  }
+
+  @Put('lock')
+  setLock(@CurrentUser() user: AuthUser, @Body(new ZodPipe(lockSchema)) b: z.infer<typeof lockSchema>) {
+    return this.auth.setLock(user, b.minutes);
+  }
+  @Post('active')
+  @HttpCode(200)
+  active(@CurrentUser() user: AuthUser) {
+    return this.auth.active(user.sessionId);
+  }
+  @AllowLocked()
+  @Post('idle')
+  @HttpCode(200)
+  idle(@CurrentUser() user: AuthUser) {
+    return this.auth.idle(user);
+  }
+  @AllowLocked()
+  @Post('lock')
+  @HttpCode(200)
+  lock(@CurrentUser() user: AuthUser) {
+    return this.auth.lock(user);
+  }
+  @AllowLocked()
+  @Post('unlock')
+  @HttpCode(200)
+  unlock(@CurrentUser() user: AuthUser, @Body(new ZodPipe(passwordBody)) b: z.infer<typeof passwordBody>) {
+    return this.auth.unlock(user, b.password);
   }
 
   @Post('change-password')

@@ -1,4 +1,5 @@
-import { Controller, Get, Injectable, Module, Query } from '@nestjs/common';
+import { Controller, Get, Injectable, Module, Query, Res, StreamableFile } from '@nestjs/common';
+import { renderDocPdf } from '@careeros/document-engine';
 import { ADAPTER_MAP } from '@careeros/integrations';
 import { ApiTags } from '@nestjs/swagger';
 import { APPLICATION_STATUSES, APPLY_METHOD_LABELS, DEFAULT_JOB_TITLES, LANES, MIN_SAMPLE, byWeek, calendarDay, compareGroups, dayIn, laneOf, median, monthBefore, outcomeOf, rateOf, shiftDay, tierLabels, versus, zonedTime, type ApplicationOutcome } from '@careeros/shared';
@@ -15,6 +16,8 @@ import { PortfolioModule } from '../portfolio/portfolio';
 import { ProfileModule, ProfileService } from '../profile/profile';
 import { SkillIntelligenceModule, SkillIntelligenceService } from '../skills/skills';
 import { CareerInsightsService, proposalAnswered } from './career';
+import { CareerReportService } from './career-report';
+import type { Response } from 'express';
 
 /** Match-score bands, the same as the recommendation bands. */
 /** From here a listing counts as a strong match. The same as the default for alerts. */
@@ -264,6 +267,7 @@ function forToken(r: any) {
   const { private: _p, ...activity } = r.activity;
   return { ...r, activity };
 }
+const careerQ = z.object({ type: z.enum(['weekly', 'monthly']).default('monthly'), period: z.string().max(10).optional() });
 const q = z.object({ days: z.coerce.number().int().min(7).max(365).default(30) });
 
 @ApiTags('analytics')
@@ -272,6 +276,7 @@ export class AnalyticsController {
   constructor(
     private readonly svc: AnalyticsService,
     private readonly career: CareerInsightsService,
+    private readonly careerReport: CareerReportService,
   ) {}
   @Get('dashboard')
   dashboard(@CurrentUser() u: AuthUser) {
@@ -295,6 +300,17 @@ export class AnalyticsController {
   business(@CurrentUser() u: AuthUser, @Query(new ZodPipe(q)) query: z.infer<typeof q>) {
     return this.career.business(u.id, query.days);
   }
+  /** One week or month in all areas of the career, with the period before it. */
+  @Get('reports/career')
+  forPeriod(@CurrentUser() u: AuthUser, @Query(new ZodPipe(careerQ)) query: z.infer<typeof careerQ>) {
+    return this.careerReport.report(u.id, query.type, query.period);
+  }
+  @Get('reports/career/export')
+  async exportReport(@CurrentUser() u: AuthUser, @Query(new ZodPipe(careerQ)) query: z.infer<typeof careerQ>, @Res({ passthrough: true }) res: Response) {
+    const r = await this.careerReport.report(u.id, query.type, query.period);
+    res.set({ 'Content-Type': 'application/pdf', 'Content-Disposition': `attachment; filename="career-report-${r.period.key}.pdf"` });
+    return new StreamableFile(await renderDocPdf(this.careerReport.document(r)));
+  }
   @TokenScope('read')
   @Get('reports/preview')
   async preview(@CurrentUser() u: AuthUser, @Query(new ZodPipe(previewQ)) query: z.infer<typeof previewQ>) {
@@ -311,7 +327,7 @@ export class AnalyticsController {
 
 @Module({
   imports: [MatchingModule, ProfileModule, EvidenceModule, SkillIntelligenceModule, GrowthModule, JournalModule, FreelanceModule, PortfolioModule, CommunicationsModule],
-  providers: [AnalyticsService, CareerInsightsService],
+  providers: [AnalyticsService, CareerInsightsService, CareerReportService],
   controllers: [AnalyticsController],
   exports: [AnalyticsService, CareerInsightsService],
 })

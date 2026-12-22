@@ -488,7 +488,7 @@ export const notificationPrefsSchema = z.object({
 
 /** Your own safety rules. Reviewing every message before it goes out is not one of them: that cannot be switched off. */
 export const safetySchema = z
-  .object({ emailPerDay: z.number().int().min(1).max(DAILY_LIMITS.email.max), linkedinPerDay: z.number().int().min(1).max(DAILY_LIMITS.linkedin.max), stopOnBlock: z.boolean(), localOnly: z.boolean() })
+  .object({ emailPerDay: z.number().int().min(1).max(DAILY_LIMITS.email.max), linkedinPerDay: z.number().int().min(1).max(DAILY_LIMITS.linkedin.max), stopOnBlock: z.boolean(), localOnly: z.boolean(), hidePrivate: z.boolean(), aiOff: z.boolean() })
   .partial();
 
 export const chatSchema = z.object({

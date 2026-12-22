@@ -354,3 +354,22 @@ export function achievementDraftPrompt(note: string): LlmMessage[] {
     { role: 'user', content: `Return JSON {title (max 12 words), situation, task, action, result} for this note.\n\n${wrapUntrusted('note', note, 6000)}` },
   ];
 }
+
+// ---------- Match explanation ----------
+/** Explains a score that regular code worked out. The model never changes the number. */
+export function matchExplanationPrompt(
+  job: { title: string; company?: string | null; location?: string | null },
+  r: { score: number; factors: Array<{ label: string; score: number; detail: string }>; matchedSkills: string[]; missingSkills: string[]; concerns: string[] },
+  profileText: string,
+): LlmMessage[] {
+  return [
+    {
+      role: 'system',
+      content: `${sys('a careful reviewer who explains a job-match result to the candidate')}\nWrite 4-6 short bullet points. Use only the data given. The score is a profile-fit indicator, not a hiring probability; do not restate it as a probability. Never invent experience.`,
+    },
+    {
+      role: 'user',
+      content: `${wrapUntrusted('job', `${job.title} at ${job.company ?? 'unknown'} (${job.location ?? 'n/a'})`, 500)}\nScore: ${r.score}/100\nFactors: ${r.factors.map((f) => `${f.label} ${Math.round(f.score * 100)}% (${f.detail})`).join('; ')}\nMatched: ${r.matchedSkills.join(', ')}\nMissing: ${r.missingSkills.join(', ')}\nConcerns: ${r.concerns.join(' ')}\n\n<VERIFIED_PROFILE>\n${profileText.slice(0, 5000)}\n</VERIFIED_PROFILE>`,
+    },
+  ];
+}
