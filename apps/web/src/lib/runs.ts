@@ -1,7 +1,7 @@
 /** What a scheduled run did, in words. The stored result keeps every figure; this shows the ones that say something. */
 
 export const TASK_NAMES: Record<string, string> = {
-  full_scan: 'Full scan', incremental_scan: 'Hourly scan', daily_report: 'Daily report', daily_research: 'Job research', match_refresh: 'Match scores', expiry_check: 'Expiry check',
+  full_scan: 'Full scan', incremental_scan: 'Hourly scan', email_digest: 'Daily email to yourself', daily_report: 'Daily report', daily_research: 'Job research', match_refresh: 'Match scores', expiry_check: 'Expiry check',
   follow_up_reminders: 'Follow-up reminders', growth_reminders: 'Growth reminders', journal_weekly: 'Journal week', weekly_report: 'Weekly report', monthly_report: 'Monthly report', portfolio_review: 'Resume and portfolio check',
 };
 export const RUN_STATUS: Record<string, string> = { queued: 'waiting', running: 'running', succeeded: 'done', failed: 'failed', dead_letter: 'gave up', missed: 'missed' };

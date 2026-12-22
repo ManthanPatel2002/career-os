@@ -281,8 +281,8 @@ export const JobSearchSchema = new Schema(
     status: { type: String, enum: ['running', 'completed', 'partial', 'failed', 'skipped'], default: 'running' },
     startedAt: Date,
     finishedAt: Date,
-    perSource: [{ source: String, fetched: Number, created: Number, updated: Number, duplicates: Number, skipped: Number, error: String, durationMs: Number, attempts: Number, skippedReason: String, olderThanCursor: Number, unchanged: Number, rematched: Number }],
-    totals: { fetched: Number, created: Number, updated: Number, duplicates: Number },
+    perSource: [{ source: String, fetched: Number, created: Number, updated: Number, duplicates: Number, skipped: Number, error: String, durationMs: Number, attempts: Number, skippedReason: String, olderThanCursor: Number, unchanged: Number, rematched: Number, filtered: Number }],
+    totals: { fetched: Number, created: Number, updated: Number, duplicates: Number, filtered: Number },
     automationRunId: ObjectId,
   },
   { ...opts, collection: 'job_searches' },
@@ -351,6 +351,13 @@ JobSchema.index({ userId: 1, locationTier: 1, postedAt: -1 });
 JobSchema.index({ userId: 1, kind: 1, status: 1, firstSeenAt: -1 });
 JobSchema.index({ userId: 1, createdAt: -1 }); // found since a date: dashboard, analytics, reports
 JobSchema.index({ title: 'text', company: 'text', description: 'text', tags: 'text' }, { weights: { title: 10, company: 5, tags: 3, description: 1 }, name: 'job_text' });
+
+/** A search on the Discover page under a name of your own. */
+export const SavedSearchSchema = new Schema(
+  { userId: uid, name: { type: String, required: true }, params: Mixed, openedAt: Date },
+  { ...opts, collection: 'saved_searches' },
+);
+SavedSearchSchema.index({ userId: 1, name: 1 }, { unique: true });
 
 export const JobMatchSchema = new Schema(
   {
@@ -833,6 +840,10 @@ export const SettingsSchema = new Schema(
     },
     matchWeights: Mixed,
     notifications: { type: Mixed, default: { inApp: true, browser: false, highMatchThreshold: 75, types: {} } },
+    /** What a scan leaves out (ScanRules). */
+    scan: { type: Mixed },
+    /** The daily email to your own connected address. `approvedAt`: when you switched it on, for `to` only. */
+    digest: { enabled: Boolean, approvedAt: Date, to: String },
     githubTokenEnc: { type: String, select: false },
     githubUsername: String,
     /** Which records the assistant may look things up in, and the state of the records when they were last indexed. */
@@ -1315,6 +1326,7 @@ export const MODELS = [
   { name: 'PortfolioItem', schema: PortfolioItemSchema },
   { name: 'FreelanceProposal', schema: FreelanceProposalSchema },
   { name: 'Goal', schema: GoalSchema },
+  { name: 'SavedSearch', schema: SavedSearchSchema },
   { name: 'LearningItem', schema: LearningItemSchema },
   { name: 'JournalEntry', schema: JournalEntrySchema },
   { name: 'Meeting', schema: MeetingSchema },

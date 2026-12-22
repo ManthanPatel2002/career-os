@@ -75,10 +75,9 @@ describe('A whole journey: profile, job, application, interview, report', () => 
     await p.getByLabel('Full description').fill('We need a registered nurse for our surgical ward. You will do triage and patient care. 3+ years of experience.');
     await p.getByRole('button', { name: 'Save & score' }).click();
     await say('Imported and scored').waitFor();
-    await p.locator('a[href^="/job/"]', { hasText: 'Ward Nurse' }).first().click();
     await p.waitForURL(/\/job\/[a-f0-9]{24}/);
     jobId = p.url().match(/job\/([a-f0-9]{24})/)[1];
-    await p.getByText('Match explanation').waitFor();
+    await p.getByRole('heading', { name: /^Why \d+%: score breakdown$/ }).waitFor();
     await p.getByRole('link', { name: 'Apply with assistant' }).click();
     await p.waitForURL(/\/apply\/[a-f0-9]{24}$/);
     await p.getByRole('button', { name: 'Tailor a version for this job' }).click();

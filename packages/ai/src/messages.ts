@@ -4,7 +4,7 @@ import { UNTRUSTED_DATA_RULES, wrapUntrusted } from './safety';
 import type { LlmMessage } from './types';
 
 /**
- * Message generator: fifteen types, each in three or four versions.
+ * Message generator: seventeen types, each in three or four versions.
  * Templates use only the facts passed in (confirmed profile items, the contact and interview the user recorded, the job as
  * published, the logged conversation, the user's own note). checkMessage() flags anything in a draft, from an edit or a
  * model, that those facts do not back.
@@ -29,6 +29,8 @@ export const MESSAGE_TYPE_KEYS = [
   'referral_request',
   'networking',
   'collaboration',
+  'lead_dm',
+  'post_comment',
 ] as const;
 export type MessageTypeKey = (typeof MESSAGE_TYPE_KEYS)[number];
 
@@ -80,6 +82,8 @@ export const MESSAGE_TYPES: MessageTypeDef[] = [
   { key: 'referral_request', letter: 'M', group: 'relationship', label: 'Referral request', description: 'Asks someone you know to refer you, and makes it easy to say no.', channels: ['linkedin_message', 'email'], limit: 1900, subject: false, needs: ['person', 'job_or_company'], noteHint: 'How you know each other, e.g. “We worked together on the billing team.”' },
   { key: 'networking', letter: 'N', group: 'relationship', label: 'Networking message', description: 'Gets in touch with a mentor, former colleague or someone in your field.', channels: ['linkedin_message', 'email'], limit: 1900, subject: false, needs: ['person'], noteHint: 'What you would like to talk about, e.g. “I am moving towards platform work and would value your view.”' },
   { key: 'collaboration', letter: 'O', group: 'business', label: 'Collaboration proposal', description: 'Suggests working together on something specific.', channels: ['email', 'linkedin_message'], limit: 1900, subject: false, needs: ['person', 'note'], noteHint: 'The idea in one or two sentences, e.g. “I would like to co-write a talk on testing data pipelines.”' },
+  { key: 'lead_dm', letter: 'P', group: 'business', label: 'Reply to a hiring post', description: 'Direct message to the person who posted a project: who you are, similar work and how you would start.', channels: ['linkedin_message', 'email', 'other'], limit: 1900, subject: false, needs: ['job'] },
+  { key: 'post_comment', letter: 'Q', group: 'business', label: 'Public comment', description: 'Short comment under a hiring post. Everyone can read it, so it names no contact details.', channels: ['other'], limit: 600, subject: false, needs: ['job'] },
 ];
 
 export const messageType = (k: string) => MESSAGE_TYPES.find((t) => t.key === k);
@@ -91,7 +95,7 @@ export const TYPES_FOR_CONTACT: Record<string, MessageTypeKey[]> = {
   colleague: ['networking', 'referral_request', 'collaboration'],
   mentor: ['networking', 'thank_you'],
   founder: ['founder', 'collaboration', 'follow_up'],
-  client: ['freelance_proposal', 'follow_up', 'thank_you'],
+  client: ['freelance_proposal', 'lead_dm', 'follow_up', 'thank_you'],
   professional: ['networking', 'referral_request', 'collaboration'],
   community: ['networking', 'collaboration'],
   collaborator: ['collaboration', 'follow_up', 'thank_you'],
@@ -315,6 +319,28 @@ const T: Record<MessageTypeKey, Builder> = {
       return { subject, body: para(greet(f, v), join(`${whoAmI(f)}.`, seen), proof(f, 'Why I can do this:'), `How I'd approach it:\n${plan}`, 'To give you a fair estimate I need to know:\n- What does a finished result look like for you?\n- Is there existing work to build on, and who else is involved?\n- When do you need it, and is any part more urgent?', links.length ? linksBlock({ ...f, links }) : null, 'I will send a price and timeline once these are clear.', sign(f)), why: `For larger work: shows ${proofWhy(f)}, a plan, and the questions that decide the estimate. No price is invented.` };
     return { subject, body: para(greet(f, v), join(`${whoAmI(f)}.`, seen), join(sk ? `I'd build it with ${sk}.` : null, pr ? `Similar work: ${pr.name}${pr.url ? `, ${pr.url}` : ''}.` : null), `How I'd approach it:\n${plan}`, 'Two questions before I estimate: what is the deadline, and is there existing work to build on?', sign(f)), why: `Shows a plan${pr ? ' and relevant work' : ''}, and asks the questions that decide the estimate. No price is invented.` };
   },
+  lead_dm: (f, v, ch) => {
+    const what = `“${f.job!.title}”`;
+    const sk = skillLine(f, 4);
+    const pr = project(f);
+    const subject = ch === 'email' ? `About your post: ${f.job!.title}` : null;
+    const work = pr ? `Similar work: ${withTech(pr)}${pr.url ? `, ${pr.url}` : ''}.` : null;
+    const plan = 'How I would start: agree the scope and what “done” means, build in small steps you can check, then hand over the work with notes.';
+    if (v === 'concise') return { subject, body: para(greet(f, v), join(`I saw your post ${what}.`, `${whoAmI(f, true)}${sk ? `, and I work with ${sk}` : ''}.`), 'Is it still open? I can send a short plan.', f.me.name ?? ''), why: 'Three lines, for a post with many replies.' };
+    if (v === 'formal') return { subject, body: para(greet(f, v), join(`I read your post ${what} and would like to help.`, `${whoAmI(f)}.`), sk ? `Relevant skills: ${sk}.` : null, work, 'Could we arrange a short call to go through the scope?', sign(f, true)), why: 'Formal wording, for a company or an agency.' };
+    if (v === 'detailed') return { subject, body: para(greet(f, v), join(`I saw your post ${what}.`, `${whoAmI(f)}.`), proof(f, 'Why I can do this:', true), plan, 'To give you a fair quote I need to know what a finished result looks like for you and when you need it. Could we talk for ten minutes?', sign(f)), why: `Rests on ${proofWhy(f)}, and asks what a quote needs.` };
+    return { subject, body: para(greet(f, v), join(`I saw your post ${what}.`, `${whoAmI(f)}.`), join(sk ? `I work with ${sk}.` : null, work), plan, 'I am happy to send a quote after a ten-minute call. When suits you?', sign(f)), why: 'Says who you are, shows one similar piece of work and leads to a call. It names no price.' };
+  },
+  post_comment: (f, v) => {
+    const sk = skillLine(f, v === 'concise' ? 2 : 3);
+    const years = Math.floor(f.me.years ?? 0);
+    const me = `${sk ? `I work with ${sk}` : f.me.headline ? `I am ${article(f.me.headline)} ${f.me.headline}` : 'I take on work like this'}${years >= 1 && v !== 'concise' ? ` and have ${years} ${years === 1 ? 'year' : 'years'} of experience` : ''}.`;
+    const pr = project(f);
+    if (v === 'concise') return { body: `Interested. ${me} I will send you a message.`, why: 'One line, for a busy thread.' };
+    if (v === 'formal') return { body: `I would be glad to help with this. ${me} I will send you a private message with a short plan.`, why: 'Polite and neutral, for a company post.' };
+    if (v === 'detailed') return { body: join('I would like to help with this.', me, pr ? `A similar piece of work of mine is ${withTech(pr)}.` : null, 'I will send you a message with a short plan and two questions about the scope.'), why: 'Names one similar piece of work.' };
+    return { body: `Interested. ${me} I will send you a message with a short plan.`, why: 'Short, says what you do and that a message follows.' };
+  },
   recruiter_email: (f, v) => {
     const role = roleAt(f);
     const sk = skillLine(f, 4);
@@ -491,6 +517,10 @@ export function messagePurpose(type: MessageTypeKey, f: MessageFacts): string {
       return `Start a conversation with ${who} about joining early.`;
     case 'freelance_proposal':
       return `Win a reply${f.job ? ` on “${f.job.title}”` : ''} and get the details you need to quote.`;
+    case 'lead_dm':
+      return `Start a conversation with ${who} about “${f.job?.title ?? 'the project'}”.`;
+    case 'post_comment':
+      return 'Show the person who posted, and everyone reading, that you can do this.';
     case 'follow_up':
       return `Get an answer from ${who}${f.thread.length ? ` to your conversation of ${day(f, f.thread[f.thread.length - 1].at)}` : f.appliedAt ? ` on your application of ${day(f, f.appliedAt)}` : ''}.`;
     case 'job_specific':
@@ -628,7 +658,8 @@ export function messageVariantsPrompt(type: MessageTypeDef, channel: MessageChan
         facts.achievements?.length ? `Results with evidence: ${facts.achievements.join('; ')}.` : '',
         facts.links.length ? `Links you may include (verified): ${facts.links.map((l) => l.url).join(' ')}.` : 'Include no links.',
         type.key === 'recruiter_email' && facts.resumeAvailable ? 'Mention that the resume is attached.' : '',
-        type.key === 'freelance_proposal' ? 'Do not state a price or timeline; ask for what is needed to estimate.' : '',
+        ['freelance_proposal', 'lead_dm'].includes(type.key) ? 'Do not state a price or timeline; ask for what is needed to estimate.' : '',
+        type.key === 'post_comment' ? 'This comment is public: no greeting, no signature, no contact details, at most three sentences.' : '',
         type.key === 'referral_request' ? 'Make it easy to say no.' : '',
         thread ? `Conversation so far (oldest first):\n${wrapUntrusted('conversation', thread, 3000)}` : '',
         facts.extra ? `The sender's own words, to include without adding to them: ${facts.extra}` : '',

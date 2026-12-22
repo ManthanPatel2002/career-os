@@ -325,6 +325,9 @@ _modules/automation/automation.ts_
 | `DELETE` | `/automation/rules/:id` | session |
 | `POST` | `/automation/rules/:id/run` | session |
 | `GET` | `/automation/runs` | session |
+| `GET` | `/automation/scan` | session |
+| `PUT` | `/automation/scan` | session |
+| `POST` | `/automation/scan/run` | session |
 | `GET` | `/automation/status` | session |
 | `GET` | `/automation/time-zone` | session |
 | `PUT` | `/automation/time-zone` | session |
@@ -501,6 +504,17 @@ _modules/growth/growth.ts_
 | `POST` | `/growth/learning/:id/skills` | session |
 | `GET` | `/growth/certificates` | session, or a token with `read` |
 
+### Home
+
+_modules/home/home.ts_
+
+| Method | Path | Auth |
+| --- | --- | --- |
+| `ANY` | `/home/home` | session |
+| `GET` | `/home/nav` | session |
+| `GET` | `/home/today` | session |
+| `POST` | `/home/done` | session |
+
 ### Interviews
 
 _modules/interviews/interviews.ts_
@@ -559,6 +573,12 @@ _modules/jobs/jobs.ts_
 | `ANY` | `/jobs/jobs` | session |
 | `GET` | `/jobs` | session, or a token with `read` |
 | `GET` | `/jobs/stats` | session, or a token with `read` |
+| `POST` | `/jobs/bulk` | session |
+| `GET` | `/jobs/leads` | session |
+| `GET` | `/jobs/searches` | session |
+| `POST` | `/jobs/searches` | session |
+| `POST` | `/jobs/searches/:id/open` | session |
+| `DELETE` | `/jobs/searches/:id` | session |
 | `POST` | `/jobs/import` | session, or a token with `prepare` |
 | `POST` | `/jobs/import-url/preview` | session, or a token with `prepare` |
 | `POST` | `/jobs/hiring-post/parse` | session |
@@ -653,6 +673,7 @@ _modules/messages/messages.ts_
 | Method | Path | Auth |
 | --- | --- | --- |
 | `ANY` | `/outreach/outreach` | session |
+| `POST` | `/outreach/bulk` | session |
 | `GET` | `/outreach` | session |
 | `POST` | `/outreach/generate` | session |
 | `PATCH` | `/outreach/:id` | session |

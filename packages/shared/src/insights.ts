@@ -44,7 +44,7 @@ export function skillGrowth(skills: SkillFact[], from: string, to: string): { po
 
 // ---------- the daily list ----------
 
-export type BriefingKind = 'interview' | 'approval' | 'application' | 'contact' | 'client' | 'action' | 'goal' | 'learning' | 'certificate' | 'outcome' | 'automation' | 'matches';
+export type BriefingKind = 'interview' | 'approval' | 'application' | 'reply' | 'contact' | 'client' | 'action' | 'goal' | 'learning' | 'certificate' | 'outcome' | 'automation' | 'matches';
 export type BriefingWhen = 'now' | 'overdue' | 'today' | 'tomorrow' | 'soon' | 'open';
 
 export interface BriefingCandidate {
@@ -55,6 +55,8 @@ export interface BriefingCandidate {
   link: string;
   /** The day it is due. Null: it waits without a date. */
   day?: string | null;
+  /** It can be ticked off from the list. Everything else has to be opened. */
+  tick?: boolean;
 }
 export interface BriefingItem extends BriefingCandidate {
   when: BriefingWhen;
@@ -62,7 +64,7 @@ export interface BriefingItem extends BriefingCandidate {
 
 const WHEN: BriefingWhen[] = ['now', 'overdue', 'today', 'tomorrow', 'open', 'soon'];
 /** What cannot be moved comes first within the same day. */
-const KIND: BriefingKind[] = ['interview', 'approval', 'client', 'application', 'contact', 'action', 'outcome', 'goal', 'certificate', 'learning', 'automation', 'matches'];
+const KIND: BriefingKind[] = ['interview', 'approval', 'reply', 'client', 'application', 'contact', 'action', 'outcome', 'goal', 'certificate', 'learning', 'automation', 'matches'];
 
 /** Most pressing first. An interview today is always at the top. Things more than `ahead` days away are left out. */
 export function dailyBriefing(xs: BriefingCandidate[], today: string, ahead = 7): BriefingItem[] {

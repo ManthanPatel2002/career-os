@@ -1,14 +1,17 @@
 import { Body, Controller, Get, Injectable, Logger, Module, NotFoundException, Param, Post, Query } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import { createHash } from 'node:crypto';
-import { MATCH_ALGORITHM_VERSION, REQUIREMENTS_VERSION, applicationStrategy, computeMatch, cosine, extractRequirements, extractSalary, extractSkills, jobQuality, postFacts, questionsToClarify, similarSkills, skillKey, wordingFlags, type MatchProfileInput, type MatchWeights } from '@careeros/shared';
+import { MATCH_ALGORITHM_VERSION, REQUIREMENTS_VERSION, applicationStrategy, computeMatch, cosine, extractRequirements, extractSalary, extractSkills, jobQuality, keywordMatch, postFacts, questionsToClarify, similarSkills, skillEvidence, skillKey, wordingFlags, type EvidenceSource, type MatchProfileInput, type MatchWeights } from '@careeros/shared';
 import { jobExtractionPrompt, jobExtractionSchema } from '@careeros/ai';
 import { z } from 'zod';
 import { AgentTask } from '../../common/agent-run';
 import { AuthUser, CurrentUser, ObjectIdPipe, ZodPipe, oid, paged, TokenScope } from '../../common/common';
 import { DbService } from '../../database/database.module';
 import { AiModule, AiService, LOCAL_EMBEDDING_MODEL } from '../ai/ai';
+import { EvidenceModule, EvidenceService } from '../evidence/evidence';
 import { ProfileModule, ProfileService } from '../profile/profile';
+import { ResumeModule, ResumeService } from '../resume/resume';
+import { applyEmailFrom } from '@careeros/integrations';
 import { hashingEmbedding } from '@careeros/ai';
 
 @Injectable()
@@ -18,6 +21,8 @@ export class MatchingService {
     private readonly db: DbService,
     private readonly profile: ProfileService,
     private readonly ai: AiService,
+    private readonly evidence: EvidenceService,
+    private readonly resumes: ResumeService,
   ) {}
 
   private weightsHash(w: MatchWeights) {
@@ -103,7 +108,7 @@ export class MatchingService {
     if (!job) throw new NotFoundException('Job not found');
     await this.refreshReading(job);
     const m = await this.get(userId, jobId);
-    const [similar, company, contacts, applied, vault, prefs, mine] = await Promise.all([
+    const [similar, company, contacts, applied, vault, prefs, mine, sources, resumes] = await Promise.all([
       job.companyNorm ? this.db.jobs.countDocuments({ userId, _id: { $ne: job._id }, companyNorm: job.companyNorm, title: job.title, hidden: { $ne: true }, status: { $nin: ['expired', 'closed'] } }) : 0,
       job.companyNorm ? (this.db.companies.findOne({ userId, $or: [{ companyNorm: job.companyNorm }, { aliasNorms: job.companyNorm }] }).select('website').lean() as Promise<any>) : null,
       job.companyNorm ? (this.db.recruiters.find({ userId, companyNorm: job.companyNorm, deletedAt: null, status: { $ne: 'do_not_contact' } }).select('name').limit(3).lean() as Promise<any[]>) : [],
@@ -111,6 +116,8 @@ export class MatchingService {
       this.profile.usableAchievements(userId),
       this.profile.locationPrefs(userId),
       this.profile.matchInput(userId),
+      this.evidence.sources(userId),
+      this.db.resumes.find({ userId, kind: 'version', deletedAt: null, $or: [{ jobId: job._id }, { jobId: null }] }).select('name status isDefault jobId content updatedAt').sort({ updatedAt: -1 }).limit(20).lean() as Promise<any[]>,
     ]);
     const description: string = job.description ?? '';
     const req = job.requirements;
@@ -135,10 +142,18 @@ export class MatchingService {
     const owned = new Set(mine.skills.filter((s) => s.verified).map((s) => skillKey(s.name)));
     const state = (key: string) => quality.signals.find((s) => s.key === key)?.state;
     const projects = (r.relevantProjects ?? []).filter((p: any) => p.sharedSkills.length).map((p: any) => ({ name: p.name, skills: p.sharedSkills }));
+    const wantedSkills = [...req.requiredSkills, ...req.preferredSkills] as string[];
+    // The version made for this job comes first, then your default, then an approved one, then the newest.
+    const best = resumes.map((v) => ({ v, rank: (String(v.jobId ?? '') === jobId ? 8 : 0) + (v.isDefault ? 4 : 0) + (v.status === 'approved' ? 2 : 0) })).sort((a, b) => b.rank - a.rank)[0]?.v;
+    // The words on the page, as it would be exported. Contact lines are left out: a GitHub link is not a skill.
+    const page = best?.content ? await this.resumes.buildDocument(userId, best.content) : null;
     return {
       quality,
       facts,
       achievements,
+      requirements: this.requirements(job, r, mine, sources),
+      resume: best ? { id: String(best._id), name: best.name, status: best.status, forThisJob: String(best.jobId ?? '') === jobId, ...keywordMatch(page && { ...page, name: '', contact: [] }, wantedSkills) } : null,
+      apply: { url: job.applyUrl ?? job.url ?? null, ...(applyEmailFrom(job) ?? { email: null, from: null }) },
       questions: questionsToClarify({ salary, workMode: job.workMode ?? 'unknown', eligible: !!job.indiaEligible, homeCountry: prefs.homeCountry.name, employmentType: job.employmentType ?? 'unknown', minYears: req.minYears ?? null, responsibilities: req.responsibilities ?? [], missingSkills: r.missingSkills ?? [], facts, employerKnown: !!job.company }),
       strategy: applicationStrategy({
         score: m.score, closed: ['expired', 'closed'].includes(job.status), company: job.company ?? null, employerDirect: state('employer') === 'good', wordingWarning: state('wording') === 'warn',
@@ -148,6 +163,33 @@ export class MatchingService {
         contacts: contacts.map((c) => ({ id: String(c._id), name: c.name })), applied: !!applied,
       }),
     };
+  }
+
+  /** What the post asks for, one line each, with what your confirmed records say about it. */
+  private requirements(job: any, r: any, mine: Awaited<ReturnType<ProfileService['matchInput']>>, sources: EvidenceSource[]) {
+    const req = job.requirements;
+    const owned = new Map(mine.skills.map((s) => [skillKey(s.name), s]));
+    const words: Record<string, [string, string]> = { experience: ['role', 'roles'], project: ['project', 'projects'], achievement: ['achievement', 'achievements'], github: ['repository', 'repositories'], certification: ['certificate', 'certificates'], document: ['document', 'documents'] };
+    const line = (name: string, need: 'required' | 'preferred') => {
+      const have = owned.get(skillKey(name));
+      const refs = skillEvidence(name, sources).refs;
+      const by = Object.entries(words).map(([k, w]) => ({ n: refs.filter((x) => x.kind === k).length, w })).filter((x) => x.n).map((x) => `${x.n} ${x.w[x.n === 1 ? 0 : 1]}`);
+      const near = have ? [] : similarSkills(name).filter((s) => owned.get(skillKey(s))?.verified);
+      const state = have ? (have.verified ? 'yes' : 'unconfirmed') : refs.length ? 'unlisted' : 'no';
+      const evidence = by.length ? `Shown in ${by.slice(0, 2).join(' and ')}` : have ? (have.verified ? 'On your profile, no work shows it yet' : 'On your profile, not confirmed') : near.length ? `Not on your profile; you have ${near.slice(0, 2).join(' and ')}` : 'Not on your profile';
+      return { kind: 'skill', name, need, state, evidence, ref: refs[0]?.label ?? null };
+    };
+    const out: Array<{ kind: string; name: string; need: 'required' | 'preferred'; state: string; evidence: string; ref: string | null }> = [];
+    if (req.minYears != null) out.push({ kind: 'years', name: `${req.minYears}${req.maxYears ? `–${req.maxYears}` : '+'} years of experience`, need: 'required', state: mine.totalYears >= req.minYears ? 'yes' : 'no', evidence: `${mine.totalYears} ${mine.totalYears === 1 ? 'year' : 'years'} on your profile`, ref: null });
+    out.push(...(req.requiredSkills as string[]).map((s) => line(s, 'required')), ...(req.preferredSkills as string[]).map((s) => line(s, 'preferred')));
+    for (const c of (req.certifications ?? []) as string[]) {
+      const hit = mine.certifications.find((m) => m.toLowerCase().includes(c.toLowerCase()));
+      out.push({ kind: 'certification', name: c, need: 'required', state: hit ? 'yes' : 'no', evidence: hit ? `Your certificate: ${hit}` : 'No valid certificate on your profile', ref: null });
+    }
+    if (req.degreeRequired) out.push({ kind: 'degree', name: 'A degree', need: 'required', state: mine.hasDegree ? 'yes' : 'no', evidence: mine.hasDegree ? 'On your profile' : 'Not on your profile', ref: null });
+    const place = (r.factors ?? []).find((f: any) => f.key === 'location');
+    if (place) out.push({ kind: 'place', name: [job.location, job.workMode && job.workMode !== 'unknown' ? job.workMode : null].filter(Boolean).join(', ') || 'Location', need: 'required', state: place.score >= 0.6 ? 'yes' : 'no', evidence: r.locationCompatibility ?? '', ref: null });
+    return out;
   }
 
   /** Optional AI refinement of the job's requirements (LLM extracts, deterministic code scores). */
@@ -283,7 +325,7 @@ export class MatchingController {
   }
 }
 
-@Module({ imports: [ProfileModule, AiModule], providers: [MatchingService], controllers: [MatchingController], exports: [MatchingService] })
+@Module({ imports: [ProfileModule, AiModule, EvidenceModule, ResumeModule], providers: [MatchingService], controllers: [MatchingController], exports: [MatchingService] })
 export class MatchingModule {}
 
 export { LOCAL_EMBEDDING_MODEL };

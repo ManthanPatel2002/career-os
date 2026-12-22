@@ -2,11 +2,15 @@ import { BadRequestException, Body, Controller, Delete, Get, Injectable, Logger,
 import { ApiTags } from '@nestjs/swagger';
 import { Queue, Worker, type Job } from 'bullmq';
 import { createHash } from 'node:crypto';
-import { CronExpressionParser } from 'cron-parser';
-import { automationRuleSchema, dayIn, interviewName, paginationSchema, startOfDayIn, timeZones, timeZoneSchema, updateOf } from '@careeros/shared';
+import { DEFAULT_LOCATION_TIERS, NO_SCAN_RULES, digestText, laneOf, readScanCrons, recheckHours, scanCrons, scanRulesSchema, scanScheduleSchema, tierLabels, type ScanRules, automationRuleSchema, dayIn, interviewName, paginationSchema, startOfDayIn, timeZones, timeZoneSchema, updateOf } from '@careeros/shared';
 import { z } from 'zod';
 import { AuthUser, CurrentUser, ObjectIdPipe, ZodPipe, paged } from '../../common/common';
+import { nextOccurrence, previousOccurrence, validateCron } from '../../common/cron';
+import { AuditService } from '../../database/audit.service';
 import { DbService } from '../../database/database.module';
+import { EmailModule, EmailService } from '../email/email';
+import { HomeModule, HomeService } from '../home/home';
+import { ProfileModule, ProfileService } from '../profile/profile';
 import { config } from '../../config';
 import { AnalyticsModule, AnalyticsService } from '../analytics/analytics';
 import { CareerInsightsService } from '../analytics/career';
@@ -35,33 +39,7 @@ interface RunData {
   scheduledFor?: string;
 }
 
-export function validateCron(cron: string, tz: string) {
-  try {
-    const it = CronExpressionParser.parse(cron, { tz });
-    const a = it.next().toDate();
-    const b = it.next().toDate();
-    if (+b - +a < 3600_000) return 'Schedules must be at least one hour apart.';
-    return null;
-  } catch (e) {
-    return `Invalid cron expression: ${(e as Error).message}`;
-  }
-}
-
-export function previousOccurrence(cron: string, tz: string, now = new Date()): Date | null {
-  try {
-    return CronExpressionParser.parse(cron, { tz, currentDate: now }).prev().toDate();
-  } catch {
-    return null;
-  }
-}
-
-export function nextOccurrence(cron: string, tz: string, now = new Date()): Date | null {
-  try {
-    return CronExpressionParser.parse(cron, { tz, currentDate: now }).next().toDate();
-  } catch {
-    return null;
-  }
-}
+export { nextOccurrence, previousOccurrence, validateCron };
 
 /** Runs automation tasks. Shared by the BullMQ worker and the manual "run now" endpoint. */
 @Injectable()
@@ -78,6 +56,8 @@ export class AutomationRunner {
     private readonly journal: JournalService,
     private readonly clientWork: ClientWorkService,
     private readonly career: CareerInsightsService,
+    private readonly home: HomeService,
+    private readonly email: EmailService,
   ) {}
 
   async execute(data: RunData, attempt = 1): Promise<{ runId: string; result: unknown }> {
@@ -113,15 +93,19 @@ export class AutomationRunner {
     const tz = rule.timezone || (await this.db.timeZone(userId));
     switch (rule.task) {
       case 'incremental_scan': {
-        // Only inside the daily window (default 08:00-21:00 local), whatever the cron says.
+        // Only inside the daily window (08:00-21:00 local, or the hours the rule names), whatever the cron says.
         const hm = new Intl.DateTimeFormat('en-GB', { timeZone: tz, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date());
-        if (hm < SCHEDULE_DEFAULTS.incrementalFrom || hm > SCHEDULE_DEFAULTS.incrementalUntil) return { skipped: `outside the ${SCHEDULE_DEFAULTS.incrementalFrom}-${SCHEDULE_DEFAULTS.incrementalUntil} window` };
+        const from = p.from ?? SCHEDULE_DEFAULTS.incrementalFrom;
+        const until = p.until ?? SCHEDULE_DEFAULTS.incrementalUntil;
+        if (hm < from || hm > until) return { skipped: `outside the ${from}-${until} window` };
         const r = await this.sources.run(userId, { sources: p.sources, titles: p.titles, tiers: p.tiers, includeFreelance: p.includeFreelance }, 'automation', undefined, 'incremental');
         if (r.status === 'failed') throw new Error(`All ${r.attemptedSources} attempted sources failed`);
         return { mode: 'incremental', status: r.status, search: r.totals, attempted: r.attemptedSources, skipped: r.skippedSources, failedSources: r.perSource.filter((s: any) => s.error).map((s: any) => s.source) };
       }
       case 'daily_report':
         return this.dailyReport(userId, rule);
+      case 'email_digest':
+        return this.digest(userId);
       case 'full_scan':
       case 'daily_research': {
         const r = await this.sources.run(userId, { sources: p.sources, titles: p.titles, tiers: p.tiers, includeFreelance: p.includeFreelance }, 'automation', undefined, 'full');
@@ -173,6 +157,19 @@ export class AutomationRunner {
       default:
         throw new Error(`Unknown task ${rule.task}`);
     }
+  }
+
+  /** The morning email to your own address: new matches by lane and what is due. Nothing new and nothing due: no email. */
+  async digest(userId: string) {
+    const [t, due] = await Promise.all([this.home.today(userId), this.career.briefing(userId)]);
+    const mail = digestText({
+      lanes: t.lanes.map((l) => ({ title: l.title, total: l.new, items: l.fresh ? l.items.map((j: any) => ({ title: j.title, company: j.company ?? null, place: j.location ?? null, score: j.score, id: j._id })) : [] })),
+      due: due.items.filter((i) => ['now', 'overdue', 'today'].includes(i.when)).map((i) => ({ title: i.title, detail: i.detail ?? null, link: i.link, late: i.when === 'overdue' })),
+      replies: t.replies.total, threshold: t.threshold, day: t.day, origin: config().WEB_ORIGIN,
+    });
+    if (!mail) return { skipped: 'nothing new and nothing due' };
+    const r = await this.email.sendToSelf(userId, mail);
+    return { emailed: r.to, newMatches: t.newMatches.total, due: due.items.length };
   }
 
   /**
@@ -444,7 +441,78 @@ export class AutomationService {
     private readonly db: DbService,
     private readonly scheduler: AutomationScheduler,
     private readonly runner: AutomationRunner,
+    private readonly profile: ProfileService,
+    private readonly email: EmailService,
+    private readonly audit: AuditService,
   ) {}
+
+  private async scanRules(userId: string) {
+    const rules: any[] = await this.db.rules.find({ userId, task: { $in: ['full_scan', 'daily_research', 'incremental_scan', 'email_digest'] } }).sort({ createdAt: 1 }).lean();
+    const pick = (...t: string[]) => rules.find((r) => t.includes(r.task) && r.enabled) ?? rules.find((r) => t.includes(r.task)) ?? null;
+    return { full: pick('full_scan', 'daily_research'), recheck: pick('incremental_scan'), digest: pick('email_digest') };
+  }
+
+  /** Everything about the daily scan on one page: when it runs, what it looks for, what it leaves out and who is told. */
+  async scan(userId: string) {
+    const [{ full, recheck, digest }, p, s, mail, zone, prefs]: any[] = await Promise.all([this.scanRules(userId), this.profile.get(userId), this.db.settings.findOne({ userId }).select('scan digest notifications').lean(), this.email.status(userId), this.db.timeZone(userId), this.profile.locationPrefs(userId)]);
+    const labels = tierLabels(prefs);
+    const tiers: number[] = p.preferences?.locationTiers ?? DEFAULT_LOCATION_TIERS;
+    const time = digest?.cron?.match(/^(\d+) (\d+) /);
+    return {
+      timeZone: zone,
+      paused: !full?.enabled,
+      nextRunAt: full?.enabled ? nextOccurrence(full.cron, full.timezone || zone) : null,
+      /** Null: the rules were edited by hand and are shown under “All automations”. */
+      schedule: full ? readScanCrons(full.cron, recheck && !recheck.params?.off && (recheck.enabled || !full.enabled) ? recheck.cron : null) : null,
+      titles: p.preferences?.jobTitles ?? [],
+      lanes: tiers.map((t) => ({ tier: t, label: labels[t as 1] ?? `Priority ${t}`, lane: laneOf({ locationTier: t }) })),
+      minMatchScore: p.preferences?.minMatchScore ?? 60,
+      rules: { ...NO_SCAN_RULES, ...s?.scan } as ScanRules,
+      digest: { on: !!(digest?.enabled && s?.digest?.enabled), time: time ? `${time[2].padStart(2, '0')}:${time[1].padStart(2, '0')}` : '09:00', to: mail.connected ? mail.account?.email ?? null : null, gmailConnected: mail.connected, gmailConfigured: mail.oauthConfigured },
+      alerts: { browser: !!s?.notifications?.browser, threshold: s?.notifications?.highMatchThreshold ?? 75 },
+    };
+  }
+
+  async saveScan(userId: string, b: z.infer<typeof scanBody>) {
+    const zone = await this.db.timeZone(userId);
+    const { full, recheck, digest } = await this.scanRules(userId);
+    const put = async (rule: any, task: string, name: string, set: Record<string, unknown>) => {
+      const r = rule
+        ? await this.db.rules.findOneAndUpdate({ _id: rule._id, userId }, { $set: set }, { new: true }).lean()
+        : (await this.db.rules.create({ userId, task, name, enabled: true, cron: '0 8 * * *', timezone: zone, params: {}, ...set })).toObject();
+      await this.scheduler.syncRule(r);
+    };
+    if (b.schedule) {
+      const c = scanCrons(b.schedule);
+      const on = b.paused === undefined ? full?.enabled !== false : !b.paused;
+      const every = b.schedule.recheckEvery;
+      await put(full, 'full_scan', 'Full scan', { cron: c.full, enabled: on, name: `Full scan (${b.schedule.time})` });
+      if (c.recheck) await put(recheck, 'incremental_scan', 'Short scans', { cron: c.recheck, enabled: on, name: `Short scans (every ${every === 1 ? 'hour' : `${every} hours`} until ${String(recheckHours(b.schedule).at(-1)).padStart(2, '0')}:00)`, params: { ...recheck?.params, includeFreelance: true, from: b.schedule.time, until: '23:59', off: false } });
+      else if (recheck) await put(recheck, 'incremental_scan', 'Short scans', { enabled: false, params: { ...recheck.params, off: true } });
+    } else if (b.paused !== undefined) {
+      if (full) await put(full, 'full_scan', 'Full scan', { enabled: !b.paused });
+      if (recheck) await put(recheck, 'incremental_scan', 'Short scans', { enabled: !b.paused && !recheck.params?.off });
+    }
+    const prefs = { ...(b.titles ? { jobTitles: b.titles } : {}), ...(b.tiers ? { locationTiers: b.tiers } : {}), ...(b.minMatchScore !== undefined ? { minMatchScore: b.minMatchScore } : {}) };
+    if (Object.keys(prefs).length) await this.profile.update(userId, { preferences: prefs } as never);
+    if (b.rules) await this.db.settings.updateOne({ userId }, { $set: { scan: b.rules } }, { upsert: true });
+    if (b.digest) {
+      const mail = await this.email.status(userId);
+      if (b.digest.on && !(mail.connected && mail.account?.email)) throw new BadRequestException({ message: 'Connect Gmail first. The daily email goes from your own account to your own address.', code: 'GMAIL_NOT_CONNECTED' });
+      const [h, m] = b.digest.time.split(':').map(Number);
+      if (b.digest.on || digest) await put(digest, 'email_digest', 'Daily email to yourself', { cron: `${m} ${h} * * *`, enabled: b.digest.on });
+      await this.db.settings.updateOne({ userId }, { $set: { digest: b.digest.on ? { enabled: true, approvedAt: new Date(), to: mail.account!.email } : { enabled: false, approvedAt: null, to: null } } }, { upsert: true });
+      await this.audit.log({ userId, action: b.digest.on ? 'digest.enabled' : 'digest.disabled', entity: 'settings' });
+    }
+    return this.scan(userId);
+  }
+
+  /** Start the full scan now, whatever its schedule says. */
+  async runScan(userId: string) {
+    const { full } = await this.scanRules(userId);
+    const id = full?._id ?? (await this.db.rules.create({ userId, task: 'full_scan', name: 'Full scan (08:00)', cron: '0 8 * * *', timezone: await this.db.timeZone(userId), enabled: false, params: { includeFreelance: true } }))._id;
+    return this.runNow(userId, String(id));
+  }
 
   async list(userId: string) {
     const rules: any[] = await this.db.rules.find({ userId }).sort({ createdAt: 1 }).lean();
@@ -526,6 +594,16 @@ export class AutomationService {
 const runsQuery = paginationSchema.extend({ ruleId: z.string().regex(/^[a-f0-9]{24}$/).optional() });
 const ruleUpdate = updateOf(automationRuleSchema);
 const zoneBody = z.object({ timeZone: timeZoneSchema });
+const scanBody = z.object({
+  schedule: scanScheduleSchema.optional(),
+  paused: z.boolean().optional(),
+  titles: z.array(z.string().trim().min(2).max(120)).min(1, 'Keep at least one search phrase').max(30).optional(),
+  /** The person's own order of places (location priorities 1 to 8). */
+  tiers: z.array(z.number().int().min(1).max(8)).min(1, 'Keep at least one place').max(8).refine((t) => new Set(t).size === t.length, 'Each place once').optional(),
+  minMatchScore: z.number().int().min(0).max(100).optional(),
+  rules: scanRulesSchema.optional(),
+  digest: z.object({ on: z.boolean(), time: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/).default('09:00') }).optional(),
+});
 
 @ApiTags('automation')
 @Controller('automation')
@@ -558,6 +636,18 @@ export class AutomationController {
   runs(@CurrentUser() u: AuthUser, @Query(new ZodPipe(runsQuery)) q: z.infer<typeof runsQuery>) {
     return this.svc.runs(u.id, q);
   }
+  @Get('scan')
+  scan(@CurrentUser() u: AuthUser) {
+    return this.svc.scan(u.id);
+  }
+  @Put('scan')
+  saveScan(@CurrentUser() u: AuthUser, @Body(new ZodPipe(scanBody)) b: z.infer<typeof scanBody>) {
+    return this.svc.saveScan(u.id, b);
+  }
+  @Post('scan/run')
+  runScan(@CurrentUser() u: AuthUser) {
+    return this.svc.runScan(u.id);
+  }
   @Get('status')
   status() {
     return this.scheduler.status();
@@ -573,7 +663,7 @@ export class AutomationController {
 }
 
 @Module({
-  imports: [JobSourcesModule, JobsModule, MatchingModule, AnalyticsModule, NotificationsModule, GrowthModule, JournalModule, FreelanceModule],
+  imports: [JobSourcesModule, JobsModule, MatchingModule, AnalyticsModule, NotificationsModule, GrowthModule, JournalModule, FreelanceModule, HomeModule, EmailModule, ProfileModule],
   providers: [AutomationRunner, AutomationScheduler, AutomationService],
   controllers: [AutomationController],
   exports: [AutomationRunner, AutomationScheduler],

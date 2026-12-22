@@ -1,5 +1,6 @@
 import { EVIDENCE_KINDS } from './evidence';
 import { isTimeZone, zoneName } from './time';
+import { LANES } from './scan';
 import { z } from 'zod';
 import {
   APPLICATION_STATUSES,
@@ -231,6 +232,14 @@ export const jobQuerySchema = paginationSchema.extend({
   saved: z.enum(['true', 'false']).transform((v) => v === 'true').optional(),
   startup: z.enum(['true', 'false']).transform((v) => v === 'true').optional(),
   postedWithinDays: z.coerce.number().int().min(1).max(365).optional(),
+  lane: z.enum(LANES).optional(),
+  /** Saved in the last 24 hours. */
+  fresh: z.enum(['true', 'false']).transform((v) => v === 'true').optional(),
+  /** Asks for at most this many years. Listings that state none are kept. */
+  maxYears: z.coerce.number().int().min(0).max(40).optional(),
+  hideApplied: z.enum(['true', 'false']).transform((v) => v === 'true').optional(),
+  /** Also count the lanes under the same filters. */
+  counts: z.enum(['true', 'false']).transform((v) => v === 'true').optional(),
 });
 export type JobQuery = z.infer<typeof jobQuerySchema>;
 
@@ -420,7 +429,7 @@ export const automationRuleSchema = z.object({
   cron: z.string().trim().min(9).max(100),
   /** Left out: the person's own time zone. */
   timezone: timeZoneSchema.optional(),
-  task: z.enum(['full_scan', 'incremental_scan', 'daily_report', 'daily_research', 'match_refresh', 'expiry_check', 'follow_up_reminders', 'growth_reminders', 'journal_weekly', 'weekly_report', 'monthly_report', 'portfolio_review']),
+  task: z.enum(['full_scan', 'incremental_scan', 'daily_report', 'daily_research', 'match_refresh', 'expiry_check', 'follow_up_reminders', 'growth_reminders', 'journal_weekly', 'weekly_report', 'monthly_report', 'email_digest', 'portfolio_review']),
   params: z
     .object({
       sources: z.array(z.string()).optional(),
@@ -431,6 +440,9 @@ export const automationRuleSchema = z.object({
       employmentTypes: z.array(z.string()).optional(),
       remoteOnly: z.boolean().optional(),
       minSalary: z.number().optional(),
+      /** The hour from and until which short scans may run. */
+      from: z.string().max(5).optional(),
+      until: z.string().max(5).optional(),
     })
     .optional(),
 });

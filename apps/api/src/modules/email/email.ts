@@ -266,6 +266,27 @@ export class EmailService {
     }
   }
 
+  /**
+   * An email from CareerOS to the person themselves: from the connected Gmail account to the same address, never to
+   * anyone else. The standing permission is the daily email the user switched on; it holds for that one address.
+   */
+  async sendToSelf(userId: string, input: { subject: string; body: string }): Promise<{ to: string }> {
+    const s: any = await this.db.settings.findOne({ userId }).select('digest').lean();
+    const { token, email } = await this.accessToken(userId);
+    if (!email) throw new BadRequestException('Gmail did not say which address is connected. Reconnect Gmail.');
+    if (!s?.digest?.enabled || !s.digest.approvedAt || s.digest.to !== email) throw new ForbiddenException('The daily email is switched off, or another Gmail account is connected now. Switch it on again in Automation.');
+    const r = await fetch('https://gmail.googleapis.com/gmail/v1/users/me/messages/send', {
+      method: 'POST',
+      headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+      body: JSON.stringify({ raw: buildMime({ from: email, to: email, subject: input.subject, body: input.body, attachments: [] }) }),
+      signal: AbortSignal.timeout(30000),
+    });
+    const j: any = await r.json().catch(() => ({}));
+    if (!r.ok) throw new BadRequestException(`Gmail API ${r.status}: ${j?.error?.message ?? 'send failed'}`);
+    await this.audit.log({ userId, action: 'email.digest_sent', entity: 'email_account', meta: { gmailId: j.id } });
+    return { to: email };
+  }
+
   private async afterSent(userId: string, msg: any, now: Date) {
     if (msg.outreachId) await this.db.outreach.updateOne({ _id: msg.outreachId, userId }, { status: 'sent', sentAt: now, sentVia: 'gmail', emailMessageId: msg._id });
     await recordSent(this.db, userId, { at: now, channel: 'email', summary: msg.subject, to: msg.to, recruiterId: msg.recruiterId, applicationId: msg.applicationId, emailId: msg._id, outreachId: msg.outreachId });

@@ -4,13 +4,39 @@ import { ExternalLink, Sparkles } from 'lucide-react';
 import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
 import { useState } from 'react';
-import { EmployerWords, JobApproach, ListingQuality } from '@/components/job-insights';
-import { MatchExplanation } from '@/components/jobs';
+import { EmployerWords, InjectionWarning, JobApproach, ListingQuality, Requirements, ResumeToSend, ScoreBreakdown, WhoToContact, useInsights } from '@/components/job-insights';
 import { ProjectsForJob } from '@/components/portfolio-health';
-import { Badge, Button, Card, ErrorBox, Loading, Notice, PageHeader, Select, LinkButton } from '@/components/ui';
+import { Badge, Button, Card, ErrorBox, Initials, LinkButton, Loading, MatchRing, Notice, Select } from '@/components/ui';
 import { api } from '@/lib/api';
 import { APPLICATION_STATUS_LABELS, fmtDate } from '@/lib/constants';
 import { useAction, useApi, useLocationLabels } from '@/lib/hooks';
+import { age, applyHref } from '@/lib/lanes';
+
+const TYPE: Record<string, string> = { full_time: 'Full-time', part_time: 'Part-time', contract: 'Contract', freelance: 'Freelance', internship: 'Internship', temporary: 'Temporary' };
+const MODE: Record<string, string> = { remote: 'Remote', hybrid: 'Hybrid', onsite: 'On-site' };
+
+/** The short version: how strong the match is, the skills you have and the ones to address. */
+function MatchCard({ job }: { job: any }) {
+  const q = useInsights(job._id);
+  const r = job.match?.result;
+  if (!r) return null;
+  const rows = (q.data?.requirements ?? []).filter((x) => x.need === 'required');
+  const met = rows.filter((x) => x.state === 'yes').length;
+  const word = job.match.score >= 75 ? 'Strong match' : job.match.score >= 50 ? 'Partial match' : 'Low match';
+  const have = [...(r.matchedSkills ?? []), ...(r.matchedPreferredSkills ?? [])];
+  const gaps = r.missingSkills ?? [];
+  return (
+    <Card>
+      <div className="flex items-center gap-4">
+        <MatchRing score={job.match.score} size={72} />
+        <div className="min-w-0"><h2 className="text-[17px] font-bold">{word}</h2><p className="text-[13px] text-muted">{rows.length ? `${met} of ${rows.length} must-haves met. ` : ''}{r.locationCompatibility}</p></div>
+      </div>
+      {have.length > 0 && <><div className="mb-1.5 mt-4 text-[13px] font-semibold text-muted">Skills you have</div><div className="flex flex-wrap gap-1.5">{have.map((s: string) => <Badge key={s} tone="green">{s}</Badge>)}</div></>}
+      {gaps.length > 0 && <><div className="mb-1.5 mt-3.5 text-[13px] font-semibold text-muted">Gaps to address</div><div className="flex flex-wrap gap-1.5">{gaps.map((s: string) => <Badge key={s} tone="amber">{s}</Badge>)}</div></>}
+      {q.data?.strategy.headline && <p className="mt-4 rounded-btn bg-panel-2 p-3.5 text-sm">{q.data.strategy.headline}{q.data.strategy.steps[0] ? ` ${q.data.strategy.steps[0].text}` : ''}</p>}
+    </Card>
+  );
+}
 
 export default function JobDetail() {
   const tierLabel = useLocationLabels();
@@ -19,88 +45,81 @@ export default function JobDetail() {
   const job = useApi<any>(['job', id], `/jobs/${id}`);
   const [tone, setTone] = useState('professional');
   const inv = [['job', id], ['jobs']];
-  const explain = useAction(() => api(`/job-matches/${id}/explain`, { method: 'POST' }), { invalidate: inv, success: 'Explanation generated' });
+  const explain = useAction(() => api(`/job-matches/${id}/explain`, { method: 'POST' }), { invalidate: inv, success: 'Explanation written' });
   const track = useAction((force: boolean) => api(`/applications/from-job/${id}${force ? '?force=true' : ''}`, { method: 'POST' }), { success: 'Added to Applications', invalidate: inv, onSuccess: (a: any) => router.push(`/applications/${a._id}`) });
-  const tailor = useAction(() => api('/application-documents/tailored-resume', { body: { jobId: id, tone } }), { success: (r: any) => `Resume version created (${r.generatedBy})`, onSuccess: (r: any) => router.push(`/resume-studio?version=${r.resumeVersion._id}`) });
+  const tailor = useAction(() => api('/application-documents/tailored-resume', { body: { jobId: id, tone } }), { success: (r: any) => `Resume version created (${r.generatedBy})`, invalidate: inv, onSuccess: (r: any) => router.push(`/resume-studio?version=${r.resumeVersion._id}`) });
   const cover = useAction(() => api('/application-documents/cover-letter', { body: { jobId: id, tone } }), { success: 'Cover letter draft created', onSuccess: (d: any) => router.push(`/resume-studio?doc=${d._id}`) });
   const answers = useAction(() => api('/application-documents/answers', { body: { jobId: id, tone } }), { success: 'Answers drafted', onSuccess: (d: any) => router.push(`/resume-studio?doc=${d._id}`) });
-  const status = useAction((s: string) => api(`/jobs/${id}`, { method: 'PATCH', body: { status: s } }), { invalidate: inv, success: 'Status updated' });
+  const change = useAction((body: Record<string, unknown>) => api(`/jobs/${id}`, { method: 'PATCH', body }), { invalidate: inv, success: 'Saved' });
   if (job.isLoading) return <Loading rows={6} />;
   if (job.isError) return <ErrorBox error={job.error} retry={() => job.refetch()} />;
   const j = job.data;
+  const years = j.requirements?.minYears != null ? `${j.requirements.minYears}${j.requirements.maxYears ? `–${j.requirements.maxYears}` : '+'} years` : null;
+  const lead = ['freelance', 'hiring_post'].includes(j.kind);
+  const others = [...new Set<string>((j.sources ?? []).slice(1).map((s: any) => s.source))];
   return (
     <>
-      <PageHeader
-        title={j.title}
-        subtitle={`${j.company ?? 'Company not listed'} · ${j.location ?? 'Location not listed'}`}
-        actions={
-          <>
-            {j.url && (
-              <a href={j.url} target="_blank" rel="noopener noreferrer nofollow">
-                <Button><ExternalLink className="size-4" /> Original listing</Button>
-              </a>
-            )}
-            <LinkButton href={`/apply?jobId=${j._id}`} variant="primary">Apply with assistant</LinkButton>
-            <Button loading={track.isPending} onClick={() => track.mutate(false, { onError: (e: any) => e.status === 409 && confirm(`${e.message}\n\nTrack it again anyway?`) && track.mutate(true) })}>
-              Track application
-            </Button>
-          </>
-        }
-      />
-      <div className="mb-4 flex flex-wrap gap-1.5">
-        <Badge tone="brand">{tierLabel[j.locationTier as number] ?? 'Unknown'}</Badge>
-        <Badge>{j.sourceLabel ?? j.source}</Badge>
-        {(j.sources ?? []).slice(1).map((s: any) => <Badge key={s.source}>also on {s.source}</Badge>)}
-        <Badge>{j.kind}</Badge>
-        {j.employmentType && <Badge>{j.employmentType}</Badge>}
-        {j.salaryText && <Badge tone="green">{j.salaryText}</Badge>}
-        <Badge tone={j.status === 'active' ? 'green' : 'amber'}>{j.status}</Badge>
-        <span className="text-xs text-muted">{j.postedAt ? `Posted ${fmtDate(j.postedAt)}` : 'Post date not given'} · first seen {fmtDate(j.firstSeenAt)}</span>
-      </div>
+      <Link href="/jobs" className="mb-3 inline-block text-[13px] font-semibold text-brand-2 hover:underline">← Back to Discover</Link>
+      <section className="mb-4 flex flex-wrap items-center gap-x-5 gap-y-4 rounded-card border border-line bg-panel px-5 py-5">
+        <Initials name={j.company ?? j.authorName ?? j.title} size="lg" />
+        <div className="min-w-0 flex-1 basis-72">
+          <h1 className="break-words text-[23px] font-bold leading-tight sm:text-[26px]">{j.title}</h1>
+          <p className="mt-1 text-sm text-soft">{[j.company ?? 'Company not given', j.location ?? tierLabel[j.locationTier as number] ?? 'Place not given', MODE[j.workMode]].filter(Boolean).join(' · ')}</p>
+          <div className="mt-2 flex flex-wrap gap-1.5">
+            {(j.salaryText || j.budget) ? <Badge>{j.salaryText || j.budget}</Badge> : <Badge>Pay not stated</Badge>}
+            {years && <Badge>{years}</Badge>}
+            {j.employmentType && j.employmentType !== 'unknown' && <Badge>{TYPE[j.employmentType] ?? j.employmentType}</Badge>}
+            <Badge title={`First seen ${fmtDate(j.firstSeenAt)}`}>{j.postedAt ? `Posted ${age(j)}` : `Post date not given, ${age(j)}`} on {j.sourceLabel ?? j.source}</Badge>
+            {others.length > 0 && <Badge>Also on {others.join(', ')}</Badge>}
+            {j.status !== 'active' && <Badge tone="amber">{j.status}</Badge>}
+          </div>
+        </div>
+        <div className="flex flex-wrap gap-2.5">
+          <Button loading={change.isPending && 'hidden' in (change.variables ?? {})} onClick={() => change.mutate({ hidden: !j.hidden })}>{j.hidden ? 'Show in lists again' : 'Not interested'}</Button>
+          <Button aria-pressed={!!j.saved} loading={change.isPending && 'saved' in (change.variables ?? {})} onClick={() => change.mutate({ saved: !j.saved })}>{j.saved ? 'Saved' : 'Save'}</Button>
+          <LinkButton href={applyHref(j)} variant="primary">{lead ? 'Reply to this post' : 'Apply with assistant'}</LinkButton>
+        </div>
+      </section>
+      {j.hidden && <div className="mb-4"><Notice>You marked this job as not interesting. It is left out of your lists and counts.</Notice></div>}
       {j.status === 'unverified' && (
         <div className="mb-4">
           <Notice tone="amber">
             Imported manually: CareerOS cannot confirm this listing is still open.{' '}
-            <button className="text-brand-2 underline" onClick={() => status.mutate('active')}>I checked, it is open</button> ·{' '}
-            <button className="text-brand-2 underline" onClick={() => status.mutate('closed')}>Mark closed</button>
+            <button className="text-brand-2 underline" onClick={() => change.mutate({ status: 'active' })}>I checked, it is open</button> ·{' '}
+            <button className="text-brand-2 underline" onClick={() => change.mutate({ status: 'closed' })}>Mark closed</button>
           </Notice>
         </div>
       )}
-      <div className="grid gap-4 lg:grid-cols-5">
-        <div className="space-y-4 lg:col-span-3">
-          <Card title="Application kit" actions={<Select value={tone} onChange={(e) => setTone(e.target.value)} className="w-36" aria-label="Tone"><option value="professional">Professional</option><option value="warm">Warm</option><option value="concise">Concise</option></Select>}>
-            <div className="flex flex-wrap gap-2">
-              <Button onClick={() => tailor.mutate(undefined)} loading={tailor.isPending}><Sparkles className="size-4" /> Tailor resume</Button>
-              <Button onClick={() => cover.mutate(undefined)} loading={cover.isPending}>Cover letter</Button>
-              <Button onClick={() => answers.mutate(undefined)} loading={answers.isPending}>Application answers</Button>
-            </div>
-            <p className="mt-2 text-xs text-muted">Drafts use only verified profile facts and are flagged if they contain unsupported claims. Nothing is submitted for you.</p>
+      <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_21.25rem]">
+        <div className="min-w-0 space-y-4">
+          <ScoreBreakdown jobId={id} match={j.match} actions={j.match && <Button size="sm" onClick={() => explain.mutate(undefined)} loading={explain.isPending}><Sparkles className="size-3.5" /> Explain with AI</Button>} />
+          <Requirements jobId={id} />
+          <Card title="About the role" actions={j.url && <LinkButton size="sm" external href={j.url} rel="noopener noreferrer nofollow"><ExternalLink className="size-3.5" /> Original listing</LinkButton>}>
+            <InjectionWarning show={j.injectionWarnings?.length > 0} />
+            <div className="max-h-[70vh] overflow-y-auto whitespace-pre-wrap break-words text-sm leading-relaxed" tabIndex={0} role="region" aria-label="Job description">{j.description}</div>
           </Card>
+          <EmployerWords jobId={id} />
           <JobApproach jobId={id} />
           <ProjectsForJob jobId={id} />
-          <EmployerWords jobId={id} />
-          <Card title="Description">
-            {j.injectionWarnings?.length > 0 && <div className="mb-3"><Notice tone="red">This listing contains instruction-like text. AI features treat it strictly as data.</Notice></div>}
-            <div className="max-h-[60vh] overflow-y-auto whitespace-pre-wrap text-sm leading-relaxed text-text/90">{j.description}</div>
-          </Card>
         </div>
-        <div className="space-y-4 lg:col-span-2">
-          <Card title="Match explanation" actions={<Button size="sm" onClick={() => explain.mutate(undefined)} loading={explain.isPending}>AI narrative</Button>}>
-            <MatchExplanation match={j.match} />
-          </Card>
+        <div className="min-w-0 space-y-4">
+          <MatchCard job={j} />
           <ListingQuality jobId={id} />
-          <Card title="Tracking">
+          <WhoToContact job={j} />
+          <ResumeToSend jobId={id} tailoring={tailor.isPending} onTailor={<Button size="sm" onClick={() => tailor.mutate(undefined)} loading={tailor.isPending}>Tailor resume</Button>} />
+          <Card title="More documents" actions={<Select value={tone} onChange={(e) => setTone(e.target.value)} className="w-34" aria-label="Tone"><option value="professional">Professional</option><option value="warm">Warm</option><option value="concise">Concise</option></Select>}>
+            <div className="flex flex-wrap gap-2">
+              <Button size="sm" onClick={() => cover.mutate(undefined)} loading={cover.isPending}>Cover letter</Button>
+              <Button size="sm" onClick={() => answers.mutate(undefined)} loading={answers.isPending}>Application answers</Button>
+            </div>
+            <p className="mt-2.5 text-xs text-muted">Drafts use only confirmed facts, and claims without support are marked. Nothing is submitted for you.</p>
+          </Card>
+          <Card title="Tracking" actions={!j.applications?.length && (
+            <Button size="sm" loading={track.isPending} onClick={() => track.mutate(false, { onError: (e: any) => e.status === 409 && confirm(`${e.message}\n\nTrack it again anyway?`) && track.mutate(true) })}>Track application</Button>
+          )}>
             {j.applications?.length ? (
-              j.applications.map((a: any) => (
-                <Link key={a._id} href={`/applications/${a._id}`} className="block text-sm hover:text-brand-2">
-                  {APPLICATION_STATUS_LABELS[a.status as 'applied']} · updated {fmtDate(a.updatedAt)}
-                </Link>
-              ))
-            ) : (
-              <p className="text-sm text-muted">Not tracked yet.</p>
-            )}
-            {j.recruiters?.length > 0 && <div className="mt-3 text-sm">Recruiters: {j.recruiters.map((r: any) => <Link key={r._id} className="text-brand-2" href={`/recruiters/${r._id}`}>{r.name} </Link>)}</div>}
-            {j.contact && <div className="mt-2 text-sm">Contact from post: {j.contact}</div>}
+              j.applications.map((a: any) => <Link key={a._id} href={`/applications/${a._id}`} className="block text-sm hover:text-brand-2">{APPLICATION_STATUS_LABELS[a.status as 'applied']} · updated {fmtDate(a.updatedAt)}</Link>)
+            ) : <p className="text-sm text-muted">Not in your tracker yet.</p>}
           </Card>
         </div>
       </div>

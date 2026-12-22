@@ -17,6 +17,7 @@ import { GrowthService } from '../growth/growth';
 import { JournalService } from '../journal/journal';
 import { PortfolioService } from '../portfolio/portfolio';
 import { TRUSTED } from '../profile/profile';
+import { waitingReplies } from '../../common/waiting-replies';
 
 const DAY = 86400_000;
 const TRACKED = ['applied', 'assessment', 'interview'];
@@ -47,7 +48,7 @@ export class CareerInsightsService {
     const today = dayIn(tz, now);
     const start = zonedTime(today, '00:00', tz);
     const week = new Date(+now + 7 * DAY);
-    const [interviews, approvals, apps, contacts, goals, learning, certificates, failed, fresh]: any[] = await Promise.all([
+    const [interviews, approvals, apps, contacts, goals, learning, certificates, failed, fresh, replies]: any[] = await Promise.all([
       this.db.interviews.find({ userId, outcome: 'pending', scheduledAt: { $gte: new Date(+now - 45 * DAY), $lte: week } }).select('company title type scheduledAt').lean(),
       this.db.approvals.find({ userId, status: 'pending', expiresAt: { $gt: now } }).select('summary').limit(20).lean(),
       this.db.applications.find({ userId, deletedAt: null, followUpAt: { $ne: null, $lte: week }, status: { $in: TRACKED } }).select('title company followUpAt').limit(100).lean(),
@@ -57,21 +58,23 @@ export class CareerInsightsService {
       this.growthRecords.certificates(userId),
       this.db.runs.countDocuments({ userId, status: { $in: ['failed', 'dead_letter', 'missed'] }, createdAt: { $gte: new Date(+now - DAY) } }),
       this.db.notifications.countDocuments({ userId, type: 'high_match', readAt: null, createdAt: { $gte: new Date(+now - DAY) } }),
+      waitingReplies(this.db, userId, now),
     ]);
     const xs: BriefingCandidate[] = [];
-    const add = (kind: BriefingCandidate['kind'], id: unknown, title: string, link: string, day: Date | string | null, detail: string | null = null) => xs.push({ id: `${kind}:${id}`, kind, title, link, detail, day: day ? calendarDay(day, tz) : null });
+    const add = (kind: BriefingCandidate['kind'], id: unknown, title: string, link: string, day: Date | string | null, detail: string | null = null, tick = false) => xs.push({ ...(tick ? { tick } : {}), id: `${kind}:${id}`, kind, title, link, detail, day: day ? calendarDay(day, tz) : null });
     for (const i of interviews) {
       const who = i.company ? ` with ${i.company}` : '';
       if (i.scheduledAt >= start) add('interview', i._id, `${interviewName(i.type)}${who}`, `/interviews/${i._id}`, i.scheduledAt, new Date(i.scheduledAt).toLocaleTimeString('en-GB', { timeZone: tz, hour: '2-digit', minute: '2-digit' }));
       else add('outcome', i._id, `How did your interview${who} go?`, `/interviews/${i._id}`, null, 'Record the outcome, or what comes next.');
     }
+    for (const r of replies.slice(0, 10)) add('reply', r.id, `Reply to ${r.name}`, `/contacts/${r.id}`, null, [r.company, r.summary].filter(Boolean).join(' · ') || null);
     for (const a of approvals) add('approval', a._id, `Waiting for your approval: ${a.summary}`, '/approvals', null);
     for (const a of apps) add('application', a._id, `Follow up: ${a.title}`, `/applications/${a._id}`, a.followUpAt, a.company);
     for (const c of contacts) add('contact', c._id, `Contact ${c.name}`, `/contacts/${c._id}`, c.nextFollowUpAt, c.company ?? null);
     for (const g of goals.filter((x: any) => x.status === 'active')) {
       if (g.pace.state === 'overdue') add('goal', g._id, `Past its date: ${g.title}`, `/goals?open=${g._id}`, g.targetDate);
       else if (g.reviewDue) add('goal', g._id, `Look at your goal: ${g.title}`, `/goals?open=${g._id}`, g.nextReviewAt);
-      for (const t of g.tasks ?? []) if (!t.done && t.dueAt) add('goal', t._id, t.text, `/goals?open=${g._id}`, t.dueAt, g.title);
+      for (const t of g.tasks ?? []) if (!t.done && t.dueAt) add('goal', t._id, t.text, `/goals?open=${g._id}`, t.dueAt, g.title, true);
     }
     for (const l of learning.items.filter((x: any) => x.revisionDue)) add('learning', l._id, `Do you still remember: ${l.title}?`, '/learning', l.revision.dueAt);
     for (const c of certificates) if (c.notice !== null && c.daysLeft >= -30 && c.daysLeft <= 30) add('certificate', c.id, `${c.state === 'expired' ? 'Expired' : 'Expires soon'}: ${c.title}`, '/learning?tab=certificates', c.expiresAt);
@@ -88,6 +91,7 @@ export class CareerInsightsService {
       for (const i of invoices) if (invoiceTotals(i as InvoiceInput, today).state === 'overdue') add('client', i._id, `Invoice ${i.number} is overdue`, `/freelance?project=${i.projectId}`, i.dueDate);
       for (const p of projects) for (const m of p.milestones) if (!m.doneAt && m.dueDate) add('client', m._id, `Milestone: ${m.title}`, `/freelance?project=${p._id}`, m.dueDate, p.title);
     }
+    for (const x of xs) if (['application', 'contact', 'action'].includes(x.kind)) x.tick = true;
     const items = dailyBriefing(xs, today);
     return { date: today, timeZone: tz, items: items.slice(0, 40), total: items.length };
   }

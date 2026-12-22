@@ -1,6 +1,7 @@
 'use client';
 
 import { Link2 } from 'lucide-react';
+import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { Button, Field, Input, Modal, Notice, Select, Textarea } from '@/components/ui';
 import { api } from '@/lib/api';
@@ -9,6 +10,7 @@ import { useAction } from '@/lib/hooks';
 const EMPTY = { url: '', title: '', company: '', location: '', description: '', kind: 'job', sourceName: '', deadline: '' };
 
 export function ImportJobModal({ open, onClose, initial }: { open: boolean; onClose: () => void; initial?: Partial<typeof EMPTY> }) {
+  const router = useRouter();
   const [f, setF] = useState({ ...EMPTY, ...initial });
   const [note, setNote] = useState('');
   const preview = useAction((url: string) => api('/jobs/import-url/preview', { body: { url } }), {
@@ -20,10 +22,12 @@ export function ImportJobModal({ open, onClose, initial }: { open: boolean; onCl
   const save = useAction(() => api('/jobs/import', { body: { ...f, url: f.url || null, deadline: f.deadline ? new Date(f.deadline).toISOString() : null, sourceName: f.sourceName || null } }), {
     success: (r: any) => (r.duplicate ? 'Already in your list (duplicate)' : 'Imported and scored'),
     invalidate: [['jobs'], ['dashboard']],
-    onSuccess: () => {
+    onSuccess: (r: any) => {
       setF(EMPTY);
       setNote('');
       onClose();
+      // The list may hide it under the lowest match shown, so open the job itself.
+      router.push(`/job/${r.id}`);
     },
   });
   return (

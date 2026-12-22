@@ -27,10 +27,20 @@ import {
   jobQuerySchema,
   normalizeCompany,
   sameVacancy,
+  LANES,
+  laneFilter,
+  laneOf,
+  leaveOut,
+  NO_SCAN_RULES,
+  type Lane,
+  type ScanRules,
   stripHtml,
   type JobImportInput,
   type JobQuery,
   wordingFlags,
+  budgetIn,
+  durationIn,
+  mentions,
 } from '@careeros/shared';
 import { detectInjection, hiringPostPrompt, hiringPostSchema } from '@careeros/ai';
 import { ProfileModule, ProfileService } from '../profile/profile';
@@ -43,7 +53,7 @@ import { DbService } from '../../database/database.module';
 import { AuditService } from '../../database/audit.service';
 import { AiModule, AiService } from '../ai/ai';
 import { MatchingModule, MatchingService } from '../matching/matching';
-import type { RawJob } from '@careeros/integrations';
+import { applyEmailFrom, type RawJob } from '@careeros/integrations';
 
 export interface IngestResult {
   /** Jobs whose description changed (re-matched); unchanged jobs are not re-scored. */
@@ -53,8 +63,17 @@ export interface IngestResult {
   updated: number;
   duplicates: number;
   skipped: number;
+  /** New listings left out by the user's own scan rules. */
+  filtered: number;
   createdIds: string[];
 }
+
+/** An application in one of these states has been sent. */
+const SENT = ['applied', 'assessment', 'interview', 'offer', 'rejected', 'withdrawn'];
+const MAX_SAVED_SEARCHES = 20;
+/** The filters a saved search may hold, as they stand in the address of the page. */
+const leadQuery = z.object({ view: z.enum(['all', 'budget', 'home', 'contacted', 'hidden']).default('all'), sort: z.enum(['newest', 'score']).default('newest'), page: z.coerce.number().int().min(1).default(1), limit: z.coerce.number().int().min(1).max(50).default(20), open: z.string().regex(/^[a-f0-9]{24}$/).optional() });
+const savedParams = z.partialRecord(z.enum(['lane', 'q', 'source', 'postedWithinDays', 'maxYears', 'minScore', 'hideApplied', 'workMode', 'employmentType', 'saved', 'startup', 'fresh', 'sort']), z.union([z.string().max(200), z.number(), z.boolean()]).transform(String));
 
 @Injectable()
 export class JobsService {
@@ -117,9 +136,9 @@ export class JobsService {
     };
   }
 
-  async ingest(userId: string, raws: RawJob[], source: string, sourceLabel: string): Promise<IngestResult> {
+  async ingest(userId: string, raws: RawJob[], source: string, sourceLabel: string, rules: ScanRules = NO_SCAN_RULES): Promise<IngestResult> {
     const now = new Date();
-    const res: IngestResult = { fetched: raws.length, created: 0, updated: 0, duplicates: 0, skipped: 0, createdIds: [] };
+    const res: IngestResult = { fetched: raws.length, created: 0, updated: 0, duplicates: 0, skipped: 0, filtered: 0, createdIds: [] };
     const seenBatch = new Set<string>();
     const prefs = await this.profile.locationPrefs(userId);
     for (const raw of raws) {
@@ -167,6 +186,10 @@ export class JobsService {
         if (changed) (res.changedIds ??= []).push(String(existing._id));
         continue;
       }
+      if (leaveOut({ title: n.title, description: n.description, minYears: n.requirements.minYears, postedAt: n.postedAt }, rules, now)) {
+        res.filtered++;
+        continue;
+      }
       try {
         const doc = await this.db.jobs.create({ userId, ...n, sources: [link], firstSeenAt: now, lastSeenAt: now, lastVerifiedAt: now });
         res.created++;
@@ -181,6 +204,7 @@ export class JobsService {
 
   async list(userId: string, q: JobQuery) {
     const filter: Record<string, unknown> = { userId: oid(userId), hidden: { $ne: true } };
+    const all: object[] = [];
     if (q.tier !== undefined) filter.locationTier = q.tier;
     if (q.kind) filter.kind = q.kind;
     if (q.kinds) filter.kind = { $in: q.kinds.split(',').filter((k) => (OPPORTUNITY_KINDS as readonly string[]).includes(k)) };
@@ -191,10 +215,16 @@ export class JobsService {
     if (q.employmentType) filter.employmentType = q.employmentType;
     if (q.saved) filter.saved = true;
     if (q.startup) filter.startup = true;
-    if (q.postedWithinDays) filter.$or = [{ postedAt: { $gte: new Date(Date.now() - q.postedWithinDays * 86400_000) } }, { postedAt: null, firstSeenAt: { $gte: new Date(Date.now() - q.postedWithinDays * 86400_000) } }];
+    if (q.postedWithinDays) {
+      const since = new Date(Date.now() - q.postedWithinDays * 86400_000);
+      all.push({ $or: [{ postedAt: { $gte: since } }, { postedAt: null, firstSeenAt: { $gte: since } }] });
+    }
+    if (q.fresh) filter.createdAt = { $gte: new Date(Date.now() - 86400_000) };
+    if (q.maxYears !== undefined) all.push({ $or: [{ 'requirements.minYears': null }, { 'requirements.minYears': { $lte: q.maxYears } }] });
+    if (q.hideApplied) all.push({ _id: { $nin: await this.db.applications.distinct('jobId', { userId, deletedAt: null, jobId: { $ne: null }, status: { $in: SENT } }) } });
     if (q.q) {
       const rx = new RegExp(escapeRegex(q.q), 'i');
-      filter.$and = [{ $or: [{ title: rx }, { company: rx }, { tags: rx }, { description: rx }] }];
+      all.push({ $or: [{ title: rx }, { company: rx }, { tags: rx }, { description: rx }] });
     }
     const sortMap: Record<string, Record<string, 1 | -1>> = {
       score: { 'match.score': -1, postedAt: -1 },
@@ -205,17 +235,24 @@ export class JobsService {
       company: { company: 1 },
     };
     const sort = sortMap[q.sort ?? 'score'] ?? sortMap.score;
+    // The match is joined first where it narrows the list, so the lanes can be counted under the same filters.
     const pipeline: any[] = [
-      { $match: filter },
+      { $match: { ...filter, ...(all.length ? { $and: all } : {}) } },
       { $lookup: { from: 'job_matches', let: { jid: '$_id' }, pipeline: [{ $match: { $expr: { $eq: ['$jobId', '$$jid'] } } }, { $project: { score: 1, 'result.matchedSkills': 1, 'result.missingSkills': 1 } }], as: 'match' } },
       { $unwind: { path: '$match', preserveNullAndEmptyArrays: true } },
     ];
     if (q.minScore != null) pipeline.push({ $match: { 'match.score': { $gte: q.minScore } } });
-    const [items, count] = await Promise.all([
-      this.db.jobs.aggregate([...pipeline, { $sort: { ...sort, _id: -1 } }, { $skip: (q.page - 1) * q.limit }, { $limit: q.limit }, { $project: { description: { $substrCP: ['$description', 0, 400] }, title: 1, company: 1, location: 1, locationTier: 1, city: 1, workMode: 1, indiaEligible: 1, kind: 1, source: 1, sourceLabel: 1, sources: 1, url: 1, status: 1, postedAt: 1, firstSeenAt: 1, employmentType: 1, salaryText: 1, saved: 1, budget: 1, authorName: 1, deadline: 1, tags: 1, match: 1, injectionWarnings: 1, wordingWarnings: 1 } }]),
-      this.db.jobs.aggregate([...pipeline, { $count: 'n' }]),
+    const inLane = q.lane ? [{ $match: laneFilter(q.lane) }] : [];
+    const [items, count, lanes] = await Promise.all([
+      this.db.jobs.aggregate([...pipeline, ...inLane, { $sort: { ...sort, _id: -1 } }, { $skip: (q.page - 1) * q.limit }, { $limit: q.limit }, { $project: { description: { $substrCP: ['$description', 0, 400] }, title: 1, company: 1, location: 1, locationTier: 1, city: 1, workMode: 1, indiaEligible: 1, kind: 1, source: 1, sourceLabel: 1, sources: 1, url: 1, status: 1, postedAt: 1, firstSeenAt: 1, employmentType: 1, salaryText: 1, saved: 1, budget: 1, authorName: 1, deadline: 1, tags: 1, match: 1, injectionWarnings: 1, wordingWarnings: 1, requirements: { minYears: '$requirements.minYears', maxYears: '$requirements.maxYears' } } }]),
+      this.db.jobs.aggregate([...pipeline, ...inLane, { $count: 'n' }]),
+      q.counts ? this.db.jobs.aggregate([...pipeline, { $group: { _id: { kind: '$kind', tier: '$locationTier' }, n: { $sum: 1 } } }]) : null,
     ]);
-    return paged(items, count[0]?.n ?? 0, q.page, q.limit);
+    const apps: any[] = items.length ? await this.db.applications.find({ userId, deletedAt: null, jobId: { $in: items.map((j: any) => j._id) } }).select('jobId status appliedAt').lean() : [];
+    const appOf = new Map(apps.map((x) => [String(x.jobId), { id: String(x._id), status: x.status, appliedAt: x.appliedAt ?? null }]));
+    const rows = (items as any[]).map((j) => ({ ...j, lane: laneOf(j), application: appOf.get(String(j._id)) ?? null }));
+    const n = (l: Lane) => (lanes ?? []).filter((r: any) => laneOf({ kind: r._id.kind, locationTier: r._id.tier }) === l).reduce((t: number, r: any) => t + r.n, 0);
+    return { ...paged(rows, count[0]?.n ?? 0, q.page, q.limit), ...(lanes ? { lanes: Object.fromEntries(LANES.map((l) => [l, n(l)])) } : {}) };
   }
 
   async get(userId: string, id: string) {
@@ -233,6 +270,97 @@ export class JobsService {
     const job = await this.db.jobs.findOneAndUpdate({ _id: id, userId }, { $set: patch }, { new: true }).lean();
     if (!job) throw new NotFoundException('Job not found');
     return job;
+  }
+
+  /** Save, unsave or hide several listings at once. */
+  async bulk(userId: string, ids: string[], action: 'save' | 'unsave' | 'hide' | 'unhide') {
+    const set = action === 'save' || action === 'unsave' ? { saved: action === 'save' } : { hidden: action === 'hide' };
+    const r = await this.db.jobs.updateMany({ _id: { $in: ids }, userId }, { $set: set });
+    return { changed: r.matchedCount };
+  }
+
+  // ---------- freelance leads ----------
+
+  /** Hiring posts and projects, with what the post says and what you already did about it. */
+  async leads(userId: string, q: z.infer<typeof leadQuery>) {
+    const [rows, prefs] = await Promise.all([
+      this.db.jobs.find({ userId, status: { $nin: ['expired', 'closed'] }, ...laneFilter('freelance') }).select('title company authorName location country city workMode kind source sourceLabel url contact description budget salaryText postedAt firstSeenAt status saved hidden requirements injectionWarnings wordingWarnings').sort({ postedAt: -1, firstSeenAt: -1 }).limit(500).lean() as Promise<any[]>,
+      this.profile.locationPrefs(userId),
+    ]);
+    const ids = rows.map((r) => r._id);
+    const [matches, messages, records] = await Promise.all([
+      this.db.matches.find({ userId, jobId: { $in: ids } }).select('jobId score result.matchedSkills').lean() as Promise<any[]>,
+      this.db.outreach.find({ userId, jobId: { $in: ids }, status: { $ne: 'discarded' } }).select('jobId messageType status sentAt').sort({ createdAt: -1 }).lean() as Promise<any[]>,
+      this.db.freelance.find({ userId, jobId: { $in: ids } }).select('jobId status sentAt').lean() as Promise<any[]>,
+    ]);
+    const by = <T extends { jobId: unknown }>(xs: T[]) => new Map(xs.map((x) => [String(x.jobId), x]));
+    const match = by(matches);
+    const record = by(records);
+    const homeTerms = [...prefs.homeCountry.terms, ...prefs.areas.flatMap((a) => a.terms)];
+    // The same opening listed once per country is one lead. Hiding it hides every listing of it.
+    const groups = new Map<string, any[]>();
+    for (const r of rows) {
+      const key = r.company ? `${r.company}|${r.title}|${!!r.hidden}`.toLowerCase() : String(r._id);
+      groups.set(key, [...(groups.get(key) ?? []), r]);
+    }
+    const all = [...groups.values()].map((same) => {
+      const r = same[0];
+      const id = String(r._id);
+      const ids = same.map((x) => String(x._id));
+      const mine = messages.filter((m) => ids.includes(String(m.jobId)));
+      const rec: any = ids.map((x) => record.get(x)).find(Boolean);
+      const text: string = r.description ?? '';
+      const m: any = match.get(id);
+      return {
+        _id: id, ids, places: [...new Set(same.slice(1).map((x) => x.location).filter(Boolean))].slice(0, 12), title: r.title, company: r.company ?? null, authorName: r.authorName ?? null, location: r.location ?? null, workMode: r.workMode ?? null, kind: r.kind, source: r.source, sourceLabel: r.sourceLabel ?? r.source, url: r.url ?? null,
+        email: applyEmailFrom(r)?.email ?? null, text: text.slice(0, 1200), more: text.length > 1200, budget: r.budget || r.salaryText || budgetIn(text), duration: durationIn(text), skills: (r.requirements?.requiredSkills ?? []).slice(0, 6), matched: m?.result?.matchedSkills ?? [],
+        postedAt: r.postedAt ?? null, firstSeenAt: r.firstSeenAt, saved: !!r.saved, hidden: !!r.hidden, score: m?.score ?? null, warned: !!(r.injectionWarnings?.length || r.wordingWarnings?.length),
+        home: [r.location, r.country].filter(Boolean).some((x: string) => homeTerms.some((t) => mentions(x, t))),
+        contacted: mine.some((x) => ['sent', 'replied'].includes(x.status)) || (!!rec && !['discovered', 'interested', 'proposal_preparing', 'proposal_ready'].includes(rec.status)),
+        drafts: Object.fromEntries((['lead_dm', 'post_comment'] as const).map((t) => [t, String(mine.find((x) => x.messageType === t && ['draft', 'approved'].includes(x.status))?._id ?? '') || null])),
+        record: rec ? { id: String(rec._id), status: rec.status } : null,
+      };
+    });
+    const open = all.filter((x) => !x.hidden);
+    const views: Record<z.infer<typeof leadQuery>['view'], typeof all> = { all: open, budget: open.filter((x) => x.budget), home: open.filter((x) => x.home), contacted: open.filter((x) => x.contacted), hidden: all.filter((x) => x.hidden) };
+    const list = q.sort === 'score' ? [...views[q.view]].sort((a, b) => (b.score ?? -1) - (a.score ?? -1)) : views[q.view];
+    return { ...paged(list.slice((q.page - 1) * q.limit, q.page * q.limit), list.length, q.page, q.limit), counts: Object.fromEntries(Object.entries(views).map(([k, v]) => [k, v.length])), homeCountry: prefs.homeCountry.name, picked: q.open ? (all.find((x) => x.ids.includes(q.open!)) ?? null) : null };
+  }
+
+  // ---------- saved searches ----------
+
+  /** Your saved searches, each with how many open listings were found since you last opened it. */
+  async savedSearches(userId: string) {
+    const rows: any[] = await this.db.savedSearches.find({ userId }).sort({ createdAt: 1 }).lean();
+    return Promise.all(rows.map(async (r) => {
+      const q = jobQuerySchema.parse({ ...r.params, page: 1, limit: 1 });
+      const since = new Date(r.openedAt ?? r.createdAt);
+      return { id: String(r._id), name: r.name, params: r.params ?? {}, fresh: await this.countSince(userId, q, since) };
+    }));
+  }
+
+  private async countSince(userId: string, q: JobQuery, since: Date): Promise<number> {
+    if (!(await this.db.jobs.exists({ userId, createdAt: { $gt: since } }))) return 0;
+    const page = await this.list(userId, { ...q, page: 1, limit: 100, sort: 'discovered' });
+    return (page.items as any[]).filter((j) => new Date(j.firstSeenAt) > since).length;
+  }
+
+  async saveSearch(userId: string, name: string, params: Record<string, unknown>) {
+    const parsed = savedParams.safeParse(params);
+    if (!parsed.success) throw new BadRequestException('This search has a filter CareerOS does not know.');
+    if ((await this.db.savedSearches.countDocuments({ userId, name: { $ne: name } })) >= MAX_SAVED_SEARCHES) throw new BadRequestException(`You can keep ${MAX_SAVED_SEARCHES} searches. Delete one first.`);
+    const r: any = await this.db.savedSearches.findOneAndUpdate({ userId, name }, { $set: { params: parsed.data, openedAt: new Date() } }, { upsert: true, new: true }).lean();
+    return { id: String(r._id), name: r.name, params: r.params, fresh: 0 };
+  }
+
+  async openSearch(userId: string, id: string) {
+    await this.db.savedSearches.updateOne({ _id: id, userId }, { $set: { openedAt: new Date() } });
+    return { ok: true };
+  }
+
+  async removeSearch(userId: string, id: string) {
+    await this.db.savedSearches.deleteOne({ _id: id, userId });
+    return { ok: true };
   }
 
   /** Manual import (pasted description or confirmed URL import). */
@@ -332,7 +460,7 @@ export class JobsService {
     const titleLine = lines.find((l) => /(hiring|looking for|need|seeking|wanted|opening)/i.test(l)) ?? lines[0] ?? 'Hiring post';
     const role = titleLine.match(/(?:hiring|looking for|need|seeking)\s+(?:an?\s+)?(.{3,80}?)(?:[.!,:]|$| to | for | who )/i)?.[1] ?? titleLine.slice(0, 100);
     const email = text.match(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/i)?.[0] ?? null;
-    const budget = text.match(/((?:₹|rs\.?|inr|\$|usd)\s?[\d,.]+\s?(?:k|lpa|\/hr|per hour|\/month)?(?:\s?-\s?(?:₹|rs\.?|inr|\$)?\s?[\d,.]+\s?(?:k|lpa|\/hr|per hour|\/month)?)?)/i)?.[1] ?? null;
+    const budget = budgetIn(text);
     const freelance = /(freelanc|contract|project basis|part[\s-]time|gig|one[\s-]time)/i.test(text);
     const loc = classifyLocation({ location: text.slice(0, 500), description: text }, await this.profile.locationPrefs(userId));
     return {
@@ -347,7 +475,7 @@ export class JobsService {
         experience: text.match(/\d+\+?\s*(?:years|yrs)[^.\n]*/i)?.[0] ?? null,
         budget,
         paymentType: /hour|\/hr/i.test(text) ? 'hourly' : budget ? 'fixed' : null,
-        duration: text.match(/\b(\d+\s*(?:weeks?|months?))\b/i)?.[1] ?? null,
+        duration: durationIn(text),
         location: loc.city ?? (/remote/i.test(text) ? 'Remote' : null),
         remote: /remote|wfh|work from home/i.test(text),
         deadline: null,
@@ -445,6 +573,8 @@ export function extractJobPosting(html: string): { title: string; company: strin
 }
 
 const updateSchema = z.object({ saved: z.boolean().optional(), hidden: z.boolean().optional(), status: z.enum(JOB_STATUSES).optional() });
+const bulkSchema = z.object({ ids: z.array(z.string().regex(/^[a-f0-9]{24}$/)).min(1).max(100), action: z.enum(['save', 'unsave', 'hide', 'unhide']) });
+const savedSearchSchema = z.object({ name: z.string().trim().min(1).max(60), params: z.record(z.string(), z.unknown()) });
 const urlSchema = z.object({ url: z.string().url().max(2000) });
 const locationSettingsSchema = z.object({ locations: locationPreferencesSchema, careerFields: z.array(z.string().max(40)).max(5).optional() });
 
@@ -461,6 +591,30 @@ export class JobsController {
   @Get('stats')
   stats(@CurrentUser() u: AuthUser) {
     return this.svc.stats(u.id);
+  }
+  @Post('bulk')
+  bulk(@CurrentUser() u: AuthUser, @Body(new ZodPipe(bulkSchema)) b: z.infer<typeof bulkSchema>) {
+    return this.svc.bulk(u.id, b.ids, b.action);
+  }
+  @Get('leads')
+  leads(@CurrentUser() u: AuthUser, @Query(new ZodPipe(leadQuery)) q: z.infer<typeof leadQuery>) {
+    return this.svc.leads(u.id, q);
+  }
+  @Get('searches')
+  searches(@CurrentUser() u: AuthUser) {
+    return this.svc.savedSearches(u.id);
+  }
+  @Post('searches')
+  saveSearch(@CurrentUser() u: AuthUser, @Body(new ZodPipe(savedSearchSchema)) b: z.infer<typeof savedSearchSchema>) {
+    return this.svc.saveSearch(u.id, b.name, b.params);
+  }
+  @Post('searches/:id/open')
+  openSearch(@CurrentUser() u: AuthUser, @Param('id', ObjectIdPipe) id: string) {
+    return this.svc.openSearch(u.id, id);
+  }
+  @Delete('searches/:id')
+  removeSearch(@CurrentUser() u: AuthUser, @Param('id', ObjectIdPipe) id: string) {
+    return this.svc.removeSearch(u.id, id);
   }
   @TokenScope('prepare')
   @Post('import')

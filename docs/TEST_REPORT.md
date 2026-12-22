@@ -7,17 +7,17 @@ _Run in a Linux cloud container: Node 22.23.5, MongoDB 7 in Docker, Redis 7, Chr
 | Suite | Command | Result |
 | --- | --- | --- |
 | `@careeros/config` | `pnpm --filter @careeros/config test` | **1 / 1** |
-| `@careeros/shared` | `pnpm --filter @careeros/shared test` | **177 / 177** |
-| `@careeros/ai` (incl. messages, portfolio) | `pnpm --filter @careeros/ai test` | **58 / 58** |
+| `@careeros/shared` | `pnpm --filter @careeros/shared test` | **207 / 207** |
+| `@careeros/ai` (incl. messages, portfolio) | `pnpm --filter @careeros/ai test` | **59 / 59** |
 | `@careeros/document-engine` | `pnpm --filter @careeros/document-engine test` | **10 / 10** |
 | `@careeros/integrations` (adapters, apply, company research) | `pnpm --filter @careeros/integrations test` | **37 / 37** |
 | `@careeros/mcp-client` | `pnpm --filter @careeros/mcp-client test` | **4 / 4** |
 | `@careeros/mcp-servers` | `pnpm --filter @careeros/mcp-servers test` | **8 / 8** |
-| API unit + E2E (real MongoDB; the workflows file uses real Redis/BullMQ) | `cd apps/api && npx vitest run` | **140 / 140** |
-| Web component tests (Vitest + Testing Library, jsdom) | `cd apps/web && npx vitest run` | **18 / 18** |
-| Web browser E2E (Playwright Chromium, isolated API + DB) | `pnpm --filter @careeros/web test:e2e` | **49 / 49** |
+| API unit + E2E (real MongoDB; the workflows file uses real Redis/BullMQ) | `cd apps/api && npx vitest run` | **152 / 152** |
+| Web component tests (Vitest + Testing Library, jsdom) | `cd apps/web && npx vitest run` | **19 / 19** |
+| Web browser E2E (Playwright Chromium, isolated API + DB) | `pnpm --filter @careeros/web test:e2e` | **58 / 58** |
 | TypeScript / production builds | `tsc` (packages, API, web), `next build` | clean |
-| **Total automated tests** | | **502 / 502 passed** (re-run 2026-12-22 for V3-M9) |
+| **Total automated tests** | | **555 / 555 passed** (re-run 2026-12-22 for redesign step R1) |
 
 Before the API E2E tests, rebuild with `pnpm -r --filter "./packages/*" run build && (cd apps/api && npx tsc -p tsconfig.build.json)`: those tests load `apps/api/dist`.
 

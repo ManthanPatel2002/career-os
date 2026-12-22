@@ -243,11 +243,12 @@ Indexes: `{"userId":1}`; `{"userId":1,"key":1}` unique
 | `status` | String (running \| completed \| partial \| failed \| skipped) |
 | `startedAt` | Date |
 | `finishedAt` | Date |
-| `perSource` | [source, fetched, created, updated, duplicates, skipped, error, durationMs, attempts, skippedReason, olderThanCursor, unchanged, rematched] |
+| `perSource` | [source, fetched, created, updated, duplicates, skipped, error, durationMs, attempts, skippedReason, olderThanCursor, unchanged, rematched, filtered] |
 | `totals.fetched` | Number |
 | `totals.created` | Number |
 | `totals.updated` | Number |
 | `totals.duplicates` | Number |
+| `totals.filtered` | Number |
 | `automationRunId` | ObjectId |
 
 Indexes: `{"userId":1}`; `{"userId":1,"startedAt":-1}`
@@ -742,6 +743,10 @@ Indexes: `{"userId":1}`; `{"userId":1,"createdAt":-1}`
 | `ai.taskRouting` | Mixed |
 | `matchWeights` | Mixed |
 | `notifications` | Mixed |
+| `scan` | Mixed |
+| `digest.enabled` | Boolean |
+| `digest.approvedAt` | Date |
+| `digest.to` | String |
 | `githubTokenEnc` | String, never returned |
 | `githubUsername` | String |
 | `knowledge.sources` | Mixed |
@@ -1001,6 +1006,17 @@ Indexes: `{"userId":1}`; `{"jobId":1}`; `{"userId":1,"status":1,"updatedAt":-1}`
 | `deletedAt` | Date |
 
 Indexes: `{"userId":1}`; `{"userId":1,"deletedAt":1,"status":1,"targetDate":1}`
+
+## `saved_searches` (SavedSearch)
+
+| Field | Type |
+| --- | --- |
+| `userId` | ObjectId → User, required |
+| `name` | String, required |
+| `params` | Mixed |
+| `openedAt` | Date |
+
+Indexes: `{"userId":1}`; `{"userId":1,"name":1}` unique
 
 ## `learning_items` (LearningItem)
 

@@ -1,6 +1,6 @@
 import { BadRequestException, Body, Controller, Delete, Get, Injectable, Logger, Module, NotFoundException, Param, Post, Put, Query } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
-import { DEFAULT_JOB_TITLES, DEFAULT_LOCATION_TIERS, jobSourceConfigSchema, searchRunSchema, tierLabels, tierSearchLocations } from '@careeros/shared';
+import { DEFAULT_JOB_TITLES, DEFAULT_LOCATION_TIERS, NO_SCAN_RULES, jobSourceConfigSchema, searchRunSchema, tierLabels, tierSearchLocations, type ScanRules } from '@careeros/shared';
 import { z } from 'zod';
 import { AuthUser, CurrentUser, ZodPipe, paged } from '../../common/common';
 import { CryptoService } from '../../common/crypto.service';
@@ -233,6 +233,8 @@ export class JobSourcesService {
       return !!ad && ad.info.access !== 'manual';
     });
     const search = await this.db.searches.create({ userId, trigger, mode, params: { titles, tiers, sources: keys, includeFreelance: params.includeFreelance ?? true }, status: 'running', startedAt: new Date(), automationRunId });
+    const saved: any = await this.db.settings.findOne({ userId }).select('scan').lean();
+    const rules: ScanRules = { ...NO_SCAN_RULES, ...saved?.scan };
     const perSource: any[] = [];
     const toMatch: string[] = [];
     const createdIds: string[] = [];
@@ -281,7 +283,7 @@ export class JobSourcesService {
               return true;
             })
           : raws;
-        const r = await this.jobs.ingest(userId, fresh, key, a.info.label);
+        const r = await this.jobs.ingest(userId, fresh, key, a.info.label, rules);
         createdIds.push(...r.createdIds);
         toMatch.push(...r.createdIds, ...(r.changedIds ?? []));
         const newest = raws.reduce<number>((m, x) => Math.max(m, x.postedAt?.getTime() ?? 0), cursor?.lastPostedAt ? new Date(cursor.lastPostedAt).getTime() : 0);
@@ -291,7 +293,7 @@ export class JobSourcesService {
           { $set: { seen: [...new Set(allSigs)].slice(0, 3000), ...(newest ? { lastPostedAt: new Date(newest) } : {}), [mode === 'full' ? 'lastFullScanAt' : 'lastIncrementalAt']: new Date() }, $setOnInsert: { userId, key } },
           { upsert: true },
         );
-        perSource.push({ ...base, fetched: r.fetched + olderThanCursor + unchanged, created: r.created, updated: r.updated, duplicates: r.duplicates, skipped: r.skipped, olderThanCursor, unchanged, rematched: r.changedIds?.length ?? 0, durationMs: Date.now() - t0, attempts });
+        perSource.push({ ...base, fetched: r.fetched + olderThanCursor + unchanged, created: r.created, updated: r.updated, duplicates: r.duplicates, skipped: r.skipped, filtered: r.filtered, olderThanCursor, unchanged, rematched: r.changedIds?.length ?? 0, durationMs: Date.now() - t0, attempts });
         await this.db.sources.updateOne({ userId, key }, { $set: { lastRunAt: new Date(), lastFetchAt: new Date(), lastStatus: 'ok', lastError: null, lastCount: raws.length, consecutiveFailures: 0, circuitOpenUntil: null, health: { ok: true, detail: `Last run fetched ${raws.length} listings`, checkedAt: new Date() } }, $setOnInsert: { userId, key } }, { upsert: true });
       } catch (e) {
         const msg = (e as Error).message.slice(0, 300);
@@ -308,7 +310,7 @@ export class JobSourcesService {
         this.logger.warn(`source ${key} failed (${failures}x): ${msg}`);
       }
     }
-    const totals = perSource.reduce((acc, s) => ({ fetched: acc.fetched + s.fetched, created: acc.created + s.created, updated: acc.updated + s.updated, duplicates: acc.duplicates + s.duplicates }), { fetched: 0, created: 0, updated: 0, duplicates: 0 });
+    const totals = perSource.reduce((acc, s) => ({ fetched: acc.fetched + s.fetched, created: acc.created + s.created, updated: acc.updated + s.updated, duplicates: acc.duplicates + s.duplicates, filtered: acc.filtered + (s.filtered ?? 0) }), { filtered: 0, fetched: 0, created: 0, updated: 0, duplicates: 0 });
     const attempted = perSource.filter((s) => !s.skippedReason);
     const errors = attempted.filter((s) => s.error).length;
     // 'skipped': nothing was due (pacing / open circuit). Never reported as a successful search.

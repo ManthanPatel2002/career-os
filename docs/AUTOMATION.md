@@ -19,6 +19,21 @@ Rules from v1 are migrated on start-up: the v1 `daily_research` rule at its defa
 
 Changing the time zone moves every rule that used the old one: a rule at 08:00 stays at 08:00, now in the new zone. A rule with a zone of its own is left alone.
 
+## Scan settings (Automation page)
+
+`GET/PUT /automation/scan` holds what the page shows. The page writes the two scan rules for you, so the rule list below it always shows the same times.
+
+| Setting | Effect |
+| --- | --- |
+| Full scan time, repeat every 1–6 hours until an hour, days without scans | Rewrites the `full_scan` and `incremental_scan` rules |
+| Pause scans | Stops both rules. Other reminders keep running |
+| Search phrases and places in order | Your target roles and priority places, used by search and matching |
+| Longest experience asked for, posted within, words to leave out | A new post is left out only for what it says. Posts without a date or years are kept. The run shows how many were left out. Saved listings are never removed |
+| Daily email with new matches (`email_digest`) | Off by default. Needs Gmail. Goes to the address of the connected account only, once a day, and not at all when nothing is new |
+| Desktop alert | Shown by the browser while CareerOS is open |
+
+"Run scan" (`POST /automation/scan/run`) starts a full scan at once.
+
 ## Run history
 
 Each run in **Automation → Run history** opens to show the planned time, start, finish, how it was started, number of tries, next run, execution ID and any error. The result is one line in plain words, such as "November 2026 · 2 interviews · 9 applications sent".

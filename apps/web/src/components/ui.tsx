@@ -16,7 +16,7 @@ export function Card({ className, children, title, actions, flush }: { className
           <div className="flex flex-wrap items-center gap-2">{actions}</div>
         </header>
       )}
-      <div className={flush ? cn((title || actions) && 'mt-3', 'overflow-x-auto') : cn('px-5 pb-5', title || actions ? 'pt-3' : 'pt-5')}>{children}</div>
+      <div className={flush ? cn((title || actions) && 'mt-3', 'relative overflow-x-auto') : cn('px-5 pb-5', title || actions ? 'pt-3' : 'pt-5')}>{children}</div>
     </section>
   );
 }
@@ -136,7 +136,7 @@ export function Kpi({ label, value, hint, href, tone }: { label: string; value: 
   return href ? <Link href={href} className={cn(cls, 'transition hover:border-brand/50')}>{body}</Link> : <div className={cls}>{body}</div>;
 }
 /** Table styles shared by every list in the design. */
-export const table = { wrap: 'overflow-x-auto rounded-card border border-line bg-panel', table: 'w-full text-sm', th: 'whitespace-nowrap border-b border-line bg-head px-3.5 py-3 text-left text-xs font-semibold text-muted', td: 'border-b border-line-soft px-3.5 py-3 align-middle', row: 'last:[&>td]:border-b-0' };
+export const table = { wrap: 'relative overflow-x-auto rounded-card border border-line bg-panel', table: 'w-full text-sm', th: 'whitespace-nowrap border-b border-line bg-head px-3.5 py-3 text-left text-xs font-semibold text-muted max-md:px-2.5', td: 'border-b border-line-soft px-3.5 py-3 align-middle max-md:px-2.5', row: 'last:[&>td]:border-b-0 last:[&>th]:border-b-0' };
 
 const VERIFY: Record<string, { label: string; tone: keyof typeof tones; title: string }> = {
   verified: { label: 'Verified', tone: 'green', title: 'You confirmed this fact.' },
@@ -164,7 +164,7 @@ export function MatchRing({ score, size = 44 }: { score?: number | null; size?: 
         <circle cx={size / 2} cy={size / 2} r={r} stroke="var(--color-line)" strokeWidth="4" fill="none" />
         <circle cx={size / 2} cy={size / 2} r={r} stroke={color} strokeWidth="4" fill="none" strokeDasharray={c} strokeDashoffset={c * (1 - score / 100)} strokeLinecap="round" />
       </svg>
-      <span className="absolute inset-0 grid place-items-center text-xs font-semibold">{Math.round(score)}</span>
+      <span className="absolute inset-0 grid place-items-center font-semibold tabular-nums" style={{ fontSize: Math.max(12, size / 4) }}>{Math.round(score)}{size >= 60 ? '%' : ''}</span>
     </div>
   );
 }

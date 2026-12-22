@@ -2,7 +2,7 @@ import { BadRequestException, Body, Controller, Delete, Get, Injectable, Logger,
 import { ApiTags } from '@nestjs/swagger';
 import { MESSAGE_CHANNELS, MESSAGE_GROUPS, MESSAGE_TYPES, MESSAGE_TYPE_KEYS, MESSAGE_VARIANTS, TYPES_FOR_CONTACT, checkMessage, messagePurpose, messageType, messageVariantsPrompt, messageVariantsSchema, missingFor, sameCompany, templateVariants, variantsFor, type DraftVariant, type MessageChannel, type MessageFacts, type MessageTypeKey } from '@careeros/ai';
 import { applyEmailFrom } from '@careeros/integrations';
-import { interviewerNames, outreachGenerateSchema, outreachUpdateSchema, skillKey } from '@careeros/shared';
+import { laneOf, interviewerNames, outreachGenerateSchema, outreachUpdateSchema, skillKey } from '@careeros/shared';
 import { z } from 'zod';
 import { AgentTask } from '../../common/agent-run';
 import { AuthUser, CurrentUser, ObjectIdPipe, ZodPipe, TokenScope } from '../../common/common';
@@ -10,6 +10,7 @@ import { recordSent } from '../../common/sent-log';
 import { AuditService } from '../../database/audit.service';
 import { DbService } from '../../database/database.module';
 import { AiModule, AiService } from '../ai/ai';
+import { ApplicationsModule, ApplicationsService } from '../applications/applications';
 import { EmailModule, EmailService } from '../email/email';
 import { MatchingModule, MatchingService } from '../matching/matching';
 import { ProfileModule, ProfileService } from '../profile/profile';
@@ -35,6 +36,10 @@ const draftSchema = checkSchema.extend({ variant: z.enum(MESSAGE_VARIANTS).defau
 const sendSchema = z.object({ attachResume: z.boolean().default(false) });
 
 type Ctx = z.infer<typeof contextSchema>;
+const LEAD_TYPES: string[] = ['lead_dm', 'post_comment'];
+/** The name on a post, when it reads like a person's name and not like a user name. */
+export const personName = (s?: string | null) => (s && /^\p{Lu}[\p{L}.'’-]*(?: \p{Lu}[\p{L}.'’-]*){1,3}$/u.test(s.trim()) ? s.trim() : null);
+const bulkSchema = z.object({ jobIds: z.array(oid).min(1).max(10) });
 
 interface Gathered {
   facts: MessageFacts;
@@ -145,7 +150,7 @@ export class MessagesService {
     const recipient: MessageFacts['recipient'] = rec
       ? { name: rec.name ?? null, role: rec.role ?? null, company: rec.company ?? null, email: rec.email ?? null, profileUrl: rec.linkedinUrl ?? null, category: rec.category ?? null }
       : target
-        ? { name: interviewers.length === 1 ? interviewers[0] : null, role: null, company: target.company ?? null, email: jobEmail?.email ?? null, profileUrl: null, category: null }
+        ? { name: interviewers.length === 1 ? interviewers[0] : LEAD_TYPES.includes(c.type) ? personName(job?.authorName) : null, role: null, company: target.company ?? null, email: jobEmail?.email ?? null, profileUrl: null, category: null }
         : null;
 
     // Conversation history: what the contact's log holds (by hand, marked as sent, Gmail sends) plus sent messages for this job.
@@ -356,6 +361,7 @@ export class OutreachService {
     private readonly db: DbService,
     private readonly messages: MessagesService,
     private readonly audit: AuditService,
+    private readonly applications: ApplicationsService,
   ) {}
 
   /** One-step draft: the recommended version, saved. */
@@ -366,6 +372,39 @@ export class OutreachService {
     const v = r.variants[0];
     const doc = await this.messages.saveDraft(userId, { ...ctx, subject: v.subject, body: v.body, variant: 'recommended', generatedBy: r.generatedBy }, input.channel);
     return { ...doc, warnings: r.warnings };
+  }
+
+  /**
+   * One application and one draft per job, written from templates. Nothing is sent: each draft waits for the user.
+   * A job that already has a message keeps it.
+   */
+  async draftForJobs(userId: string, jobIds: string[]) {
+    const jobs: any[] = await this.db.jobs.find({ _id: { $in: jobIds }, userId }).select('title company kind locationTier').lean();
+    const results: Array<{ jobId: string; title: string; state: 'drafted' | 'exists' | 'failed'; note: string | null; draftId: string | null; applicationId: string | null }> = [];
+    for (const id of [...new Set(jobIds)]) {
+      const job = jobs.find((j) => String(j._id) === id);
+      if (!job) continue;
+      const base = { jobId: id, title: job.title as string };
+      const lead = laneOf(job) === 'freelance';
+      try {
+        const app: any = lead ? null : ((await this.db.applications.findOne({ userId, jobId: id, deletedAt: null }).lean()) ?? (await this.applications.fromJob(userId, id)));
+        const applicationId = app ? String(app._id) : null;
+        const old: any = await this.db.outreach.findOne({ userId, jobId: id, status: { $ne: 'discarded' } }).sort({ createdAt: -1 }).lean();
+        if (old) {
+          results.push({ ...base, state: 'exists', note: old.status === 'sent' ? 'You already sent a message.' : 'A draft is already waiting.', draftId: String(old._id), applicationId });
+          continue;
+        }
+        const { facts } = await this.messages.facts(userId, { type: 'recruiter_email', jobId: id });
+        const ctx = { type: (lead ? 'lead_dm' : facts.recipient?.email ? 'recruiter_email' : 'job_specific') as MessageTypeKey, channel: (facts.recipient?.email ? 'email' : 'linkedin_message') as MessageChannel, jobId: id, applicationId: applicationId ?? undefined };
+        const r = await this.messages.compose(userId, { ...ctx, useAi: false });
+        const v = r.variants[0]!;
+        const doc: any = await this.messages.saveDraft(userId, { ...ctx, subject: v.subject, body: v.body, variant: v.variant, generatedBy: 'template' });
+        results.push({ ...base, state: 'drafted', note: null, draftId: String(doc._id), applicationId });
+      } catch (e) {
+        results.push({ ...base, state: 'failed', note: (e as Error).message.slice(0, 200), draftId: null, applicationId: null });
+      }
+    }
+    return { results, drafted: results.filter((r) => r.state === 'drafted').length };
   }
 
   async list(userId: string, q: z.infer<typeof outreachListQuery>) {
@@ -419,6 +458,10 @@ const outreachListQuery = z.object({ status: z.string().max(20).optional(), chan
 @Controller('outreach')
 export class OutreachController {
   constructor(private readonly svc: OutreachService) {}
+  @Post('bulk')
+  bulk(@CurrentUser() u: AuthUser, @Body(new ZodPipe(bulkSchema)) b: z.infer<typeof bulkSchema>) {
+    return this.svc.draftForJobs(u.id, b.jobIds);
+  }
   @Get()
   list(@CurrentUser() u: AuthUser, @Query(new ZodPipe(outreachListQuery)) q: z.infer<typeof outreachListQuery>) {
     return this.svc.list(u.id, q);
@@ -474,5 +517,5 @@ export class MessagesController {
   }
 }
 
-@Module({ imports: [AiModule, ProfileModule, MatchingModule, EmailModule], providers: [MessagesService, OutreachService], controllers: [MessagesController, OutreachController], exports: [MessagesService, OutreachService] })
+@Module({ imports: [AiModule, ApplicationsModule, ProfileModule, MatchingModule, EmailModule], providers: [MessagesService, OutreachService], controllers: [MessagesController, OutreachController], exports: [MessagesService, OutreachService] })
 export class MessagesModule {}

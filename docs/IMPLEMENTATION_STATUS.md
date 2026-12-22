@@ -9,6 +9,13 @@ _Last updated: 2026-12-22. Plan: [PLAN_V2.md](PLAN_V2.md); all milestones M1–M
 | Step | State | What it delivered |
 | --- | --- | --- |
 | **R0** new look | ✅ | Light design for every page: colours, Inter and Space Grotesk stored in the app, cards, buttons, pills, dialogs that keep the keyboard inside. Black sidebar with ten workspaces, live counts, next scan and waiting approvals (`GET /home/nav`). Ctrl K opens a page or asks the assistant. Notifications page. Browser tests split into files that run side by side |
+| **R1** find work | ✅ | **Today** (`/dashboard`): new matches by lane, applications this week, replies waiting, follow-ups that can be ticked off, the last scan by source. **Discover** (`/jobs`): lanes with counts, filters kept in the address, saved searches with a count of what is new, saving, hiding and drafting for several jobs at once; an imported job opens at once. **Job page**: score breakdown, each requirement next to your records, the keyword match of the resume you would send, who to contact. **Freelance leads** (`/jobs/freelance`): budget and time quoted from the post, one card per project however many places list it, reply and public comment side by side; a reply counts as sent only when you say so, and the pipeline follows. **Automation**: scan time, repeat scans, days off, search phrases, places in order, rules that leave posts out, sources, run history. `/hiring-posts` now opens the leads page |
+
+Known limits after R1:
+- The daily email with new matches needs Gmail. It writes only to your own address and was tested with a fake Gmail.
+- The keyword match counts words. It does not know how a company's own system reads a resume.
+- Budget and time are read by wording. When a post says neither, the page says so.
+- Rules that leave posts out apply to new posts only. Saved listings stay.
 
 ## v3 progress (branch `feature/careeros-v3`, plan: [IMPROVEMENT_ROADMAP.md](IMPROVEMENT_ROADMAP.md))
 
@@ -119,7 +126,7 @@ Known limits after V3-M0:
 | Scheduler v2: 08:00 full, hourly incremental until 21:00, cursors, pacing, circuit breaker, daily report | ✅ | BullMQ path tested with real Redis; [AUTOMATION.md](AUTOMATION.md) |
 | Accounts & Integrations, three-tier approvals | ✅ | |
 | Application Assistant (10 steps, modes A–D, ATS questions, assisted fill on company ATS pages) | ✅ / 🟡 headed browser | [APPLICATION_ASSISTANT.md](APPLICATION_ASSISTANT.md) |
-| Message generator: 15 types × 4 versions | ✅ templates / 🟡 LLM | [MESSAGE_GENERATOR.md](MESSAGE_GENERATOR.md) |
+| Message generator: 17 types × 4 versions | ✅ templates / 🟡 LLM | [MESSAGE_GENERATOR.md](MESSAGE_GENERATOR.md) |
 | Freelance leads, client projects and invoices | ✅ | [FREELANCE.md](FREELANCE.md) |
 | LinkedIn and profile texts, portfolio health | ✅ templates / 🟡 LLM | [PROFILE_TEXTS.md](PROFILE_TEXTS.md) |
 | CareerOS MCP servers (6 servers, 46 tools) | ✅ | Live STDIO check against your API |

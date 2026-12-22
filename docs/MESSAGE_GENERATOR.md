@@ -1,6 +1,6 @@
 # Message Generator
 
-`/messages` writes fifteen kinds of message. Each comes in four versions: **Recommended**, **Formal**, **Concise** and **Detailed** (connection notes have no detailed version, because of the 300-character limit). Every message opens with a line that says what it is for, and every version with a reason it fits.
+`/messages` writes seventeen kinds of message. Each comes in four versions: **Recommended**, **Formal**, **Concise** and **Detailed** (connection notes have no detailed version, because of the 300-character limit). Every message opens with a line that says what it is for, and every version with a reason it fits.
 
 | | Type | Channels | What it needs on record |
 | --- | --- | --- | --- |
@@ -24,6 +24,8 @@
 | | **Freelance and working together** | | |
 | E | Freelance proposal | Paste on platform, or email | Approach and questions; **never states a price or timeline** |
 | O | Collaboration proposal | Email or LinkedIn | A contact, and your idea in your own words |
+| P | Message to the person behind a post (`lead_dm`) | Direct message or email | A saved hiring post or freelance listing. Email only when the post itself gives an address |
+| Q | Public comment on a post (`post_comment`) | Copied by you | A saved post. Holds no contact details, because everyone can read it |
 
 When something is missing, CareerOS refuses and names the record it needs. It does not fill the gap with a guess.
 

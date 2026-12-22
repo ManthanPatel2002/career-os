@@ -26,7 +26,7 @@ describe('CareerOS UI', () => {
     await page.getByLabel('Password').fill(OWNER.password);
     await page.getByRole('button', { name: 'Create account' }).click();
     await page.waitForURL(/\/dashboard/);
-    await page.getByRole('heading', { name: 'Dashboard' }).waitFor();
+    await page.getByRole('heading', { name: 'At a glance' }).waitFor();
     const cookies = await page.context().cookies();
     const session = cookies.find((c) => c.name === 'cos_session');
     assert.ok(session?.httpOnly, 'session cookie must be httpOnly');
@@ -71,9 +71,9 @@ describe('CareerOS UI', () => {
     await page.getByLabel('Full description').fill('We need a full stack developer with React, Node.js, TypeScript and MongoDB. 3+ years of experience. Build REST APIs.');
     await page.getByRole('button', { name: 'Save & score' }).click();
     await toast('Imported and scored').waitFor();
-    await page.locator('a[href^="/job/"]', { hasText: 'Full Stack Developer' }).first().click();
+    // The new job opens, whatever its score is.
     await page.waitForURL(/\/job\//);
-    await page.getByText('Match explanation').waitFor();
+    await page.getByRole('heading', { name: /^Why \d+%: score breakdown$/ }).waitFor();
     await page.getByText('Ahmedabad', { exact: false }).first().waitFor();
     // The score is described as a fit score, never as a hiring probability.
     assert.equal(await page.getByText(/chance of (getting )?hired|hiring probability/i).count(), 0);
@@ -353,6 +353,10 @@ describe('CareerOS UI', () => {
 
   test('application assistant: ten steps, honest method, nothing recorded without the user confirming', async () => {
     await page.goto(`${WEB}/jobs`);
+    // Discover hides jobs already applied to until asked.
+    await page.getByLabel('Min match').selectOption('0');
+    await page.getByLabel('Hide applied').click();
+    await page.locator('a[href^="/job/"]', { hasText: 'Full Stack Developer' }).first().click();
     await page.getByRole('link', { name: 'Apply with assistant' }).first().click();
     await page.waitForURL(/\/apply\/[a-f0-9]{24}$/);
     for (const t of ['Is the job still open?', 'Your profile vs. this job', 'Recommendation', 'Resume', 'Validation', 'How to apply', 'Confirmation', 'Record']) await page.getByText(t).first().waitFor();
@@ -369,10 +373,13 @@ describe('CareerOS UI', () => {
   });
 
   test('message generator: four checked versions, saved draft, sent only when the user confirms', async () => {
-    await page.goto(`${WEB}/jobs`);
-    await page.getByRole('link', { name: 'Draft message' }).first().click();
-    await page.waitForURL(/\/messages\?jobId=/);
-    assert.equal(await page.getByRole('radio', { name: /LinkedIn recruiter message/ }).getAttribute('aria-checked'), 'true');
+    const { items } = await page.evaluate(async () => (await fetch('/api/v1/jobs?limit=50')).json());
+    await page.goto(`${WEB}/job/${items.find((j) => j.title === 'Full Stack Developer')._id}`);
+    await page.getByRole('link', { name: /^(Write a message|LinkedIn message)$/ }).first().click();
+    await page.waitForURL(/\/messages\?.*jobId=/);
+    const kind = page.getByRole('radio', { name: /LinkedIn recruiter message/ });
+    await kind.click();
+    assert.equal(await kind.getAttribute('aria-checked'), 'true');
     await page.getByRole('button', { name: 'Write it' }).click();
     for (const v of ['recommended', 'formal', 'concise', 'detailed']) await page.getByLabel(`${v} message`).waitFor();
     await page.getByText(/CareerOS never sends LinkedIn messages/).first().waitFor();
@@ -590,9 +597,9 @@ describe('CareerOS UI', () => {
     await page.getByText('Listing quality').waitFor();
     assert.equal(await page.locator('blockquote', { hasText: 'Candidates must pay a registration fee of 500.' }).count(), 1);
     await page.locator('blockquote', { hasText: 'You will report to the head of nursing.' }).waitFor();
-    await page.getByText('Check the employer first.').waitFor();
+    await page.getByText('Check the employer first.').first().waitFor();
     await page.getByText('What is the pay range for this role?').waitFor();
-    await page.goto(`${WEB}/jobs`);
+    await page.goto(`${WEB}/jobs?minScore=0`);
     await page.getByText('Check the wording').first().waitFor();
 
     await page.goto(`${WEB}/analytics`);

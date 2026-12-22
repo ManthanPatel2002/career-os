@@ -26,3 +26,6 @@ export * from './freelance';
 export * from './presence';
 export * from './portfolio-health';
 export * from './insights';
+export * from './scan';
+export * from './keywords';
+export * from './leads';

@@ -21,8 +21,8 @@ describe('message generator templates', () => {
   const factsFor = (k: MessageTypeKey): MessageFacts =>
     ['thank_you', 'interview_follow_up'].includes(k) ? { ...facts, interview: held } : k === 'interview_confirm' ? { ...facts, interview: ahead } : k === 'interview_reschedule' ? { ...facts, interview: ahead, extra: 'I am free on Monday after 2 pm' } : k === 'collaboration' ? { ...facts, extra: 'I would like to co-write a talk on testing data pipelines' } : facts;
 
-  it('defines fifteen types, each with a letter, a group and a purpose', () => {
-    expect(MESSAGE_TYPES.map((t) => t.letter).join('')).toBe('ABCDEFGHIJKLMNO');
+  it('defines seventeen types, each with a letter, a group and a purpose', () => {
+    expect(MESSAGE_TYPES.map((t) => t.letter).join('')).toBe('ABCDEFGHIJKLMNOPQ');
     expect(MESSAGE_TYPES.map((t) => t.key)).toEqual([...MESSAGE_TYPE_KEYS]);
     for (const t of MESSAGE_TYPES) expect(messagePurpose(t.key, factsFor(t.key)), t.key).toMatch(/^[A-Z].{20,}\.$/);
     for (const xs of Object.values(TYPES_FOR_CONTACT)) for (const k of xs) expect(messageType(k)).toBeTruthy();
@@ -147,8 +147,16 @@ describe('message generator templates', () => {
     expect(templateVariants('follow_up', applied, 'email')[0].body).toContain('I applied for the Backend Engineer role at Acme on 3 Dec.');
   });
 
-  it('freelance proposals state no price', () => {
-    for (const v of templateVariants('freelance_proposal', facts)) expect(v.body).not.toMatch(/[$₹€£]\s?\d|\b\d+\s?(?:usd|inr)\b/i);
+  it('freelance proposals and replies to posts state no price', () => {
+    for (const t of ['freelance_proposal', 'lead_dm'] as const) for (const v of templateVariants(t, facts)) expect(v.body).not.toMatch(/[$₹€£]\s?\d|\b\d+\s?(?:usd|inr)\b/i);
+  });
+
+  it('a public comment is short and gives no address, link or name', () => {
+    for (const v of templateVariants('post_comment', facts)) {
+      expect(v.body.length).toBeLessThan(400);
+      expect(v.body).not.toMatch(/https?:|@/);
+      expect(v.body).not.toContain(facts.me.name!);
+    }
   });
 });
 
