@@ -38,6 +38,9 @@ The part below lists each collection's fields and indexes, generated from `apps/
 | `failedLogins` | Number |
 | `lockedUntil` | Date |
 | `deletedAt` | Date |
+| `lockAfterMinutes` | Number |
+| `dataTask` | Embedded |
+| `lastDataTask` | Embedded |
 
 Indexes: `{"email":1}` unique
 
@@ -52,6 +55,8 @@ Indexes: `{"email":1}` unique
 | `userAgent` | String |
 | `ip` | String |
 | `lastSeenAt` | Date |
+| `activeAt` | Date |
+| `lockedAt` | Date |
 
 Indexes: `{"userId":1}`; `{"tokenHash":1}` unique; `{"expiresAt":1}` expires after 0 s
 
@@ -693,7 +698,7 @@ Indexes: `{"userId":1}`
 | --- | --- |
 | `userId` | ObjectId → User, required |
 | `title` | String |
-| `messages` | [role, content, sources, agents, warnings, providerId, at] |
+| `messages` | [role, content, sources, agents, warnings, providerId, used, followUps, at] |
 
 Indexes: `{"userId":1}`
 
@@ -849,6 +854,22 @@ Indexes: `{"userId":1}`; `{"userId":1,"createdAt":-1}`
 | `safety.linkedinPerDay` | Number |
 | `safety.stopOnBlock` | Boolean |
 | `safety.localOnly` | Boolean |
+| `safety.hidePrivate` | Boolean |
+| `safety.aiOff` | Boolean |
+| `backup.enabled` | Boolean |
+| `backup.time` | String |
+| `backup.keep` | Number |
+| `backup.since` | Date |
+| `backup.lastAt` | Date |
+| `backup.lastError` | String |
+| `backup.lastErrorAt` | Date |
+| `backup.salt` | String, never returned |
+| `backup.keyEnc` | String, never returned |
+| `retention.closedJobDays` | Number |
+| `retention.logDays` | Number |
+| `retention.lastAt` | Date |
+| `retention.lastJobs` | Number |
+| `retention.lastLogs` | Number |
 | `onboarding.step` | Number |
 | `onboarding.startedAt` | Date |
 | `onboarding.finishedAt` | Date |
@@ -910,6 +931,9 @@ Indexes: `{"userId":1}`; `{"userId":1,"key":1}` unique
 | `lastSuccessAt` | Date |
 | `lastError` | String |
 | `lastErrorAt` | Date |
+| `test.at` | Date |
+| `test.ok` | Boolean |
+| `test.detail` | String |
 | `approvedByUserAt` | Date |
 
 Indexes: `{"userId":1}`; `{"userId":1,"name":1}` unique

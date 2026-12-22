@@ -65,7 +65,7 @@ Set your username in **Portfolio & GitHub** and click *Sync*. Without a token th
 
 ## LLM providers
 
-- **Ollama (recommended, local):** install from ollama.com, `ollama pull qwen2.5:7b-instruct` and `ollama pull nomic-embed-text`, then **Settings → AI providers → Add → Ollama**. Data stays on your machine.
+- **Ollama (recommended, local):** install from ollama.com, `ollama pull qwen2.5:7b-instruct` and `ollama pull nomic-embed-text`, then **Settings → AI services → Add → Ollama**. Data stays on your machine.
 - **OpenAI-compatible** (OpenAI, Groq, OpenRouter, Together, LM Studio, vLLM…): base URL + key + model name.
 - **Anthropic:** key + model name.
 

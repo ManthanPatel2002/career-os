@@ -10,6 +10,7 @@ import { ApiTags } from '@nestjs/swagger';
 import { checkBrief, presencePrompt, presenceSchema } from '@careeros/ai';
 import { markdownBlocks, renderDocDocx, renderDocPdf } from '@careeros/document-engine';
 import {
+  certificateState,
   brandChecks,
   checkPresence,
   draftCaseStudy,
@@ -68,10 +69,11 @@ export class PresenceService {
 
   /** Confirmed records only. Contact details are not part of it: these texts are public. */
   private async facts(userId: string): Promise<PresenceFacts> {
-    const [p, user, all, vault, skills, years, learning, settings]: any[] = await Promise.all([
+    const [p, user, all, vault, skills, years, learning, settings, tz]: any[] = await Promise.all([
       this.profile.get(userId), this.db.users.findById(userId).select('name').lean(), this.profile.listItems(userId), this.profile.usableAchievements(userId), this.evidence.skills(userId), this.profile.totalYears(userId),
       this.db.learning.find({ userId, deletedAt: null, status: 'in_progress', 'skills.0': { $exists: true } }).select('title skills').sort({ updatedAt: -1 }).limit(10).lean(),
       this.db.settings.findOne({ userId }).select('githubUsername').lean(),
+      this.db.timeZone(userId),
     ]);
     const items: any[] = all.filter((i: any) => TRUSTED.includes(i.verification));
     const of = (t: string) => items.filter((i) => i.type === t);
@@ -87,7 +89,7 @@ export class PresenceService {
       achievements: vault.map((a: any) => ({ id: String(a._id), title: a.title, situation: a.situation, task: a.task, action: a.action, result: a.result, skills: a.skills ?? [], about: (a.evidenceRefs ?? []).filter((r: any) => ['project', 'experience'].includes(r.kind)).map((r: any) => String(r.id)) })),
       skills: ranked.map((s) => s.name),
       education: of('education').map((i) => ({ id: String(i._id), text: name(i) })),
-      certifications: of('certification').filter((i) => !i.expiresAt || String(i.expiresAt).slice(0, 10) >= new Date().toISOString().slice(0, 10)).map((i) => ({ id: String(i._id), text: name(i) })),
+      certifications: of('certification').filter((i) => certificateState(i.expiresAt, new Date(), tz).state !== 'expired').map((i) => ({ id: String(i._id), text: name(i) })),
       learning: learning.map((l: any) => ({ id: String(l._id), title: l.title, skills: l.skills })),
       github: settings?.githubUsername ?? null,
     };

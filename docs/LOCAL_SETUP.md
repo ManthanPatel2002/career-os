@@ -54,7 +54,7 @@ The setup leads you through resume, accounts, preferences and the first scan. Yo
 3. **Automation → Sources**: enable Remotive, Arbeitnow, Remote OK, Himalayas, Jobicy (no keys), click *Test*. Add free keys for Adzuna/Jooble for India coverage.
 4. **Automation → Run scan now**, then open **Discover jobs**.
 5. **Automation**: set the time of the daily scan.
-6. Optional: **Settings → AI providers → Add Ollama** (see below), and Gmail (see INTEGRATIONS.md).
+6. Optional: **Settings → AI services → Add Ollama** (see below), and Gmail (see INTEGRATIONS.md).
 
 ## 6. Optional: local AI with Ollama
 
@@ -64,7 +64,7 @@ ollama pull qwen2.5:7b-instruct      # 16 GB RAM; use qwen2.5:3b on 8 GB
 ollama pull nomic-embed-text
 ```
 
-Settings → AI providers → Add → Ollama, base URL `http://127.0.0.1:11434`, model `qwen2.5:7b-instruct`, embedding model `nomic-embed-text` → Test. Then **Assistant** and document generation use it; click *Reindex* on the **Portfolio & GitHub** page (knowledge base) to build embeddings.
+Settings → AI services → Add → Ollama, base URL `http://127.0.0.1:11434`, model `qwen2.5:7b-instruct`, embedding model `nomic-embed-text` → Test. Then **Assistant** and document generation use it; click *Reindex* on the **Portfolio & GitHub** page (knowledge base) to build embeddings.
 
 ## 7. Tests
 

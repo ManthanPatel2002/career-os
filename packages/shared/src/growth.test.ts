@@ -71,6 +71,12 @@ describe('certificates', () => {
     expect(certificateState('2026-08-10', now).notice).toBe(60);
     expect(certificateState('2027', now)).toEqual({ state: 'valid', daysLeft: 564, notice: null });
     expect(certificateState(null, now).state).toBe('no_expiry');
+    // Half past midnight in India is still the day before in UTC.
+    const night = new Date('2026-06-14T19:00:00Z');
+    expect(certificateState('2026-06-14', night, 'Asia/Kolkata')).toEqual({ state: 'expired', daysLeft: -1, notice: 0 });
+    const due = goal({ targetDate: '2026-06-15' });
+    expect(goalPace(due, goalProgress(due), night, 'Asia/Kolkata').daysLeft).toBe(0);
+    expect(goalPace(due, goalProgress(due), new Date('2026-06-15T19:00:00Z'), 'Asia/Kolkata').daysLeft).toBe(-1);
   });
 });
 

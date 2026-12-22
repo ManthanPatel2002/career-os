@@ -160,7 +160,7 @@ describe('CareerOS UI', () => {
     await page.getByRole('option', { name: /Ask the assistant/ }).click();
     await page.waitForURL(/\/assistant/);
     await page.getByRole('main').getByText('Which applications need a follow-up?').first().waitFor();
-    await page.getByRole('main').getByText('offline', { exact: true }).first().waitFor();
+    await page.getByRole('main').getByText(/· without AI$/).first().waitFor();
     await page.keyboard.press('Control+k');
     await box.press('Escape');
     assert.equal(await box.count(), 0);
@@ -245,10 +245,10 @@ describe('CareerOS UI', () => {
   test('the assistant answers offline with the agents it used', async () => {
     await page.goto(`${WEB}/assistant`);
     await page.getByPlaceholder(/Ask anything/).fill('Which applications need a follow-up?');
-    await page.getByRole('button', { name: 'Send' }).click();
+    await page.getByRole('button', { name: 'Ask', exact: true }).click();
     await page.getByText('Thinking…').waitFor({ state: 'detached', timeout: 20000 });
-    // The reply carries the provider badge ("offline" without an LLM) and the agents used.
-    await page.locator('main').getByText('offline', { exact: true }).waitFor();
+    // The reply says that no model was used, and which agents were.
+    await page.locator('main').getByText(/^· read-only tools · .* · without AI$/).waitFor();
     await page.locator('main').getByText('Application', { exact: true }).waitFor();
   });
 
@@ -272,18 +272,20 @@ describe('CareerOS UI', () => {
     assert.equal(await page.getByText('FIXTURE outdated news.').count(), 0);
   });
 
-  test('assistant tabs: specialists, activity without the question, and switching a source off', async () => {
+  test('agents: what each may do, runs without the question, and switching a source of the assistant off', async () => {
+    // The old address leads to the page of its own.
     await page.goto(`${WEB}/assistant?tab=agents`);
-    await page.getByText('Company Research', { exact: true }).waitFor();
-    await page.getByText('Send an email', { exact: true }).waitFor();
+    await page.waitForURL(/\/agents$/);
+    await page.getByRole('button', { name: /^Company Research/ }).waitFor();
+    await page.getByRole('button', { name: /^Email\b/ }).click();
+    await page.getByRole('dialog', { name: 'Email' }).getByText('Send an email').waitFor();
+    await page.keyboard.press('Escape');
     await page.getByRole('button', { name: 'Test the routing' }).click();
-    await page.getByText(/Plain questions: (\d+) of \1 went to the right specialist/).waitFor();
-    await page.getByRole('tab', { name: 'Activity' }).click();
-    const run = page.locator('main details', { hasText: 'Answer a question' }).filter({ visible: true }).first();
-    await run.locator('summary').click();
-    await run.getByText('No AI model was used.').waitFor();
-    assert.equal(await page.locator('main').getByText('Which applications need a follow-up?').filter({ visible: true }).count(), 0);
-    await page.getByRole('tab', { name: 'What it can look up' }).click();
+    await page.getByText(/Plain questions: (\d+) of \1 went to the right agent/).waitFor();
+    await page.getByRole('button', { name: 'Answer a question' }).first().click();
+    await page.getByText('No AI model was used.').waitFor();
+    assert.equal(await page.locator('main').getByText('Which applications need a follow-up?').count(), 0);
+    await page.goto(`${WEB}/assistant?tab=knowledge`);
     const profile = page.getByRole('checkbox', { name: /Headline and summary/ });
     assert.equal(await page.getByRole('checkbox', { name: /^Contacts/ }).isChecked(), false);
     await profile.click();
@@ -316,16 +318,17 @@ describe('CareerOS UI', () => {
 
   test('deleting all data needs the word DELETE', async () => {
     await page.goto(`${WEB}/settings?tab=data`);
-    await page.getByRole('button', { name: 'Delete data…' }).click();
-    const btn = page.getByRole('button', { name: 'Delete everything' });
+    await page.getByRole('button', { name: 'Delete everything…' }).click();
+    const btn = page.getByRole('dialog').getByRole('button', { name: 'Delete everything', exact: true });
+    await page.getByLabel('Your password').fill(OWNER.password);
     assert.equal(await btn.isDisabled(), true);
-    await page.getByLabel('Confirmation').fill('delete');
+    await page.getByLabel('Type DELETE').fill('delete');
     assert.equal(await btn.isDisabled(), true);
     await page.getByRole('button', { name: 'Cancel' }).click();
   });
 
   test('a hosted AI provider is added without personal-data consent by default', async () => {
-    await page.goto(`${WEB}/settings?tab=ai`);
+    await page.goto(`${WEB}/settings?tab=services`);
     await page.getByRole('button', { name: 'Add' }).click();
     await page.getByRole('textbox', { name: /^Id\b/ }).fill('hosted-test');
     await page.getByLabel('Kind').selectOption('openai_compatible');
@@ -908,7 +911,7 @@ describe('CareerOS UI', () => {
       await page.goto(`${WEB}/automation`);
       return page.locator('li', { has: page.getByRole('button', { name: 'Morning research', exact: true }) }).getByText(/next: /).first().textContent();
     };
-    await page.goto(`${WEB}/settings`);
+    await page.goto(`${WEB}/settings?tab=general`);
     const zone = page.getByLabel(/^Time zone/);
     await zone.waitFor();
     const before = await zone.inputValue();
@@ -918,7 +921,7 @@ describe('CareerOS UI', () => {
     assert.match(await nextRun(), /next: .*, 08:00/);
     const run = await page.evaluate(async () => (await (await fetch('/api/v1/automation/rules')).json()).find((r) => r.name === 'Morning research'));
     assert.equal(new Date(run.nextRunAt).getUTCHours(), 23, '08:00 in Tokyo is 23:00 UTC');
-    await page.goto(`${WEB}/settings`);
+    await page.goto(`${WEB}/settings?tab=general`);
     await zone.waitFor();
     assert.equal(await zone.inputValue(), 'Asia/Tokyo');
     await zone.selectOption(before);
@@ -957,7 +960,7 @@ describe('CareerOS UI', () => {
     await page.waitForURL(/\/reports/);
     await page.getByRole('tab', { name: 'Last 7 days' }).click();
     await page.getByText('What you recorded').waitFor();
-    await page.getByRole('main').getByRole('link', { name: 'Analytics', exact: true }).click();
+    await page.getByRole('main').getByRole('link', { name: 'Job search analytics', exact: true }).click();
     await page.waitForURL(/\/analytics/);
   });
 
@@ -965,7 +968,7 @@ describe('CareerOS UI', () => {
     const context = await browser.newContext({ viewport: { width: 390, height: 844 }, storageState: await page.context().storageState() });
     const phone = await context.newPage();
     const wide = [];
-    for (const path of ['/dashboard', '/jobs', '/matches', '/applications', '/analytics', '/analytics?tab=freelance', '/reports?tab=monthly', '/automation', '/settings', '/learning', '/interviews', '/contacts', '/goals', '/portfolio', '/brand', '/documents']) {
+    for (const path of ['/dashboard', '/jobs', '/matches', '/applications', '/analytics', '/analytics?tab=freelance', '/reports?tab=monthly', '/automation', '/settings', '/assistant', '/agents', '/mcp', '/learning', '/interviews', '/contacts', '/goals', '/portfolio', '/brand', '/documents']) {
       await phone.goto(`${WEB}${path}`, { waitUntil: 'networkidle' });
       const w = await phone.evaluate(() => document.documentElement.scrollWidth);
       if (w > 390) wide.push(`${path} ${w}`);

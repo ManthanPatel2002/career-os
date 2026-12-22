@@ -1,13 +1,15 @@
 'use client';
 
 import { useQueryClient } from '@tanstack/react-query';
-import { BarChart3, Box, Briefcase, Globe2, House, KanbanSquare, LogOut, Menu, Search, Settings2, Sparkles, TrendingUp, User, X, type LucideIcon } from 'lucide-react';
+import { BarChart3, Box, Briefcase, Globe2, House, KanbanSquare, LockKeyhole, LogOut, Menu, Search, Settings2, Sparkles, TrendingUp, User, X, type LucideIcon } from 'lucide-react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '@/lib/api';
 import { fmtTime, localDay, setTimeZone, calendarDay, timeZone, fmtDate } from '@/lib/constants';
 import { useApi, useLocationLabels } from '@/lib/hooks';
+import { isLocked, setLocked, useLocked } from '@/lib/lock';
+import { IdleWatch, LockScreen, lockNow } from './lock';
 import { cn } from './ui';
 
 type Count = 'unread' | 'approvals' | 'newJobs' | 'newLeads' | 'replies';
@@ -56,6 +58,7 @@ export const NAV: NavGroup[] = [
   { group: 'AI & integrations', icon: Sparkles, items: [
     { href: '/assistant', label: 'AI assistant' },
     { href: '/approvals', label: 'Approvals', count: 'approvals' },
+    { href: '/agents', label: 'Agent activity' },
     { href: '/mcp', label: 'MCP manager' },
     { href: '/accounts', label: 'Accounts & capabilities' },
     { href: '/automation', label: 'Automation', also: ['/integrations'] },
@@ -132,7 +135,7 @@ function Ask() {
   const opener = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     const h = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k' && !isLocked()) {
         e.preventDefault();
         setOpen((o) => !o);
       }
@@ -195,7 +198,7 @@ function when(d: string) {
   return `${name} · ${fmtTime(d)}`;
 }
 
-function Sidebar({ me, onClose }: { me: { name: string; email: string }; onClose: () => void }) {
+function Sidebar({ me, onClose }: { me: Me; onClose: () => void }) {
   const path = usePathname();
   const router = useRouter();
   const nav = useApi<NavData>(['nav'], '/home/nav', { refetchInterval: 60_000 });
@@ -261,6 +264,7 @@ function Sidebar({ me, onClose }: { me: { name: string; email: string }; onClose
             <span aria-hidden className="grid size-8.5 shrink-0 place-items-center rounded-full bg-brand-soft text-[13px] font-bold text-brand-2">{me.name.split(/\s+/).map((w) => w[0]).join('').slice(0, 2).toUpperCase()}</span>
             <span className="flex min-w-0 flex-col"><span className="truncate text-sm font-semibold text-white">{me.name}</span><span className="truncate text-xs text-ink-muted" title={me.email}>Local workspace · private</span></span>
           </Link>
+          {me.lockAfterMinutes && <button type="button" aria-label="Lock now" title="Lock now" onClick={lockNow} className="rounded-lg p-2 hover:bg-ink-3 hover:text-white"><LockKeyhole className="size-4" /></button>}
           <button type="button" aria-label="Sign out" title="Sign out" onClick={logout} className="rounded-lg p-2 hover:bg-ink-3 hover:text-white"><LogOut className="size-4" /></button>
         </div>
       </div>
@@ -268,10 +272,26 @@ function Sidebar({ me, onClose }: { me: { name: string; email: string }; onClose
   );
 }
 
+interface Me { name: string; email: string; timeZone: string; lockAfterMinutes: number | null; locked: boolean }
+
 export function AppShell({ children }: { children: React.ReactNode }) {
   const path = usePathname();
   const [mobile, setMobile] = useState(false);
-  const me = useApi<{ name: string; email: string; timeZone: string }>(['me'], '/auth/me');
+  const me = useApi<Me>(['me'], '/auth/me');
+  const locked = useLocked();
+  /** A page that was open when the lock came stays below it. A browser that starts locked loads nothing. */
+  const opened = useRef(false);
+  const startsLocked = !!me.data?.locked;
+  useEffect(() => {
+    if (startsLocked) setLocked(true);
+  }, [startsLocked]);
+  // Opened from another tab: ask again who is signed in, so this one opens too.
+  const wasLocked = useRef(false);
+  const qc = useQueryClient();
+  useEffect(() => {
+    if (wasLocked.current && !locked) void qc.invalidateQueries({ queryKey: ['me'] });
+    wasLocked.current = locked;
+  }, [locked, qc]);
   // Before any page renders, so every date on it is in the person's own time zone.
   setTimeZone(me.data?.timeZone);
   useEffect(() => {
@@ -285,8 +305,14 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   }, [mobile]);
   if (me.isLoading) return <div className="grid min-h-screen place-items-center text-sm text-muted">Loading CareerOS…</div>;
   if (me.isError || !me.data) return <div className="grid min-h-screen place-items-center text-sm text-muted">Redirecting to sign in…</div>;
+  const shut = locked || (startsLocked && !opened.current);
+  if (shut && !opened.current) return <LockScreen name={me.data.name} />;
+  opened.current = true;
   return (
-    <div className="flex min-h-screen flex-col lg:flex-row">
+    <>
+    {shut && <LockScreen name={me.data.name} />}
+    <div inert={shut} className="flex min-h-screen flex-col lg:flex-row">
+      <IdleWatch minutes={me.data.lockAfterMinutes} />
       <a href="#content" className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-50 focus:rounded-btn focus:bg-panel focus:px-4 focus:py-2 focus:text-sm focus:font-semibold">Skip to content</a>
       <header className="sticky top-0 z-20 flex h-14 items-center gap-3 bg-ink px-4 text-white lg:hidden">
         <button type="button" aria-label="Open menu" aria-expanded={mobile} className="rounded-lg p-2 hover:bg-ink-3" onClick={() => setMobile(true)}><Menu className="size-5" /></button>
@@ -299,5 +325,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       <DesktopAlerts />
       <main id="content" className="w-full min-w-0 max-w-[1240px] flex-1 px-4 pb-12 pt-6 md:px-9 md:pt-7">{children}</main>
     </div>
+    </>
   );
 }

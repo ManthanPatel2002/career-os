@@ -1,7 +1,7 @@
 /** A freelance proposal as a file. Kept apart from the services, because the email module attaches it too. */
 import { NotFoundException } from '@nestjs/common';
 import { markdownBlocks, renderDocDocx, renderDocPdf, type PlainDocument } from '@careeros/document-engine';
-import { emptyPlan, proposalDocument, type ProposalPlan } from '@careeros/shared';
+import { dayIn, emptyPlan, proposalDocument, type ProposalPlan } from '@careeros/shared';
 import type { DbService } from '../../database/database.module';
 
 export interface ProposalVersion {
@@ -31,11 +31,11 @@ export async function loadProposal(db: DbService, userId: string, id: string, v?
 
 const fileName = (s: string) => s.replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '').slice(0, 60).toLowerCase() || 'proposal';
 
-export async function proposalFile(x: any, p: ProposalVersion, format: 'pdf' | 'docx', by?: string | null) {
+export async function proposalFile(x: any, p: ProposalVersion, format: 'pdf' | 'docx', tz: string, by?: string | null) {
   const d = proposalDocument({ title: x.title, client: x.client, text: p.text, plan: p.plan });
   const doc: PlainDocument = {
     title: `Proposal: ${x.title}`,
-    subtitle: [x.client ? `For ${x.client}` : null, by ? `From ${by}` : null, p.at ? new Date(p.at).toISOString().slice(0, 10) : null].filter(Boolean).join(' · '),
+    subtitle: [x.client ? `For ${x.client}` : null, by ? `From ${by}` : null, p.at ? dayIn(tz, p.at) : null].filter(Boolean).join(' · '),
     blocks: [
       ...markdownBlocks(d.text),
       ...d.sections.flatMap((s) => [

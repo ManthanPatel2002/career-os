@@ -7,17 +7,17 @@ _Run in a Linux cloud container: Node 22.23.5, MongoDB 7 in Docker, Redis 7, Chr
 | Suite | Command | Result |
 | --- | --- | --- |
 | `@careeros/config` | `pnpm --filter @careeros/config test` | **1 / 1** |
-| `@careeros/shared` | `pnpm --filter @careeros/shared test` | **283 / 283** |
-| `@careeros/ai` (incl. messages, portfolio) | `pnpm --filter @careeros/ai test` | **67 / 67** |
+| `@careeros/shared` | `pnpm --filter @careeros/shared test` | **296 / 296** |
+| `@careeros/ai` (incl. messages, portfolio) | `pnpm --filter @careeros/ai test` | **68 / 68** |
 | `@careeros/document-engine` | `pnpm --filter @careeros/document-engine test` | **16 / 16** |
 | `@careeros/integrations` (adapters, apply, company research) | `pnpm --filter @careeros/integrations test` | **37 / 37** |
 | `@careeros/mcp-client` | `pnpm --filter @careeros/mcp-client test` | **4 / 4** |
 | `@careeros/mcp-servers` | `pnpm --filter @careeros/mcp-servers test` | **8 / 8** |
-| API unit + E2E (real MongoDB; the workflows file uses real Redis/BullMQ) | `cd apps/api && npx vitest run` | **236 / 236** |
+| API unit + E2E (real MongoDB; the workflows file uses real Redis/BullMQ) | `cd apps/api && npx vitest run` | **262 / 262** |
 | Web component tests (Vitest + Testing Library, jsdom) | `cd apps/web && npx vitest run` | **24 / 24** |
-| Web browser E2E (Playwright Chromium, isolated API + DB) | `pnpm --filter @careeros/web test:e2e` | **113 / 113** |
+| Web browser E2E (Playwright Chromium, isolated API + DB) | `pnpm --filter @careeros/web test:e2e` | **129 / 129** |
 | TypeScript / production builds | `tsc` (packages, API, web), `next build` | clean |
-| **Total automated tests** | | **789 / 789 passed** (re-run 2026-12-22 for redesign step R6) |
+| **Total automated tests** | | **845 / 845 passed** (re-run 2026-12-22 for redesign step R7) |
 
 Before the API E2E tests, rebuild with `pnpm -r --filter "./packages/*" run build && (cd apps/api && npx tsc -p tsconfig.build.json)`: those tests load `apps/api/dist`.
 
@@ -25,11 +25,12 @@ Before the API E2E tests, rebuild with `pnpm -r --filter "./packages/*" run buil
 
 - LLM provider HTTP calls (`ai` unit);
 - the LLM provider in the v3 E2E test (a fake local server that also returns an invented number, to prove it is refused);
+- the AI model in the R7 privacy tests (a fake local server that records exactly what it is sent);
 - Gmail in the V3-M5 send tests (an in-process fake; no email left the machine);
 - company websites, Wikidata, Wikipedia and GitHub in company research (saved examples and an in-process fake);
 - the GitHub API in the portfolio, GitHub-import and V3-M8 repository-check tests (an in-process fake);
 - the CareerOS API in `mcp-servers` unit tests and web component tests (fake fetch);
-- local MCP fixture servers in the MCP E2E tests.
+- local MCP fixture servers in the MCP E2E tests (real servers and protocol, made-up tools).
 
 None of these is evidence of a live integration. The live checks are listed separately below.
 

@@ -21,7 +21,7 @@ export default function Matches() {
   const recompute = useAction(() => api('/job-matches/recompute', { body: { force: true } }), { success: (r: any) => `Re-scored ${r.computed} of ${r.total} jobs`, invalidate: [['matches'], ['match-dist'], ['skill-gaps'], ['jobs']] });
   return (
     <>
-      <PageHeader title="AI Job Matches" subtitle={<>A weighted comparison of your profile with each job. You set the weights in <Link href="/settings" className="text-brand-2 hover:underline">Settings</Link>. It is not a hiring probability.</>} actions={<Button onClick={() => recompute.mutate(undefined)} loading={recompute.isPending}>Re-score all</Button>} />
+      <PageHeader title="AI Job Matches" subtitle={<>A weighted comparison of your profile with each job. You set the weights in <Link href="/settings?tab=matching" className="text-brand-2 hover:underline">Settings</Link>. It is not a hiring probability.</>} actions={<Button onClick={() => recompute.mutate(undefined)} loading={recompute.isPending}>Re-score all</Button>} />
       <div className="mb-4 grid gap-4 lg:grid-cols-2">
         <Card title="Score distribution">
           <div className="h-44">

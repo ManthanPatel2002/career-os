@@ -388,7 +388,7 @@ export class EmailService {
           if (kind === 'proposal') {
             const { x, version } = await loadProposal(this.db, userId, id, Number(v));
             const me: any = await this.db.profiles.findOne({ userId }).select('fullName').lean();
-            return proposalFile(x, version, 'pdf', me?.fullName);
+            return proposalFile(x, version, 'pdf', await this.db.timeZone(userId), me?.fullName);
           }
           return kind === 'resume' ? this.resumes.export(userId, id, 'pdf') : this.docs.export(userId, id, 'pdf');
         }),

@@ -215,6 +215,16 @@ describe('CareerOS redesign: learning, interviews, texts and documents (e2e)', (
   });
 
   describe('texts for public profiles', () => {
+    it('a certificate counts until the end of its last month, and not after it', async () => {
+      const month = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' }).slice(0, 7);
+      const ids: string[] = [];
+      for (const [title, expiresAt] of [['FIXTURE still valid', month], ['FIXTURE long over', '2020-05']]) ids.push((await post('/profile/items', { type: 'certification', title, expiresAt }).expect(201)).body._id);
+      const d = (await post('/presence', { type: 'biography', voice: 'first' }).expect(201)).body;
+      expect(d.text).toContain('FIXTURE still valid');
+      expect(d.text).not.toContain('FIXTURE long over');
+      for (const id of ids) await del(`/profile/items/${id}`).expect(200);
+      await del(`/presence/${d._id}`).expect(200);
+    });
     it('keeps the public version even before there is a suggestion, and checks it', async () => {
       const s = (await put('/presence/studio/linkedin_about/current', { text: 'Passionate expert in Kubernetes.' }).expect(200)).body;
       expect(s.doc?.text ?? '').toBe('');

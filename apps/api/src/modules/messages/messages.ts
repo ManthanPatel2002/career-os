@@ -2,7 +2,7 @@ import { BadRequestException, Body, Controller, Delete, Get, Injectable, Logger,
 import { ApiTags } from '@nestjs/swagger';
 import { MESSAGE_CHANNELS, MESSAGE_GROUPS, MESSAGE_TYPES, MESSAGE_TYPE_KEYS, MESSAGE_VARIANTS, TYPES_FOR_CONTACT, checkMessage, messagePurpose, messageType, messageVariantsPrompt, messageVariantsSchema, missingFor, sameCompany, templateVariants, variantsFor, type DraftVariant, type MessageChannel, type MessageFacts, type MessageTypeKey } from '@careeros/ai';
 import { applyEmailFrom } from '@careeros/integrations';
-import { laneOf, interviewerNames, outreachGenerateSchema, outreachUpdateSchema, skillKey } from '@careeros/shared';
+import { dayIn, laneOf, interviewerNames, outreachGenerateSchema, outreachUpdateSchema, skillKey } from '@careeros/shared';
 import { z } from 'zod';
 import { AgentTask } from '../../common/agent-run';
 import { AuthUser, CurrentUser, ObjectIdPipe, ZodPipe, TokenScope } from '../../common/common';
@@ -246,13 +246,14 @@ export class MessagesService {
   /** Reasons to wait, or to change something, before sending. */
   private async warnings(userId: string, type: MessageTypeKey, f: MessageFacts, variants: DraftVariant[], interview: any): Promise<string[]> {
     const out: string[] = [];
+    const tz = await this.db.timeZone(userId);
     const sentToday = await this.db.outreach.countDocuments({ userId, status: 'sent', sentAt: { $gte: new Date(Date.now() - DAY) } });
     if (sentToday >= DAILY_SOFT_LIMIT) out.push(`You have sent ${sentToday} messages in the last 24 hours. Slow down to avoid looking like spam.`);
     const last = f.thread[f.thread.length - 1];
     if (type === 'follow_up') {
       if (last?.direction === 'inbound') out.push('They replied last. Answer their message rather than sending a generic follow-up.');
-      else if (last && Date.now() - Date.parse(last.at) < 5 * DAY) out.push(`Your last message was on ${last.at.slice(0, 10)}. Wait about a week before following up.`);
-      else if (!last && f.appliedAt && Date.now() - Date.parse(f.appliedAt) < 5 * DAY) out.push(`You applied on ${f.appliedAt.slice(0, 10)}. Wait about a week before following up.`);
+      else if (last && Date.now() - Date.parse(last.at) < 5 * DAY) out.push(`Your last message was on ${dayIn(tz, last.at)}. Wait about a week before following up.`);
+      else if (!last && f.appliedAt && Date.now() - Date.parse(f.appliedAt) < 5 * DAY) out.push(`You applied on ${dayIn(tz, f.appliedAt)}. Wait about a week before following up.`);
     }
     if (type === 'interview_follow_up' && f.interview) {
       if (Date.now() - Date.parse(f.interview.at) < 4 * DAY) out.push('The interview was less than four days ago. Unless they named a date, give them about a week.');
@@ -260,7 +261,7 @@ export class MessagesService {
     }
     if (interview && ['thank_you', 'interview_follow_up'].includes(type)) {
       const done: any = await this.db.outreach.findOne({ userId, interviewId: interview._id, messageType: type, status: { $in: ['sent', 'replied'] } }).select('sentAt').lean();
-      if (done) out.push(`You already sent ${type === 'thank_you' ? 'a thank-you' : 'a follow-up'} for this interview on ${new Date(done.sentAt).toISOString().slice(0, 10)}.`);
+      if (done) out.push(`You already sent ${type === 'thank_you' ? 'a thank-you' : 'a follow-up'} for this interview on ${dayIn(tz, done.sentAt)}.`);
     }
     if (type === 'referral_request' && !f.thread.length && !['colleague', 'mentor', 'collaborator'].includes(f.recipient?.category ?? '')) out.push('There is no conversation on record with this person. A referral request works better after you have been in touch; a networking message is a gentler start.');
     if (!f.recipient?.name && ['linkedin_recruiter', 'hiring_manager', 'founder', 'thank_you'].includes(type)) out.push('No recipient name on record, so the drafts use a neutral greeting. Add the person to your contacts to personalise it.');

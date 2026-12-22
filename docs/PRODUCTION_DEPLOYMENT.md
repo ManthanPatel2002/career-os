@@ -52,6 +52,8 @@ Cookies are `Secure` in production, so use HTTPS (or `localhost`). Consider rest
 
 ## 4. Backups
 
+For your own records and files use **Settings → Backup & restore** in the app: encrypted, daily if you want, and restored from the same page ([BACKUP_AND_PRIVACY.md](BACKUP_AND_PRIVACY.md)). The scripts below copy the whole installation instead: every account and the encrypted keys.
+
 ```bash
 infrastructure/scripts/backup.sh                    # → storage/backups/<timestamp>/
 infrastructure/scripts/restore.sh storage/backups/<timestamp>

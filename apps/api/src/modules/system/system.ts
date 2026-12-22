@@ -6,7 +6,7 @@ import { Readable } from 'node:stream';
 import { InjectConnection } from '@nestjs/mongoose';
 import type { Connection } from 'mongoose';
 import { extractText, sniffDocument } from '@careeros/document-engine';
-import { DOCUMENT_CATEGORIES, paginationSchema } from '@careeros/shared';
+import { DOCUMENT_CATEGORIES, dayIn, paginationSchema } from '@careeros/shared';
 import { z } from 'zod';
 import { AuthUser, CurrentUser, ObjectIdPipe, Public, ZodPipe, paged } from '../../common/common';
 import { DbService } from '../../database/database.module';
@@ -202,7 +202,7 @@ export class SystemController {
   @Get('data/export')
   async exportData(@CurrentUser() u: AuthUser, @Res({ passthrough: true }) res: Response) {
     const buf = await this.data.json(u);
-    res.set({ 'Content-Type': 'application/json', 'Content-Disposition': `attachment; filename="careeros-export-${new Date().toISOString().slice(0, 10)}.json"` });
+    res.set({ 'Content-Type': 'application/json', 'Content-Disposition': `attachment; filename="careeros-export-${dayIn(await this.db.timeZone(u.id))}.json"` });
     return new StreamableFile(buf);
   }
 
@@ -210,7 +210,7 @@ export class SystemController {
   @Get('data/export.zip')
   async exportZip(@CurrentUser() u: AuthUser, @Res({ passthrough: true }) res: Response) {
     const parts = await this.data.zip(u);
-    res.set({ 'Content-Type': 'application/zip', 'Content-Disposition': `attachment; filename="careeros-export-${new Date().toISOString().slice(0, 10)}.zip"` });
+    res.set({ 'Content-Type': 'application/zip', 'Content-Disposition': `attachment; filename="careeros-export-${dayIn(await this.db.timeZone(u.id))}.zip"` });
     return new StreamableFile(Readable.from(parts));
   }
 

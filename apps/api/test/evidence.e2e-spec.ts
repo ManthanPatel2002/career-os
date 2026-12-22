@@ -21,7 +21,8 @@ const load = createRequire(__filename);
 const { createApp } = load('../dist/main.js');
 const { DbService } = load('../dist/database/database.module.js');
 
-const day = (n: number) => new Date(Date.now() + n * 86400_000).toISOString().slice(0, 10);
+/** A day of the calendar in the zone of the account, as the app counts it. In UTC this fails between midnight and 05:30 in India. */
+const day = (n: number) => new Date(Date.now() + n * 86400_000).toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
 const month = (n: number) => { const d = new Date(); return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + n, 1)).toISOString().slice(0, 7); };
 
 describe('CareerOS career and evidence (e2e)', () => {

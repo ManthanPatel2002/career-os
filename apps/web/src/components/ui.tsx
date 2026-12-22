@@ -226,7 +226,7 @@ export function ErrorBox({ error, retry }: { error: unknown; retry?: () => void 
   return (
     <div className="flex items-start gap-3 rounded-xl bg-accent-soft p-3.5 text-sm text-accent">
       <AlertTriangle className="mt-0.5 size-4 shrink-0 text-accent" />
-      <div className="flex-1">{(error as Error)?.message ?? 'Something went wrong'}</div>
+      <div className="min-w-0 flex-1 break-words">{(error as Error)?.message ?? 'Something went wrong'}</div>
       {retry && (
         <Button size="sm" onClick={retry}>
           Retry

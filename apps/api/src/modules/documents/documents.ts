@@ -191,7 +191,7 @@ export class DocumentsService {
     const d: any = await this.get(userId, id);
     if (d.type !== 'cover_letter') throw new BadRequestException('Only cover letters can be exported as files');
     const p: any = await this.profile.get(userId);
-    const letter = { name: p.fullName ?? '', contact: [p.email, p.phone, p.location].filter(Boolean), date: new Date().toLocaleDateString('en-IN', { day: 'numeric', month: 'long', year: 'numeric' }), body: String(d.content) };
+    const letter = { name: p.fullName ?? '', contact: [p.email, p.phone, p.location].filter(Boolean), date: new Date().toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: await this.db.timeZone(userId) }), body: String(d.content) };
     const buf = format === 'pdf' ? await renderLetterPdf(letter) : await renderLetterDocx(letter);
     return { buf, name: `Cover_Letter_${(d.title ?? 'job').replace(/[^\w]+/g, '_').slice(0, 60)}.${format}`, mime: format === 'pdf' ? 'application/pdf' : 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' };
   }

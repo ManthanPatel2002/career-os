@@ -272,7 +272,7 @@ export class FreelanceService {
     const { x, version } = await loadProposal(this.db, userId, id, v);
     if (!version.text.trim() && !version.plan.scope.inScope.length && !version.plan.milestones.length) throw new BadRequestException('Write the proposal first.');
     const me: any = await this.db.profiles.findOne({ userId }).select('fullName').lean();
-    return proposalFile(x, version, format, me?.fullName);
+    return proposalFile(x, version, format, await this.db.timeZone(userId), me?.fullName);
   }
 
   /** Scope and milestones suggested from the client's brief. Nothing is stored, and no price is suggested. */

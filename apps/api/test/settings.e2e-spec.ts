@@ -483,6 +483,19 @@ describe('CareerOS redesign: settings, backup, privacy and reports (e2e)', () =>
       const json = (await me.get('/data/export').expect(200)).body;
       expect(json.applications).toHaveLength(1);
     });
+
+    it('dates in files are the day where the person is, not the day in London', async () => {
+      const me = await person();
+      // At any moment the calendar shows another day than UTC in at least one of these two places.
+      for (const timeZone of ['Pacific/Kiritimati', 'Pacific/Pago_Pago']) {
+        await me.put('/automation/time-zone', { timeZone }).expect(200);
+        const day = new Date().toLocaleDateString('en-CA', { timeZone });
+        const res = await me.file('/data/export.zip').expect(200);
+        expect(res.headers['content-disposition']).toContain(`careeros-export-${day}.zip`);
+        expect(unzip(res.body).get('README.txt')!.toString()).toContain(`Made on ${day} for`);
+        expect((await me.file('/agents/runs/export').expect(200)).headers['content-disposition']).toContain(`-${day}.csv`);
+      }
+    });
   });
 
   describe('lock', () => {

@@ -20,7 +20,7 @@ Base URL: `/api/v1` (through the web app at `http://localhost:3000/api/v1`, or d
 | `POST /outreach/:id/mark-sent` | Only for drafts you approved, after you sent them yourself. Do-not-contact recruiters are refused. |
 | `PUT /job-sources/:key` | Manual-only platforms (LinkedIn, Naukri, Indeed …) cannot be enabled for automated search. |
 | `POST /jobs/import-url/preview` | Refuses login-walled platforms, private/loopback addresses (DNS-resolved, every redirect re-checked) and pages disallowed by robots.txt. |
-| `POST /data/delete` | Requires body `{ "confirm": "DELETE" }`. |
+| `POST /data/delete` | Requires `{ "confirm": "DELETE", "password": "…", "keepBackups": true }`. **Changed in R7:** the password is new. With `keepBackups` a backup is made first. |
 | `GET /data/export` | JSON export with secrets, hashes and file paths removed. |
 
 ## Examples
@@ -37,6 +37,26 @@ curl -b jar -H "x-csrf-token: $CSRF" -H 'content-type: application/json' \
   http://127.0.0.1:4000/api/v1/jobs/import
 curl -b jar http://127.0.0.1:4000/api/v1/job-matches/<jobId>
 ```
+
+## Added in R7
+
+| Method | Path | Notes |
+| --- | --- | --- |
+| GET, PUT | `/backup` | State and settings `{enabled, time, keep}`; the list of backups; what runs now |
+| PUT | `/backup/password` | `{password}`, or `null` to remove it. Counts for new backups |
+| POST | `/backup/run`, `/backup/upload` | Start one in the background; add a `.cosbackup` file (raw body) |
+| GET, DELETE | `/backup/:name/file`, `/backup/:name` | Download; delete |
+| POST | `/backup/:name/check`, `/backup/:name/restore` | Records in the backup next to now; restore with `{confirm: "RESTORE", password, backupPassword?}`. Changes answer `409` or `423` while it runs |
+| GET, PUT | `/retention`, `/retention/preview` | `{closedJobDays, logDays}`; what a shorter time would delete |
+| GET | `/data/export.zip` | Everything as documents, tables and files |
+| PUT, POST | `/auth/lock`, `/auth/unlock`, `/auth/active`, `/auth/idle` | Lock after idle time, lock now, unlock with the password. A locked session answers `423` `SESSION_LOCKED` |
+| GET | `/agents/runs/export?agent=&status=` | The activity log as CSV |
+| GET | `/agents/sharing` | Which service gets what in a conversation |
+| POST | `/agents/chat` | Also returns `used` (lookups, model, time) and `followUps` |
+| GET | `/reports/career?type=monthly&period=2026-12`, `/reports/career/export` | One month or week across the whole career; the same as PDF |
+| POST | `/mcp/servers/:id/test` | Ping, without calling a tool |
+
+All need a browser session. No access token reaches them.
 
 ## Added in V3-M0
 
@@ -182,6 +202,8 @@ _modules/agents/agents.ts_
 | `ANY` | `/agents/agents` | session |
 | `GET` | `/agents` | session |
 | `GET` | `/agents/runs` | session |
+| `GET` | `/agents/runs/export` | session |
+| `GET` | `/agents/sharing` | session |
 | `POST` | `/agents/check-routing` | session |
 | `POST` | `/agents/chat` | session |
 | `GET` | `/agents/conversations` | session |
@@ -220,6 +242,8 @@ _modules/analytics/analytics.ts_
 | `GET` | `/analytics` | session |
 | `GET` | `/analytics/growth` | session |
 | `GET` | `/analytics/freelance` | session |
+| `GET` | `/reports/career` | session |
+| `GET` | `/reports/career/export` | session |
 | `GET` | `/reports/preview` | session, or a token with `read` |
 | `GET` | `/reports` | session, or a token with `read` |
 
@@ -320,6 +344,11 @@ _modules/auth/auth.ts_
 | `POST` | `/auth/login` | public |
 | `POST` | `/auth/logout` | session |
 | `GET` | `/auth/me` | session |
+| `PUT` | `/auth/lock` | session |
+| `POST` | `/auth/active` | session |
+| `POST` | `/auth/idle` | session |
+| `POST` | `/auth/lock` | session |
+| `POST` | `/auth/unlock` | session |
 | `POST` | `/auth/change-password` | session |
 | `GET` | `/auth/sessions` | session |
 | `DELETE` | `/auth/sessions/:id` | session |
@@ -345,6 +374,26 @@ _modules/automation/automation.ts_
 | `GET` | `/automation/status` | session |
 | `GET` | `/automation/time-zone` | session |
 | `PUT` | `/automation/time-zone` | session |
+
+### DataCare
+
+_modules/backup/data-care.ts_
+
+| Method | Path | Auth |
+| --- | --- | --- |
+| `ANY` | `/` | session |
+| `GET` | `/backup` | session |
+| `PUT` | `/backup` | session |
+| `PUT` | `/backup/password` | session |
+| `POST` | `/backup/run` | session |
+| `POST` | `/backup/upload` | session |
+| `GET` | `/backup/:name/file` | session |
+| `POST` | `/backup/:name/check` | session |
+| `POST` | `/backup/:name/restore` | session |
+| `DELETE` | `/backup/:name` | session |
+| `GET` | `/retention` | session |
+| `GET` | `/retention/preview` | session |
+| `PUT` | `/retention` | session |
 
 ### Communications
 
@@ -725,6 +774,7 @@ _modules/mcp/mcp.ts_
 | `GET` | `/mcp/servers/:id` | session |
 | `POST` | `/mcp/servers/:id/connect` | session |
 | `POST` | `/mcp/servers/:id/health` | session |
+| `POST` | `/mcp/servers/:id/test` | session |
 | `POST` | `/mcp/servers/:id/disconnect` | session |
 | `DELETE` | `/mcp/servers/:id` | session |
 | `PATCH` | `/mcp/servers/:id/tools/:name` | session |
@@ -930,6 +980,7 @@ _modules/system/system.ts_
 | `GET` | `/health` | public |
 | `GET` | `/audit-logs` | session |
 | `GET` | `/data/export` | session |
+| `GET` | `/data/export.zip` | session |
 | `POST` | `/data/delete` | session |
 
 ### Templates

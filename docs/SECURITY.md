@@ -7,6 +7,7 @@ CareerOS stores sensitive personal data (resume, contact details, applications, 
 - Passwords: argon2id; at least 10 characters with letters and a number. Login timing is equalised for unknown emails.
 - Lockout: 5 failed logins → 15-minute lock.
 - Sessions: random 256-bit token in an `httpOnly`, `SameSite=Lax` cookie (`Secure` in production), stored server-side as a SHA-256 hash with a 14-day TTL index. Sessions can be listed and revoked; changing the password signs out other sessions.
+- Lock (off until switched on): after 15 to 120 minutes without use the session answers only with `423` until the password is given. The server measures the time, so closing the tab does not avoid it. See [BACKUP_AND_PRIVACY.md](BACKUP_AND_PRIVACY.md).
 - CSRF: per-session token in a readable `SameSite=Strict` cookie that must be echoed in the `x-csrf-token` header for every non-GET request (double-submit, compared against the server-side value).
 - Registration: the first account becomes the owner. Set `ALLOW_REGISTRATION=false` afterwards to close sign-up.
 - All data is scoped by `userId` on every query; the E2E suite verifies that one user cannot read another's records.
@@ -38,7 +39,7 @@ CareerOS stores sensitive personal data (resume, contact details, applications, 
 
 ## Audit log
 
-Security-relevant actions (login, password change, provider and source changes, imports, document approvals, email sends, exports, deletions) are written to `audit_logs` and visible under **Settings → Data & audit**. Secrets are never logged.
+Security-relevant actions (login, password change, provider and source changes, imports, document approvals, email sends, exports, deletions) are written to `audit_logs` and visible under **Settings → Change history**. Secrets are never logged.
 
 ## Agents and public research
 
@@ -50,9 +51,9 @@ Security-relevant actions (login, password change, provider and source changes, 
 
 ## Your data
 
-- **Export:** Settings → Data & audit → Export JSON.
-- **Delete:** Settings → Data & audit → Delete data (type `DELETE`). Removes all career data and uploaded files; your login remains.
-- **Backups:** `infrastructure/scripts/backup.sh` writes MongoDB and files to `storage/backups/` with owner-only permissions. Keep backups encrypted if they leave the machine.
+- **Export:** Settings → Export & retention (ZIP or JSON).
+- **Delete:** Settings → Delete all data. Needs `DELETE` and your password, and makes a backup first unless you say no. Your login remains.
+- **Backups:** Settings → Backup & restore makes encrypted, checked backups of your account ([BACKUP_AND_PRIVACY.md](BACKUP_AND_PRIVACY.md)). `infrastructure/scripts/backup.sh` writes the whole installation to `storage/backups/` with owner-only permissions; those files are **not** encrypted, so encrypt them if they leave the machine.
 
 ## Reporting
 

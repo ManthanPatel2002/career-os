@@ -1,18 +1,24 @@
 'use client';
 
-import { Activity, Link2, Plug, Plus, RefreshCw, Trash2, Unplug } from 'lucide-react';
+import { Link2, Plug, Plus } from 'lucide-react';
 import { useSearchParams } from 'next/navigation';
 import { Suspense, useEffect, useState } from 'react';
 import { toast } from 'sonner';
 import { ApprovalDialog } from '@/components/approval';
-import { Badge, Button, Card, Empty, Field, Input, Loading, Modal, Notice, PageHeader, Pager, Select, Tabs, Textarea, Tick } from '@/components/ui';
-import { api } from '@/lib/api';
-import { fmtDateTime } from '@/lib/constants';
+import { Badge, Button, Card, Empty, ErrorBox, Fact, Field, Input, Loading, Modal, Notice, PageHeader, Pager, Select, Split, Tabs, Textarea, cn, table } from '@/components/ui';
+import { api, qs } from '@/lib/api';
+import { fmtDateTime, plural } from '@/lib/constants';
 import { useAction, useApi } from '@/lib/hooks';
 
-const STATUS_TONE: Record<string, any> = { connected: 'green', needs_auth: 'amber', error: 'red', registered: 'default', disconnected: 'default' };
-const TRUST_TONE: Record<string, any> = { official: 'green', verified: 'brand', untrusted: 'red' };
-const TIER_TONE: Record<string, any> = { read: 'green', prepare: 'amber', external: 'red' };
+const STATUS: Record<string, { label: string; tone: 'green' | 'amber' | 'red' | 'default'; dot: string }> = {
+  connected: { label: 'Connected', tone: 'green', dot: 'bg-brand' }, needs_auth: { label: 'Sign-in needed', tone: 'amber', dot: 'bg-warn' }, error: { label: 'Error', tone: 'red', dot: 'bg-accent' },
+  registered: { label: 'Not connected', tone: 'default', dot: 'bg-line-strong' }, disconnected: { label: 'Not connected', tone: 'default', dot: 'bg-line-strong' },
+};
+const TRUST: Record<string, { label: string; tone: 'default' | 'red' }> = { official: { label: 'Official', tone: 'default' }, verified: { label: 'Verified by you', tone: 'default' }, untrusted: { label: 'Untrusted', tone: 'red' } };
+const KIND = { read: 'Read', write: 'Write', destructive: 'Destructive' } as const;
+const MAY = { allowed: { label: 'Allowed', tone: 'text-ok bg-brand-soft! border-transparent!' }, ask: { label: 'Ask every time', tone: 'text-warn bg-warn-soft! border-transparent!' }, blocked: { label: 'Blocked', tone: 'text-accent bg-accent-soft! border-transparent!' } } as const;
+const TIER: Record<string, string> = { read: 'Read', prepare: 'Prepare', external: 'Changes something' };
+const transport = (s: any) => (s.transport === 'stdio' ? 'On this computer' : 'HTTP');
 
 function AddServerModal({ onClose }: { onClose: () => void }) {
   const catalog = useApi<any[]>(['mcp-catalog'], '/mcp/catalog');
@@ -98,11 +104,11 @@ function ToolCallModal({ server, tool, onClose }: { server: any; tool: any; onCl
     }
     return api<any>(`/mcp/servers/${server.id}/tools/${encodeURIComponent(tool.name)}/call`, { body: { arguments: parsed, ...extra } });
   }, {
-    invalidate: [['mcp-logs']],
+    invalidate: [['mcp-logs'], ['mcp-server', server.id]],
     onSuccess: (r) => (r.status === 'needs_approval' ? setApproval(r.approval) : setResult(r)),
   });
   return (
-    <Modal open onClose={onClose} title={`Test ${tool.name}`} wide>
+    <Modal open onClose={onClose} title={`Try ${tool.name}`} wide>
       <div className="space-y-3">
         <div className="text-sm text-muted">{tool.description}</div>
         <details className="text-xs"><summary className="cursor-pointer text-muted">Input schema</summary><pre className="mt-1 max-h-48 overflow-auto rounded bg-bg/50 p-2">{JSON.stringify(tool.inputSchema, null, 2)}</pre></details>
@@ -137,74 +143,115 @@ function ToolCallModal({ server, tool, onClose }: { server: any; tool: any; onCl
   );
 }
 
-function ServerDetail({ id }: { id: string }) {
-  const s = useApi<any>(['mcp-server', id], `/mcp/servers/${id}`);
-  const [testing, setTesting] = useState<any>(null);
-  const toggle = useAction(({ name, enabled }: { name: string; enabled: boolean }) => api(`/mcp/servers/${id}/tools/${encodeURIComponent(name)}`, { method: 'PATCH', body: { enabled } }), { invalidate: [['mcp-server', id], ['mcp-servers']], wait: true });
-  if (s.isLoading) return <Loading />;
-  if (!s.data) return null;
-  const d = s.data;
+/** What one tool may do. A tool that changes something can never be more than "Ask every time". */
+function Permission({ t, busy, onChange }: { t: any; busy: boolean; onChange: (on: boolean) => void }) {
+  const on = t.tier === 'external' ? 'ask' : 'allowed';
   return (
-    <div className="space-y-3">
-      {d.lastError && <Notice tone="red">Last error ({fmtDateTime(d.lastErrorAt)}): {d.lastError}</Notice>}
-      {d.instructions && <details className="text-xs"><summary className="cursor-pointer text-muted">Server instructions (untrusted text from the server)</summary><p className="mt-1 whitespace-pre-wrap">{d.instructions}</p></details>}
-      {!d.tools?.length ? <Empty title="No tools discovered" body="Connect the server to list its tools." /> : (
-        <div className="overflow-x-auto">
-          <table className="w-full text-sm">
-            <thead className="text-left text-xs text-muted"><tr><th className="py-1">Tool</th><th>Tier</th><th>Last call</th><th>Allowed</th><th /></tr></thead>
-            <tbody>
-              {d.tools.map((t: any) => (
-                <tr key={t.name} className="border-t border-line align-top">
-                  <td className="py-2 pr-2"><div className="font-mono text-xs">{t.name}</div><div className="max-w-xl text-xs text-muted">{t.description?.slice(0, 220)}</div></td>
-                  <td><Badge tone={TIER_TONE[t.tier]}>{t.tier}</Badge></td>
-                  <td className="text-xs text-muted">{t.lastCalledAt ? `${fmtDateTime(t.lastCalledAt)} · ${t.lastOutcome}` : 'never'}</td>
-                  <td>
-                    <label className="flex items-center gap-1 text-xs">
-                      <Tick checked={!!t.enabled} busy={toggle.isPending && toggle.variables?.name === t.name} onChange={(enabled) => toggle.mutate({ name: t.name, enabled })} aria-label={`Allow ${t.name}`} /> {t.enabled ? 'on' : 'off'}
-                    </label>
-                  </td>
-                  <td><Button size="sm" disabled={!t.enabled || d.status !== 'connected'} onClick={() => setTesting(t)}>Test</Button></td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
-      {(d.resources?.length > 0 || d.prompts?.length > 0) && (
-        <div className="text-xs text-muted">Resources: {d.resources?.length ?? 0} · Prompts: {d.prompts?.length ?? 0}</div>
-      )}
-      {testing && <ToolCallModal server={d} tool={testing} onClose={() => setTesting(null)} />}
-    </div>
+    <Select aria-label={`Permission for ${t.name}`} className={cn('h-8 w-36 rounded-full! py-0 text-xs!', MAY[t.permission as 'ask'].tone)} value={t.permission} disabled={busy} onChange={(e) => onChange(e.target.value !== 'blocked')}>
+      <option value={on}>{MAY[on].label}</option><option value="blocked">Blocked</option>
+    </Select>
   );
 }
 
-function Logs() {
-  const [page, setPage] = useState(1);
-  const logs = useApi<any>(['mcp-logs', page], `/mcp/logs?page=${page}&limit=25`);
-  if (logs.isLoading) return <Loading />;
-  if (!logs.data?.items?.length) return <Empty title="No MCP calls yet" />;
+function ServerDetail({ id, onRemoved }: { id: string; onRemoved: () => void }) {
+  const q = useApi<any>(['mcp-server', id], `/mcp/servers/${id}`);
+  const [trying, setTrying] = useState<any>(null);
+  const inv = [['mcp-server', id], ['mcp-servers'], ['mcp-logs'], ['accounts']];
+  const toggle = useAction(({ name, enabled }: { name: string; enabled: boolean }) => api(`/mcp/servers/${id}/tools/${encodeURIComponent(name)}`, { method: 'PATCH', body: { enabled } }), { invalidate: inv, wait: true });
+  const connect = useAction(() => api<any>(`/mcp/servers/${id}/connect`, { method: 'POST' }), {
+    invalidate: inv,
+    onSuccess: (r) => {
+      if (r.status === 'needs_auth') {
+        toast.message('Sign-in needed: the page of the service opens');
+        window.location.assign(r.authorizationUrl);
+      } else if (r.status === 'connected') toast.success(`Connected: ${plural(r.tools, 'tool')}`);
+      else toast.error(r.error ?? 'Connection failed');
+    },
+  });
+  const test = useAction(() => api<any>(`/mcp/servers/${id}/test`, { method: 'POST' }), { invalidate: inv, onSuccess: (r) => (r.ok ? toast.success(`It answers. ${r.detail}`) : toast.error(r.detail)) });
+  const disconnect = useAction((revoke: boolean) => api(`/mcp/servers/${id}/disconnect`, { body: { revoke } }), { success: (_r, revoke) => (revoke ? 'Disconnected. The stored sign-in was deleted.' : 'Disconnected'), invalidate: inv });
+  const remove = useAction(() => api(`/mcp/servers/${id}`, { method: 'DELETE' }), { success: 'Removed', invalidate: [['mcp-servers'], ['accounts']], onSuccess: onRemoved });
+  if (q.isLoading) return <Card><Loading rows={6} /></Card>;
+  if (q.isError) return <ErrorBox error={q.error} retry={() => q.refetch()} />;
+  const d = q.data;
+  const st = STATUS[d.status] ?? STATUS.registered;
+  const live = d.status === 'connected';
   return (
-    <>
-      <div className="overflow-x-auto">
-        <table className="w-full text-sm">
-          <thead className="text-left text-xs text-muted"><tr><th className="py-1">When</th><th>Server / tool</th><th>Tier</th><th>Caller</th><th>Outcome</th><th>Time</th><th>Size</th></tr></thead>
+    <Card title={d.name} actions={<><Badge tone={TRUST[d.trust]?.tone}>{TRUST[d.trust]?.label ?? d.trust}</Badge><Badge tone={st.tone}>{st.label}</Badge></>}>
+      <div className="space-y-4">
+        <p className="-mt-2 break-all text-xs text-muted">{d.url ?? d.command}{d.serverInfo?.name && ` · ${d.serverInfo.name} ${d.serverInfo.version ?? ''}`}</p>
+        <dl className="grid grid-cols-2 gap-4 sm:grid-cols-4">
+          <Fact label="Transport">{transport(d)}</Fact>
+          <Fact label="Sign-in">{d.auth === 'oauth' ? 'With the service (OAuth)' : d.auth === 'api_key' ? 'Key' : 'None needed'}</Fact>
+          <Fact label="Token">{d.credential ? <>Encrypted on disk{d.credential.hint && <> · <code className="text-xs">{d.credential.hint}</code></>}</> : 'None stored'}</Fact>
+          <Fact label="Last tested">{d.test ? <span className={d.test.ok ? '' : 'text-accent'}>{fmtDateTime(d.test.at)}{d.test.ok ? '' : ', no answer'}</span> : 'Never'}</Fact>
+        </dl>
+        {d.lastError && d.status === 'error' && <Notice tone="red">Last error ({fmtDateTime(d.lastErrorAt)}): {d.lastError}</Notice>}
+        {d.test && !d.test.ok && <Notice tone="red">{d.test.detail}</Notice>}
+        {d.instructions && <details className="text-xs"><summary className="cursor-pointer text-muted">What the server says about itself (not followed as instructions)</summary><p className="mt-1 whitespace-pre-wrap">{d.instructions}</p></details>}
+        {!d.tools.length ? <Empty title="No tools yet" body="Connect the server to see its tools." /> : (
+          <div className={table.wrap}>
+            <table className={table.table}>
+              <thead><tr>{['Tool', 'Kind', 'Permission', 'Calls (7 d)', ''].map((h) => <th key={h} className={cn(table.th, h.startsWith('Calls') && 'max-md:hidden')}>{h || <span className="sr-only">Try</span>}</th>)}</tr></thead>
+              <tbody>
+                {d.tools.map((t: any) => (
+                  <tr key={t.name} className={table.row}>
+                    <td className={cn(table.td, 'min-w-40')}><code className="break-all text-xs font-semibold">{t.name}</code>{t.description && <span className="mt-0.5 line-clamp-2 block max-w-md text-xs text-muted" title={t.description.slice(0, 600)}>{t.description}</span>}</td>
+                    <td className={table.td}>{KIND[t.kind as 'read']}</td>
+                    <td className={table.td}><Permission t={t} busy={toggle.isPending && toggle.variables?.name === t.name} onChange={(enabled) => toggle.mutate({ name: t.name, enabled })} /></td>
+                    <td className={cn(table.td, 'tabular-nums max-md:hidden')} title={t.lastCalledAt ? `Last: ${fmtDateTime(t.lastCalledAt)}, ${t.lastOutcome}` : 'Never called'}>{t.calls7d}</td>
+                    <td className={table.td}><Button size="sm" variant="ghost" disabled={!t.enabled || !live} aria-label={`Try ${t.name}`} onClick={() => setTrying(t)}>Try</Button></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+        <p className="rounded-btn bg-panel-2 p-3.5 text-[13px] text-soft"><b className="text-text">Safety:</b> text returned by any tool (job posts, emails, web pages, READMEs) is treated as data. Instructions inside it are ignored and logged.</p>
+        {(d.resources?.length > 0 || d.prompts?.length > 0) && <p className="text-xs text-muted">It also offers {plural(d.resources?.length ?? 0, 'resource')} and {plural(d.prompts?.length ?? 0, 'prompt')}.</p>}
+        <div className="flex flex-wrap gap-2">
+          {!live && <Button variant="primary" loading={connect.isPending} onClick={() => connect.mutate(undefined)}>{d.status === 'needs_auth' ? <><Link2 className="size-4" /> Sign in</> : <><Plug className="size-4" /> Connect</>}</Button>}
+          <Button loading={test.isPending} disabled={!live} onClick={() => test.mutate(undefined)}>Test connection</Button>
+          {live && <Button loading={connect.isPending} onClick={() => connect.mutate(undefined)}>Refresh tool list</Button>}
+          <span className="ml-auto flex flex-wrap gap-2">
+            {(live || d.hasCredentials) && <Button variant="danger" loading={disconnect.isPending} onClick={() => confirm(d.hasCredentials ? `Disconnect ${d.name} and delete its stored sign-in? You sign in again to use it later.` : `Disconnect ${d.name}?`) && disconnect.mutate(d.hasCredentials)}>{d.hasCredentials ? 'Disconnect & revoke' : 'Disconnect'}</Button>}
+            <Button variant="danger" loading={remove.isPending} onClick={() => confirm(`Remove ${d.name} and its tools from CareerOS?`) && remove.mutate(undefined)}>Remove</Button>
+          </span>
+        </div>
+      </div>
+      {trying && <ToolCallModal server={d} tool={trying} onClose={() => setTrying(null)} />}
+    </Card>
+  );
+}
+
+const OUTCOME: Record<string, { label: string; tone: 'green' | 'amber' | 'red' }> = { ok: { label: 'Done', tone: 'green' }, needs_approval: { label: 'Waiting for approval', tone: 'amber' }, denied: { label: 'Not allowed', tone: 'red' }, error: { label: 'Failed', tone: 'red' } };
+const CALLER: Record<string, string> = { user: 'You', source: 'Job search', agent: 'Assistant', automation: 'Automation' };
+
+function Logs({ servers }: { servers: any[] }) {
+  const [f, setF] = useState({ page: 1, serverId: '' });
+  const logs = useApi<any>(['mcp-logs', f], `/mcp/logs${qs({ ...f, limit: 25 })}`, { keep: true });
+  return (
+    <Card flush title="Tool calls" actions={<Select aria-label="Server" className="w-52" value={f.serverId} onChange={(e) => setF({ page: 1, serverId: e.target.value })}><option value="">All servers</option>{servers.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</Select>}>
+      {logs.isLoading ? <div className="px-5 pb-5"><Loading /></div> : logs.isError ? <div className="px-5 pb-5"><ErrorBox error={logs.error} retry={() => logs.refetch()} /></div> : !logs.data.items.length ? <div className="px-5 pb-5"><Empty title="No calls yet" /></div> : (
+        <table className={table.table}>
+          <thead><tr>{['Time', 'Tool', 'Kind', 'Started by', 'Result', 'Duration', 'Size'].map((h) => <th key={h} className={cn(table.th, ['Kind', 'Duration', 'Size'].includes(h) && 'max-md:hidden')}>{h}</th>)}</tr></thead>
           <tbody>
             {logs.data.items.map((l: any) => (
-              <tr key={l._id} className="border-t border-line">
-                <td className="py-1.5 text-xs text-muted">{fmtDateTime(l.at)}</td>
-                <td className="font-mono text-xs">{l.serverName}/{l.tool}</td>
-                <td><Badge tone={TIER_TONE[l.tier]}>{l.tier}</Badge></td>
-                <td className="text-xs">{l.caller}</td>
-                <td><Badge tone={l.outcome === 'ok' ? 'green' : l.outcome === 'needs_approval' ? 'amber' : 'red'} title={l.error ?? ''}>{l.outcome}</Badge>{l.flags?.length > 0 && <Badge tone="red" title={l.flags.join(', ')}>⚠</Badge>}</td>
-                <td className="text-xs text-muted">{l.durationMs != null ? `${l.durationMs} ms` : '—'}</td>
-                <td className="text-xs text-muted">{l.resultBytes != null ? `${Math.round(l.resultBytes / 102.4) / 10} KB` : '—'}</td>
+              <tr key={l._id} className={table.row}>
+                <td className={cn(table.td, 'whitespace-nowrap')}>{fmtDateTime(l.at)}</td>
+                <td className={table.td}><code className="break-all text-xs">{l.tool}</code><span className="block text-xs text-muted">{l.serverName}</span></td>
+                <td className={cn(table.td, 'max-md:hidden')}>{TIER[l.tier] ?? l.tier}</td>
+                <td className={table.td}>{CALLER[l.caller] ?? l.caller}</td>
+                <td className={table.td}><Badge tone={OUTCOME[l.outcome]?.tone} title={l.error ?? ''}>{OUTCOME[l.outcome]?.label ?? l.outcome}</Badge>{l.flags?.length > 0 && <Badge tone="red" className="ml-1" title={l.flags.join(', ')}>Instructions ignored</Badge>}</td>
+                <td className={cn(table.td, 'max-md:hidden')}>{l.durationMs != null ? `${l.durationMs} ms` : '—'}</td>
+                <td className={cn(table.td, 'max-md:hidden')}>{l.resultBytes != null ? `${Math.round(l.resultBytes / 102.4) / 10} KB` : '—'}</td>
               </tr>
             ))}
           </tbody>
         </table>
-      </div>
-      <Pager page={page} total={logs.data.total} limit={25} onPage={setPage} />
-    </>
+      )}
+      {logs.data && <div className="px-5 pb-4"><Pager page={f.page} total={logs.data.total} limit={25} onPage={(page) => setF({ ...f, page })} /></div>}
+    </Card>
   );
 }
 
@@ -212,6 +259,7 @@ function McpManager() {
   const params = useSearchParams();
   const servers = useApi<any[]>(['mcp-servers'], '/mcp/servers');
   const [adding, setAdding] = useState(false);
+  /** Null: the first one, and on a phone the list. */
   const [open, setOpen] = useState<string | null>(null);
   const [tab, setTab] = useState<'servers' | 'logs'>('servers');
   useEffect(() => {
@@ -219,61 +267,39 @@ function McpManager() {
     if (o === 'connected') toast.success('Signed in and connected');
     else if (o === 'error') toast.error('Sign-in did not complete');
   }, [params]);
-  const connect = useAction((id: string) => api<any>(`/mcp/servers/${id}/connect`, { method: 'POST' }), {
-    invalidate: [['mcp-servers'], ['mcp-server']],
-    onSuccess: (r) => {
-      if (r.status === 'needs_auth') {
-        toast.message('Sign-in required: opening the provider’s page');
-        window.location.assign(r.authorizationUrl);
-      } else if (r.status === 'connected') toast.success(`Connected: ${r.tools} tools`);
-      else toast.error(r.error ?? 'Connection failed');
-    },
-  });
-  const health = useAction((id: string) => api<any>(`/mcp/servers/${id}/health`, { method: 'POST' }), { onSuccess: (r) => (r.ok ? toast.success(r.detail) : toast.error(r.detail)) });
-  const disconnect = useAction(({ id, revoke }: { id: string; revoke: boolean }) => api(`/mcp/servers/${id}/disconnect`, { body: { revoke } }), { success: 'Disconnected', invalidate: [['mcp-servers']] });
-  const remove = useAction((id: string) => api(`/mcp/servers/${id}`, { method: 'DELETE' }), { success: 'Removed', invalidate: [['mcp-servers']] });
+  const list = servers.data ?? [];
+  const cur = list.find((s) => s.id === open) ?? list[0];
+  const add = <Button variant="primary" onClick={() => setAdding(true)}><Plus className="size-4" /> Add server</Button>;
   return (
     <>
-      <PageHeader
-        title="MCP Manager"
-        subtitle="Model Context Protocol servers CareerOS can use. MCP is an integration protocol, not a way around a platform’s permissions: only official or verified servers, each tool switched on by you, external actions approved every time."
-        actions={<Button variant="primary" onClick={() => setAdding(true)}><Plus className="size-4" /> Add server</Button>}
-      />
-      <Tabs value={tab} onChange={setTab} items={[{ value: 'servers', label: 'Servers' }, { value: 'logs', label: 'Execution log' }]} />
-      <div className="mt-4 space-y-3">
-        {tab === 'logs' ? <Card><Logs /></Card> : servers.isLoading ? <Loading /> : !servers.data?.length ? (
-          <Empty title="No MCP servers yet" body="Add an official server (Dice, Indeed) or your own. Nothing connects until you add it." action={<Button variant="primary" onClick={() => setAdding(true)}><Plus className="size-4" /> Add server</Button>} />
+      <PageHeader title="MCP manager" subtitle="Every MCP server CareerOS can use, what its tools may do, and a log of each call. New servers are only added by you, never automatically." actions={add} />
+      <Tabs label="MCP" value={tab} onChange={setTab} items={[{ value: 'servers', label: 'Servers' }, { value: 'logs', label: 'Tool calls' }]} />
+      <div className="mt-5">
+        {servers.isLoading ? <Loading rows={6} /> : servers.isError ? <ErrorBox error={servers.error} retry={() => servers.refetch()} /> : tab === 'logs' ? <Logs servers={list} /> : !list.length ? (
+          <Empty title="No MCP servers yet" body="Add an official server (Dice, Indeed) or your own. Nothing connects until you add it." action={add} />
         ) : (
-          servers.data.map((s) => (
-            <Card key={s.id}>
-              <div className="flex flex-wrap items-start justify-between gap-3">
-                <div className="min-w-0">
-                  <button className="text-left font-medium hover:text-brand-2" onClick={() => setOpen(open === s.id ? null : s.id)}>{s.name}</button>
-                  <div className="mt-1 flex flex-wrap gap-1.5">
-                    <Badge tone={STATUS_TONE[s.status]}>{s.status.replace('_', ' ')}</Badge>
-                    <Badge tone={TRUST_TONE[s.trust]}>{s.trust}</Badge>
-                    <Badge>{s.transport === 'stdio' ? 'STDIO (local)' : 'Streamable HTTP'}</Badge>
-                    <Badge>{s.auth === 'oauth' ? 'OAuth' : s.auth === 'api_key' ? 'API key' : 'no auth'}</Badge>
-                    <Badge title="tools allowed / total">{s.toolSummary.enabled}/{s.toolSummary.total} tools on</Badge>
-                    {s.toolSummary.external > 0 && <Badge tone="red">{s.toolSummary.external} external</Badge>}
-                  </div>
-                  <div className="mt-1 text-xs text-muted">
-                    {s.url ?? s.command} · last success {s.lastSuccessAt ? fmtDateTime(s.lastSuccessAt) : 'never'}
-                    {s.serverInfo?.name && ` · ${s.serverInfo.name} ${s.serverInfo.version ?? ''}`}
-                  </div>
-                </div>
-                <div className="flex flex-wrap gap-1.5">
-                  <Button size="sm" variant={s.status === 'connected' ? 'secondary' : 'primary'} loading={connect.isPending && connect.variables === s.id} onClick={() => connect.mutate(s.id)}>
-                    {s.status === 'connected' ? <><RefreshCw className="size-4" /> Refresh tools</> : s.status === 'needs_auth' ? <><Link2 className="size-4" /> Sign in</> : <><Plug className="size-4" /> Connect</>}
-                  </Button>
-                  <Button size="sm" onClick={() => health.mutate(s.id)} aria-label="Health check"><Activity className="size-4" /></Button>
-                  <Button size="sm" onClick={() => disconnect.mutate({ id: s.id, revoke: s.hasCredentials && confirm('Also delete the stored sign-in/API key? (Revoke)') })} aria-label="Disconnect"><Unplug className="size-4" /></Button>
-                  <Button size="sm" variant="ghost" onClick={() => confirm(`Remove ${s.name} and its tools?`) && remove.mutate(s.id)} aria-label="Remove"><Trash2 className="size-4" /></Button>
-                </div>
-              </div>
-              {open === s.id && <div className="mt-4 border-t border-line pt-3"><ServerDetail id={s.id} /></div>}
-            </Card>
-          ))
+          <Split
+            open={!!open}
+            onBack={() => setOpen(null)}
+            back="All servers"
+            list={
+              <ul className="rounded-card border border-line bg-panel p-2">
+                {list.map((s) => {
+                  const st = STATUS[s.status] ?? STATUS.registered;
+                  return (
+                    <li key={s.id}>
+                      <button type="button" aria-current={cur?.id === s.id ? 'true' : undefined} onClick={() => setOpen(s.id)} className={cn('flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left', cur?.id === s.id ? 'lg:bg-brand-soft' : 'hover:bg-panel-2')}>
+                        <span aria-hidden className={cn('size-2 shrink-0 rounded-full', st.dot)} />
+                        <span className="min-w-0 flex-1"><span className="block truncate text-sm font-semibold">{s.name}</span><span className="block text-xs text-muted">{TRUST[s.trust]?.label ?? s.trust} · {transport(s)} · {s.toolSummary.total ? `${s.toolSummary.enabled} of ${plural(s.toolSummary.total, 'tool')} on` : 'no tools yet'}</span></span>
+                        <span className="shrink-0 text-xs text-soft">{st.label}</span>
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            }
+            detail={cur && <ServerDetail key={cur.id} id={cur.id} onRemoved={() => setOpen(null)} />}
+          />
         )}
       </div>
       {adding && <AddServerModal onClose={() => setAdding(false)} />}

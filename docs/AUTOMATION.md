@@ -1,6 +1,6 @@
 # Automation and scheduling (v2)
 
-CareerOS runs job discovery on a schedule in your time zone. A new account takes the zone of the browser it was created in; change it under **Settings → General**. Existing accounts keep `TZ_DEFAULT` (Asia/Kolkata unless you set another). Rules live in **Automation**; each is a cron expression with a time zone, and is run by a BullMQ worker (Redis) or, when Redis is not available, inline by an in-process scheduler.
+CareerOS runs job discovery on a schedule in your time zone. A new account takes the zone of the browser it was created in; change it under **Settings → Time zone**. Existing accounts keep `TZ_DEFAULT` (Asia/Kolkata unless you set another). Rules live in **Automation**; each is a cron expression with a time zone, and is run by a BullMQ worker (Redis) or, when Redis is not available, inline by an in-process scheduler.
 
 ## Default schedule
 

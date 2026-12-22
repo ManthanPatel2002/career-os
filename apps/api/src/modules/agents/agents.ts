@@ -5,7 +5,7 @@
 import { Body, Controller, Delete, Get, Injectable, Module, NotFoundException, Param, Post, Query, Res, StreamableFile } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import { AGENTS, AGENT_KEYS, AGENT_PROMPTS, PROMPTS, ROUTING_CASES, agentDef, chatSystemPrompt, checkAnswer, detectInjection, fitContext, routeByRules, routingPrompt, routingSchema, type AgentKey } from '@careeros/ai';
-import { KNOWLEDGE_SOURCES, chatSchema, paginationSchema, type KnowledgeSource } from '@careeros/shared';
+import { KNOWLEDGE_SOURCES, chatSchema, dayIn, paginationSchema, type KnowledgeSource } from '@careeros/shared';
 import type { Response } from 'express';
 import { z } from 'zod';
 import { AgentRuns, type OpenRun } from '../../common/agent-run';
@@ -236,6 +236,11 @@ export class AgentsService {
     return { userId, ...(q.agent ? { agents: q.agent } : {}), ...(q.status === 'instructions' ? { warnings: ORDERS } : q.status ? { status: q.status } : {}) };
   }
 
+  /** The date where the person is. */
+  async today(userId: string) {
+    return dayIn(await this.db.timeZone(userId));
+  }
+
   /** The log as a table: which agent did what, with which tools, model and prompt version. No questions or answers are in it. */
   async exportActivity(userId: string, q: z.infer<typeof runsFilter>) {
     const rows: any[] = await this.db.agentRuns.find(this.filter(userId, q)).sort({ createdAt: -1 }).limit(MAX_CSV).lean();
@@ -273,7 +278,7 @@ export class AgentsController {
   @Get('runs/export')
   async exportRuns(@CurrentUser() u: AuthUser, @Query(new ZodPipe(runsFilter)) q: z.infer<typeof runsFilter>, @Res({ passthrough: true }) res: Response) {
     const buf = await this.svc.exportActivity(u.id, q);
-    res.set({ 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': `attachment; filename="careeros-agent-log-${new Date().toISOString().slice(0, 10)}.csv"` });
+    res.set({ 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': `attachment; filename="careeros-agent-log-${await this.svc.today(u.id)}.csv"` });
     return new StreamableFile(buf);
   }
   @Get('sharing')

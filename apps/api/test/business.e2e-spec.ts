@@ -24,7 +24,8 @@ const { ClientWorkService } = load('../dist/modules/freelance/business.js');
 
 const DAY = 86400_000;
 const ago = (days: number) => new Date(Date.now() - days * DAY);
-const day = (n: number) => new Date(Date.now() + n * DAY).toISOString().slice(0, 10);
+/** A day of the calendar in the zone of the account, as the app counts it. In UTC this fails between midnight and 05:30 in India. */
+const day = (n: number) => new Date(Date.now() + n * DAY).toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
 
 describe('CareerOS redesign: companies, contacts and freelance (e2e)', () => {
   let app: INestApplication;

@@ -6,7 +6,7 @@ CareerOS works fully without an AI provider. A provider improves parsing, wordin
 
 An agent is a named responsibility with a fixed list of tools. There is no autonomous loop: nothing decides on its own to act again, and nothing an agent does can send, submit, publish or delete.
 
-One catalogue (`packages/ai/src/agents.ts`) lists the 20 agents, what each is for, its page and whether it uses a model. One registry (`apps/api/src/modules/agents/tools.ts`) lists their tools. The page **Career AI Assistant → Specialists** shows both.
+One catalogue (`packages/ai/src/agents.ts`) lists the 20 agents, what each is for, its page and whether it uses a model. One registry (`apps/api/src/modules/agents/tools.ts`) lists their tools. The page **Agent activity** (`/agents`) shows both, with the prompt versions each agent uses and when it last ran.
 
 | Level | Meaning | Who can start it |
 | --- | --- | --- |
@@ -22,17 +22,21 @@ One catalogue (`packages/ai/src/agents.ts`) lists the 20 agents, what each is fo
 4. **Answer.** With a provider: `chatSystemPrompt` with the profile, the passages and the figures, each marked as data. Whole parts are dropped when the figures exceed 7,000 characters; nothing is cut in the middle. Without one, or if it fails: a plain summary written by each tool from the same data.
 5. **Check.** `checkAnswer` removes references to sources that do not exist and lists money, percentages and counts that are not in your data. Warnings are saved with the conversation.
 
+## Follow-ups in the assistant
+
+When a question is about applications or contacts, the answer also carries up to five people who are due a message. The page shows a card for each. A draft is written only when you press the button, from recorded conversations; without one CareerOS refuses instead of inventing a history. An email goes through Approvals; a LinkedIn message is copied and you confirm that you sent it.
+
 ## Activity log
 
-Every chat and every draft button marked `@AgentTask` writes one `agent_runs` entry: agents, tools, time, attempts, model, **prompt name and version**, warnings and result (`ok`, `partial`, `failed`). It never holds the question, the answer or a document. Entries are deleted after 180 days. Scheduled work is logged under Automation.
+Every chat and every draft button marked `@AgentTask` writes one `agent_runs` entry: agents, tools, time, attempts, model, **prompt name and version**, warnings and result (`ok`, `partial`, `failed`). It never holds the question, the answer or a document. Entries are deleted after 180 days, or sooner if you choose so in Settings. **Export log** on the page saves what the filter shows as CSV. Runs in which text from outside tried to give orders are marked *Instructions ignored*. Scheduled work is logged under Automation.
 
 ## Prompt versions
 
-`packages/ai/src/prompt-registry.ts` lists the 17 prompts with a version and a fingerprint of the text. A test fails when a prompt changes without a new version. `ai_usage` and `agent_runs` store the version, such as `chat@2`.
+`packages/ai/src/prompt-registry.ts` lists the prompts with a version and a fingerprint of the text. A test fails when a prompt changes without a new version. `ai_usage` and `agent_runs` store the version, such as `chat@2`.
 
 ## Evaluation
 
-`agent-cases.ts` holds 51 routing questions (45 plain, 6 ambiguous) and 7 answer checks. Unit tests require all plain ones to route correctly. **Test the routing** on the Specialists tab runs the same questions, and asks your provider about the ambiguous ones. These cases were written together with the rules, so they protect against regressions; they do not measure accuracy on questions nobody has thought of.
+`agent-cases.ts` holds 51 routing questions (45 plain, 6 ambiguous) and 7 answer checks. Unit tests require all plain ones to route correctly. **Test the routing** on the page Agent activity runs the same questions, and asks your provider about the ambiguous ones. These cases were written together with the rules, so they protect against regressions; they do not measure accuracy on questions nobody has thought of.
 
 ## Company research
 

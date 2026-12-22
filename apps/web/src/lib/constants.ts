@@ -56,6 +56,7 @@ export {
   MILESTONE_LABELS,
   PROMOTION_AREAS,
 } from '@careeros/shared/dist/constants';
+export { BACKUP_KEEP, BACKUP_KIND_LABELS, CLOSED_JOB_DAYS, LOCK_MINUTES, LOG_DAYS, fileSize, type BackupKind } from '@careeros/shared/dist/data-care';
 export { recommendationFor, RECOMMENDATION_BANDS } from '@careeros/config';
 
 /** Tiers shown as choices (8 = international onsite is opt-in). */

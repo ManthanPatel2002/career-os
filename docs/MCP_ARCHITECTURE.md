@@ -28,6 +28,8 @@ In both directions MCP is an integration protocol, **not a way around permission
 | Connection | `packages/mcp-client` (official TypeScript SDK, Streamable HTTP) | Connect, list tools, call a tool, with a timeout per call. |
 | OAuth | `packages/mcp-client` + `apps/api/src/modules/mcp` | Protected-resource and authorization-server discovery, dynamic client registration, PKCE (S256), and minimal scopes (Indeed: job search and company details only). Tokens are encrypted at rest (AES-256-GCM), never returned by the API, and never logged. |
 | Tool tiers | `mcp_tools` | Each discovered tool is classified as `read`, `prepare` or `external` (from its annotations and name). External tools are **off by default**. |
+| Permissions | MCP manager | Per tool: *Allowed*, *Ask every time* or *Blocked*. A tool that changes something can only be *Ask every time* or *Blocked*; it can never be *Allowed*. |
+| Test | `POST /mcp/servers/:id/test` | Connects, sends a ping and records the time and result. It calls no tool. |
 | Calls | `mcp_execution_logs` | Every call is logged, with secrets in the arguments redacted. Results are wrapped as **untrusted** before any agent or UI sees them. An external tool runs only with an approval bound to the exact arguments. |
 | As a job source | `job-sources` | A read tool can be a source ("sources are data"). It is paced, guarded by the circuit breaker, and counted in the daily report like any other source. |
 | Revoke | MCP Manager | Disconnect with revoke clears the stored credentials. Removing a server deletes its tools. |

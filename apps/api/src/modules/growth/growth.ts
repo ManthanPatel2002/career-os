@@ -51,14 +51,14 @@ export class GrowthService {
     return new Set(skills.filter((s) => s.strength !== 'self_reported' && TRUSTED.includes(s.verification)).map((s) => skillKey(s.name)));
   }
 
-  private present(g: any, backed: Set<string>, learning: any[] = [], projects: any[] = [], now = new Date()) {
+  private present(g: any, backed: Set<string>, tz: string, learning: any[] = [], projects: any[] = [], now = new Date()) {
     const progress = goalProgress(g, backed);
     const review = nextReview(g);
     return {
       ...g,
       criteria: (g.criteria ?? []).map((c: any) => ({ ...c, progress: criterionProgress(c, backed) })),
       progress,
-      pace: goalPace(g, progress, now),
+      pace: goalPace(g, progress, now, tz),
       nextReviewAt: review,
       reviewDue: g.status === 'active' && review <= now,
       learning: learning.filter((l) => String(l.goalId) === String(g._id)).map((l) => ({ id: String(l._id), title: l.title, status: l.status, progress: learningProgress(l) })),
@@ -67,14 +67,15 @@ export class GrowthService {
   }
 
   async goals(userId: string) {
-    const [goals, learning, backed, projects]: [any[], any[], Set<string>, any[]] = await Promise.all([
+    const [goals, learning, backed, projects, tz]: [any[], any[], Set<string>, any[], string] = await Promise.all([
       this.db.goals.find({ userId, deletedAt: null }).sort({ targetDate: 1 }).limit(200).lean() as Promise<any[]>,
       this.db.learning.find({ userId, deletedAt: null, goalId: { $ne: null } }).lean() as Promise<any[]>,
       this.backed(userId),
       this.db.items.find({ userId, deletedAt: null, type: 'project' }).select('title').lean() as Promise<any[]>,
+      this.db.timeZone(userId),
     ]);
     const rank: Record<GoalStatus, number> = { active: 0, paused: 1, achieved: 2, dropped: 3 };
-    return goals.sort((a, b) => rank[a.status as GoalStatus] - rank[b.status as GoalStatus]).map((g) => this.present(g, backed, learning, projects));
+    return goals.sort((a, b) => rank[a.status as GoalStatus] - rank[b.status as GoalStatus]).map((g) => this.present(g, backed, tz, learning, projects));
   }
 
   async goal(userId: string, id: string) {
@@ -408,9 +409,10 @@ export class GrowthService {
 
   async certificates(userId: string) {
     const xs: any[] = await this.db.items.find({ userId, type: 'certification', deletedAt: null }).lean();
+    const tz = await this.db.timeZone(userId);
     const rank = { expired: 0, expiring: 1, valid: 2, no_expiry: 3 };
     return xs
-      .map((c) => ({ id: String(c._id), title: c.title, issuer: c.organization ?? null, issued: c.startDate ?? null, expiresAt: c.expiresAt ?? null, credentialId: c.credentialId ?? null, url: c.url ?? null, verification: c.verification, ...certificateState(c.expiresAt) }))
+      .map((c) => ({ id: String(c._id), title: c.title, issuer: c.organization ?? null, issued: c.startDate ?? null, expiresAt: c.expiresAt ?? null, credentialId: c.credentialId ?? null, url: c.url ?? null, verification: c.verification, ...certificateState(c.expiresAt, new Date(), tz) }))
       .sort((a, b) => rank[a.state] - rank[b.state] || (a.daysLeft ?? 0) - (b.daysLeft ?? 0) || a.title.localeCompare(b.title));
   }
 

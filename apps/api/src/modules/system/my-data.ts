@@ -1,3 +1,4 @@
+import { dayIn } from '@careeros/shared';
 import { Injectable } from '@nestjs/common';
 import { rm } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
@@ -23,9 +24,9 @@ const NAMES: Partial<Record<UserCollection, string>> = {
   rules: 'automation-rules', runs: 'automation-runs', cursors: 'source-positions', mcpServers: 'mcp-servers', mcpTools: 'mcp-tools', mcpLogs: 'mcp-calls', freelance: 'freelance-leads', applySessions: 'apply-sessions', apiTokens: 'access-tokens', journalDrafts: 'journal-drafts', promotions: 'promotion-case', presence: 'public-texts', clientProjects: 'freelance-projects', savedSearches: 'saved-searches', scheduled: 'scheduled-emails', inboxMarks: 'inbox-marks', repos: 'github-repositories',
 };
 
-const README = (name: string) => `CareerOS export
+const README = (name: string, day: string) => `CareerOS export
 
-Made on ${new Date().toISOString().slice(0, 10)} for ${name}.
+Made on ${day} for ${name}.
 
 profile/        Your confirmed career profile (JSON Resume format, PDF, Word).
 files/          The resumes and documents you uploaded, as they were.
@@ -67,7 +68,7 @@ export class MyDataService {
 
   private async *entries(u: AuthUser): AsyncGenerator<ZipEntry> {
     const userId = u.id;
-    yield { name: 'README.txt', data: Buffer.from(README(u.name)) };
+    yield { name: 'README.txt', data: Buffer.from(README(u.name, dayIn(await this.db.timeZone(u.id)))) };
     for (const f of ['json', 'pdf', 'docx'] as const) {
       const p = await this.evidence.exportProfile(userId, f);
       yield { name: `profile/${p.name}`, data: p.buf };

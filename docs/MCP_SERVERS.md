@@ -35,7 +35,7 @@ That is 46 tools. Run `careeros-mcp all` to expose every server at once.
 
 ## MCP access tokens
 
-Create one in **Settings → MCP access tokens**. Each token has:
+Create one in **Settings → Access tokens**. Each token has:
 
 - a name;
 - one or more scopes (table below);

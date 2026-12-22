@@ -1,271 +1,79 @@
 'use client';
 
-import { Cpu, Download, LogOut, Plus, ShieldAlert, Trash2 } from 'lucide-react';
+import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { Suspense, useEffect, useState } from 'react';
 import { toast } from 'sonner';
 import { AlertChoices } from '@/components/alert-choices';
 import { McpTokensTab } from '@/components/mcp-tokens';
-import { Badge, Button, Card, ErrorBox, Field, Input, Loading, Modal, Notice, PageHeader, Pager, Select, Tabs } from '@/components/ui';
-import { api, download } from '@/lib/api';
-import { DEFAULT_MATCH_WEIGHTS, browserZone, fmtDateTime, setTimeZone } from '@/lib/constants';
-import { useAction, useApi } from '@/lib/hooks';
+import { AiServices } from '@/components/settings-ai';
+import { BackupAndRestore } from '@/components/settings-backup';
+import { History, MatchScore, TimeZone } from '@/components/settings-more';
+import { AiPrivacy, DeleteEverything, ExportAndRetention, Security } from '@/components/settings-privacy';
+import { ErrorBox, Loading, PageHeader, cn } from '@/components/ui';
+import { useApi } from '@/lib/hooks';
 
-type Tab = 'general' | 'ai' | 'matching' | 'notifications' | 'security' | 'mcp' | 'data';
-const KIND_DEFAULTS: Record<string, { baseUrl: string; model: string }> = {
-  ollama: { baseUrl: 'http://127.0.0.1:11434', model: 'qwen2.5:7b-instruct' },
-  openai_compatible: { baseUrl: 'https://api.openai.com/v1', model: '' },
-  anthropic: { baseUrl: '', model: '' },
-};
-
-function ProviderModal({ p, onClose }: { p?: any; onClose: () => void }) {
-  const [f, setF] = useState({
-    id: p?.id ?? '', kind: p?.kind ?? 'ollama', label: p?.label ?? 'Local Ollama', baseUrl: p?.baseUrl ?? KIND_DEFAULTS.ollama.baseUrl, model: p?.model ?? KIND_DEFAULTS.ollama.model,
-    embeddingModel: p?.embeddingModel ?? '', apiKey: '', enabled: p?.enabled ?? true, allowPersonalData: p?.allowPersonalData ?? false, inputCostPerMTok: p?.inputCostPerMTok ?? 0, outputCostPerMTok: p?.outputCostPerMTok ?? 0,
-  });
-  const hosted = f.kind !== 'ollama';
-  const body: any = { kind: f.kind, label: f.label, baseUrl: f.baseUrl || null, model: f.model, embeddingModel: f.embeddingModel || null, enabled: f.enabled, allowPersonalData: f.allowPersonalData, inputCostPerMTok: Number(f.inputCostPerMTok), outputCostPerMTok: Number(f.outputCostPerMTok) };
-  if (f.apiKey) body.apiKey = f.apiKey;
-  const save = useAction(() => (p ? api(`/settings/ai/providers/${p.id}`, { method: 'PUT', body }) : api('/settings/ai/providers', { body: { ...body, id: f.id } })), { success: 'Provider saved', invalidate: [['settings']], onSuccess: onClose });
-  return (
-    <Modal open onClose={onClose} title={p ? `Edit ${p.label}` : 'Add AI provider'}>
-      <div className="space-y-3">
-        <div className="grid grid-cols-2 gap-3">
-          <Field label="Id" hint="lowercase letters, digits, dashes"><Input value={f.id} disabled={!!p} onChange={(e) => setF({ ...f, id: e.target.value.toLowerCase() })} placeholder="local-ollama" /></Field>
-          <Field label="Kind">
-            <Select value={f.kind} disabled={!!p} onChange={(e) => setF({ ...f, kind: e.target.value, ...KIND_DEFAULTS[e.target.value], allowPersonalData: e.target.value === 'ollama' ? f.allowPersonalData : false })}>
-              <option value="ollama">Ollama (local)</option><option value="openai_compatible">OpenAI-compatible (OpenAI, Groq, OpenRouter, LM Studio, vLLM…)</option><option value="anthropic">Anthropic</option>
-            </Select>
-          </Field>
-        </div>
-        <Field label="Label"><Input value={f.label} onChange={(e) => setF({ ...f, label: e.target.value })} /></Field>
-        {f.kind !== 'anthropic' && <Field label="Base URL"><Input value={f.baseUrl} onChange={(e) => setF({ ...f, baseUrl: e.target.value })} /></Field>}
-        <div className="grid grid-cols-2 gap-3">
-          <Field label="Chat model"><Input value={f.model} onChange={(e) => setF({ ...f, model: e.target.value })} placeholder="model name exactly as the provider lists it" /></Field>
-          <Field label="Embedding model (optional)"><Input value={f.embeddingModel} onChange={(e) => setF({ ...f, embeddingModel: e.target.value })} placeholder={f.kind === 'ollama' ? 'nomic-embed-text' : ''} /></Field>
-        </div>
-        {hosted && <Field label="API key" hint={p?.hasApiKey ? `Saved: ${p.apiKeyMasked} (leave empty to keep)` : 'Encrypted at rest; never returned to the browser.'}><Input type="password" autoComplete="off" value={f.apiKey} onChange={(e) => setF({ ...f, apiKey: e.target.value })} /></Field>}
-        {hosted && (
-          <div className="grid grid-cols-2 gap-3">
-            <Field label="Input cost $/M tokens"><Input type="number" min={0} step="0.01" value={f.inputCostPerMTok} onChange={(e) => setF({ ...f, inputCostPerMTok: Number(e.target.value) })} /></Field>
-            <Field label="Output cost $/M tokens"><Input type="number" min={0} step="0.01" value={f.outputCostPerMTok} onChange={(e) => setF({ ...f, outputCostPerMTok: Number(e.target.value) })} /></Field>
-          </div>
-        )}
-        <label className="flex items-start gap-2 rounded-lg border border-line p-3 text-sm">
-          <input type="checkbox" className="mt-1" checked={f.allowPersonalData} onChange={(e) => setF({ ...f, allowPersonalData: e.target.checked })} />
-          <span><b>Allow personal data</b> (resume, profile, applications) to be sent to this provider.{hosted ? <span className="block text-xs text-warn">This is a hosted service: your data leaves your machine and is handled under the provider’s terms. Without this consent, CareerOS only sends non-personal tasks to it.</span> : <span className="block text-xs text-muted">Local provider: data stays on this machine.</span>}</span>
-        </label>
-        <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={f.enabled} onChange={(e) => setF({ ...f, enabled: e.target.checked })} /> Enabled</label>
-        <div className="flex justify-end gap-2"><Button onClick={onClose}>Cancel</Button><Button variant="primary" disabled={!f.id || !f.model} loading={save.isPending} onClick={() => save.mutate(undefined)}>Save</Button></div>
-      </div>
-    </Modal>
-  );
-}
-
-function AiTab({ s }: { s: any }) {
-  const [edit, setEdit] = useState<any>(null);
-  const hw = useApi<any>(['hardware'], '/settings/ai/hardware');
-  const usage = useApi<any[]>(['ai-usage'], '/settings/ai/usage');
-  const remove = useAction((id: string) => api(`/settings/ai/providers/${id}`, { method: 'DELETE' }), { success: 'Removed', invalidate: [['settings']] });
-  const test = useAction((id: string) => api<any>(`/settings/ai/providers/${id}/test`, { method: 'POST' }), { invalidate: [['ai-usage']], onSuccess: (r) => (r.ok ? toast.success(`OK${r.sample ? `: “${r.sample}”` : ''}`) : toast.error(r.detail ?? 'Unreachable')) });
-  const setDefault = useAction((v: { defaultProviderId?: string | null; fallbackProviderIds?: string[] }) => api('/settings/ai', { method: 'PUT', body: v }), { success: 'Saved', invalidate: [['settings']] });
-  const providers: any[] = s.ai.providers;
-  return (
-    <div className="space-y-4">
-      <Card title="Providers" actions={<Button size="sm" variant="primary" onClick={() => setEdit({})}><Plus className="size-4" /> Add</Button>}>
-        {!providers.length ? <Notice>No AI provider configured. Matching, parsing and drafting still work with deterministic templates. Add a local Ollama for private AI features.</Notice> : (
-          <ul className="divide-y divide-line">
-            {providers.map((p) => (
-              <li key={p.id} className="flex flex-wrap items-center gap-2 py-2.5 text-sm">
-                <div className="min-w-0 flex-1">
-                  <div className="font-medium">{p.label} {s.ai.defaultProviderId === p.id && <Badge tone="brand">default</Badge>} {!p.enabled && <Badge>disabled</Badge>}</div>
-                  <div className="text-xs text-muted">{p.kind} · {p.model}{p.baseUrl ? ` · ${p.baseUrl}` : ''} · {p.allowPersonalData ? <span className="text-warn">personal data allowed</span> : 'no personal data'}</div>
-                </div>
-                <Button size="sm" onClick={() => test.mutate(p.id)} loading={test.isPending && test.variables === p.id}>Test</Button>
-                {s.ai.defaultProviderId !== p.id && <Button size="sm" variant="ghost" onClick={() => setDefault.mutate({ defaultProviderId: p.id })}>Make default</Button>}
-                <Button size="sm" variant="ghost" onClick={() => setEdit(p)}>Edit</Button>
-                <Button size="sm" variant="ghost" aria-label="Remove" onClick={() => confirm(`Remove ${p.label}?`) && remove.mutate(p.id)}><Trash2 className="size-3.5" /></Button>
-              </li>
-            ))}
-          </ul>
-        )}
-        {providers.length > 1 && (
-          <div className="mt-3 text-sm">
-            <Field label="Fallback order (if the default fails)" group>
-              <div className="flex flex-wrap gap-3">{providers.filter((p) => p.id !== s.ai.defaultProviderId).map((p) => (
-                <label key={p.id} className="flex items-center gap-1.5"><input type="checkbox" checked={s.ai.fallbackProviderIds.includes(p.id)} onChange={(e) => setDefault.mutate({ fallbackProviderIds: e.target.checked ? [...s.ai.fallbackProviderIds, p.id] : s.ai.fallbackProviderIds.filter((x: string) => x !== p.id) })} />{p.label}</label>
-              ))}</div>
-            </Field>
-          </div>
-        )}
-      </Card>
-      <div className="grid gap-4 md:grid-cols-2">
-        <Card title={<span className="flex items-center gap-2"><Cpu className="size-4" /> This server’s hardware</span>}>
-          {hw.data && (
-            <div className="space-y-2 text-sm">
-              <div className="text-xs text-muted">{hw.data.cpu} · {hw.data.cores} cores · {hw.data.ramGb} GB RAM ({hw.data.freeGb} GB free) · disk free {hw.data.diskFreeGb ?? '?'} GB</div>
-              <Notice>{hw.data.recommendation.reason}{hw.data.recommendation.model && <> Suggested: <code>ollama pull {hw.data.recommendation.model}</code> and <code>ollama pull {hw.data.recommendation.embeddingModel}</code>.</>}</Notice>
-              <p className="text-xs text-muted">{hw.data.gpu}</p>
-            </div>
-          )}
-        </Card>
-        <Card title="Usage, last 30 days">
-          {!usage.data?.length ? <p className="text-sm text-muted">No provider calls yet.</p> : (
-            <table className="w-full text-xs"><thead className="text-left text-muted"><tr><th>Provider</th><th>Task</th><th>Calls</th><th>Fail</th><th>Tokens in/out</th><th>Cost</th></tr></thead>
-              <tbody>{usage.data.map((r, i) => <tr key={i} className="border-t border-line"><td className="py-1">{r.providerId}</td><td>{r.task}</td><td>{r.calls}</td><td>{r.failures}</td><td>{r.inputTokens ?? 0}/{r.outputTokens ?? 0}</td><td>${(r.costUsd ?? 0).toFixed(4)}</td></tr>)}</tbody></table>
-          )}
-        </Card>
-      </div>
-      {edit && <ProviderModal p={edit.id ? edit : undefined} onClose={() => setEdit(null)} />}
-    </div>
-  );
-}
-
-const WEIGHT_LABELS: Record<string, string> = { skills: 'Skills', experience: 'Experience', projects: 'Projects', responsibilities: 'Responsibilities', seniority: 'Seniority', location: 'Location', compensation: 'Pay', other: 'Other (degree, certifications)' };
-
-function MatchingTab({ s }: { s: any }) {
-  const [w, setW] = useState<Record<string, number>>(s.matchWeights);
-  const total = Object.values(w).reduce((a, b) => a + Number(b), 0);
-  const save = useAction((weights: Record<string, number>) => api('/settings/ai', { method: 'PUT', body: { matchWeights: weights } }), { success: 'Weights saved. Recompute matches to apply them.', invalidate: [['settings']] });
-  const recompute = useAction(() => api('/job-matches/recompute', { body: { force: true } }), { success: 'Matches recomputed', invalidate: [['matches']] });
-  return (
-    <Card title="Match score weights">
-      <p className="mb-3 text-sm text-muted">The match score is a deterministic, explainable fit between your verified profile and the job text. It is <b>not</b> a probability of being hired. Weights are normalized to 100.</p>
-      <div className="space-y-3">
-        {Object.keys(DEFAULT_MATCH_WEIGHTS).map((k) => (
-          <div key={k} className="flex items-center gap-3 text-sm">
-            <span className="w-48">{WEIGHT_LABELS[k]}</span>
-            <input type="range" min={0} max={60} value={w[k]} onChange={(e) => setW({ ...w, [k]: Number(e.target.value) })} className="flex-1 accent-brand" aria-label={WEIGHT_LABELS[k]} />
-            <span className="w-16 text-right tabular-nums">{w[k]} <span className="text-xs text-muted">({total ? Math.round((w[k] / total) * 100) : 0}%)</span></span>
-          </div>
-        ))}
-      </div>
-      <div className="mt-4 flex flex-wrap gap-2">
-        <Button variant="primary" disabled={!total} loading={save.isPending} onClick={() => save.mutate(w)}>Save weights</Button>
-        <Button onClick={() => setW({ ...DEFAULT_MATCH_WEIGHTS })}>Reset to default ({Object.values(DEFAULT_MATCH_WEIGHTS).join('/')})</Button>
-        <Button variant="ghost" loading={recompute.isPending} onClick={() => recompute.mutate(undefined)}>Recompute all matches</Button>
-      </div>
-    </Card>
-  );
-}
-
-function SecurityTab() {
-  const sessions = useApi<any[]>(['sessions'], '/auth/sessions');
-  const [pw, setPw] = useState({ currentPassword: '', newPassword: '', confirm: '' });
-  const change = useAction(() => api('/auth/change-password', { body: { currentPassword: pw.currentPassword, newPassword: pw.newPassword } }), { success: 'Password changed. Other sessions were signed out.', invalidate: [['sessions']], onSuccess: () => setPw({ currentPassword: '', newPassword: '', confirm: '' }) });
-  const revoke = useAction((id: string) => api(`/auth/sessions/${id}`, { method: 'DELETE' }), { success: 'Session revoked', invalidate: [['sessions']] });
-  return (
-    <div className="grid gap-4 md:grid-cols-2">
-      <Card title="Change password">
-        <div className="space-y-3">
-          <Field label="Current password"><Input type="password" autoComplete="current-password" value={pw.currentPassword} onChange={(e) => setPw({ ...pw, currentPassword: e.target.value })} /></Field>
-          <Field label="New password" hint="At least 10 characters, with letters and a number"><Input type="password" autoComplete="new-password" value={pw.newPassword} onChange={(e) => setPw({ ...pw, newPassword: e.target.value })} /></Field>
-          <Field label="Confirm"><Input type="password" autoComplete="new-password" value={pw.confirm} onChange={(e) => setPw({ ...pw, confirm: e.target.value })} /></Field>
-          {pw.confirm && pw.confirm !== pw.newPassword && <p className="text-xs text-accent">Passwords do not match.</p>}
-          <Button variant="primary" disabled={!pw.currentPassword || pw.newPassword.length < 10 || pw.newPassword !== pw.confirm} loading={change.isPending} onClick={() => change.mutate(undefined)}>Change password</Button>
-        </div>
-      </Card>
-      <Card title="Active sessions">
-        <ul className="divide-y divide-line text-sm">
-          {sessions.data?.map((s) => (
-            <li key={s.id} className="flex items-center gap-2 py-2">
-              <div className="min-w-0 flex-1"><div className="truncate text-xs" title={s.userAgent}>{s.userAgent ?? 'Unknown device'}</div><div className="text-[11px] text-muted">{s.ip} · last seen {fmtDateTime(s.lastSeenAt)}</div></div>
-              {s.current ? <Badge tone="green">this device</Badge> : <Button size="sm" variant="ghost" aria-label="Revoke" onClick={() => revoke.mutate(s.id)}><LogOut className="size-3.5" /></Button>}
-            </li>
-          ))}
-        </ul>
-      </Card>
-    </div>
-  );
-}
-
-function GeneralTab() {
-  const q = useApi<{ timeZone: string; choices: string[] }>(['time-zone'], '/automation/time-zone');
-  const [zone, setZone] = useState<string | null>(null);
-  const here = browserZone();
-  const save = useAction((timeZone: string) => api<{ timeZone: string; rulesMoved: number }>('/automation/time-zone', { method: 'PUT', body: { timeZone } }), {
-    success: (r) => `Time zone saved.${r.rulesMoved ? ` ${r.rulesMoved} schedules keep their clock time in it.` : ''}`,
-    invalidate: [['time-zone'], ['me'], ['rules'], ['dashboard'], ['briefing']],
-    onSuccess: (r) => { setTimeZone(r.timeZone); setZone(null); },
-  });
-  if (q.isLoading) return <Loading />;
-  if (q.isError) return <ErrorBox error={q.error} />;
-  const value = zone ?? q.data!.timeZone;
-  const now = new Date().toLocaleString('en-GB', { weekday: 'long', hour: '2-digit', minute: '2-digit', timeZone: value });
-  return (
-    <Card title="Time zone">
-      <div className="max-w-xl space-y-3 text-sm">
-        <p className="text-muted">Used for your days, reminders, schedules, reports and every time shown in CareerOS.</p>
-        <Field label="Time zone" hint={`There it is ${now}`}>
-          <Select value={value} onChange={(e) => setZone(e.target.value)}>{q.data!.choices.map((z) => <option key={z} value={z}>{z.replace(/_/g, ' ')}</option>)}</Select>
-        </Field>
-        {here !== value && q.data!.choices.includes(here) && <p className="text-xs text-muted">This computer is set to {here.replace(/_/g, ' ')}. <button type="button" className="text-brand-2 underline" onClick={() => setZone(here)}>Use that</button></p>}
-        <Button variant="primary" disabled={value === q.data!.timeZone} loading={save.isPending} onClick={() => save.mutate(value)}>Save time zone</Button>
-      </div>
-    </Card>
-  );
-}
-
-function DataTab() {
-  const [page, setPage] = useState(1);
-  const audit = useApi<any>(['audit', page], `/audit-logs?page=${page}&limit=20`);
-  const [del, setDel] = useState(false);
-  const [confirmText, setConfirmText] = useState('');
-  const router = useRouter();
-  const wipe = useAction(() => api('/data/delete', { body: { confirm: confirmText } }), { success: 'All career data deleted. Your login was kept.', onSuccess: () => { setDel(false); router.push('/dashboard'); } });
-  const [busy, setBusy] = useState(false);
-  return (
-    <div className="space-y-4">
-      <div className="grid gap-4 md:grid-cols-2">
-        <Card title="Export your data">
-          <p className="mb-3 text-sm text-muted">Download everything (profile, jobs, matches, applications, recruiters, documents metadata, settings) as JSON. Secrets and API keys are removed.</p>
-          <Button loading={busy} onClick={async () => { setBusy(true); try { await download('/data/export', 'careeros-export.json'); } catch (e) { toast.error((e as Error).message); } finally { setBusy(false); } }}><Download className="size-4" /> Export JSON</Button>
-        </Card>
-        <Card title={<span className="flex items-center gap-2 text-accent"><ShieldAlert className="size-4" /> Delete all career data</span>}>
-          <p className="mb-3 text-sm text-muted">Permanently deletes your profile, resumes, uploaded files, jobs, applications, recruiters, emails and history. Your login account is kept. This cannot be undone. Export first.</p>
-          <Button variant="danger" onClick={() => setDel(true)}>Delete data…</Button>
-        </Card>
-      </div>
-      <Card title="Audit log">
-        {audit.isLoading ? <Loading /> : (
-          <>
-            <table className="w-full text-xs"><thead className="text-left text-muted"><tr><th className="py-1">When</th><th>Action</th><th>Entity</th><th>Details</th></tr></thead>
-              <tbody>{audit.data?.items.map((a: any) => <tr key={a._id} className="border-t border-line align-top"><td className="whitespace-nowrap py-1 pr-2">{fmtDateTime(a.createdAt)}</td><td className="pr-2">{a.action}</td><td className="pr-2">{a.entity ?? ''}</td><td className="max-w-md truncate text-muted" title={a.meta ? JSON.stringify(a.meta) : ''}>{a.meta ? JSON.stringify(a.meta) : ''}</td></tr>)}</tbody></table>
-            {audit.data && <Pager page={page} total={audit.data.total} limit={20} onPage={setPage} />}
-          </>
-        )}
-      </Card>
-      <Modal open={del} onClose={() => setDel(false)} title="Delete all career data">
-        <div className="space-y-3">
-          <Notice tone="red">Type <b>DELETE</b> to confirm. This removes all your career data and files from this server.</Notice>
-          <Input value={confirmText} onChange={(e) => setConfirmText(e.target.value)} placeholder="DELETE" aria-label="Confirmation" />
-          <div className="flex justify-end gap-2"><Button onClick={() => setDel(false)}>Cancel</Button><Button variant="danger" disabled={confirmText !== 'DELETE'} loading={wipe.isPending} onClick={() => wipe.mutate(undefined)}>Delete everything</Button></div>
-        </div>
-      </Modal>
-    </div>
-  );
-}
+/** The first four stand below each other on one page. The others open in their place. */
+const MAIN = [['ai', 'AI & privacy'], ['security', 'Security'], ['data', 'Export & retention'], ['backup', 'Backup & restore']] as const;
+const MORE = [['notifications', 'Notifications'], ['general', 'Time zone'], ['matching', 'Match score'], ['services', 'AI services'], ['mcp', 'Access tokens'], ['history', 'Change history']] as const;
+type Section = (typeof MAIN)[number][0] | (typeof MORE)[number][0];
+const known = (t: string | null): t is Section => [...MAIN, ...MORE].some(([k]) => k === t);
 
 function SettingsInner() {
   const params = useSearchParams();
   const router = useRouter();
-  const initial = (params.get('tab') as Tab) ?? 'general';
-  const [tab, setTab] = useState<Tab>(['general', 'ai', 'matching', 'notifications', 'security', 'mcp', 'data'].includes(initial) ? initial : 'general');
+  const wanted = params.get('tab');
+  const [at, setAt] = useState<Section>(known(wanted) ? wanted : 'ai');
   const s = useApi<any>(['settings'], '/settings');
+  const main = MAIN.some(([k]) => k === at);
   useEffect(() => {
+    if (wanted !== 'integrations') return;
     const g = params.get('gmail');
-    if (params.get('tab') === 'integrations') {
-      if (g === 'connected') toast.success('Gmail connected');
-      else if (g) toast.error(`Gmail connection failed: ${g}`);
-      router.replace('/accounts?open=gmail');
-    }
-  }, [params, router]);
+    if (g === 'connected') toast.success('Gmail connected');
+    else if (g) toast.error(`Gmail connection failed: ${g}`);
+    router.replace('/accounts?open=gmail');
+  }, [params, router, wanted]);
+  // A link such as "Backup & restore" from a notification.
+  useEffect(() => {
+    if (known(wanted)) setAt(wanted);
+  }, [wanted]);
+  const ready = !!s.data;
+  useEffect(() => {
+    if (!ready || !main || (at === 'ai' && window.scrollY === 0)) return;
+    document.getElementById(`section-${at}`)?.scrollIntoView({ block: 'start' });
+  }, [at, main, ready]);
+  const go = (k: Section) => {
+    // The same choice again: the page may have been scrolled since.
+    if (k === at) document.getElementById(`section-${k}`)?.scrollIntoView({ block: 'start' });
+    setAt(k);
+    window.history.replaceState(null, '', `/settings?tab=${k}`);
+  };
+  const item = (k: Section, label: string) => (
+    <li key={k}><button type="button" aria-current={at === k ? 'true' : undefined} onClick={() => go(k)} className={cn('min-h-9 w-full whitespace-nowrap rounded-lg px-3 text-left text-[13px] font-medium', at === k ? 'bg-brand-soft font-semibold text-brand-2' : 'hover:bg-panel-2')}>{label}</button></li>
+  );
+  const part = (k: Section, body: React.ReactNode) => <div id={`section-${k}`} className="scroll-mt-18 lg:scroll-mt-6">{body}</div>;
   return (
     <>
-      <PageHeader title="Settings" subtitle="Time zone, AI providers, matching, notifications, security and your data." />
-      <Tabs value={tab} onChange={setTab} items={[{ value: 'general', label: 'General' }, { value: 'ai', label: 'AI providers' }, { value: 'matching', label: 'Matching' }, { value: 'notifications', label: 'Notifications' }, { value: 'security', label: 'Security' }, { value: 'mcp', label: 'MCP access tokens' }, { value: 'data', label: 'Data & audit' }]} />
-      <div className="mt-4">
-        {s.isLoading ? <Loading /> : s.error ? <ErrorBox error={s.error} /> : tab === 'general' ? <GeneralTab /> : tab === 'ai' ? <AiTab s={s.data} /> : tab === 'matching' ? <MatchingTab s={s.data} /> : tab === 'notifications' ? <div className="max-w-xl"><AlertChoices title="Notifications" /></div> : tab === 'security' ? <SecurityTab /> : tab === 'mcp' ? <McpTokensTab /> : <DataTab />}
+      <PageHeader title="Settings" subtitle="Your career data stays on this computer unless you choose otherwise." />
+      <div className="grid items-start gap-5 lg:grid-cols-[200px_minmax(0,1fr)]">
+        <nav aria-label="Settings" className="rounded-card border border-line bg-panel p-2 lg:sticky lg:top-6">
+          <ul className="grid grid-cols-2 gap-0.5 sm:grid-cols-3 lg:grid-cols-1">
+            {MAIN.map(([k, l]) => item(k, l))}
+            <li><Link href="/automation" className="flex min-h-9 items-center rounded-lg px-3 text-[13px] font-medium hover:bg-panel-2">Automation</Link></li>
+            {MORE.map(([k, l]) => item(k, l))}
+          </ul>
+        </nav>
+        <div className="min-w-0 space-y-5">
+          {s.isError ? <ErrorBox error={s.error} retry={() => s.refetch()} /> : !s.data ? <Loading rows={8} /> : main ? (
+            <>
+              {part('ai', <AiPrivacy s={s.data} onServices={() => go('services')} />)}
+              {part('security', <Security />)}
+              {part('data', <ExportAndRetention />)}
+              {part('backup', <BackupAndRestore />)}
+              <DeleteEverything />
+            </>
+          ) : at === 'notifications' ? <AlertChoices title="Notifications" /> : at === 'general' ? <TimeZone /> : at === 'matching' ? <MatchScore s={s.data} /> : at === 'services' ? <AiServices s={s.data} /> : at === 'mcp' ? <McpTokensTab /> : <History />}
+        </div>
       </div>
     </>
   );

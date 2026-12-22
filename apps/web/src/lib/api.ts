@@ -1,5 +1,7 @@
 'use client';
 
+import { setLocked, whenOpen } from './lock';
+
 export class ApiError extends Error {
   constructor(
     public status: number,
@@ -30,13 +32,27 @@ async function handle(res: Response) {
   return body;
 }
 
-export async function api<T = any>(path: string, init: { method?: string; body?: unknown; form?: FormData } = {}): Promise<T> {
-  const method = init.method ?? (init.body !== undefined || init.form ? 'POST' : 'GET');
+/** The lock answers with 423. The page behind it stays as it is. */
+const lockedOut = (res: Response) => {
+  if (res.status !== 423) return false;
+  setLocked(true);
+  return true;
+};
+
+export async function api<T = any>(path: string, init: { method?: string; body?: unknown; form?: FormData; /** A file sent as it is, without being read into memory. */ file?: Blob } = {}): Promise<T> {
+  const method = init.method ?? (init.body !== undefined || init.form || init.file ? 'POST' : 'GET');
   const headers: Record<string, string> = {};
   if (method !== 'GET') headers['x-csrf-token'] = csrf();
   if (init.body !== undefined) headers['content-type'] = 'application/json';
-  const res = await fetch(`/api/v1${path}`, { method, headers, credentials: 'same-origin', body: init.form ?? (init.body !== undefined ? JSON.stringify(init.body) : undefined) });
-  return handle(res);
+  if (init.file) headers['content-type'] = 'application/octet-stream';
+  // Reading waits behind the lock and goes on by itself. A change is refused, so nothing happens that nobody sees.
+  const reading = method === 'GET' && !path.startsWith('/auth/me');
+  for (;;) {
+    if (reading) await whenOpen();
+    const res = await fetch(`/api/v1${path}`, { method, headers, credentials: 'same-origin', body: init.file ?? init.form ?? (init.body !== undefined ? JSON.stringify(init.body) : undefined) });
+    if (lockedOut(res) && reading) continue;
+    return handle(res);
+  }
 }
 
 export const qs = (o: Record<string, unknown>) => {
@@ -62,6 +78,7 @@ export function fileNameOf(header: string | null): string | null {
 /** Download a file endpoint (keeps auth cookie) and save it. */
 export async function download(path: string, fallbackName: string) {
   const res = await fetch(`/api/v1${path}`, { credentials: 'same-origin' });
+  lockedOut(res);
   if (!res.ok) throw new ApiError(res.status, (await res.json().catch(() => ({})))?.message ?? 'Download failed', null);
   const name = fileNameOf(res.headers.get('content-disposition')) ?? fallbackName;
   const url = URL.createObjectURL(await res.blob());

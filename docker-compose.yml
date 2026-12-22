@@ -22,6 +22,7 @@ x-api-env: &api-env
   GOOGLE_REDIRECT_URI: ${GOOGLE_REDIRECT_URI:-http://localhost:3000/api/v1/email/gmail/callback}
   GITHUB_TOKEN: ${GITHUB_TOKEN:-}
   STORAGE_DIR: /data/storage
+  BACKUP_DIR_NAME: ${BACKUP_DIR_NAME:-Docker volume careeros_storage, folder backups}
 
 services:
   mongo:

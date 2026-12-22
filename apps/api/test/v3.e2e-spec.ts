@@ -30,6 +30,9 @@ const ROUTING_MARK = String(routingPrompt('x')[0].content).slice(0, 60).split('\
 const { AgentTools } = load('../dist/modules/agents/tools.js');
 const { CryptoService } = load('../dist/common/crypto.service.js');
 
+/** A day of the calendar in the zone of the account, as the app counts it. In UTC this fails between midnight and 05:30 in India. */
+const ownDay = (n: number) => new Date(Date.now() + n * 86400_000).toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+
 describe('CareerOS v3 (e2e)', () => {
   let app: INestApplication;
   let agent: ReturnType<typeof request.agent>;
@@ -863,7 +866,7 @@ describe('CareerOS v3 (e2e)', () => {
 
   describe('M6', () => {
     const DAY = 86400_000;
-    const iso = (days: number) => new Date(Date.now() + days * DAY).toISOString().slice(0, 10);
+    const iso = (days: number) => ownDay(days);
     const ROLE = 'FIXTURE Clinic Manager';
     let userId = '';
     let db: any;
@@ -1109,7 +1112,7 @@ describe('CareerOS v3 (e2e)', () => {
 
   describe('M7', () => {
     const DAY = 86400_000;
-    const iso = (days: number) => new Date(Date.now() + days * DAY).toISOString().slice(0, 10);
+    const iso = (days: number) => ownDay(days);
     let userId = '';
     let db: any;
     let entry: any;
@@ -1290,7 +1293,7 @@ describe('CareerOS v3 (e2e)', () => {
     let db: any;
     let userId: any;
     let jobId = '';
-    const iso = (d: number) => new Date(Date.now() + d * 86400_000).toISOString().slice(0, 10);
+    const iso = (d: number) => ownDay(d);
     const file = (url: string) => agent.get(`/api/v1${url}`).buffer(true).parse((res: any, cb: any) => { const xs: Buffer[] = []; res.on('data', (c: Buffer) => xs.push(c)); res.on('end', () => cb(null, Buffer.concat(xs))); });
     let project = '';
     const fakeAi = async (on: boolean) => {

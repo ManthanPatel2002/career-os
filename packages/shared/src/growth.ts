@@ -8,9 +8,11 @@ import type { GapRow, RoleGap } from './role-profile';
 import { similarSkills, prerequisites } from './skill-graph';
 import { extractSkills, skillKey } from './skills';
 import { unsupportedClaims } from './evidence';
+import { calendarDay, dayIn } from './time';
 
 const DAY = 86400_000;
 const at = (d: Date | string) => +new Date(d);
+const daysBetween = (from: string, to: string) => Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / DAY);
 
 // ---------- Goals ----------
 
@@ -79,10 +81,11 @@ const LAG = 25;
  * Compare progress with the time used. A goal with a single tick box jumps from 0 to 100 at the end, so "behind" is said only
  * when there is a number to follow or at least four things to finish.
  */
-export function goalPace(g: GoalLike, p: GoalProgress, now = new Date()): GoalPace {
+export function goalPace(g: GoalLike, p: GoalProgress, now = new Date(), tz = 'UTC'): GoalPace {
   const span = Math.max(DAY, at(g.targetDate) - at(g.startDate));
   const elapsedPct = Math.round(Math.min(1, Math.max(0, (+now - at(g.startDate)) / span)) * 100);
-  const daysLeft = Math.ceil((at(g.targetDate) - +now) / DAY);
+  // Whole days on the calendar where the person lives: a goal for today is due today until midnight there.
+  const daysLeft = daysBetween(dayIn(tz, now), calendarDay(g.targetDate, tz));
   const base = { daysLeft, elapsedPct };
   if (g.status !== 'active') return { ...base, state: 'closed' };
   if (p.pct === null) return { ...base, state: daysLeft < 0 ? 'overdue' : 'not_measured' };
@@ -286,11 +289,10 @@ export interface CertificateState {
   /** The notice this falls under: 60, 30, 7, or 0 once it has run out. */
   notice: number | null;
 }
-export function certificateState(expiresAt: string | null | undefined, now = new Date()): CertificateState {
+export function certificateState(expiresAt: string | null | undefined, now = new Date(), tz = 'UTC'): CertificateState {
   const end = lastValidDay(expiresAt);
   if (!end) return { state: 'no_expiry', daysLeft: null, notice: null };
-  const today = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
-  const daysLeft = Math.round((+end - today) / DAY);
+  const daysLeft = daysBetween(dayIn(tz, now), isoDay(end));
   if (daysLeft < 0) return { state: 'expired', daysLeft, notice: 0 };
   const notice = [...EXPIRY_NOTICE].reverse().find((d) => daysLeft <= d) ?? null;
   return { state: notice ? 'expiring' : 'valid', daysLeft, notice };

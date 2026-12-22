@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { Suspense, useState } from 'react';
+import { CareerReport } from '@/components/career-report';
 import { Badge, Button, Card, Empty, ErrorBox, Loading, MatchRing, Notice, PageHeader, Stat, Tabs, LinkButton } from '@/components/ui';
 import { fmtDate, fmtDateTime, fmtTime, formatAmount } from '@/lib/constants';
 import { useApi, useLocationLabels } from '@/lib/hooks';
@@ -99,21 +100,21 @@ function ReportView({ r }: { r: any }) {
   );
 }
 
-type Tab = 'daily' | 'weekly' | 'monthly' | 'history';
+type Tab = 'career' | 'daily' | 'weekly' | 'history';
 const NAMES: Record<string, string> = { daily: 'Daily', weekly: 'Weekly', monthly: 'Monthly' };
 
 function Inner() {
-  const wanted = useSearchParams().get('tab') as Tab;
-  const [tab, setTab] = useState<Tab>(['daily', 'weekly', 'monthly', 'history'].includes(wanted) ? wanted : 'daily');
-  const live = useApi<any>(['report-preview', tab], tab === 'history' ? null : `/reports/preview?type=${tab}`);
+  const wanted = useSearchParams().get('tab');
+  const [tab, setTab] = useState<Tab>(wanted === 'daily' || wanted === 'weekly' || wanted === 'history' ? wanted : 'career');
+  const live = useApi<any>(['report-preview', tab], tab === 'daily' || tab === 'weekly' ? `/reports/preview?type=${tab}` : null);
   const list = useApi<any[]>(['reports'], '/reports');
   const [open, setOpen] = useState<string | null>(null);
   return (
     <>
-      <PageHeader title="Reports" subtitle="The first three are worked out now. Saved reports come from your automation rules." actions={<LinkButton href="/analytics">Analytics</LinkButton>} />
-      <Tabs value={tab} onChange={setTab} items={[{ value: 'daily', label: 'Last 24 hours' }, { value: 'weekly', label: 'Last 7 days' }, { value: 'monthly', label: 'Last month' }, { value: 'history', label: `Saved (${list.data?.length ?? 0})` }]} />
-      <div className="mt-4">
-        {tab !== 'history' ? (live.isLoading ? <Loading /> : live.isError ? <ErrorBox error={live.error} retry={() => live.refetch()} /> : live.data && <ReportView r={live.data} />) : list.isLoading ? <Loading /> : !list.data?.length ? (
+      <PageHeader title="Career report" subtitle="Everything moving in your career, from your own data. Sample sizes are shown so small numbers aren’t over-read." actions={<LinkButton href="/analytics">Job search analytics</LinkButton>} />
+      <Tabs label="Reports" value={tab} onChange={setTab} items={[{ value: 'career', label: 'Month or week' }, { value: 'daily', label: 'Last 24 hours' }, { value: 'weekly', label: 'Last 7 days' }, { value: 'history', label: 'Saved', count: list.data?.length }]} />
+      <div className="mt-5">
+        {tab === 'career' ? <CareerReport /> : tab !== 'history' ? (live.isLoading ? <Loading /> : live.isError ? <ErrorBox error={live.error} retry={() => live.refetch()} /> : live.data && <ReportView r={live.data} />) : list.isLoading ? <Loading /> : list.isError ? <ErrorBox error={list.error} retry={() => list.refetch()} /> : !list.data?.length ? (
           <Empty title="No saved reports yet" body={<>The daily, weekly and monthly report rules in <Link className="text-brand-2" href="/automation">Automation</Link> save them on a schedule.</>} />
         ) : (
           <div className="space-y-2">
