@@ -10,7 +10,7 @@ import { fmtTime, localDay, setTimeZone, calendarDay, timeZone, fmtDate } from '
 import { useApi, useLocationLabels } from '@/lib/hooks';
 import { cn } from './ui';
 
-type Count = 'unread' | 'approvals' | 'newJobs' | 'newLeads';
+type Count = 'unread' | 'approvals' | 'newJobs' | 'newLeads' | 'replies';
 export interface NavItem { href: string; label: string; count?: Count; /** Other addresses that belong to this item. */ also?: string[] }
 interface NavGroup { group: string; icon: LucideIcon; items: NavItem[] }
 
@@ -36,7 +36,8 @@ export const NAV: NavGroup[] = [
     { href: '/applications', label: 'Pipeline', also: ['/apply'] },
     { href: '/resume-studio', label: 'Resume studio' },
     { href: '/contacts', label: 'Contacts CRM', also: ['/recruiters'] },
-    { href: '/email', label: 'Email & messages', also: ['/messages'] },
+    { href: '/inbox', label: 'Email & messages', count: 'replies', also: ['/email', '/messages'] },
+    { href: '/templates', label: 'Templates' },
   ] },
   { group: 'Growth', icon: TrendingUp, items: [
     { href: '/learning', label: 'Learning & certs' },
@@ -77,8 +78,9 @@ export const MORE: Array<NavItem & { tier?: number }> = [
   { href: '/jobs/international', label: 'International remote jobs' },
   { href: '/jobs/contract', label: 'Contract jobs' },
   { href: '/jobs/startup', label: 'Startup opportunities' },
-  { href: '/apply', label: 'Application assistant' },
-  { href: '/messages', label: 'Message generator' },
+  { href: '/apply', label: 'Applications in progress' },
+  { href: '/messages', label: 'Write a message' },
+  { href: '/email', label: 'Write an email' },
   { href: '/recruiters', label: 'Recruiters' },
   { href: '/github', label: 'GitHub' },
   { href: '/integrations', label: 'Job sources' },
@@ -96,7 +98,7 @@ export function activeHref(path: string): string | null {
   return hits.sort((a, b) => b.len - a.len)[0]?.href ?? null;
 }
 
-interface NavData { unread: number; approvals: number; newJobs: number; newLeads: number; nextScan: string | null }
+interface NavData { unread: number; approvals: number; newJobs: number; newLeads: number; replies: number; nextScan: string | null }
 
 /** Shows new notifications on the desktop, when the person switched that on in this browser. */
 function DesktopAlerts() {

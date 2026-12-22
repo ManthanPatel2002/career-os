@@ -38,7 +38,7 @@ function Composer() {
   const payload = { to: f.to, subject: f.subject, body: f.body, attachmentIds: attach, recruiterId: f.recruiterId || null, applicationId: f.applicationId || null, outreachId };
   const doPreview = useAction(() => api('/email/preview', { body: payload }), { onSuccess: (r: any) => setPreview(r) });
   const send = useAction((approvalToken: string) => api('/email/send', { body: { ...payload, approvalId: preview.approval.id, approvalToken } }), { success: 'Email sent via Gmail', invalidate: [['email-messages'], ['communications']], onSuccess: () => { setApproving(false); setPreview(null); setF(EMPTY); setAttach([]); } });
-  const connect = useAction(() => api('/email/gmail/connect', { method: 'POST' }), { onSuccess: (r: any) => { location.href = r.url; } });
+  const connect = useAction(() => api('/email/gmail/connect', { body: { read: false } }), { onSuccess: (r: any) => { location.href = r.url; } });
   const toggle = (id: string) => setAttach(attach.includes(id) ? attach.filter((x) => x !== id) : [...attach, id]);
   const st = status.data;
   const person = people.data?.items?.find((x: any) => x._id === f.recruiterId);

@@ -9,6 +9,7 @@ export {
   GAP_LABELS,
   MIN_SAMPLE,
   APPLICATION_STATUS_LABELS,
+  APPLY_METHOD_LABELS,
   EMPLOYMENT_TYPES,
   INTERVIEW_TYPES,
   interviewLabel,
@@ -87,4 +88,10 @@ export const ago = (d?: string | Date | null) => {
   if (s < 3600) return `${Math.max(1, Math.round(s / 60))}m ago`;
   if (s < 86400) return `${Math.round(s / 3600)}h ago`;
   return `${Math.round(s / 86400)}d ago`;
+};
+/** Short for lists: the time today, "Yesterday", then the day. */
+export const shortWhen = (d?: string | Date | null) => {
+  if (!d) return '';
+  const at = dayInput(d);
+  return at === localDay() ? fmtTime(d) : at === localDay(-1) ? 'Yesterday' : at === localDay(1) ? 'Tomorrow' : new Date(d).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: zone });
 };

@@ -199,7 +199,7 @@ describe('CareerOS redesign: apply and communicate (e2e)', () => {
     expect(await db.applications.countDocuments({ userId, jobId })).toBe(0);
     expect((await post(`/apply/sessions/${id}/sent`, { ...m, body: `${m.body} Thank you.`, asApplication: true }).expect(201)).body.recorded).toBe(true);
     const a: any = await db.applications.findOne({ userId, jobId }).lean();
-    expect(a).toMatchObject({ status: 'applied', confirmation: { by: 'user' } });
+    expect(a).toMatchObject({ status: 'applied', confirmation: { by: 'user', method: 'linkedin' } });
     expect(mails.length).toBe(n);
   });
 

@@ -18,6 +18,10 @@ export interface Advice {
   text: string;
 }
 
+/** A word or phrase in [brackets] that still waits for a value. Numbers such as [1] are left alone. */
+export const BRACKET_RE = /\[[^\s\][\d][^\][\n]{1,90}\]/g;
+export const bracketsIn = (...texts: Array<string | null | undefined>) => [...new Set(texts.flatMap((t) => t?.match(BRACKET_RE) ?? []))];
+
 const has = (text: string, s: string | null | undefined) => !!s && text.toLowerCase().includes(s.toLowerCase());
 export const wordCount = (s: string) => s.trim().split(/\s+/).filter((w) => /[\p{L}\p{N}]/u.test(w)).length;
 /** A short message gets read. */

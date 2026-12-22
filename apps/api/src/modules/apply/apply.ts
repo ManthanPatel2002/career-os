@@ -390,7 +390,7 @@ export class ApplyService {
     const s = await this.session(userId, id);
     const job = await this.job(userId, String(s.jobId));
     const lead = laneOf(job) === 'freelance';
-    const [contacts, files, gmail, p, match, app, emailDraft, linkedinDraft, sentEmail, waiting, approval]: any[] = await Promise.all([
+    const [contacts, files, gmail, p, match, app, emailDraft, linkedinDraft, sentEmail, waiting, approval, planned]: any[] = await Promise.all([
       this.contactsFor(userId, job),
       this.attachable(userId, s),
       this.email.status(userId),
@@ -402,6 +402,7 @@ export class ApplyService {
       this.db.outreach.find({ userId, jobId: s.jobId, status: { $in: ['sent', 'replied'] } }).sort({ sentAt: -1 }).select('channel sentAt recipient recipientName status').limit(5).lean(),
       s.emailApprovalId ? this.db.emails.findOne({ userId, approvalId: s.emailApprovalId }).select('status sendAt to error').lean() : null,
       s.emailApprovalId ? this.db.approvals.findOne({ _id: s.emailApprovalId, userId }).select('status action expiresAt').lean() : null,
+      s.emailApprovalId ? this.db.scheduled.findOne({ userId, approvalId: s.emailApprovalId, status: 'scheduled' }).select('_id').lean() : null,
     ]);
     const url = job.applyUrl ?? job.url ?? null;
     const poster = contacts.find((c: any) => c.linkedinUrl) ?? null;
@@ -439,7 +440,7 @@ export class ApplyService {
       },
       limits: { email: CHANNEL_LIMITS.email, linkedin: CHANNEL_LIMITS.linkedin_message },
       sent: sentEmail.map((x: any) => ({ id: String(x._id), channel: x.channel, at: x.sentAt, to: x.recipientName ?? x.recipient ?? null, answered: x.status === 'replied' })),
-      request: waiting && approval ? { approvalId: String(s.emailApprovalId), action: approval.action, status: waiting.status, approval: approval.status === 'pending' && approval.expiresAt < new Date() ? 'expired' : approval.status, sendAt: waiting.sendAt ?? null, to: waiting.to, error: waiting.error ?? null } : null,
+      request: waiting && approval ? { approvalId: String(s.emailApprovalId), action: approval.action, status: waiting.status, approval: approval.status === 'pending' && approval.expiresAt < new Date() ? 'expired' : approval.status, sendAt: waiting.sendAt ?? null, to: waiting.to, error: waiting.error ?? null, scheduledId: planned ? String(planned._id) : null } : null,
     };
   }
 
@@ -457,7 +458,7 @@ export class ApplyService {
     const letterId = ids.find((x) => x.startsWith('document:'))?.slice(9) ?? null;
     const to = b.channel === 'email' ? b.to?.trim().toLowerCase() || null : (contacts.find((c: any) => c.linkedinUrl)?.name ?? job.authorName ?? 'LinkedIn');
     const virtual = { ...(app ?? {}), _id: app?._id ?? null, jobId: s.jobId, title: app?.title ?? job.title, company: app?.company ?? job.company ?? 'Unknown company', url: job.applyUrl ?? job.url ?? null, resumeVersionId: resumeId, coverLetterId: letterId, qualityChecks: [...(app?.qualityChecks ?? []), ...(s.qualityChecks ?? [])] };
-    const message = { to, from: b.channel === 'email' ? this.addressFrom(s, contacts, to) : ('contact' as const), attached: ids.map((x) => files.options.find((o: any) => o.id === x).name), note: b.channel === 'email' ? 'Nothing is attached.' : 'A LinkedIn message carries no file from here. Attach your resume there if it is needed.' };
+    const message = { to, from: b.channel === 'email' ? this.addressFrom(s, contacts, to) : ('contact' as const), attached: ids.map((x) => files.options.find((o: any) => o.id === x).name), note: b.channel === 'email' ? 'Nothing is attached.' : 'A LinkedIn message carries no file from here. Attach your resume there if it is needed.', files: b.channel === 'email' };
     return this.apps.quality(userId, virtual, { message });
   }
 
@@ -571,7 +572,7 @@ export class ApplyService {
     await this.ready(userId, s, saved.issues, counts);
     await this.outreach.update(userId, saved.id, { status: 'approved' });
     await this.outreach.markSent(userId, saved.id);
-    if (counts) await this.confirm(userId, id, { via: 'user', confirmSubmittedByUser: true, method: b.channel === 'email' ? 'email' : 'other', reference: null });
+    if (counts) await this.confirm(userId, id, { via: 'user', confirmSubmittedByUser: true, method: b.channel, reference: null });
     return { ok: true, recorded: counts };
   }
 

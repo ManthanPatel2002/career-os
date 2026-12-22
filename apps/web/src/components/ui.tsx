@@ -37,13 +37,15 @@ export function LinkButton({ href, variant = 'secondary', size = 'md', className
 }
 
 type BtnProps = ButtonHTMLAttributes<HTMLButtonElement> & { variant?: 'primary' | 'secondary' | 'ghost' | 'danger'; size?: 'sm' | 'md'; loading?: boolean };
-export const Button = forwardRef<HTMLButtonElement, BtnProps>(function Button({ variant = 'secondary', size = 'md', loading, className, children, disabled, ...rest }, ref) {
+export const Button = forwardRef<HTMLButtonElement, BtnProps>(function Button({ variant = 'secondary', size = 'md', loading, className, children, disabled, onClick, ...rest }, ref) {
   return (
     <button
       ref={ref}
       disabled={disabled || loading}
       className={cn(btn(variant, size), className)}
       {...rest}
+      // A double click runs an action once: the second click comes before the button can turn itself off.
+      onClick={(e) => { if (loading !== undefined && e.detail > 1) e.preventDefault(); else onClick?.(e); }}
     >
       {loading && <Loader2 className="size-4 animate-spin" />}
       {children}
@@ -277,6 +279,15 @@ export function Tabs<T extends string>({ value, onChange, items, label }: { valu
   );
 }
 
+/** A switch between two or three views of the same data. */
+export function Segmented<T extends string>({ value, onChange, items, label }: { value: T; onChange: (v: T) => void; items: Array<{ value: T; label: string }>; label: string }) {
+  return (
+    <div role="tablist" aria-label={label} className="inline-flex overflow-hidden rounded-btn border border-line-strong bg-panel">
+      {items.map((i) => <button key={i.value} type="button" role="tab" aria-selected={value === i.value} onClick={() => onChange(i.value)} className={cn('h-10 px-3.5 text-[13px] font-semibold', value === i.value ? 'bg-ink text-white' : 'hover:bg-panel-2')}>{i.label}</button>)}
+    </div>
+  );
+}
+
 /** Kept for older pages: the same as Kpi. */
 export const Stat = Kpi;
 
@@ -308,6 +319,29 @@ export function Progress({ pct, label }: { pct: number; label: string }) {
         <div className="h-2 rounded-full bg-brand" style={{ width: `${pct}%` }} />
       </div>
       <span className="w-9 text-right text-xs text-muted">{pct}%</span>
+    </div>
+  );
+}
+
+/** A list with the chosen item beside it. On a phone one of the two is shown: the item once it is opened, with a way back. */
+export function Split({ list, detail, open, onBack, back, wide }: { list: ReactNode; detail: ReactNode; open: boolean; onBack: () => void; back: string; wide?: boolean }) {
+  return (
+    <div className={cn('grid items-start gap-5', wide ? 'lg:grid-cols-[minmax(0,1fr)_minmax(0,1.6fr)]' : 'lg:grid-cols-[340px_minmax(0,1fr)]')}>
+      <div className={cn('min-w-0', open && 'max-lg:hidden')}>{list}</div>
+      <div className={cn('min-w-0', !open && 'max-lg:hidden')}>
+        <button type="button" onClick={onBack} className="mb-3 text-[13px] font-semibold text-brand-2 hover:underline lg:hidden">← {back}</button>
+        {detail}
+      </div>
+    </div>
+  );
+}
+
+/** A name with its value below, as in the detail cards. */
+export function Fact({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div className="min-w-0">
+      <dt className="text-xs font-semibold text-soft">{label}</dt>
+      <dd className="mt-1 break-words text-sm">{children}</dd>
     </div>
   );
 }

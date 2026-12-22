@@ -3,6 +3,7 @@ import { isTimeZone, zoneName } from './time';
 import { LANES } from './scan';
 import { z } from 'zod';
 import {
+  APPLY_METHOD_LABELS,
   APPLICATION_STATUSES,
   EMPLOYMENT_TYPES,
   INTERVIEW_TYPES,
@@ -274,7 +275,7 @@ export const applicationStatusSchema = z.object({
   /** Required when moving to "applied": the user confirms THEY submitted it. */
   confirmSubmittedByUser: z.boolean().optional(),
   /** Optional evidence for "applied": where you submitted it, the site's reference, and when. */
-  method: z.enum(['company_site', 'job_board', 'email', 'referral', 'in_person', 'other']).optional(),
+  method: z.enum(Object.keys(APPLY_METHOD_LABELS) as [keyof typeof APPLY_METHOD_LABELS, ...Array<keyof typeof APPLY_METHOD_LABELS>]).optional(),
   reference: optStr(120),
   submittedAt: z.string().datetime({ offset: true }).optional(),
 });

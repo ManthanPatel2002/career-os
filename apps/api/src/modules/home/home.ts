@@ -1,7 +1,7 @@
 import { BadRequestException, Body, Controller, Get, Injectable, Module, NotFoundException, Post } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import { ADAPTER_MAP } from '@careeros/integrations';
-import { LANES, dayIn, laneFilter, laneOf, shiftDay, tierLabels, zonedTime, type Lane } from '@careeros/shared';
+import { APPLY_METHOD_LABELS, LANES, dayIn, laneFilter, laneOf, shiftDay, tierLabels, zonedTime, type Lane } from '@careeros/shared';
 import { z } from 'zod';
 import { AuthUser, CurrentUser, ZodPipe, oid } from '../../common/common';
 import { nextOccurrence } from '../../common/cron';
@@ -87,7 +87,7 @@ export class HomeService {
     const [counts, lanes, applied, replies, scan, nextScan, prefs, sources, saved] = await Promise.all([
       this.newMatches(userId, min, now),
       Promise.all((['local', 'remote', 'freelance'] as const).map(async (l) => ({ lane: l, ...(await this.laneItems(userId, l, min, 4, now)) }))),
-      this.db.applications.find({ userId, deletedAt: null, appliedAt: { $gte: zonedTime(monday, '00:00', tz) } }).select('source').lean() as Promise<any[]>,
+      this.db.applications.find({ userId, deletedAt: null, appliedAt: { $gte: zonedTime(monday, '00:00', tz) } }).select('source confirmation').lean() as Promise<any[]>,
       this.comms.waiting(userId, now),
       this.lastScan(userId, min),
       this.nextScan(userId),
@@ -97,7 +97,11 @@ export class HomeService {
     ]);
     const labels = tierLabels(prefs);
     const channels = new Map<string, number>();
-    for (const a of applied) channels.set(a.source || 'Other', (channels.get(a.source || 'Other') ?? 0) + 1);
+    for (const a of applied) {
+      // How it went out, when that is known; otherwise where the job came from.
+      const via = APPLY_METHOD_LABELS[a.confirmation?.method as 'email'] ?? (a.source || 'Other');
+      channels.set(via, (channels.get(via) ?? 0) + 1);
+    }
     return {
       day, timeZone: tz, threshold: min,
       newMatches: { total: LANES.reduce((t, l) => t + counts[l], 0), lanes: counts },

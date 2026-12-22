@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import { APPLICATION_STATUS_LABELS, localDay, noonOf } from '@/lib/constants';
+import { APPLICATION_STATUS_LABELS, APPLY_METHOD_LABELS, localDay, noonOf } from '@/lib/constants';
 import { Button, Field, Input, Modal, Notice, Select, Textarea } from './ui';
 
 export interface SubmissionEvidence { note?: string; method?: string; reference?: string; submittedAt?: string }
@@ -26,12 +26,7 @@ export function ConfirmAppliedModal({ open, onClose, onConfirm, title }: { open:
           <Field label="Where (optional)">
             <Select aria-label="Where you submitted it" value={method} onChange={(e) => setMethod(e.target.value)}>
               <option value="">—</option>
-              <option value="company_site">Company site</option>
-              <option value="job_board">Job board</option>
-              <option value="email">Email</option>
-              <option value="referral">Referral</option>
-              <option value="in_person">In person</option>
-              <option value="other">Other</option>
+              {Object.entries(APPLY_METHOD_LABELS).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
             </Select>
           </Field>
         </div>

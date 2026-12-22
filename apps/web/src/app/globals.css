@@ -26,6 +26,7 @@
   /* Lane marks: local, remote, freelance. */
   --color-remote: #1d5fd1;
   --color-freelance: #b45309;
+  --color-violet: #7c5cf0;
   /* The dark sidebar. */
   --color-ink: #15171a;
   --color-ink-2: #1f2329;

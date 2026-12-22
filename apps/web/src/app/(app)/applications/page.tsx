@@ -1,51 +1,79 @@
 'use client';
 
-import { DndContext, type DragEndEvent, PointerSensor, useDraggable, useDroppable, useSensor, useSensors } from '@dnd-kit/core';
+import { DndContext, type DragEndEvent, MouseSensor, TouchSensor, useDraggable, useDroppable, useSensor, useSensors } from '@dnd-kit/core';
 import { ChevronLeft, ChevronRight, Plus } from 'lucide-react';
 import Link from 'next/link';
 import { useState } from 'react';
 import { ConfirmAppliedModal, type SubmissionEvidence } from '@/components/status-modal';
-import { Badge, Button, Card, Empty, Field, Input, Loading, MatchRing, Modal, PageHeader, Pager, Select, Tabs } from '@/components/ui';
+import { Badge, Button, Card, Empty, ErrorBox, Field, Input, Loading, MatchPill, Modal, PageHeader, Pager, Segmented, Select, cn, table } from '@/components/ui';
 import { api, qs } from '@/lib/api';
-import { APPLICATION_STATUSES, APPLICATION_STATUS_LABELS, dayInput, fmtDate, localDay } from '@/lib/constants';
+import { APPLICATION_STATUSES, APPLICATION_STATUS_LABELS, APPLY_METHOD_LABELS, ago, dayInput, fmtDate, fmtTime, localDay, shortWhen } from '@/lib/constants';
 import { useAction, useApi } from '@/lib/hooks';
+import { short } from '@/lib/lanes';
 
 const COLUMNS = APPLICATION_STATUSES.filter((s) => s !== 'archived');
+const DOT: Record<string, string> = { discovered: 'bg-line-strong', researching: 'bg-line-strong', shortlisted: 'bg-muted', preparing: 'bg-soft', ready_for_review: 'bg-freelance', applied: 'bg-remote', assessment: 'bg-violet', interview: 'bg-brand', offer: 'bg-ok', rejected: 'bg-accent', withdrawn: 'bg-line-strong' };
+const CHANNEL: Record<string, string> = { ...APPLY_METHOD_LABELS, portal: 'Portal' };
+const BEFORE = ['discovered', 'shortlisted', 'preparing', 'ready_for_review'];
+
+/** How it went out and who confirmed it, or how far the preparation is. */
+function how(a: any): string | null {
+  const c = a.confirmation;
+  const where = CHANNEL[c?.method] ?? (a.source && !/manual/i.test(a.source) ? short(a.source, 14) : null);
+  if (c?.confirmedAt || a.appliedAt) return c?.by === 'gmail_api' ? 'Email · confirmed' : `${where ? `${where} · y` : 'Y'}ou confirmed`;
+  if (a.applyChannel) return CHANNEL[a.applyChannel];
+  return a.status === 'shortlisted' || a.status === 'discovered' ? 'Not started' : null;
+}
+
+/** The one thing to know next. */
+function next(a: any): { text: string; tone?: 'red' | 'green' } | null {
+  if (a.interview) return { text: `${a.interview.name} ${shortWhen(a.interview.at).replace(/^(To|Ye)/, (x: string) => x.toLowerCase())}${dayInput(a.interview.at) === localDay() ? ' today' : ` ${fmtTime(a.interview.at)}`}`, tone: 'green' };
+  if (a.followUpAt && !['rejected', 'withdrawn'].includes(a.status)) {
+    const d = dayInput(a.followUpAt);
+    if (d === localDay()) return { text: `Follow up today${a.appliedAt ? ` · sent ${ago(a.appliedAt)}` : ''}`, tone: 'red' };
+    return d < localDay() ? { text: `Follow-up due since ${fmtDate(a.followUpAt)}`, tone: 'red' } : { text: `Follow up ${fmtDate(a.followUpAt)}` };
+  }
+  if (a.checklist) return { text: `Checklist ${a.checklist.done} / ${a.checklist.total}${a.checklist.done < a.checklist.total ? ' · review' : ''}`, tone: a.status === 'ready_for_review' && a.checklist.done < a.checklist.total ? 'red' : undefined };
+  if (a.appliedAt) return { text: `Sent ${ago(a.appliedAt)}` };
+  return BEFORE.includes(a.status) ? { text: `Added ${ago(a.createdAt)}` } : null;
+}
 
 function CardItem({ a }: { a: any }) {
-  const { attributes, listeners, setNodeRef, transform, isDragging } = useDraggable({ id: a._id, data: a });
+  const { listeners, setNodeRef, transform, isDragging } = useDraggable({ id: a._id, data: a });
+  const chip = how(a);
+  const n = next(a);
+  const place = a.location ? String(a.location).split(/[,(]/)[0].trim() : null;
   return (
-    <div ref={setNodeRef} {...listeners} {...attributes} style={transform ? { transform: `translate(${transform.x}px, ${transform.y}px)` } : undefined} className={`cursor-grab rounded-lg border border-line bg-panel-2 p-2.5 text-sm active:cursor-grabbing ${isDragging ? 'z-10 opacity-80 shadow-xl' : ''}`}>
-      <div className="flex items-start gap-2">
-        <div className="min-w-0 flex-1">
-          <Link href={`/applications/${a._id}`} className="line-clamp-2 font-medium hover:text-brand-2" onPointerDown={(e) => e.stopPropagation()}>{a.title}</Link>
-          <div className="truncate text-xs text-muted">{a.company}</div>
-        </div>
-        {a.matchScore != null && <MatchRing score={a.matchScore} size={30} />}
+    <div ref={setNodeRef} {...listeners} style={transform ? { transform: `translate(${transform.x}px, ${transform.y}px)` } : undefined} className={cn('relative cursor-grab rounded-xl border border-line bg-panel px-3 py-2.5 active:cursor-grabbing', isDragging && 'z-10 opacity-85 shadow-xl')}>
+      <Link href={`/applications/${a._id}`} draggable={false} className="block break-words text-sm font-semibold leading-snug hover:text-brand-2">{short(a.title, 90)}</Link>
+      <div className="mt-0.5 truncate text-[13px] text-soft">{a.company}</div>
+      <div className="mt-1.5 flex flex-wrap gap-1.5">
+        {chip && <Badge className="max-w-full"><span className="truncate">{chip}</span></Badge>}
+        {place && <Badge>{short(place, 20)}</Badge>}
+        {BEFORE.includes(a.status) && a.matchScore != null && <MatchPill score={a.matchScore} />}
       </div>
-      {a.followUpAt && <div className={`mt-1 text-[11px] ${new Date(a.followUpAt) < new Date() ? 'text-accent' : 'text-muted'}`}>Follow up {fmtDate(a.followUpAt)}</div>}
+      {n && <div className={cn('mt-2.5 border-t border-line-soft pt-2 text-xs', n.tone === 'red' ? 'font-medium text-accent' : n.tone === 'green' ? 'font-medium text-ok' : 'text-soft')}>{n.text}</div>}
     </div>
   );
 }
 
 function Column({ status, items }: { status: string; items: any[] }) {
   const { setNodeRef, isOver } = useDroppable({ id: status });
+  const label = APPLICATION_STATUS_LABELS[status as 'applied'];
   return (
-    <div ref={setNodeRef} className={`flex w-64 shrink-0 flex-col rounded-xl border bg-panel p-2 ${isOver ? 'border-brand/60' : 'border-line'}`}>
-      <div className="mb-2 flex items-center justify-between px-1 text-xs font-semibold">
-        <span>{APPLICATION_STATUS_LABELS[status as 'applied']}</span>
-        <Badge>{items.length}</Badge>
-      </div>
-      <div className="flex min-h-24 flex-col gap-2">{items.map((a) => <CardItem key={a._id} a={a} />)}</div>
-    </div>
+    <section ref={setNodeRef} aria-label={`${label}, ${items.length}`} className={cn('flex w-56 shrink-0 flex-col self-start rounded-card p-2.5', isOver ? 'bg-brand-soft ring-2 ring-brand/40' : 'bg-line-soft')}>
+      <h2 className="mb-2.5 flex items-center gap-2 px-1.5 pt-0.5 text-sm font-bold"><span className={cn('size-2 shrink-0 rounded-full', DOT[status])} aria-hidden />{label}<span className="ml-auto text-[13px] font-medium text-soft">{items.length}</span></h2>
+      <div className="flex min-h-10 flex-col gap-2.5">{items.map((a) => <CardItem key={a._id} a={a} />)}</div>
+    </section>
   );
 }
 
 function Board() {
   const board = useApi<Record<string, any[]>>(['app-board'], '/applications/board');
-  const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 6 } }));
+  // On a touch screen a card moves after a short press, so the board can still be scrolled.
+  const sensors = useSensors(useSensor(MouseSensor, { activationConstraint: { distance: 6 } }), useSensor(TouchSensor, { activationConstraint: { delay: 220, tolerance: 8 } }));
   const [pending, setPending] = useState<{ id: string; title: string } | null>(null);
-  const move = useAction(({ id, status, confirm, evidence }: { id: string; status: string; confirm?: boolean; evidence?: SubmissionEvidence }) => api(`/applications/${id}/status`, { body: { status, confirmSubmittedByUser: confirm, ...evidence } }), { invalidate: [['app-board'], ['apps'], ['dashboard']] });
+  const move = useAction(({ id, status, confirm, evidence }: { id: string; status: string; confirm?: boolean; evidence?: SubmissionEvidence }) => api(`/applications/${id}/status`, { body: { status, confirmSubmittedByUser: confirm, ...evidence } }), { invalidate: [['app-board'], ['apps'], ['dashboard'], ['inbox']] });
   const onDragEnd = (e: DragEndEvent) => {
     const to = e.over?.id as string | undefined;
     const a = e.active.data.current as any;
@@ -54,57 +82,57 @@ function Board() {
     else move.mutate({ id: a._id, status: to });
   };
   if (board.isLoading) return <Loading rows={4} />;
+  if (board.error) return <ErrorBox error={board.error} retry={() => board.refetch()} />;
   const total = Object.values(board.data ?? {}).reduce((s, l) => s + l.length, 0);
   if (!total) return <Empty title="No applications tracked" body="Open a job and press “Track application”, or add one manually." />;
   return (
     <>
       <DndContext sensors={sensors} onDragEnd={onDragEnd}>
-        <div className="flex gap-3 overflow-x-auto pb-3">{COLUMNS.map((s) => <Column key={s} status={s} items={board.data?.[s] ?? []} />)}</div>
+        <div className="-mx-4 flex gap-3.5 overflow-x-auto px-4 pb-4 sm:mx-0 sm:px-0">{COLUMNS.filter((s) => !['discovered', 'researching'].includes(s) || board.data?.[s]?.length).map((s) => <Column key={s} status={s} items={board.data?.[s] ?? []} />)}</div>
       </DndContext>
-      <ConfirmAppliedModal open={!!pending} title={pending?.title ?? ''} onClose={() => setPending(null)} onConfirm={(evidence) => { move.mutate({ id: pending!.id, status: 'applied', confirm: true, evidence }); setPending(null); }} />
+      <ConfirmAppliedModal key={pending?.id} open={!!pending} title={pending?.title ?? ''} onClose={() => setPending(null)} onConfirm={(evidence) => { move.mutate({ id: pending!.id, status: 'applied', confirm: true, evidence }); setPending(null); }} />
     </>
   );
 }
 
-function Table() {
+function List() {
   const [page, setPage] = useState(1);
   const [status, setStatus] = useState('');
   const [q, setQ] = useState('');
   const params = { page, limit: 25, status, q };
-  const list = useApi<any>(['apps', params], `/applications${qs(params)}`);
+  const list = useApi<any>(['apps', params], `/applications${qs(params)}`, { keep: true });
   return (
-    <Card>
-      <div className="mb-3 flex gap-2">
-        <Input placeholder="Search…" value={q} onChange={(e) => { setQ(e.target.value); setPage(1); }} />
+    <>
+      <div className="mb-3 flex flex-wrap gap-2.5">
+        <Input className="w-72 max-w-full" placeholder="Search role or company" aria-label="Search applications" value={q} onChange={(e) => { setQ(e.target.value); setPage(1); }} />
         <Select value={status} onChange={(e) => { setStatus(e.target.value); setPage(1); }} className="w-48" aria-label="Status">
           <option value="">All statuses</option>
           {APPLICATION_STATUSES.map((s) => <option key={s} value={s}>{APPLICATION_STATUS_LABELS[s]}</option>)}
         </Select>
       </div>
-      {list.isLoading ? <Loading /> : (
-        <div className="overflow-x-auto">
-          <table className="w-full text-sm">
-            <thead className="text-left text-xs text-muted">
-              <tr className="border-b border-line"><th className="py-2">Role</th><th>Company</th><th>Status</th><th>Applied</th><th>Follow-up</th><th>Source</th></tr>
-            </thead>
-            <tbody>
-              {list.data?.items.map((a: any) => (
-                <tr key={a._id} className="border-b border-line/50 hover:bg-panel-2">
-                  <td className="py-2"><Link href={`/applications/${a._id}`} className="hover:text-brand-2">{a.title}</Link></td>
-                  <td>{a.company}</td>
-                  <td><Badge>{APPLICATION_STATUS_LABELS[a.status as 'applied']}</Badge></td>
-                  <td>{fmtDate(a.appliedAt)}</td>
-                  <td className={a.followUpAt && new Date(a.followUpAt) < new Date() ? 'text-accent' : ''}>{fmtDate(a.followUpAt)}</td>
-                  <td className="text-muted">{a.source ?? '—'}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-          {!list.data?.items.length && <p className="py-6 text-center text-sm text-muted">No applications match.</p>}
-          {list.data && <Pager page={page} total={list.data.total} limit={25} onPage={setPage} />}
-        </div>
+      {list.isLoading ? <Loading /> : list.error ? <ErrorBox error={list.error} retry={() => list.refetch()} /> : !list.data?.items.length ? <Empty title={q || status ? 'No application fits this' : 'No applications tracked'} /> : (
+        <>
+          <div className={table.wrap}>
+            <table className={table.table}>
+              <thead><tr>{['Role', 'Company', 'Status', 'How', 'Applied', 'Follow-up'].map((h) => <th key={h} className={table.th}>{h}</th>)}</tr></thead>
+              <tbody>
+                {list.data.items.map((a: any) => (
+                  <tr key={a._id} className={cn(table.row, 'hover:bg-panel-2')}>
+                    <td className={table.td}><Link href={`/applications/${a._id}`} className="font-semibold hover:text-brand-2">{a.title}</Link></td>
+                    <td className={table.td}>{a.company}</td>
+                    <td className={table.td}><Badge>{APPLICATION_STATUS_LABELS[a.status as 'applied']}</Badge></td>
+                    <td className={cn(table.td, 'text-soft')}>{how(a) ?? '—'}</td>
+                    <td className={cn(table.td, 'whitespace-nowrap')}>{fmtDate(a.appliedAt)}</td>
+                    <td className={cn(table.td, 'whitespace-nowrap', a.followUpAt && dayInput(a.followUpAt) <= localDay() && 'font-medium text-accent')}>{fmtDate(a.followUpAt)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <Pager page={page} total={list.data.total} limit={25} onPage={setPage} />
+        </>
       )}
-    </Card>
+    </>
   );
 }
 
@@ -159,12 +187,16 @@ function AddModal({ open, onClose }: { open: boolean; onClose: () => void }) {
 }
 
 export default function Applications() {
-  const [tab, setTab] = useState<'board' | 'table' | 'calendar'>('board');
+  const [tab, setTab] = useState<'board' | 'list' | 'calendar'>('board');
   const [add, setAdd] = useState(false);
   return (
     <>
-      <PageHeader title="Applications" subtitle="Drag cards between stages. Moving to Applied asks you to confirm you submitted it yourself." actions={<><Tabs value={tab} onChange={setTab} items={[{ value: 'board', label: 'Kanban' }, { value: 'table', label: 'Table' }, { value: 'calendar', label: 'Calendar' }]} /><Button variant="primary" onClick={() => setAdd(true)}><Plus className="size-4" /> Add</Button></>} />
-      {tab === 'board' ? <Board /> : tab === 'table' ? <Table /> : <Calendar />}
+      <PageHeader title="Applications" subtitle="Every application keeps the exact resume, answers and messages it used. A card only moves to Applied once submission is confirmed." />
+      <div className="mb-5 flex flex-wrap gap-2.5">
+        <Segmented label="View" value={tab} onChange={setTab} items={[{ value: 'board', label: 'Board' }, { value: 'list', label: 'List' }, { value: 'calendar', label: 'Calendar' }]} />
+        <Button onClick={() => setAdd(true)}><Plus className="size-4" /> Add manually</Button>
+      </div>
+      {tab === 'board' ? <Board /> : tab === 'list' ? <List /> : <Calendar />}
       <AddModal open={add} onClose={() => setAdd(false)} />
     </>
   );

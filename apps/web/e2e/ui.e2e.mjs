@@ -47,7 +47,7 @@ describe('CareerOS UI', () => {
       for (const h of await nav.locator('a:not([aria-expanded])').evaluateAll((as) => as.map((a) => a.getAttribute('href')))) found.add(h);
     }
     // The pages behind Ctrl K count too.
-    const hrefs = [...found, '/matches', '/hiring-posts', '/jobs/area-1', '/jobs/remote-home', '/jobs/other-home', '/jobs/international', '/jobs/contract', '/jobs/startup', '/apply', '/messages', '/recruiters', '/github', '/integrations'];
+    const hrefs = [...found, '/matches', '/hiring-posts', '/jobs/area-1', '/jobs/remote-home', '/jobs/other-home', '/jobs/international', '/jobs/contract', '/jobs/startup', '/apply', '/messages', '/email', '/recruiters', '/github', '/integrations'];
     assert.ok(found.size >= 25, `expected at least 25 menu pages, got ${found.size}`);
     for (const href of hrefs) {
       await page.goto(`${WEB}${href}`, { waitUntil: 'networkidle' });
@@ -348,7 +348,8 @@ describe('CareerOS UI', () => {
     // Without Gmail the send button is disabled: nothing can leave CareerOS.
     assert.equal(await page.getByRole('button', { name: /Review approval/ }).isDisabled(), true);
     await page.goto(`${WEB}/approvals`);
-    await page.getByText(/Send an email to recruiter@example.com/).first().waitFor();
+    await page.getByText(/recruiter@example.com/).first().waitFor();
+    await page.getByText('FIXTURE body').first().waitFor();
   });
 
   test('application assistant: ten steps, honest method, nothing recorded without the user confirming', async () => {
@@ -359,6 +360,7 @@ describe('CareerOS UI', () => {
     await page.locator('a[href^="/job/"]', { hasText: 'Full Stack Developer' }).first().click();
     await page.getByRole('link', { name: 'Apply with assistant' }).first().click();
     await page.waitForURL(/\/apply\/[a-f0-9]{24}$/);
+    await page.getByRole('radio', { name: /^Apply on portal/ }).click();
     for (const t of ['Is the job still open?', 'Your profile vs. this job', 'Recommendation', 'Resume', 'Validation', 'How to apply', 'Confirmation', 'Record']) await page.getByText(t).first().waitFor();
     await page.getByText(/^[ABCD] · /).first().waitFor();
     // Not validated yet: the confirmation cannot be prepared, and "Record" needs the checkbox.
@@ -369,7 +371,8 @@ describe('CareerOS UI', () => {
     await page.getByRole('button', { name: 'Read the application questions' }).click();
     await page.getByText(/Questions from: standard/).waitFor();
     await page.goto(`${WEB}/apply`);
-    await page.getByText('In progress').first().waitFor();
+    await page.getByRole('heading', { name: 'Applications in progress' }).waitFor();
+    await page.getByRole('link', { name: /Full Stack Developer/ }).first().waitFor();
   });
 
   test('message generator: four checked versions, saved draft, sent only when the user confirms', async () => {
@@ -552,8 +555,7 @@ describe('CareerOS UI', () => {
     assert.equal(await call('/jobs'), 401);
 
     await page.goto(`${WEB}/approvals`);
-    await page.getByRole('button', { name: 'Review and decide' }).first().click();
-    await page.getByRole('button', { name: /Approve and run/ }).click();
+    await page.getByRole('button', { name: /one-time code/ }).click();
     const code = (await page.getByTestId('approval-code').textContent()).trim();
     assert.ok(code.length >= 20);
     await page.getByRole('button', { name: 'Done' }).click();

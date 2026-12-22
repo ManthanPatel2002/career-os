@@ -1,7 +1,8 @@
 'use client';
 
 import { CheckCheck, Pencil, Plus, Trash2, Upload } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useSearchParams } from 'next/navigation';
+import { Suspense, useEffect, useState } from 'react';
 import { Badge, Button, Card, Empty, ErrorBox, Field, Input, Loading, Modal, Notice, PageHeader, Select, Tabs, Textarea, VerificationBadge } from '@/components/ui';
 import { api } from '@/lib/api';
 import { LocationsCard } from '@/components/locations';
@@ -322,7 +323,11 @@ function ImportResume() {
 }
 
 export default function ProfilePage() {
-  const [tab, setTab] = useState<Tab>('overview');
+  return <Suspense fallback={<Loading />}><Profile /></Suspense>;
+}
+function Profile() {
+  const asked = useSearchParams().get('tab');
+  const [tab, setTab] = useState<Tab>(asked === 'import' || (asked && asked in TYPE_LABEL) ? (asked as Tab) : 'overview');
   return (
     <>
       <PageHeader title="Career Profile" subtitle="Your single source of truth. Every fact is labelled Verified, User-entered, AI-extracted or Missing; generated documents only use Verified and User-entered facts." />

@@ -2,7 +2,8 @@
 
 import { CheckCircle2, ExternalLink, KeyRound, Mail, PlugZap, RefreshCw, XCircle } from 'lucide-react';
 import Link from 'next/link';
-import { useState } from 'react';
+import { useSearchParams } from 'next/navigation';
+import { Suspense, useState } from 'react';
 import { Badge, Button, Card, ErrorBox, Field, Input, Loading, Modal, Notice, PageHeader, Tabs, LinkButton } from '@/components/ui';
 import { api } from '@/lib/api';
 import { fmtDateTime } from '@/lib/constants';
@@ -114,12 +115,27 @@ function Manual() {
   );
 }
 
+/** Reading answers is off until the user switches it on, and Google's permission is wider than what CareerOS uses. */
+function GmailReading({ r, pending, onAllow, onSwitch }: { r: { allowed: boolean; enabled: boolean; lastCheckedAt: string | null; lastError: string | null }; pending: boolean; onAllow: () => void; onSwitch: (on: boolean) => void }) {
+  return (
+    <div className="mb-3 rounded-xl border border-line px-4 py-3 text-sm">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <span className="font-semibold">Read answers to your job emails <Badge tone={r.enabled ? 'green' : 'default'}>{r.enabled ? 'on' : 'off'}</Badge></span>
+        {r.allowed ? <Button size="sm" loading={pending} onClick={() => onSwitch(!r.enabled)}>{r.enabled ? 'Switch off' : 'Switch on'}</Button> : <Button size="sm" loading={pending} onClick={onAllow}>Allow in Google</Button>}
+      </div>
+      <p className="mt-1.5 text-xs text-muted">Google gives this permission for your whole mailbox. CareerOS only searches for emails from your contacts and in conversations it started, keeps those on this computer, and shows them in your Outreach inbox. It never changes or deletes an email.</p>
+      {r.enabled && <p className="mt-1 text-xs text-muted">{r.lastError ? `Last check failed: ${r.lastError}` : r.lastCheckedAt ? `Last checked ${fmtDateTime(r.lastCheckedAt)}` : 'Not checked yet'}</p>}
+    </div>
+  );
+}
+
 function Accounts() {
   const gmail = useApi<any>(['email-status'], '/email/status');
   const gh = useApi<any>(['github-status'], '/github/status');
   const health = useApi<any>(['health'], '/health');
   const settings = useApi<any>(['settings'], '/settings');
-  const connect = useAction(() => api<{ url: string }>('/email/gmail/connect', { method: 'POST' }), { onSuccess: (r) => { location.href = r.url; } });
+  const connect = useAction((read: boolean) => api<{ url: string }>('/email/gmail/connect', { body: { read } }), { onSuccess: (r) => { location.href = r.url; } });
+  const reading = useAction((enabled: boolean) => api('/email/gmail/reading', { body: { enabled } }), { success: 'Saved', invalidate: [['email-status'], ['inbox']] });
   const disconnect = useAction(() => api('/email/gmail/disconnect', { method: 'POST' }), { success: 'Gmail disconnected and token revoked', invalidate: [['email-status']] });
   const Row = ({ ok, children }: { ok: boolean; children: React.ReactNode }) => <li className="flex items-start gap-2 text-sm">{ok ? <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-ok" /> : <XCircle className="mt-0.5 size-4 shrink-0 text-muted" />}<span>{children}</span></li>;
   const providers: any[] = settings.data?.ai.providers ?? [];
@@ -132,10 +148,11 @@ function Accounts() {
               <Row ok={gmail.data.oauthConfigured}>OAuth client {gmail.data.oauthConfigured ? 'configured on the server' : 'not configured'}</Row>
               <Row ok={gmail.data.connected}>{gmail.data.connected ? `Connected as ${gmail.data.account.email}` : 'Not connected'}</Row>
             </ul>
-            <p className="mb-3 text-xs text-muted">Scopes requested: {gmail.data.scopes.join(', ')}. Send-only: CareerOS cannot read your inbox. Every email needs a preview and your explicit approval.</p>
+            <p className="mb-3 text-xs text-muted">Scopes requested: {gmail.data.scopes.join(', ')}. {gmail.data.reading.allowed ? '' : 'Send-only: CareerOS cannot read your inbox. '}Every email needs a preview and your explicit approval.</p>
+            {gmail.data.connected && <GmailReading r={gmail.data.reading} pending={connect.isPending || reading.isPending} onAllow={() => connect.mutate(true)} onSwitch={(on) => reading.mutate(on)} />}
             {gmail.data.note && <div className="mb-3"><Notice tone="amber">{gmail.data.note}</Notice></div>}
             {gmail.data.account?.lastError && <div className="mb-3"><Notice tone="red">{gmail.data.account.lastError}</Notice></div>}
-            {gmail.data.connected ? <Button size="sm" variant="danger" loading={disconnect.isPending} onClick={() => disconnect.mutate(undefined)}>Disconnect & revoke</Button> : <Button size="sm" variant="primary" disabled={!gmail.data.oauthConfigured} loading={connect.isPending} onClick={() => connect.mutate(undefined)}>Connect Gmail</Button>}
+            {gmail.data.connected ? <Button size="sm" variant="danger" loading={disconnect.isPending} onClick={() => disconnect.mutate(false)}>Disconnect & revoke</Button> : <Button size="sm" variant="primary" disabled={!gmail.data.oauthConfigured} loading={connect.isPending} onClick={() => connect.mutate(false)}>Connect Gmail</Button>}
           </>
         )}
       </Card>
@@ -193,8 +210,13 @@ function History() {
   );
 }
 
-export default function Integrations() {
-  const [tab, setTab] = useState<'sources' | 'custom' | 'boards' | 'manual' | 'accounts' | 'history'>('sources');
+const TABS = ['sources', 'custom', 'boards', 'manual', 'accounts', 'history'] as const;
+export default function IntegrationsPage() {
+  return <Suspense fallback={<Loading />}><Integrations /></Suspense>;
+}
+function Integrations() {
+  const asked = useSearchParams().get('tab');
+  const [tab, setTab] = useState<(typeof TABS)[number]>(TABS.find((t) => t === asked) ?? 'sources');
   return (
     <>
       <PageHeader title="Job Sources" subtitle="Built-in sources worldwide, your own feeds, careers pages and MCP tools, and company boards found in your listings. Each with its real verified status." />

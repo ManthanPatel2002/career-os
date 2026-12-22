@@ -287,7 +287,7 @@ function SettingsInner() {
     if (params.get('tab') === 'integrations') {
       if (g === 'connected') toast.success('Gmail connected');
       else if (g) toast.error(`Gmail connection failed: ${g}`);
-      router.replace('/integrations');
+      router.replace('/integrations?tab=accounts');
     }
   }, [params, router]);
   return (

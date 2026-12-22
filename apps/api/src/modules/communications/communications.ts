@@ -99,7 +99,7 @@ export class CommunicationsService {
       this.db.outreach.find({ userId, status: { $in: ['sent', 'replied'] }, sentVia: { $ne: 'gmail' }, ...(scope ?? {}) }).sort({ sentAt: -1 }).limit(q.limit).lean(),
       this.db.recruiters.find({ ...contacts, 'communications.0': { $exists: true } }).select('name communications').limit(500).lean(),
     ]);
-    const n = await this.names(userId, [...emails, ...messages].map((x) => x.recruiterId), [...emails, ...messages].map((x) => x.applicationId));
+    const n = await this.names(userId, [...emails, ...messages].map((x) => x.recruiterId), [...emails, ...messages, ...people.flatMap((p) => p.communications ?? [])].map((x) => x.applicationId));
     const items: TimelineItem[] = [
       ...emails.map((e): TimelineItem => ({ id: String(e._id), at: new Date(e.sentAt ?? e.createdAt).toISOString(), kind: 'email', direction: e.direction === 'inbound' ? 'inbound' : 'outbound', channel: 'email', subject: e.subject ?? null, text: e.body ?? '', status: e.status, error: e.error ?? null, contact: n.contact(e.recruiterId), application: n.application(e.applicationId), other: (e.direction === 'inbound' ? e.from : e.to) ?? null, outreachId: e.outreachId ? String(e.outreachId) : null, gmail: e.threadId ? { threadId: e.threadId, messageId: e.messageIdHeader ?? null } : null })),
       ...messages.map((m): TimelineItem => ({ id: String(m._id), at: new Date(m.sentAt ?? m.updatedAt).toISOString(), kind: 'message', direction: 'outbound', channel: m.channel, subject: m.subject ?? null, text: m.body ?? '', status: 'sent', messageType: m.messageType ?? null, contact: n.contact(m.recruiterId), application: n.application(m.applicationId), other: m.recipientName ?? null, jobId: m.jobId ? String(m.jobId) : null, outreachId: String(m._id) })),
@@ -114,7 +114,7 @@ export class CommunicationsService {
         if (!c.occurredAt || c.emailId || c.outreachId) continue;
         const at = new Date(c.occurredAt).getTime();
         if (c.direction === 'outbound' && sentAt.some((s) => s.contact === String(p._id) && s.channel === c.channel && Math.abs(s.at - at) < 5000)) continue;
-        items.push({ id: `${p._id}:${k}`, at: new Date(at).toISOString(), kind: 'log', direction: c.direction === 'inbound' ? 'inbound' : 'outbound', channel: c.channel ?? 'other', subject: null, text: c.summary ?? '', status: 'logged', contact: { id: String(p._id), name: p.name }, application: null });
+        items.push({ id: `${p._id}:${k}`, at: new Date(at).toISOString(), kind: 'log', direction: c.direction === 'inbound' ? 'inbound' : 'outbound', channel: c.channel ?? 'other', subject: null, text: c.summary ?? '', status: 'logged', contact: { id: String(p._id), name: p.name }, application: n.application(c.applicationId) });
       }
     return items.sort((a, b) => b.at.localeCompare(a.at)).slice(0, q.limit);
   }

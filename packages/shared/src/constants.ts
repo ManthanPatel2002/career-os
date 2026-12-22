@@ -19,7 +19,7 @@ export const APPLICATION_STATUS_LABELS: Record<ApplicationStatus, string> = {
   researching: 'Researching',
   shortlisted: 'Shortlisted',
   preparing: 'Preparing',
-  ready_for_review: 'Ready for Review',
+  ready_for_review: 'Ready for review',
   applied: 'Applied',
   assessment: 'Assessment',
   interview: 'Interview',
@@ -28,6 +28,9 @@ export const APPLICATION_STATUS_LABELS: Record<ApplicationStatus, string> = {
   withdrawn: 'Withdrawn',
   archived: 'Archived',
 };
+
+/** How an application went out, as the user or the send confirmed it. */
+export const APPLY_METHOD_LABELS = { company_site: 'Company site', job_board: 'Job board', email: 'Email', linkedin: 'LinkedIn', referral: 'Referral', in_person: 'In person', other: 'Other' } as const;
 
 export const JOB_STATUSES = ['active', 'possibly_active', 'expired', 'closed', 'unverified'] as const;
 export type JobStatus = (typeof JOB_STATUSES)[number];

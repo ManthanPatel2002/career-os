@@ -15,16 +15,16 @@ const STATUS: Record<string, { label: string; tone: 'green' | 'amber' | 'brand' 
   abandoned: { label: 'Abandoned', tone: 'default' },
 };
 
-function Starter({ jobId }: { jobId: string }) {
+function Starter({ jobId, query }: { jobId: string; query: string }) {
   const router = useRouter();
   const started = useRef(false);
   useEffect(() => {
     if (started.current) return;
     started.current = true;
     api<any>('/apply/sessions', { body: { jobId } })
-      .then((s) => router.replace(`/apply/${s.id}`))
+      .then((s) => router.replace(`/apply/${s.id}${query}`))
       .catch((e) => router.replace(`/apply?error=${encodeURIComponent(e.message)}`));
-  }, [jobId, router]);
+  }, [jobId, query, router]);
   return <Loading rows={4} />;
 }
 
@@ -32,10 +32,11 @@ function ApplyList() {
   const params = useSearchParams();
   const jobId = params.get('jobId');
   const list = useApi<any[]>(['apply-sessions'], jobId ? null : '/apply/sessions');
-  if (jobId) return <Starter jobId={jobId} />;
+  const keep = new URLSearchParams([...params].filter(([k]) => k === 'template' || k === 'channel')).toString();
+  if (jobId) return <Starter jobId={jobId} query={keep ? `?${keep}` : ''} />;
   return (
     <>
-      <PageHeader title="Application Assistant" subtitle="Ten steps per job: check it is open, see the evidence, tailor documents, validate, then apply by the best honest method. CareerOS never submits a form for you." />
+      <PageHeader title="Applications in progress" subtitle="Jobs you started to apply for: by email, on LinkedIn or on the employer’s page. CareerOS never submits a form for you." />
       {params.get('error') && <Notice tone="red">{params.get('error')}</Notice>}
       {list.isLoading ? <Loading /> : list.error ? <ErrorBox error={list.error} retry={() => list.refetch()} /> : !list.data?.length ? (
         <Empty title="No applications in progress" body={<>Open a job and choose <b>Apply with assistant</b>, or start from <Link className="text-brand-2" href="/matches">AI Job Matches</Link>.</>} />

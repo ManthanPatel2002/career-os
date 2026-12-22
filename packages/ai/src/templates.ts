@@ -3,6 +3,7 @@
  * CareerOS fills a bracket only from a record (the job, the contact, the profile). Every other bracket stays in the text
  * for the user, and a message that still holds one cannot be sent.
  */
+import { BRACKET_RE, bracketsIn } from '@careeros/shared';
 import type { MessageChannel, MessageFacts } from './messages';
 
 export interface MessageTemplate {
@@ -170,9 +171,7 @@ I'm free for a first call on [Days and times].
 ];
 export const builtInTemplate = (key: string) => BUILT_IN_TEMPLATES.find((t) => t.key === key);
 
-/** A word or phrase in [brackets] that still waits for a value. Numbers such as [1] are left alone. */
-export const BRACKET_RE = /\[[^\s\][\d][^\][\n]{1,90}\]/g;
-export const bracketsIn = (...texts: Array<string | null | undefined>) => [...new Set(texts.flatMap((t) => t?.match(BRACKET_RE) ?? []))];
+export { BRACKET_RE, bracketsIn };
 
 const LABELS = new Map<string, PlaceholderLabel>(PLACEHOLDERS.flatMap((p) => [p.label, ...p.also].map((l) => [l.toLowerCase(), p.label] as const)));
 export type TemplateValues = Partial<Record<PlaceholderLabel, string | null>>;

@@ -17,6 +17,8 @@ export interface ApprovalDetail {
   expected: string;
   /** The text can be changed before approving. The old request ends and a new one takes its place. */
   editable: boolean;
+  /** Why it cannot run now, when that is known. */
+  blocked: string | null;
   /** What the approve button says. */
   approveLabel: string;
   sendAt: string | null;
@@ -55,6 +57,7 @@ export function describeApproval(d: any, ctx: ApprovalContext): ApprovalDetail {
       attachments: files,
       expected: later ? 'It waits until then. If you change the draft, the attachments or the account, or CareerOS is off at that time, it is not sent and you are asked again.' : 'Gmail confirms the email as sent. It is filed under the contact and the application, with a follow-up a week later.',
       editable: true,
+      blocked: !ctx.gmail ? 'Gmail is not connected, so this cannot be sent yet.' : later && ctx.gmail !== p.from ? `You are connected as ${ctx.gmail} now. Edit the email to prepare it for this account.` : null,
       approveLabel: later ? 'Approve & schedule' : 'Approve & send',
       sendAt: p.sendAt ?? null,
     };
@@ -73,6 +76,7 @@ export function describeApproval(d: any, ctx: ApprovalContext): ApprovalDetail {
       attachments: [],
       expected: 'The tool answers once. The answer is shown and written to the MCP log.',
       editable: false,
+      blocked: null,
       approveLabel: 'Approve & run',
       sendAt: null,
     };
@@ -90,6 +94,7 @@ export function describeApproval(d: any, ctx: ApprovalContext): ApprovalDetail {
       attachments: [],
       expected: 'A pull request opens on GitHub. The website changes only when you merge it.',
       editable: false,
+      blocked: null,
       approveLabel: 'Approve & open',
       sendAt: null,
     };
@@ -106,6 +111,7 @@ export function describeApproval(d: any, ctx: ApprovalContext): ApprovalDetail {
     attachments: [],
     expected: 'The result is written to the history.',
     editable: false,
+    blocked: null,
     approveLabel: 'Approve',
     sendAt: null,
   };

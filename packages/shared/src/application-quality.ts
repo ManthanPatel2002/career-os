@@ -31,7 +31,7 @@ export interface QualityInput {
   /** Files the form asks for; null when not known. */
   files: string[] | null;
   /** Set when the application goes out as a message from CareerOS: where it goes, how that address is known, and what is attached. */
-  message?: { to: string | null; from: 'post' | 'contact' | 'typed'; attached: string[]; note: string } | null;
+  message?: { to: string | null; from: 'post' | 'contact' | 'typed'; attached: string[]; note: string; /** False when the message carries no file (LinkedIn). */ files?: boolean } | null;
   profile: { email: string | null; phone: string | null; verifiedSkills: string[] };
   duplicate: { title: string; company: string; status: string } | null;
   /** Items the user ticked, with the detail they saw. A tick lapses when the detail changes. */
@@ -54,8 +54,10 @@ export function applicationQuality(i: QualityInput): { items: QualityItem[]; rea
   const r = i.resume;
   const now = i.now ?? new Date();
 
+  const m = i.message ?? null;
   const need = i.job?.requiredSkills ?? [];
-  if (!r) add('resume_relevance', 'Resume fits the job', 'fail', 'No resume version is chosen for this application.');
+  if (!r && m?.files === false) add('resume_relevance', 'Resume fits the job', 'na', 'No resume goes with this message.');
+  else if (!r) add('resume_relevance', 'Resume fits the job', 'fail', 'No resume version is chosen for this application.');
   else if (!need.length) add('resume_relevance', 'Resume fits the job', 'check', 'The post names no specific skills. Read it next to your resume.');
   else {
     const missing = need.filter((s) => !mentionsSkill(r.text, s));
@@ -65,11 +67,11 @@ export function applicationQuality(i: QualityInput): { items: QualityItem[]; rea
     add('resume_relevance', 'Resume fits the job', shown / need.length >= 0.5 && !yours.length ? 'pass' : 'check', `Shows ${shown} of ${need.length} required skills.${missing.length ? ` Not shown: ${list(missing)}.` : ''}${extra}`);
   }
 
-  if (!r) add('resume_correct', 'Resume is correct', 'fail', 'No resume version is chosen.');
+  if (!r && m?.files === false) add('resume_correct', 'Resume is correct', 'na', 'No resume goes with this message.');
+  else if (!r) add('resume_correct', 'Resume is correct', 'fail', 'No resume version is chosen.');
   else if (!r.approved) add('resume_correct', 'Resume is correct', 'fail', `“${r.name}” is not approved. Review and approve it in Resume Studio.`);
   else add('resume_correct', 'Resume is correct', r.issues.length ? 'check' : 'pass', r.issues.length ? `Claims to check: ${list(r.issues, 3)}` : `“${r.name}” is approved and every claim matches your profile.`);
 
-  const m = i.message ?? null;
   const c = i.coverLetter;
   if (!c) add('cover_letter', 'Cover letter fits the job', 'na', 'None prepared. Add one if the employer asks for it.');
   else if (!c.approved) add('cover_letter', 'Cover letter fits the job', 'fail', 'The cover letter is not approved yet.');

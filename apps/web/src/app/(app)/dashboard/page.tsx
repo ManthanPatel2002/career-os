@@ -24,7 +24,7 @@ function Attention() {
   // New matches have their own cards above.
   const items: any[] = (q.data?.items ?? []).filter((i: any) => i.kind !== 'matches');
   return (
-    <Card title="Needs your attention" className="min-w-0" actions={<Link href="/email" className="text-[13px] font-semibold text-brand-2 hover:underline">Open inbox</Link>}>
+    <Card title="Needs your attention" className="min-w-0" actions={<Link href="/inbox" className="text-[13px] font-semibold text-brand-2 hover:underline">Open inbox</Link>}>
       {q.isLoading ? <Loading rows={3} /> : q.isError ? <ErrorBox error={q.error} retry={() => q.refetch()} /> : !items.length ? <p className="text-sm text-muted">Nothing is due today or in the next seven days.</p> : (
         <>
           <ul>
@@ -220,7 +220,7 @@ export default function Today() {
       <div className="mb-5 grid grid-cols-2 gap-3 lg:grid-cols-4 lg:gap-4">
         <Kpi label="New matches" value={n} hint={parts(y.newMatches.lanes, { local: 'local', remote: 'remote', freelance: 'freelance', other: 'elsewhere' }) || `From ${y.threshold}% in the last 24 hours`} href="/jobs?fresh=true" />
         <Kpi label="Applied this week" value={y.applied.total} hint={y.applied.by.slice(0, 3).map((b: any) => `${b.n} ${b.channel}`).join(' · ') || 'Since Monday'} href="/applications" />
-        <Kpi label="Replies waiting" value={y.replies.total} hint={y.replies.total ? [who.recruiter && plural(who.recruiter, 'recruiter'), who.client && plural(who.client, 'client'), who.other && `${who.other} other`].filter(Boolean).join(' · ') : 'Nobody waits for your answer'} href="/email" />
+        <Kpi label="Replies waiting" value={y.replies.total} hint={y.replies.total ? [who.recruiter && plural(who.recruiter, 'recruiter'), who.client && plural(who.client, 'client'), who.other && `${who.other} other`].filter(Boolean).join(' · ') : 'Nobody waits for your answer'} href="/inbox" />
         <Kpi label="Follow-ups due" value={late.length} hint={overdue ? `${overdue} overdue` : late.length ? 'Due today' : 'None due today'} href="#due" />
       </div>
       <div className="mb-5 grid gap-4 xl:grid-cols-3">{y.lanes.map((l: any) => <LaneCard key={l.lane} lane={l} />)}</div>
