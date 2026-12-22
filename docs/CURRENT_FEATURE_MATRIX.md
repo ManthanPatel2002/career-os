@@ -1,0 +1,56 @@
+# Current feature matrix (v3 baseline, 2026-12-22)
+
+Legend:
+- ✅ working and tested;
+- 🟡 partial;
+- ❌ missing.
+
+"Spec §" refers to the v3 master prompt.
+
+| Spec § | Capability | State | Where it lives / what's missing |
+| --- | --- | --- | --- |
+| 4 | Professional identity (contact, headline, links) | ✅ | `career_profiles`, Career Profile page |
+| 4 | Career history, education | ✅ | `profile_items` experience/education with verification |
+| 4 | Certifications with issuer/expiry/credential ID | 🟡 | type exists; no dedicated fields, no expiry reminders |
+| 4 | Skills with category, proficiency, last used, evidence links | 🟡 | name, category, level and verification only |
+| 4 | Provenance on every fact | 🟡 | `source`, `sourceRef`, timestamps; no verifiedAt or typed evidence references |
+| 4 | Profile import / export | ✅ | resume import, GitHub import, `system/data/export` |
+| 5 | Career Evidence Vault (STAR, evidence, privacy) | ❌ | `achievement` type only |
+| 5 | Achievement assistant (raw note → statement, asks for evidence) | ❌ | number-claim guard exists in `ai/messages.ts` METRIC_RE and can be reused |
+| 6 | Career goals and development plans | ❌ | |
+| 7 | Skill taxonomy, normalisation, synonyms | 🟡 | 86 tech-centric skills with aliases |
+| 7 | Skill gap per target role, skill matrix | 🟡 | per-job missing skills only; no role-level gap dashboard |
+| 8 | Job discovery adapters with capabilities | ✅ | `packages/integrations` registry |
+| 8 | Configurable locations for any user | ❌ | tiers hard-coded to Gujarat |
+| 8 | Schedule 08:00 full / incremental / 21:00 final | ✅ | automation rules, user-editable |
+| 9 | Explainable score | ✅ | 7 factors; no compensation factor |
+| 9 | Job quality indicators (completeness, salary transparency, suspicious) | 🟡 | freshness and expiry only |
+| 10 | Company intelligence / target-company pipeline | ❌ | company is a string |
+| 11 | Application lifecycle | 🟡 | 11 statuses; no "researching"; outcome not separate |
+| 11 | Quality checklist before submit | ✅ | Apply step 7 validate |
+| 11 | Frozen application version history | ❌ | references mutable documents |
+| 11 | Outcome analytics with sample sizes | 🟡 | funnel and source stats; no uncertainty shown |
+| 12 | Apply assistant with approval and verification | ✅ | 10 steps, modes A–D, never auto-submits |
+| 13 | Recruiter CRM | ✅ | dedup, follow-ups |
+| 13 | General professional network (mentors, colleagues, clients) | ❌ | |
+| 14 | Outreach drafts (12 types, concise/detailed) | 🟡 | A–H × 3 variants; no founder, thank-you, collaboration or mentor types |
+| 15 | Gmail draft-first, approval before send | ✅ | send-only scope |
+| 15 | Email ↔ application/contact linking, history | 🟡 | sent messages linked; no inbox read (by design) |
+| 16 | Interviews and prep packs | ✅ | |
+| 16 | Mock interview with rubric, difficulty, history | 🟡 | practice answers and feedback; no session or rubric |
+| 17 | Document vault with versions and tags | 🟡 | upload, index, categories; no versions or tags |
+| 18 | Resume studio, cover letters, grounding warnings | ✅ | |
+| 18 | LinkedIn headline/About, biography, case studies | ❌ | |
+| 19 | GitHub sync and portfolio publishing | ✅ | approved PRs only |
+| 19 | Portfolio health score | ❌ | |
+| 20 | Freelance pipeline and proposals | 🟡 | no clients, projects, invoices, payments |
+| 21 | Learning plans, courses, certifications progress | ❌ | |
+| 22 | Work journal, performance review prep, OKRs, meetings, promotion readiness | ❌ | |
+| 23 | Dashboard and reports from real data | ✅ | no goal, learning or skill-growth metrics yet |
+| 24 | Orchestrator and agents | 🟡 | 10 agents, regex routing, no run audit |
+| 25–26 | MCP manager and capability registry | ✅ | 6 own servers, external servers, permissions |
+| 27 | Permission tiers, approvals, encryption, redaction | ✅ | |
+| 28 | RAG with citations | ✅ | new domains need indexing |
+| 29 | Automation engine with runs, retries, idempotency | ✅ | 8 tasks; no learning, goal, certificate or journal tasks |
+| 30 | Workspace navigation | 🟡 | 32 items in 5 groups |
+| 36 | Local Docker deployment and backups | ✅ | running on the owner's PC; backup misses the uploads volume |
