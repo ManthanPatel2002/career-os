@@ -47,10 +47,10 @@ Legend:
 | 21 | Learning plans, courses, certifications progress | ❌ | |
 | 22 | Work journal, performance review prep, OKRs, meetings, promotion readiness | ❌ | |
 | 23 | Dashboard and reports from real data | ✅ | no goal, learning or skill-growth metrics yet |
-| 24 | Orchestrator and agents | 🟡 | 10 agents, regex routing, no run audit |
+| 24 | Orchestrator and agents | ✅ | done in V3-M4: 19 agents, tool levels, run audit, prompt versions |
 | 25–26 | MCP manager and capability registry | ✅ | 6 own servers, external servers, permissions |
 | 27 | Permission tiers, approvals, encryption, redaction | ✅ | |
-| 28 | RAG with citations | ✅ | new domains need indexing |
+| 28 | RAG with citations | ✅ | companies, contacts (opt-in), applications and interviews added in V3-M4; goals and journal follow with their modules |
 | 29 | Automation engine with runs, retries, idempotency | ✅ | 8 tasks; no learning, goal, certificate or journal tasks |
 | 30 | Workspace navigation | ✅ | V3-M2: ten workspaces that fold; every earlier address kept. Pages not built yet are not listed |
 | 36 | Local Docker deployment and backups | ✅ | running on the owner's PC; backup includes the uploads volume since V3-M0 |

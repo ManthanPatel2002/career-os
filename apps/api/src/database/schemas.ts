@@ -11,7 +11,7 @@ import {
   PROFILE_ITEM_TYPES,
   RECRUITER_STATUSES,
   VERIFICATION_STATES,
-  WORK_MODES, DOCUMENT_CATEGORIES, EVIDENCE_KINDS, COMPANY_STAGES, CONTACT_CATEGORIES, RESEARCH_TOPICS } from '@careeros/shared';
+  WORK_MODES, DOCUMENT_CATEGORIES, EVIDENCE_KINDS, COMPANY_STAGES, CONTACT_CATEGORIES, RESEARCH_TOPICS, KNOWLEDGE_SOURCES } from '@careeros/shared';
 
 const { ObjectId, Mixed } = Schema.Types;
 const opts = { timestamps: true, versionKey: false } as const;
@@ -476,6 +476,13 @@ export const CompanySchema = new Schema(
     stageHistory: [new Schema({ from: String, to: String, at: Date }, { _id: false })],
     research: [new Schema({ topic: { type: String, enum: RESEARCH_TOPICS, required: true }, text: { type: String, required: true }, sourceUrl: String, recordedAt: Date })],
     researchedAt: Date,
+    /** Public facts found by company research that the user has not decided on yet. Kept ones become research notes. */
+    findings: [new Schema({ key: String, source: String, topic: { type: String, enum: RESEARCH_TOPICS }, text: String, sourceUrl: String, field: String, value: String, foundAt: Date })],
+    /** Hashes of findings the user turned down, so the same text is not offered again. */
+    dismissedFindings: { type: [String], select: false },
+    researchRun: { type: new Schema({ at: Date, skipped: [new Schema({ source: String, reason: String }, { _id: false })] }, { _id: false }) },
+    /** A summary of the sourced notes. Each point names the notes it rests on. */
+    brief: { type: new Schema({ at: Date, providerId: String, dropped: Number, points: [new Schema({ text: String, refs: [Number] }, { _id: false })], sources: [new Schema({ n: Number, topic: String, text: String, url: String }, { _id: false })] }, { _id: false }) },
   },
   { ...opts, collection: 'companies' },
 );
@@ -621,7 +628,7 @@ export const ConversationSchema = new Schema(
   {
     userId: uid,
     title: String,
-    messages: [{ role: String, content: String, sources: [Mixed], agents: [String], providerId: String, at: Date }],
+    messages: [{ role: String, content: String, sources: [Mixed], agents: [String], warnings: { type: [String], default: undefined }, providerId: String, at: Date }],
   },
   { ...opts, collection: 'ai_conversations' },
 );
@@ -638,15 +645,41 @@ export const AiUsageSchema = new Schema(
     latencyMs: Number,
     ok: Boolean,
     error: String,
+    /** The CareerOS prompt behind the call and its version, such as `chat@2`. */
+    prompt: String,
   },
   { ...opts, collection: 'ai_usage' },
 );
 AiUsageSchema.index({ userId: 1, createdAt: -1 });
 
+/**
+ * One piece of agent work: which agent, which tools, how long, which model and prompt version, and how it ended.
+ * It never holds the question, the answer or a document. Entries are removed after 180 days.
+ */
+export const AgentRunSchema = new Schema(
+  {
+    userId: uid,
+    trigger: { type: String, enum: ['chat', 'page'], required: true },
+    task: { type: String, required: true },
+    agents: [String],
+    routedBy: { type: String, enum: ['rules', 'model', 'page'] },
+    status: { type: String, enum: ['ok', 'partial', 'failed'], required: true },
+    steps: [new Schema({ agent: String, tool: String, level: { type: String, enum: ['read', 'prepare', 'external'] }, ok: Boolean, attempts: Number, ms: Number, items: Number, error: String }, { _id: false })],
+    models: [new Schema({ task: String, prompt: String, providerId: String, model: String, ok: Boolean, ms: Number, tokens: Number }, { _id: false })],
+    warnings: [String],
+    entityId: String,
+    ms: Number,
+    error: String,
+  },
+  { ...opts, collection: 'agent_runs' },
+);
+AgentRunSchema.index({ userId: 1, createdAt: -1 });
+AgentRunSchema.index({ createdAt: 1 }, { expireAfterSeconds: 180 * 86400 });
+
 export const KnowledgeChunkSchema = new Schema(
   {
     userId: uid,
-    sourceType: { type: String, enum: ['profile', 'profile_item', 'resume', 'github', 'document', 'application_document', 'interview', 'achievement'], required: true },
+    sourceType: { type: String, enum: ['resume', ...Object.keys(KNOWLEDGE_SOURCES)], required: true },
     sourceId: String,
     sourceVersion: String,
     title: String,
@@ -770,6 +803,8 @@ export const SettingsSchema = new Schema(
     notifications: { type: Mixed, default: { inApp: true, browser: false, highMatchThreshold: 75, types: {} } },
     githubTokenEnc: { type: String, select: false },
     githubUsername: String,
+    /** Which records the assistant may look things up in, and the state of the records when they were last indexed. */
+    knowledge: { sources: Mixed, signature: String, indexedAt: Date },
     /** Where approved portfolio entries are proposed (as a pull request). */
     portfolio: { repo: String, branch: String, path: String, format: { type: String, enum: ['json', 'markdown'] } },
   },
@@ -1016,6 +1051,7 @@ export const MODELS = [
   { name: 'InterviewPrep', schema: InterviewPrepSchema },
   { name: 'Conversation', schema: ConversationSchema },
   { name: 'AiUsage', schema: AiUsageSchema },
+  { name: 'AgentRun', schema: AgentRunSchema },
   { name: 'KnowledgeChunk', schema: KnowledgeChunkSchema },
   { name: 'AutomationRule', schema: AutomationRuleSchema },
   { name: 'AutomationRun', schema: AutomationRunSchema },

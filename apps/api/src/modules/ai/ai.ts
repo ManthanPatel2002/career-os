@@ -6,6 +6,7 @@ import { LlmRouter, createProvider, hashingEmbedding, type LlmRequest, type Prov
 import { aiSettingsSchema, llmProviderSchema, normalizeWeights, updateOf, notificationPrefsSchema, type LlmProviderInput } from '@careeros/shared';
 import type { z } from 'zod';
 import { AuthUser, CurrentUser, ZodPipe } from '../../common/common';
+import { noteModelCall } from '../../common/agent-run';
 import { CryptoService } from '../../common/crypto.service';
 import { DbService } from '../../database/database.module';
 import { AuditService } from '../../database/audit.service';
@@ -50,6 +51,7 @@ export class AiService {
     const s = await this.settings(userId);
     const configs = await this.providerConfigs(userId);
     return new LlmRouter(configs, { defaultProviderId: s.ai?.defaultProviderId, fallbackProviderIds: s.ai?.fallbackProviderIds ?? [], taskRouting: s.ai?.taskRouting ?? {} }, async (u) => {
+      noteModelCall(u);
       await this.db.aiUsage.create({ userId, ...u });
     });
   }

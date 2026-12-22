@@ -38,6 +38,7 @@ export class DbService {
   get preps() { return this.m('InterviewPrep'); }
   get conversations() { return this.m('Conversation'); }
   get aiUsage() { return this.m('AiUsage'); }
+  get agentRuns() { return this.m('AgentRun'); }
   get chunks() { return this.m('KnowledgeChunk'); }
   get rules() { return this.m('AutomationRule'); }
   get runs() { return this.m('AutomationRun'); }

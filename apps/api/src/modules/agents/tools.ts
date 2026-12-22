@@ -1,0 +1,299 @@
+/**
+ * The tools each agent may use, and the runtime that enforces it.
+ *
+ * Input and output are checked against a schema, every call has a time limit, lookups are tried again once, and each call is
+ * written to the run. In a chat only `read` tools run. `prepare` work starts from a button. `external` work is listed so you
+ * can see it, but has no code to run here: it always goes through Approvals.
+ */
+import { ForbiddenException, Injectable } from '@nestjs/common';
+import type { AgentKey, ToolLevel } from '@careeros/ai';
+import { COMPANY_STAGE_LABELS, GAP_LABELS, type CompanyStage } from '@careeros/shared';
+import { z } from 'zod';
+import type { OpenRun } from '../../common/agent-run';
+import { oid } from '../../common/common';
+import { config } from '../../config';
+import { DbService } from '../../database/database.module';
+import { FREELANCE_STATUSES } from '../../database/schemas';
+import { AnalyticsService } from '../analytics/analytics';
+import { CompaniesService } from '../companies/companies';
+import { EvidenceService } from '../evidence/evidence';
+import { InterviewsService } from '../interviews/interviews';
+import { MatchingService } from '../matching/matching';
+import { ProfileService } from '../profile/profile';
+import { RecruitersService } from '../recruiters/recruiters';
+import { SkillIntelligenceService } from '../skills/skills';
+
+export interface AgentTool {
+  name: string;
+  agent: AgentKey;
+  level: ToolLevel;
+  label: string;
+  output?: z.ZodTypeAny;
+  timeoutMs?: number;
+  /** Only `read` tools have this. The question is passed so a tool can narrow what it returns. */
+  run?: (userId: string, question: string) => Promise<unknown>;
+  /** Plain sentences for an answer without AI. */
+  say?: (data: any) => string[];
+}
+
+const n = z.number().int().nonnegative();
+const s = z.string();
+const when = (d: Date | string) => new Date(d).toLocaleString('en-GB', { timeZone: config().TZ_DEFAULT, day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+const plural = (k: number, one: string, many = `${one}s`) => `${k} ${k === 1 ? one : many}`;
+const counts = (o: Record<string, number>) => Object.entries(o).filter(([, v]) => v > 0).map(([k, v]) => `${k.replace(/_/g, ' ')} ${v}`).join(', ');
+const TIMEOUT = 8000;
+
+@Injectable()
+export class AgentTools {
+  readonly all: AgentTool[];
+  constructor(
+    private readonly db: DbService,
+    profile: ProfileService,
+    evidence: EvidenceService,
+    matching: MatchingService,
+    companies: CompaniesService,
+    contacts: RecruitersService,
+    interviews: InterviewsService,
+    skills: SkillIntelligenceService,
+    analytics: AnalyticsService,
+  ) {
+    this.all = [
+      {
+        name: 'profile.completeness', agent: 'profile', level: 'read', label: 'Check how complete the profile is',
+        output: z.object({ percent: z.number(), missing: z.array(s), unconfirmedItems: n }),
+        run: async (u) => {
+          const c = await profile.completeness(u);
+          return { percent: c.percent, missing: c.checks.filter((x) => !x.ok).map((x) => x.label), unconfirmedItems: c.unverifiedCount };
+        },
+        say: (d) => [`**Profile:** ${d.percent}% complete${d.missing.length ? `; missing: ${d.missing.join(', ')}` : ''}${d.unconfirmedItems ? `; ${plural(d.unconfirmedItems, 'item')} still to confirm` : ''}.`],
+      },
+      {
+        name: 'resume.versions', agent: 'resume', level: 'read', label: 'List resume versions',
+        output: z.object({ versions: z.array(z.object({ name: s, status: s, isDefault: z.boolean(), updatedAt: s })) }),
+        run: async (u) => {
+          const xs: any[] = await this.db.resumes.find({ userId: u, kind: 'version', deletedAt: null }).select('name status isDefault updatedAt').sort({ updatedAt: -1 }).limit(10).lean();
+          return { versions: xs.map((r) => ({ name: r.name ?? 'Untitled', status: r.status ?? 'draft', isDefault: !!r.isDefault, updatedAt: new Date(r.updatedAt).toISOString().slice(0, 10) })) };
+        },
+        say: (d) => (d.versions.length ? ['**Resume versions**', ...d.versions.map((v: any) => `- ${v.name}: ${v.status}${v.isDefault ? ', default' : ''}, changed ${v.updatedAt}`)] : ['No resume version yet. Create one in Resume Studio.']),
+      },
+      {
+        name: 'evidence.overview', agent: 'evidence', level: 'read', label: 'Check achievements and what backs your skills',
+        output: z.object({ ready: n, drafts: n, needWork: z.array(z.object({ title: s, problem: s })), skillsShownInWork: n, skillsWithoutProof: z.array(s) }),
+        run: async (u) => {
+          const [xs, sk] = await Promise.all([evidence.list(u), evidence.skills(u)]);
+          return { ready: xs.filter((a) => a.usable).length, drafts: xs.filter((a) => a.status !== 'ready').length, needWork: xs.flatMap((a) => (a.issues.find((i: any) => i.level === 'error') ? [{ title: a.title, problem: a.issues.find((i: any) => i.level === 'error')!.message }] : [])).slice(0, 5), skillsShownInWork: sk.counts.demonstrated, skillsWithoutProof: sk.skills.filter((x) => x.strength === 'self_reported').map((x) => x.name).slice(0, 12) };
+        },
+        say: (d) => [
+          `**Achievements:** ${d.ready} ready to use, ${plural(d.drafts, 'draft')}.`,
+          ...d.needWork.map((x: any) => `- ${x.title}: ${x.problem}`),
+          `**Skills:** ${d.skillsShownInWork} shown in confirmed work.${d.skillsWithoutProof.length ? ` Nothing backs these yet: ${d.skillsWithoutProof.join(', ')}.` : ''}`,
+        ],
+      },
+      {
+        name: 'jobs.latest', agent: 'discovery', level: 'read', label: 'See what the last scan found',
+        output: z.object({ open: n, newIn24h: n, lastScan: z.object({ at: s, created: n, failedSources: z.array(s) }).nullable(), newest: z.array(z.object({ title: s, company: s, location: s.nullable(), score: z.number().nullable() })) }),
+        run: async (u) => {
+          const open = { userId: oid(u), hidden: { $ne: true }, status: { $nin: ['expired', 'closed'] } };
+          const [total, fresh, last, jobs]: any[] = await Promise.all([
+            this.db.jobs.countDocuments(open),
+            this.db.jobs.countDocuments({ ...open, firstSeenAt: { $gte: new Date(Date.now() - 86400_000) } }),
+            this.db.searches.findOne({ userId: u }).sort({ createdAt: -1 }).lean(),
+            this.db.jobs.find(open).select('title company location').sort({ firstSeenAt: -1 }).limit(6).lean(),
+          ]);
+          const scores: any[] = await this.db.matches.find({ userId: u, jobId: { $in: jobs.map((j: any) => j._id) } }).select('jobId score').lean();
+          const by = new Map(scores.map((m) => [String(m.jobId), m.score]));
+          return { open: total, newIn24h: fresh, lastScan: last ? { at: when(last.createdAt), created: last.totals?.created ?? 0, failedSources: (last.perSource ?? []).filter((r: any) => r.error).map((r: any) => String(r.source)) } : null, newest: jobs.map((j: any) => ({ title: j.title, company: j.company ?? '', location: j.location ?? null, score: by.get(String(j._id)) ?? null })) };
+        },
+        say: (d) => [`**Jobs:** ${d.open} open, ${d.newIn24h} new in the last 24 hours.${d.lastScan ? ` Last scan ${d.lastScan.at}${d.lastScan.failedSources.length ? `; no answer from ${d.lastScan.failedSources.join(', ')}` : ''}.` : ' No scan has run yet.'}`, ...d.newest.slice(0, 5).map((j: any) => `- ${j.title}${j.company ? `, ${j.company}` : ''}${j.location ? ` (${j.location})` : ''}${j.score != null ? `: ${j.score}/100` : ''}`)],
+      },
+      {
+        name: 'jobs.wording', agent: 'job_intelligence', level: 'read', label: 'Find listings with wording worth checking',
+        output: z.object({ checked: n, flagged: z.array(z.object({ title: s, company: s, kinds: z.array(s) })), withPay: n }),
+        run: async (u) => {
+          const open = { userId: oid(u), hidden: { $ne: true }, status: { $nin: ['expired', 'closed'] } };
+          const [checked, flagged, withPay]: any[] = await Promise.all([this.db.jobs.countDocuments(open), this.db.jobs.find({ ...open, 'wordingWarnings.0': { $exists: true } }).select('title company wordingWarnings').limit(8).lean(), this.db.jobs.countDocuments({ ...open, salaryText: { $nin: [null, ''] } })]);
+          return { checked, flagged: flagged.map((j: any) => ({ title: j.title, company: j.company ?? '', kinds: j.wordingWarnings })), withPay };
+        },
+        say: (d) => [d.flagged.length ? `**Check the wording** of ${plural(d.flagged.length, 'listing')}:` : `None of the ${d.checked} open listings has wording that usually deserves a second look. That does not prove they are genuine.`, ...d.flagged.map((j: any) => `- ${j.title}${j.company ? `, ${j.company}` : ''}`), `${d.withPay} of ${d.checked} state pay. Open a job to see what else its listing leaves out.`],
+      },
+      {
+        name: 'matching.top', agent: 'matching', level: 'read', label: 'Read your best matches',
+        output: z.object({ matches: z.array(z.object({ title: s, company: s, location: s.nullable(), score: z.number(), missing: z.array(s) })) }),
+        run: async (u) => {
+          const top = await matching.list(u, { page: 1, limit: 8, minScore: 0 });
+          return { matches: top.items.map((m: any) => ({ title: m.job.title, company: m.job.company ?? '', location: m.job.location ?? null, score: m.score, missing: (m.result?.missingSkills ?? []).slice(0, 4) })) };
+        },
+        say: (d) => (d.matches.length ? ['**Best matches**', ...d.matches.slice(0, 5).map((m: any) => `- ${m.score}/100: ${m.title}${m.company ? `, ${m.company}` : ''}${m.location ? ` (${m.location})` : ''}`)] : ['No scored jobs yet. Run a search in Job Research.']),
+      },
+      {
+        name: 'companies.pipeline', agent: 'company', level: 'read', label: 'Read your target companies',
+        output: z.object({ total: n, companies: z.array(z.object({ name: s, stage: s, openRoles: n, fittingRoles: n, contacts: n, researchNotes: n, findingsToReview: n })) }),
+        run: async (u, q) => {
+          const xs = await companies.list(u);
+          const ql = q.toLowerCase();
+          const named = xs.filter((c: any) => c.name.length > 2 && ql.includes(c.name.toLowerCase()));
+          const pick = named.length ? named : xs.filter((c: any) => c.stage !== 'not_interested').sort((a: any, b: any) => b.fittingRoles - a.fittingRoles || b.openRoles - a.openRoles);
+          return { total: xs.length, companies: pick.slice(0, 10).map((c: any) => ({ name: c.name, stage: COMPANY_STAGE_LABELS[c.stage as CompanyStage], openRoles: c.openRoles, fittingRoles: c.fittingRoles, contacts: c.contacts, researchNotes: c.researchCount, findingsToReview: c.newFindings })) };
+        },
+        say: (d) => (d.total ? ['**Target companies**', ...d.companies.map((c: any) => `- ${c.name} (${c.stage}): ${plural(c.openRoles, 'open role')}, ${c.fittingRoles} that fit, ${plural(c.contacts, 'contact')}, ${plural(c.researchNotes, 'research note')}${c.findingsToReview ? `, ${plural(c.findingsToReview, 'finding')} to review` : ''}`)] : ['No target companies yet. Add one in Target Companies.']),
+      },
+      {
+        name: 'portfolio.status', agent: 'portfolio', level: 'read', label: 'Read portfolio entries and repositories',
+        output: z.object({ entries: z.record(s, n), repositories: n, included: n, withoutDescription: z.array(s) }),
+        run: async (u) => {
+          const [items, repos]: any[][] = await Promise.all([this.db.portfolio.find({ userId: u, status: { $ne: 'archived' } }).select('status').lean(), this.db.repos.find({ userId: u }).select('name fullName included description').lean()]);
+          const entries: Record<string, number> = {};
+          for (const i of items) entries[i.status] = (entries[i.status] ?? 0) + 1;
+          return { entries, repositories: repos.length, included: repos.filter((r) => r.included).length, withoutDescription: repos.filter((r) => r.included && !r.description).map((r) => r.fullName ?? r.name).slice(0, 6) };
+        },
+        say: (d) => [`**Portfolio:** ${counts(d.entries) || 'no entries yet'}. **GitHub:** ${d.included} of ${plural(d.repositories, 'repository', 'repositories')} included.${d.withoutDescription.length ? ` Without a description: ${d.withoutDescription.join(', ')}.` : ''}`],
+      },
+      {
+        name: 'applications.status', agent: 'application', level: 'read', label: 'Read application statuses',
+        output: z.object({ byStatus: z.record(s, n), followUpsDue: z.array(s), waiting: z.array(z.object({ title: s, company: s, days: n })) }),
+        run: async (u) => {
+          const [d, open]: [any, any[]] = await Promise.all([analytics.dashboard(u), this.db.applications.find({ userId: u, deletedAt: null, status: 'applied', appliedAt: { $ne: null } }).select('title company appliedAt').sort({ appliedAt: 1 }).limit(8).lean()]);
+          return { byStatus: Object.fromEntries(Object.entries(d.applicationsByStatus as Record<string, number>).filter(([, v]) => v > 0)), followUpsDue: d.followUps.map((f: any) => `${f.title}, ${f.company}`), waiting: open.map((a) => ({ title: a.title, company: a.company, days: Math.floor((Date.now() - +a.appliedAt) / 86400_000) })) };
+        },
+        say: (d) => [`**Applications:** ${counts(d.byStatus) || 'none yet'}.`, ...(d.followUpsDue.length ? [`Follow-ups due: ${d.followUpsDue.join('; ')}.`] : []), ...d.waiting.slice(0, 5).map((w: any) => `- ${w.title}, ${w.company}: no answer for ${plural(w.days, 'day')}`)],
+      },
+      {
+        name: 'contacts.due', agent: 'contacts', level: 'read', label: 'See who is due a follow-up',
+        output: z.object({ total: n, due: z.array(z.object({ name: s, company: s.nullable() })) }),
+        run: async (u) => {
+          const [total, due]: any[] = await Promise.all([this.db.recruiters.countDocuments({ userId: u, deletedAt: null }), contacts.followUpsDue(u)]);
+          return { total, due: due.slice(0, 8).map((r: any) => ({ name: r.name, company: r.company ?? null })) };
+        },
+        say: (d) => [`**Contacts:** ${d.total} saved.${d.due.length ? ` Follow up with ${d.due.map((r: any) => `${r.name}${r.company ? ` (${r.company})` : ''}`).join(', ')}.` : ' Nobody is due a follow-up.'}`],
+      },
+      {
+        name: 'messages.drafts', agent: 'outreach', level: 'read', label: 'See your message drafts',
+        output: z.object({ drafts: n, sentLast7Days: n }),
+        run: async (u) => ({ drafts: await this.db.outreach.countDocuments({ userId: u, status: { $in: ['draft', 'approved'] } }), sentLast7Days: await this.db.outreach.countDocuments({ userId: u, sentAt: { $gte: new Date(Date.now() - 7 * 86400_000) } }) }),
+        say: (d) => [`**Messages:** ${plural(d.drafts, 'draft')} waiting, ${d.sentLast7Days} sent in the last 7 days. Write one in the Message Generator.`],
+      },
+      {
+        name: 'email.status', agent: 'communication', level: 'read', label: 'Check the mailbox connection and sent email',
+        output: z.object({ connected: z.boolean(), sent: z.array(z.object({ subject: s, at: s })), waitingForApproval: n }),
+        run: async (u) => {
+          const [acc, sent, waiting]: any[] = await Promise.all([this.db.emailAccounts.findOne({ userId: u, provider: 'gmail' }).select('status').lean(), this.db.emails.find({ userId: u, status: 'sent' }).select('subject sentAt').sort({ sentAt: -1 }).limit(5).lean(), this.db.approvals.countDocuments({ userId: u, action: 'email.send', status: 'pending', expiresAt: { $gt: new Date() } })]);
+          return { connected: acc?.status === 'connected', sent: sent.map((m: any) => ({ subject: m.subject ?? '', at: m.sentAt ? when(m.sentAt) : '' })), waitingForApproval: waiting };
+        },
+        say: (d) => [`**Email:** Gmail is ${d.connected ? 'connected' : 'not connected. Drafts can still be copied'}.${d.waitingForApproval ? ` ${plural(d.waitingForApproval, 'message')} waiting for your approval.` : ''}`, ...d.sent.map((m: any) => `- ${m.subject} (${m.at})`)],
+      },
+      {
+        name: 'interviews.overview', agent: 'interview', level: 'read', label: 'Read interviews and practice results',
+        output: z.object({ upcoming: z.array(z.object({ company: s, title: s, type: s, at: s })), weakTopics: z.array(z.object({ topic: s, average: z.number() })) }),
+        run: async (u) => {
+          const [up, weak]: any[] = await Promise.all([interviews.list(u, true), interviews.weakAreas(u)]);
+          return { upcoming: up.slice(0, 5).map((i: any) => ({ company: i.company ?? '', title: i.title ?? '', type: i.type, at: i.scheduledAt ? when(i.scheduledAt) : 'no date' })), weakTopics: weak.slice(0, 5).map((w: any) => ({ topic: w.topic, average: w.avgScore })) };
+        },
+        say: (d) => [...(d.upcoming.length ? ['**Upcoming interviews**', ...d.upcoming.map((i: any) => `- ${[i.company, i.title].filter(Boolean).join(', ')} (${i.type}), ${i.at}`)] : ['No upcoming interviews saved.']), ...(d.weakTopics.length ? [`Practise most: ${d.weakTopics.map((w: any) => `${w.topic} (${w.average}/10)`).join(', ')}.`] : ['No practice answers yet. Start a set in Interview Prep.'])],
+      },
+      {
+        name: 'skills.role_gap', agent: 'growth', level: 'read', label: 'Compare your skills with a target role',
+        output: z.object({ role: s.nullable(), posts: n, employers: n, gaps: z.array(z.object({ skill: s, employers: n, state: s })), learnNext: z.array(s) }),
+        run: async (u, q) => {
+          const roles = await skills.roles(u);
+          const ql = q.toLowerCase();
+          const role = roles.find((r) => ql.includes(r.role.toLowerCase())) ?? roles.find((r) => r.employers >= 10) ?? [...roles].sort((a, b) => b.employers - a.employers)[0];
+          if (!role) return { role: null, posts: 0, employers: 0, gaps: [], learnNext: [] };
+          const g = await skills.gap(u, role.role);
+          return { role: role.role, posts: role.posts, employers: role.employers, gaps: g.rows.filter((x) => x.state !== 'backed').slice(0, 10).map((x) => ({ skill: x.skill, employers: x.employers, state: GAP_LABELS[x.state] })), learnNext: g.next.learn.slice(0, 5).map((x) => x.skill) };
+        },
+        say: (d) => (d.role && d.employers ? [`**${d.role}**, from ${plural(d.posts, 'saved post')} by ${plural(d.employers, 'employer')}:`, ...d.gaps.slice(0, 6).map((g: any) => `- ${g.skill}: named by ${g.employers}. ${g.state}.`), ...(d.learnNext.length ? [`Worth learning next: ${d.learnNext.join(', ')}.`] : [])] : ['No saved posts for your target roles yet, so there is nothing to compare with.']),
+      },
+      {
+        name: 'freelance.pipeline', agent: 'freelance', level: 'read', label: 'Read the freelance pipeline',
+        output: z.object({ byStatus: z.record(s, n), deadlines: z.array(z.object({ title: s, deadline: s })) }),
+        run: async (u) => {
+          const xs: any[] = await this.db.freelance.find({ userId: u }).select('title status deadline').sort({ deadline: 1 }).limit(500).lean();
+          const byStatus: Record<string, number> = {};
+          for (const k of FREELANCE_STATUSES) {
+            const c = xs.filter((x) => x.status === k).length;
+            if (c) byStatus[k] = c;
+          }
+          return { byStatus, deadlines: xs.filter((x) => x.deadline && +x.deadline > Date.now() && +x.deadline < Date.now() + 14 * 86400_000).slice(0, 5).map((x) => ({ title: x.title, deadline: when(x.deadline) })) };
+        },
+        say: (d) => [`**Freelance:** ${counts(d.byStatus) || 'no projects yet'}.`, ...d.deadlines.map((x: any) => `- ${x.title}: due ${x.deadline}`)],
+      },
+      {
+        name: 'analytics.last30', agent: 'analytics', level: 'read', label: 'Count the last 30 days',
+        output: z.object({ applied: n, answered: n, interviews: n, offers: n, waiting: n, responseRate: s.nullable(), note: s.nullable() }),
+        run: async (u) => {
+          const o: any = await analytics.overview(u, 30);
+          const r = o.rates.responseRate;
+          return { applied: o.funnel.applied, answered: o.funnel.responded, interviews: o.funnel.interviewed, offers: o.funnel.offers, waiting: o.funnel.waiting, responseRate: r.pct == null ? null : `${Math.round(r.pct)}% (range ${Math.round(r.low)}–${Math.round(r.high)}%)`, note: o.note };
+        },
+        say: (d) => [`**Last 30 days:** ${plural(d.applied, 'application')}, ${d.answered} answered, ${plural(d.interviews, 'interview')}, ${plural(d.offers, 'offer')}, ${d.waiting} still waiting.${d.responseRate ? ` Response rate ${d.responseRate}.` : ''}`, ...(d.note ? [d.note] : [])],
+      },
+      {
+        name: 'mcp.servers', agent: 'mcp', level: 'read', label: 'List connected MCP servers',
+        output: z.object({ servers: z.array(z.object({ name: s, status: s, toolsOn: n, tools: n })) }),
+        run: async (u) => {
+          const [servers, tools]: any[][] = await Promise.all([this.db.mcpServers.find({ userId: u }).select('name status').lean(), this.db.mcpTools.find({ userId: u }).select('serverId enabled').lean()]);
+          return { servers: servers.map((x) => ({ name: x.name, status: x.status ?? 'unknown', toolsOn: tools.filter((t) => String(t.serverId) === String(x._id) && t.enabled).length, tools: tools.filter((t) => String(t.serverId) === String(x._id)).length })) };
+        },
+        say: (d) => (d.servers.length ? ['**MCP servers**', ...d.servers.map((x: any) => `- ${x.name}: ${x.status}, ${x.toolsOn} of ${plural(x.tools, 'tool')} on`)] : ['No MCP servers added yet.']),
+      },
+      {
+        name: 'automation.schedule', agent: 'automation', level: 'read', label: 'Read schedules and last runs',
+        output: z.object({ rules: z.array(z.object({ name: s, on: z.boolean(), last: s.nullable(), lastStatus: s.nullable() })) }),
+        run: async (u) => {
+          const [rules, runs]: any[][] = await Promise.all([this.db.rules.find({ userId: u }).select('name enabled').lean(), this.db.runs.find({ userId: u }).select('ruleId status createdAt').sort({ createdAt: -1 }).limit(200).lean()]);
+          return { rules: rules.map((r) => { const last = runs.find((x) => String(x.ruleId) === String(r._id)); return { name: r.name, on: !!r.enabled, last: last ? when(last.createdAt) : null, lastStatus: last?.status ?? null }; }) };
+        },
+        say: (d) => (d.rules.length ? ['**Automation**', ...d.rules.map((r: any) => `- ${r.name}: ${r.on ? 'on' : 'off'}${r.last ? `, last ran ${r.last} (${r.lastStatus})` : ', has not run yet'}`)] : ['No automations are set up.']),
+      },
+      // Work that starts from a button on the page. Listed so each agent's reach is visible; recorded by @AgentTask.
+      { name: 'resume.tailor', agent: 'resume', level: 'prepare', label: 'Tailor a resume draft for a job' },
+      { name: 'evidence.assist', agent: 'evidence', level: 'prepare', label: 'Sort a note into an achievement draft' },
+      { name: 'jobs.refine', agent: 'job_intelligence', level: 'prepare', label: 'Read requirements out of a job description' },
+      { name: 'matching.explain', agent: 'matching', level: 'prepare', label: 'Explain a match in words' },
+      { name: 'companies.research', agent: 'company', level: 'prepare', label: 'Gather public facts for you to accept' },
+      { name: 'companies.brief', agent: 'company', level: 'prepare', label: 'Summarise the research you kept' },
+      { name: 'portfolio.draft', agent: 'portfolio', level: 'prepare', label: 'Draft a portfolio entry' },
+      { name: 'documents.draft', agent: 'application', level: 'prepare', label: 'Draft a cover letter or answers' },
+      { name: 'messages.compose', agent: 'outreach', level: 'prepare', label: 'Draft a message in three versions' },
+      { name: 'interviews.prepare', agent: 'interview', level: 'prepare', label: 'Prepare questions and review answers' },
+      { name: 'freelance.proposal', agent: 'freelance', level: 'prepare', label: 'Draft a proposal' },
+      { name: 'email.send', agent: 'communication', level: 'external', label: 'Send an email' },
+      { name: 'portfolio.publish', agent: 'portfolio', level: 'external', label: 'Open a pull request on GitHub' },
+      { name: 'mcp.external_tool', agent: 'mcp', level: 'external', label: 'Use an MCP tool that changes something' },
+    ];
+  }
+
+  /** Run one lookup for an agent that is part of this run. A failure is recorded and returned, never thrown. */
+  async call(run: OpenRun, name: string, question: string): Promise<{ tool: AgentTool; ok: boolean; data?: unknown }> {
+    const tool = this.all.find((t) => t.name === name);
+    if (!tool) throw new ForbiddenException(`Unknown tool ${name}`);
+    if (!run.agents.includes(tool.agent) && !run.agents.includes('orchestrator')) throw new ForbiddenException(`${name} does not belong to an agent in this run`);
+    if (tool.level !== 'read' || !tool.run) throw new ForbiddenException(tool.level === 'external' ? 'This needs your approval and cannot be started by an agent.' : 'This starts from its own page, not from a question.');
+    const t0 = Date.now();
+    let error = '';
+    for (let attempts = 1; attempts <= 2; attempts++) {
+      let timer: NodeJS.Timeout | undefined;
+      try {
+        const limit = new Promise<never>((_r, reject) => (timer = setTimeout(() => reject(new Error('It took too long.')), tool.timeoutMs ?? TIMEOUT)));
+        const data = tool.output!.parse(await Promise.race([tool.run(run.userId, question), limit]));
+        run.steps.push({ agent: tool.agent, tool: name, level: tool.level, ok: true, attempts, ms: Date.now() - t0 });
+        return { tool, ok: true, data };
+      } catch (e) {
+        error = e instanceof z.ZodError ? `Unexpected result: ${e.issues[0]?.path.join('.')} ${e.issues[0]?.message}` : (e as Error).message;
+        if (attempts === 2 || error === 'It took too long.') {
+          run.steps.push({ agent: tool.agent, tool: name, level: tool.level, ok: false, attempts, ms: Date.now() - t0, error: error.slice(0, 200) });
+          break;
+        }
+      } finally {
+        clearTimeout(timer);
+      }
+    }
+    return { tool, ok: false };
+  }
+
+  /** The lookups a question needs: each chosen agent's own, or a short overview when no agent stood out. */
+  forAgents(agents: string[]): AgentTool[] {
+    if (agents.includes('orchestrator')) return ['matching.top', 'applications.status', 'interviews.overview', 'profile.completeness'].map((x) => this.all.find((t) => t.name === x)!);
+    return agents.flatMap((a) => this.all.filter((t) => t.agent === a && t.level === 'read'));
+  }
+}

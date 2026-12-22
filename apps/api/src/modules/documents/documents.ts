@@ -5,6 +5,7 @@ import { applicationAnswersPrompt, applicationAnswersSchema, checkGrounding, cov
 import { renderLetterDocx, renderLetterPdf } from '@careeros/document-engine';
 import { SKILL_TAXONOMY, generateDocSchema, skillKey, type ResumeVersionInput } from '@careeros/shared';
 import { z } from 'zod';
+import { AgentTask } from '../../common/agent-run';
 import { AuthUser, CurrentUser, ObjectIdPipe, ZodPipe, TokenScope } from '../../common/common';
 import { DbService } from '../../database/database.module';
 import { AuditService } from '../../database/audit.service';
@@ -207,16 +208,19 @@ const updateSchema = z.object({ content: z.union([z.string().max(20000), z.recor
 export class DocumentsController {
   constructor(private readonly svc: DocumentsService) {}
   @TokenScope('prepare')
+  @AgentTask('resume', 'Tailor a resume')
   @Post('tailored-resume')
   tailor(@CurrentUser() u: AuthUser, @Body(new ZodPipe(generateDocSchema)) b: z.infer<typeof generateDocSchema>) {
     return this.svc.tailorResume(u.id, b);
   }
   @TokenScope('prepare')
+  @AgentTask('application', 'Write a cover letter')
   @Post('cover-letter')
   cover(@CurrentUser() u: AuthUser, @Body(new ZodPipe(generateDocSchema)) b: z.infer<typeof generateDocSchema>) {
     return this.svc.coverLetter(u.id, b);
   }
   @TokenScope('prepare')
+  @AgentTask('application', 'Prepare application answers')
   @Post('answers')
   answers(@CurrentUser() u: AuthUser, @Body(new ZodPipe(generateDocSchema)) b: z.infer<typeof generateDocSchema>) {
     return this.svc.answers(u.id, b);

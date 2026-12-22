@@ -32,6 +32,7 @@ import {
 } from '@careeros/document-engine';
 import { resumeExtractionPrompt, resumeExtractionSchema } from '@careeros/ai';
 import { normalizeSkill, resumeVersionSchema, skillCategory, type ResumeVersionInput } from '@careeros/shared';
+import { AgentTask } from '../../common/agent-run';
 import { AuthUser, CurrentUser, ObjectIdPipe, ZodPipe, TokenScope } from '../../common/common';
 import { config } from '../../config';
 import { DbService } from '../../database/database.module';
@@ -330,6 +331,7 @@ const uploadQuery = z.object({ useAi: z.enum(['true', 'false']).optional() });
 export class ResumeController {
   constructor(private readonly svc: ResumeService) {}
 
+  @AgentTask('resume', 'Read an uploaded resume')
   @Post('upload')
   @ApiConsumes('multipart/form-data')
   @UseInterceptors(FileInterceptor('file', { limits: { fileSize: 10 * 1024 * 1024, files: 1 } }))

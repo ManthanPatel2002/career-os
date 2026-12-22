@@ -2,13 +2,15 @@
 
 import { Bot, Plus, Send, Trash2, User } from 'lucide-react';
 import Link from 'next/link';
-import { useEffect, useRef, useState } from 'react';
-import { Badge, Button, Card, Notice, PageHeader, Textarea } from '@/components/ui';
+import { useSearchParams } from 'next/navigation';
+import { Suspense, useEffect, useRef, useState } from 'react';
+import { ActivityTab, AgentsTab, KnowledgeTab } from '@/components/assistant-tabs';
+import { Badge, Button, Card, Loading, Notice, PageHeader, Tabs, Textarea } from '@/components/ui';
 import { api } from '@/lib/api';
 import { ago } from '@/lib/constants';
 import { useAction, useApi } from '@/lib/hooks';
 
-const SUGGESTIONS = ['What are my best job matches in my priority area?', 'Which skills should I learn next based on the jobs I match?', 'Which applications need a follow-up?', 'How should I prepare for a NestJS interview?', 'Summarise my last 30 days of job search.'];
+const SUGGESTIONS = ['What are my best job matches?', 'Which skills should I learn next based on the jobs I match?', 'Which applications need a follow-up?', 'How should I prepare for my next interview?', 'Summarise my last 30 days.'];
 
 /** Minimal, safe markdown: bold, bullets, line breaks. Text is never injected as HTML. */
 function Inline({ text }: { text: string }) {
@@ -30,25 +32,26 @@ function Md({ text }: { text: string }) {
   );
 }
 
-export default function Assistant() {
+function Chat() {
   const convs = useApi<any[]>(['conversations'], '/agents/conversations');
   const agents = useApi<any[]>(['agents'], '/agents');
   const [cid, setCid] = useState<string | null>(null);
   const conv = useApi<any>(['conversation', cid], cid ? `/agents/conversations/${cid}` : null);
   const [msgs, setMsgs] = useState<any[]>([]);
   const [input, setInput] = useState('');
+  const agent = (k: string) => agents.data?.find((a) => a.key === k);
   const endRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    if (conv.data) setMsgs(conv.data.messages);
-  }, [conv.data]);
+    if (conv.data && conv.data._id === cid) setMsgs((m) => (m.some((x) => x.pending) ? m : conv.data.messages));
+  }, [conv.data, cid]);
   useEffect(() => {
-    endRef.current?.scrollIntoView({ behavior: 'smooth' });
+    if (msgs.length) endRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
   }, [msgs]);
   const send = useAction((message: string) => api('/agents/chat', { body: { conversationId: cid, message } }), {
-    invalidate: [['conversations']],
+    invalidate: [['conversations'], ['conversation'], ['agent-runs'], ['agents'], ['kb']],
     onSuccess: (r: any) => {
       setCid(r.conversationId);
-      setMsgs((m) => [...m.filter((x) => !x.pending), { role: 'assistant', content: r.answer, sources: r.sources, agents: r.agents, providerId: r.providerId, actions: r.actions, warnings: r.warnings }]);
+      setMsgs((m) => [...m.filter((x) => !x.pending), { role: 'assistant', content: r.answer, sources: r.sources, agents: r.agents, providerId: r.providerId, warnings: r.warnings }]);
     },
   });
   const remove = useAction((id: string) => api(`/agents/conversations/${id}`, { method: 'DELETE' }), { invalidate: [['conversations']], onSuccess: () => { setCid(null); setMsgs([]); } });
@@ -59,10 +62,8 @@ export default function Assistant() {
     send.mutate(text, { onError: () => setMsgs((m) => m.filter((x) => !x.pending)) });
   };
   return (
-    <>
-      <PageHeader title="Career AI Assistant" subtitle="The orchestrator routes your question to specialist agents and answers from your own data, with sources." />
       <div className="grid gap-4 lg:grid-cols-4">
-        <div className="space-y-4">
+        <div>
           <Card title="Conversations" actions={<Button size="sm" variant="ghost" aria-label="New conversation" onClick={() => { setCid(null); setMsgs([]); }}><Plus className="size-4" /></Button>}>
             <ul className="space-y-1 text-sm">
               {convs.data?.map((c) => (
@@ -73,9 +74,6 @@ export default function Assistant() {
               ))}
               {!convs.data?.length && <li className="text-muted">No conversations yet.</li>}
             </ul>
-          </Card>
-          <Card title="Agents">
-            <ul className="space-y-2 text-xs">{agents.data?.map((a) => <li key={a.key}><div className="font-medium text-text">{a.name}</div><div className="text-muted">{a.role}</div><div className="mt-0.5 text-[10px] text-brand-2">LLM: {a.usesLlm}</div></li>)}</ul>
           </Card>
         </div>
         <div className="flex min-h-[70vh] flex-col rounded-xl border border-line bg-panel lg:col-span-3">
@@ -92,15 +90,15 @@ export default function Assistant() {
                 <div className={`grid size-7 shrink-0 place-items-center rounded-full ${m.role === 'user' ? 'bg-panel-2' : 'bg-gradient-to-br from-brand to-accent'}`}>{m.role === 'user' ? <User className="size-3.5" /> : <Bot className="size-3.5 text-white" />}</div>
                 <div className={`max-w-[85%] rounded-xl px-3 py-2 ${m.role === 'user' ? 'bg-brand/20' : 'border border-line bg-panel-2'} ${m.pending ? 'animate-pulse text-muted' : ''}`}>
                   {m.role === 'user' ? <p className="whitespace-pre-wrap text-sm">{m.content}</p> : <Md text={m.content} />}
-                  {m.warnings?.length > 0 && <div className="mt-2"><Notice tone="red">{m.warnings.join(' ')}</Notice></div>}
+                  {m.warnings?.length > 0 && <div className="mt-2"><Notice tone="amber">{m.warnings.map((w: string) => <p key={w}>{w}</p>)}</Notice></div>}
                   {m.sources?.length > 0 && (
                     <details className="mt-2 text-xs text-muted">
-                      <summary className="cursor-pointer">{m.sources.length} sources</summary>
-                      <ul className="mt-1 space-y-1">{m.sources.map((s: any) => <li key={s.ref}><b>[{s.ref}]</b> {s.sourceType} · {s.title}<div className="line-clamp-2">{s.snippet}</div></li>)}</ul>
+                      <summary className="cursor-pointer">{m.sources.some((s: any) => s.cited) ? `Sources: ${m.sources.filter((s: any) => s.cited).length} used, ${m.sources.length} looked at` : `${m.sources.length} records looked at`}</summary>
+                      <ul className="mt-1 space-y-1">{[...m.sources].sort((a: any, b: any) => Number(!!b.cited) - Number(!!a.cited)).map((s: any) => <li key={s.ref}><b>[{s.ref}]</b> {s.href ? <Link href={s.href} className="text-brand-2 hover:underline">{s.title}</Link> : s.title}<div className="line-clamp-2">{s.snippet}</div></li>)}</ul>
                     </details>
                   )}
-                  {(m.agents?.length > 0 || m.providerId) && <div className="mt-2 flex flex-wrap gap-1">{m.agents?.map((a: string) => <Badge key={a}>{a}</Badge>)}{m.providerId && <Badge tone={m.providerId === 'offline' ? 'amber' : 'brand'}>{m.providerId}</Badge>}</div>}
-                  {m.actions?.length > 0 && <div className="mt-2 flex flex-wrap gap-2">{m.actions.map((a: any) => <Link key={a.href} href={a.href} className="text-xs text-brand-2 hover:underline">{a.label} →</Link>)}</div>}
+                  {(m.agents?.length > 0 || m.providerId) && <div className="mt-2 flex flex-wrap gap-1">{m.agents?.map((a: string) => <Badge key={a}>{agent(a)?.name ?? a}</Badge>)}{m.providerId && <Badge tone={m.providerId === 'offline' ? 'amber' : 'brand'}>{m.providerId}</Badge>}</div>}
+                  {m.agents?.length > 0 && <div className="mt-2 flex flex-wrap gap-2">{m.agents.map((k: string) => agent(k)?.page).filter(Boolean).map((a: any) => <Link key={a.href} href={a.href} className="text-xs text-brand-2 hover:underline">{a.label} →</Link>)}</div>}
                 </div>
               </div>
             ))}
@@ -114,6 +112,26 @@ export default function Assistant() {
           </div>
         </div>
       </div>
+  );
+}
+
+const TABS = [{ value: 'chat', label: 'Chat' }, { value: 'agents', label: 'Specialists' }, { value: 'activity', label: 'Activity' }, { value: 'knowledge', label: 'What it can look up' }] as const;
+type Tab = (typeof TABS)[number]['value'];
+
+function Assistant() {
+  const wanted = useSearchParams().get('tab');
+  const [tab, setTab] = useState<Tab>(TABS.find((t) => t.value === wanted)?.value ?? 'chat');
+  return (
+    <>
+      <PageHeader title="Career AI Assistant" subtitle="Answers from your own records, with sources." actions={<Tabs value={tab} onChange={setTab} items={[...TABS]} />} />
+      <div className={tab === 'chat' ? '' : 'hidden'}><Chat /></div>
+      {tab === 'agents' && <AgentsTab />}
+      {tab === 'activity' && <ActivityTab />}
+      {tab === 'knowledge' && <KnowledgeTab />}
     </>
   );
+}
+
+export default function AssistantPage() {
+  return <Suspense fallback={<Loading rows={6} />}><Assistant /></Suspense>;
 }

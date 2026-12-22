@@ -40,6 +40,14 @@ CareerOS stores sensitive personal data (resume, contact details, applications, 
 
 Security-relevant actions (login, password change, provider and source changes, imports, document approvals, email sends, exports, deletions) are written to `audit_logs` and visible under **Settings → Data & audit**. Secrets are never logged.
 
+## Agents and public research
+
+- Agents use a fixed tool list. Tools that send or publish have no code there; they go through Approvals.
+- The activity log stores tool names, times, models and prompt versions. It does not store questions, answers or documents, and expires after 180 days.
+- Company research sends the company's name and website address to the sites it reads. It sends nothing about you.
+- It reads https pages on public addresses only and follows robots.txt. People are never looked up.
+- Contacts are searchable by the assistant only after you switch that on, and never with email addresses or phone numbers.
+
 ## Your data
 
 - **Export:** Settings → Data & audit → Export JSON.

@@ -1,5 +1,3 @@
-import { lookup } from 'node:dns/promises';
-import { isIP } from 'node:net';
 import { OnApplicationBootstrap, BadRequestException, Body, Controller, Delete, Get, Injectable, Logger, Module, NotFoundException, Param, Patch, Post, Put, Query } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import { createHash } from 'node:crypto';
@@ -22,6 +20,7 @@ import {
   extractRequirements,
   extractSalary,
   extractSkills,
+  fixEncoding,
   hiringPostSchema as hiringPostInputSchema,
   jobFingerprint,
   jobImportSchema,
@@ -36,16 +35,15 @@ import {
 import { detectInjection, hiringPostPrompt, hiringPostSchema } from '@careeros/ai';
 import { ProfileModule, ProfileService } from '../profile/profile';
 import { z } from 'zod';
+import { AgentTask } from '../../common/agent-run';
 import { AuthUser, CurrentUser, ObjectIdPipe, ZodPipe, escapeRegex, oid, paged, toDate, TokenScope } from '../../common/common';
+import { NO_FETCH_HOSTS, fetchPublic, isPublicHost, robotsDisallows } from '../../common/public-fetch';
 import { config } from '../../config';
 import { DbService } from '../../database/database.module';
 import { AuditService } from '../../database/audit.service';
 import { AiModule, AiService } from '../ai/ai';
 import { MatchingModule, MatchingService } from '../matching/matching';
 import type { RawJob } from '@careeros/integrations';
-
-/** Hosts whose pages CareerOS will not fetch (login walls / ToS forbid automated access). */
-export const NO_FETCH_HOSTS = /(^|\.)(linkedin\.com|indeed\.(com|co\.in)|naukri\.com|glassdoor\.(com|co\.in)|foundit\.in|monsterindia\.com|instahyre\.com|cutshort\.io|hirist\.(tech|com)|internshala\.com|wellfound\.com|angel\.co|upwork\.com|fiverr\.com|freelancer\.com)$/i;
 
 export interface IngestResult {
   /** Jobs whose description changed (re-matched); unchanged jobs are not re-scored. */
@@ -57,58 +55,6 @@ export interface IngestResult {
   skipped: number;
   createdIds: string[];
 }
-
-const PRIVATE_V4 = [/^0\./, /^10\./, /^127\./, /^169\.254\./, /^172\.(1[6-9]|2\d|3[01])\./, /^192\.168\./, /^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./, /^(22[4-9]|2[3-5]\d)\./];
-function isPrivateIp(ip: string): boolean {
-  if (ip.startsWith('::ffff:')) ip = ip.slice(7);
-  if (isIP(ip) === 4) return PRIVATE_V4.some((r) => r.test(ip));
-  const v6 = ip.toLowerCase();
-  return v6 === '::' || v6 === '::1' || /^f[cd]/.test(v6) || /^fe[89ab]/.test(v6) || v6.startsWith('ff');
-}
-
-/** SSRF guard: the host must resolve only to public addresses. */
-export async function isPublicHost(hostname: string): Promise<boolean> {
-  const h = hostname.replace(/^\[|\]$/g, '');
-  if (!h || h === 'localhost' || h.endsWith('.localhost') || h.endsWith('.internal') || h.endsWith('.local')) return false;
-  if (isIP(h)) return !isPrivateIp(h);
-  try {
-    const addrs = await lookup(h, { all: true, verbatim: true });
-    return addrs.length > 0 && addrs.every((a) => !isPrivateIp(a.address));
-  } catch {
-    return false;
-  }
-}
-
-/** fetch() that re-checks every redirect hop against the SSRF guard (max 4 hops). */
-async function fetchPublic(url: string, headers: Record<string, string>): Promise<Response> {
-  let current = url;
-  for (let hop = 0; hop < 5; hop++) {
-    const res = await fetch(current, { headers, redirect: 'manual', signal: AbortSignal.timeout(15000) });
-    const loc = res.headers.get('location');
-    if (res.status < 300 || res.status >= 400 || !loc) return res;
-    const next = new URL(loc, current);
-    if ((next.protocol !== 'https:' && next.protocol !== 'http:') || !(await isPublicHost(next.hostname)) || NO_FETCH_HOSTS.test(next.hostname)) throw new Error('redirected to a disallowed address');
-    current = next.toString();
-  }
-  throw new Error('too many redirects');
-}
-
-/**
- * fetch() for URLs the user typed (custom feeds, careers pages): refuses private/internal
- * addresses on the first request and on every redirect hop.
- */
-export const guardedFetch: typeof fetch = async (input, init = {}) => {
-  let current = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
-  for (let hop = 0; hop < 5; hop++) {
-    const u = new URL(current);
-    if (u.protocol !== 'https:' || !(await isPublicHost(u.hostname))) throw new Error('This address is not a public https:// URL');
-    const res = await fetch(current, { ...init, redirect: 'manual' });
-    const loc = res.headers.get('location');
-    if (res.status < 300 || res.status >= 400 || !loc) return res;
-    current = new URL(loc, current).toString();
-  }
-  throw new Error('too many redirects');
-};
 
 @Injectable()
 export class JobsService {
@@ -122,7 +68,8 @@ export class JobsService {
   ) {}
 
   /** Normalise one raw job into the common schema, classified with the user's location preferences. */
-  normalize(raw: RawJob, source: string, sourceLabel: string, now = new Date(), prefs?: LocationPreferences) {
+  normalize(input: RawJob, source: string, sourceLabel: string, now = new Date(), prefs?: LocationPreferences) {
+    const raw = { ...input, title: fixEncoding(input.title), description: input.description && fixEncoding(input.description), company: input.company && fixEncoding(input.company) };
     const description = stripHtml(raw.description ?? '').slice(0, 50000);
     const title = stripHtml(raw.title).slice(0, 300);
     const requirements = extractRequirements(title, description, raw.company);
@@ -473,19 +420,6 @@ export class JobsService {
   }
 }
 
-export function robotsDisallows(txt: string, path: string): boolean {
-  let applies = false;
-  const rules: string[] = [];
-  for (const line of txt.split('\n')) {
-    const [k, ...v] = line.split(':');
-    const key = k.trim().toLowerCase();
-    const val = v.join(':').trim();
-    if (key === 'user-agent') applies = val === '*' || /careeros/i.test(val);
-    else if (applies && key === 'disallow' && val) rules.push(val);
-  }
-  return rules.some((r) => path.startsWith(r.replace(/\*.*$/, '')));
-}
-
 export function extractJobPosting(html: string): { title: string; company: string | null; location: string | null; description: string; datePosted: string | null; employmentType: string | null; remote: boolean | null } | null {
   for (const m of html.matchAll(/<script[^>]+type=["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi)) {
     try {
@@ -538,6 +472,7 @@ export class JobsController {
   preview(@Body(new ZodPipe(urlSchema)) body: z.infer<typeof urlSchema>) {
     return this.svc.previewUrl(body.url);
   }
+  @AgentTask('job_intelligence', 'Read a hiring post')
   @Post('hiring-post/parse')
   parsePost(@CurrentUser() u: AuthUser, @Body(new ZodPipe(hiringPostInputSchema)) body: z.infer<typeof hiringPostInputSchema>) {
     return this.svc.parseHiringPost(u.id, body.text, body.url);

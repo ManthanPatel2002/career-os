@@ -240,23 +240,19 @@ export function answerFeedbackPrompt(question: string, keyPoints: string[], answ
 export function chatSystemPrompt(profileBlock: string, retrieved: string, appState: string): string {
   return `${sys('the Career Researcher assistant')}
 You help the candidate with job search, applications, interviews and career planning.
-Ground every statement about the candidate in VERIFIED_PROFILE or RETRIEVED_CONTEXT and cite sources as [S1], [S2] when you use retrieved context.
+Ground every statement about the candidate in VERIFIED_PROFILE, APP_STATE or the retrieved records, and cite retrieved records as [S1], [S2]. Never cite a number that is not listed.
+APP_STATE was counted by CareerOS: use its figures as they are and do not work out new ones.
 If something is not in the data, say so. Recommend concrete next actions in CareerOS (e.g. "open AI Job Matches", "generate a cover letter").
+You cannot send, submit, publish or delete anything, and you must not say that you did.
 
 ${profileWrap(profileBlock)}
 
-<RETRIEVED_CONTEXT>
-${retrieved || '(none)'}
-</RETRIEVED_CONTEXT>
+${retrieved ? wrapUntrusted('retrieved_records', retrieved, 14000) : '(no matching records)'}
 
 <APP_STATE>
 ${appState}
 </APP_STATE>`;
 }
-
-export const intentSchema = z.object({
-  intents: z.array(z.enum(['jobs', 'matching', 'resume', 'applications', 'interview', 'outreach', 'analytics', 'profile', 'general'])).min(1),
-});
 
 // ---------- Achievement Assistant ----------
 export const achievementDraftSchema = z.object({ title: z.string().min(1).max(200), situation: z.string().max(2000).default(''), task: z.string().max(2000).default(''), action: z.string().max(3000).default(''), result: z.string().max(2000).default('') });

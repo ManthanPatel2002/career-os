@@ -1,49 +1,30 @@
-import { Body, Controller, Delete, Get, Injectable, Module, NotFoundException, Param, Post } from '@nestjs/common';
+/**
+ * The assistant: picks specialists for a question, runs their lookups, searches the user's records, and answers with
+ * sources. With a model the answer is checked before it is shown; without one it is a plain summary of the same data.
+ */
+import { Body, Controller, Delete, Get, Injectable, Module, NotFoundException, Param, Post, Query } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
-import { chatSystemPrompt, detectInjection } from '@careeros/ai';
-import { chatSchema } from '@careeros/shared';
+import { AGENTS, AGENT_KEYS, ROUTING_CASES, agentDef, chatSystemPrompt, checkAnswer, detectInjection, fitContext, routeByRules, routingPrompt, routingSchema, type AgentKey } from '@careeros/ai';
+import { chatSchema, paginationSchema } from '@careeros/shared';
 import { z } from 'zod';
-import { AuthUser, CurrentUser, ObjectIdPipe, ZodPipe } from '../../common/common';
+import { AgentRuns, type OpenRun } from '../../common/agent-run';
+import { AuthUser, CurrentUser, ObjectIdPipe, ZodPipe, oid, paged } from '../../common/common';
 import { DbService } from '../../database/database.module';
 import { AiModule, AiService } from '../ai/ai';
-import { AnalyticsModule, AnalyticsService } from '../analytics/analytics';
-import { InterviewsModule, InterviewsService } from '../interviews/interviews';
+import { AnalyticsModule } from '../analytics/analytics';
+import { CompaniesModule } from '../companies/companies';
+import { EvidenceModule } from '../evidence/evidence';
+import { InterviewsModule } from '../interviews/interviews';
 import { KnowledgeModule, KnowledgeService } from '../knowledge/knowledge';
-import { MatchingModule, MatchingService } from '../matching/matching';
+import { MatchingModule } from '../matching/matching';
 import { ProfileModule, ProfileService } from '../profile/profile';
+import { RecruitersModule } from '../recruiters/recruiters';
+import { SkillIntelligenceModule } from '../skills/skills';
+import { AgentTools, type AgentTool } from './tools';
 
-export type Intent = 'jobs' | 'matching' | 'resume' | 'applications' | 'interview' | 'outreach' | 'analytics' | 'profile' | 'general';
-
-/** The specialist agents. Each is a bounded service in this API; the orchestrator routes to them. */
-export const AGENTS = [
-  { key: 'orchestrator', name: 'Career Researcher (Orchestrator)', role: 'Understands your request, routes it to specialists, and answers with sources.', module: 'agents', usesLlm: 'optional', intents: ['general'] },
-  { key: 'profile', name: 'Profile Agent', role: 'Parses resumes, imports GitHub, tracks verification of every fact.', module: 'profile / resume / github', usesLlm: 'optional', intents: ['profile'] },
-  { key: 'discovery', name: 'Job Discovery Agent', role: 'Runs permitted job sources, normalizes and de-duplicates listings.', module: 'job-sources / jobs', usesLlm: 'no', intents: ['jobs'] },
-  { key: 'matching', name: 'Matching Agent', role: 'Deterministic weighted match score with explanations and skill gaps.', module: 'matching', usesLlm: 'explanations only', intents: ['matching'] },
-  { key: 'resume', name: 'Resume Agent', role: 'Builds and tailors resume versions from verified items only.', module: 'resume / documents', usesLlm: 'optional', intents: ['resume'] },
-  { key: 'application', name: 'Application Agent', role: 'Cover letters, application answers, tracker and follow-ups. Never submits.', module: 'documents / applications', usesLlm: 'optional', intents: ['applications'] },
-  { key: 'outreach', name: 'Outreach Agent', role: 'Recruiter CRM and drafts. Nothing is sent without your approval.', module: 'recruiters / email', usesLlm: 'optional', intents: ['outreach'] },
-  { key: 'interview', name: 'Interview Agent', role: 'Question bank, job-specific prep, mock answers with feedback.', module: 'interviews', usesLlm: 'optional', intents: ['interview'] },
-  { key: 'analytics', name: 'Analytics Agent', role: 'Funnel, response rates, source performance, daily/weekly reports.', module: 'analytics', usesLlm: 'no', intents: ['analytics'] },
-  { key: 'automation', name: 'Automation Agent', role: 'Scheduled research, match refresh, expiry checks and reminders.', module: 'automation', usesLlm: 'no', intents: [] },
-] as const;
-
-const INTENT_KEYWORDS: Record<Exclude<Intent, 'general'>, RegExp> = {
-  jobs: /\b(jobs?|openings?|vacanc|listing|roles?|hiring|freelance|gig|search|find|remote|near me|location)\b/i,
-  matching: /\b(match|score|fit|suitable|gap|missing skills?|best)\b/i,
-  resume: /\b(resume|cv|tailor|bullet|ats)\b/i,
-  applications: /\b(appl(y|ied|ication)s?|cover letter|follow[- ]?ups?|status|tracker|pipeline)\b/i,
-  interview: /\b(interviews?|mock|prepar|questions?|system design|hr round)\b/i,
-  outreach: /\b(recruiters?|outreach|message|email|linkedin|connect|referral)\b/i,
-  analytics: /\b(analytics|stats?|response rate|report|how many|progress|week|month)\b/i,
-  profile: /\b(profile|skills?|experience|projects?|education|github|verify|verified)\b/i,
-};
-
-/** Deterministic intent routing (works with no LLM). */
-export function classifyIntents(message: string): Intent[] {
-  const hits = (Object.keys(INTENT_KEYWORDS) as Array<Exclude<Intent, 'general'>>).filter((k) => INTENT_KEYWORDS[k].test(message));
-  return hits.length ? hits.slice(0, 3) : ['general'];
-}
+const FIGURES = 7000;
+const ROUTING_DEADLINE = 15_000;
+const runsQuery = paginationSchema.extend({ agent: z.enum(AGENT_KEYS).optional(), status: z.enum(['ok', 'partial', 'failed']).optional() });
 
 @Injectable()
 export class AgentsService {
@@ -52,120 +33,114 @@ export class AgentsService {
     private readonly ai: AiService,
     private readonly kb: KnowledgeService,
     private readonly profile: ProfileService,
-    private readonly matching: MatchingService,
-    private readonly analytics: AnalyticsService,
-    private readonly interviews: InterviewsService,
+    private readonly tools: AgentTools,
+    private readonly runs: AgentRuns,
   ) {}
 
-  /** Each specialist contributes structured, factual state from the database. */
-  private async gather(userId: string, intents: Intent[]) {
-    const out: Record<string, unknown> = {};
-    const want = (i: Intent) => intents.includes(i) || intents.includes('general');
-    if (want('jobs') || want('matching')) {
-      const top = await this.matching.list(userId, { page: 1, limit: 8, minScore: 0 });
-      out.topMatches = top.items.map((m: any) => ({ jobId: String(m.job._id), title: m.job.title, company: m.job.company, location: m.job.location, tier: m.job.locationTier, kind: m.job.kind, score: m.score, missing: m.result?.missingSkills?.slice(0, 4) }));
+  /** Words first. A model is asked only when they find nothing or too much, and the words stand if it fails. */
+  private async route(userId: string, message: string): Promise<{ agents: AgentKey[]; by: 'rules' | 'model' }> {
+    const r = routeByRules(message);
+    if (r.sure || !(await this.ai.canRun(userId, true))) return { agents: r.agents, by: 'rules' };
+    try {
+      const { data } = await this.ai.structured(userId, { task: 'agent_routing', containsPersonalData: true, temperature: 0, maxTokens: 100, deadlineMs: ROUTING_DEADLINE, messages: routingPrompt(message) }, routingSchema);
+      const agents = [...new Set(data.agents)];
+      return { agents: agents.length > 1 ? agents.filter((a) => a !== 'orchestrator') : agents, by: 'model' };
+    } catch {
+      return { agents: r.agents, by: 'rules' };
     }
-    if (want('matching') || want('profile') || want('resume')) out.skillGaps = (await this.matching.skillGaps(userId)).slice(0, 10);
-    if (want('profile') || want('resume')) {
-      const c = await this.profile.completeness(userId);
-      out.profileCompleteness = { percent: c.percent, missing: c.checks.filter((x) => !x.ok).map((x) => x.label), unverifiedItems: c.unverifiedCount };
-    }
-    if (want('applications') || want('analytics')) {
-      const d = await this.analytics.dashboard(userId);
-      out.applications = { byStatus: d.applicationsByStatus, followUpsDue: d.followUps.map((f: any) => `${f.title} @ ${f.company}`) };
-    }
-    if (want('analytics')) {
-      const o = await this.analytics.overview(userId, 30);
-      out.last30Days = { funnel: o.funnel, rates: o.rates, note: o.note };
-    }
-    if (want('interview')) {
-      out.upcomingInterviews = (await this.interviews.list(userId, true)).slice(0, 5).map((i: any) => ({ company: i.company, title: i.title, type: i.type, at: i.scheduledAt }));
-      out.weakAreas = (await this.interviews.weakAreas(userId)).slice(0, 5);
-    }
-    if (want('outreach')) {
-      out.recruitersDue = await this.db.recruiters.find({ userId, deletedAt: null, nextFollowUpAt: { $lte: new Date() }, status: { $nin: ['do_not_contact', 'cold'] } }).select('name company nextFollowUpAt').limit(8).lean();
-    }
-    return out;
   }
 
-  private suggestions(intents: Intent[]): Array<{ label: string; href: string }> {
-    const map: Record<Intent, { label: string; href: string }> = {
-      jobs: { label: 'Open Job Discovery', href: '/jobs' },
-      matching: { label: 'Open AI Job Matches', href: '/matches' },
-      resume: { label: 'Open Resume Studio', href: '/resume-studio' },
-      applications: { label: 'Open Application Tracker', href: '/applications' },
-      interview: { label: 'Open Interview Prep', href: '/interviews' },
-      outreach: { label: 'Open Recruiter CRM', href: '/recruiters' },
-      analytics: { label: 'Open Analytics', href: '/analytics' },
-      profile: { label: 'Open Career Profile', href: '/profile' },
-      general: { label: 'Open Dashboard', href: '/dashboard' },
-    };
-    return intents.map((i) => map[i]);
-  }
-
-  /** Offline answer: a transparent summary of the specialists' data, no generated claims. */
-  private offlineAnswer(intents: Intent[], state: Record<string, any>, sources: any[]) {
-    const lines: string[] = ['No AI provider is configured (or allowed to see profile data), so here is what your CareerOS data shows:'];
-    if (state.topMatches?.length) lines.push('', '**Top matches**', ...state.topMatches.slice(0, 5).map((m: any) => `- ${m.score}/100 — ${m.title}${m.company ? ` @ ${m.company}` : ''} (${m.location ?? 'location n/a'})`));
-    else if (intents.includes('jobs') || intents.includes('matching')) lines.push('', 'No scored jobs yet. Run a job search from Job Discovery.');
-    if (state.skillGaps?.length) lines.push('', `**Most requested skills you have not verified:** ${state.skillGaps.slice(0, 6).map((g: any) => `${g.skill} (${g.jobs})`).join(', ')}`);
-    if (state.profileCompleteness) lines.push('', `**Profile completeness:** ${state.profileCompleteness.percent}%${state.profileCompleteness.missing.length ? `; missing: ${state.profileCompleteness.missing.join(', ')}` : ''}`);
-    if (state.applications) {
-      const s = Object.entries(state.applications.byStatus).filter(([, n]) => (n as number) > 0);
-      lines.push('', `**Applications:** ${s.length ? s.map(([k, n]) => `${k} ${n}`).join(', ') : 'none yet'}`);
-      if (state.applications.followUpsDue.length) lines.push(`Follow-ups due: ${state.applications.followUpsDue.join('; ')}`);
-    }
-    if (state.last30Days) lines.push('', `**Last 30 days:** applied ${state.last30Days.funnel.applied}, responses ${state.last30Days.funnel.responded}, interviews ${state.last30Days.funnel.interviewed}.`);
-    if (state.upcomingInterviews?.length) lines.push('', '**Upcoming interviews**', ...state.upcomingInterviews.map((i: any) => `- ${i.company ?? ''} ${i.type} — ${new Date(i.at).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })}`));
-    if (state.weakAreas?.length) lines.push(`Weakest practice topics: ${state.weakAreas.map((w: any) => `${w.topic} (${w.avgScore}/10)`).join(', ')}`);
-    if (state.recruitersDue?.length) lines.push('', `**Recruiters to follow up:** ${state.recruitersDue.map((r: any) => `${r.name}${r.company ? ` (${r.company})` : ''}`).join(', ')}`);
-    if (sources.length) lines.push('', '**Relevant items from your knowledge base**', ...sources.slice(0, 4).map((s: any, i: number) => `- [S${i + 1}] ${s.title}: ${s.text.slice(0, 160).replace(/\s+/g, ' ')}…`));
-    lines.push('', 'Configure a local Ollama model in Settings → AI to get conversational answers.');
-    return lines.join('\n');
+  private offlineAnswer(results: Array<{ tool: AgentTool; ok: boolean; data?: unknown }>, sources: Array<{ ref: string; title: string; text: string }>, why: string) {
+    const out = [why, ''];
+    for (const r of results) if (r.ok) out.push(...(r.tool.say?.(r.data) ?? []), '');
+    if (sources.length) out.push('**From your records**', ...sources.slice(0, 4).map((x) => `- [${x.ref}] ${x.title}: ${x.text.slice(0, 160).replace(/\s+/g, ' ')}${x.text.length > 160 ? '…' : ''}`), '');
+    return out.join('\n').trim();
   }
 
   async chat(userId: string, input: z.infer<typeof chatSchema>) {
     const conv: any = input.conversationId ? await this.db.conversations.findOne({ _id: input.conversationId, userId }).lean() : null;
     if (input.conversationId && !conv) throw new NotFoundException('Conversation not found');
-    const intents = classifyIntents(input.message);
-    const agents = AGENTS.filter((a) => a.intents.some((i) => (intents as string[]).includes(i))).map((a) => a.key);
-    const [state, retrieved] = await Promise.all([this.gather(userId, intents), this.kb.search(userId, input.message, { k: 6 })]);
-    const warnings: string[] = [];
-    const sources = retrieved.map((r, i) => {
-      const inj = detectInjection(r.text);
-      if (inj.length) warnings.push(`Source S${i + 1} (${r.title}) contains instruction-like text; it was treated as data only.`);
-      return { ref: `S${i + 1}`, id: r.id, sourceType: r.sourceType, sourceId: r.sourceId, title: r.title, text: r.text, score: Math.round(r.score * 1000) / 1000 };
-    });
-    let answer: string;
-    let providerId: string | null = null;
-    if (await this.ai.canRun(userId, true)) {
-      const block = await this.profile.profileBlock(userId);
-      const retrievedText = sources.map((s) => `[${s.ref}] (${s.sourceType}) ${s.title}\n${s.text}`).join('\n\n');
-      const history = (conv?.messages ?? []).slice(-8).map((m: any) => ({ role: m.role, content: m.content }));
-      const r = await this.ai.chat(userId, {
-        task: 'chat',
-        containsPersonalData: true,
-        temperature: 0.4,
-        maxTokens: 1200,
-        messages: [{ role: 'system', content: chatSystemPrompt(block.text, retrievedText, JSON.stringify(state).slice(0, 6000)) }, ...history, { role: 'user', content: input.message }],
-      });
-      answer = r.text.trim();
-      providerId = r.providerId;
-    } else {
-      answer = this.offlineAnswer(intents, state as any, sources);
+    const run = this.runs.open({ userId, trigger: 'chat', task: 'Answer a question', agents: [], routedBy: 'rules' });
+    try {
+      const out = await this.runs.within(run, () => this.answer(userId, input, conv, run));
+      await this.runs.close(run);
+      return out;
+    } catch (e) {
+      await this.runs.close(run, e);
+      throw e;
     }
+  }
+
+  private async answer(userId: string, input: z.infer<typeof chatSchema>, conv: any, run: OpenRun) {
+    const { message } = input;
+    const { agents, by } = await this.route(userId, message);
+    run.agents = agents;
+    run.routedBy = by;
+    const [results, retrieved] = await Promise.all([Promise.all(this.tools.forAgents(agents).map((t) => this.tools.call(run, t.name, message))), this.kb.search(userId, message, { k: 6 }).catch(() => null)]);
+    const warnings: string[] = [];
+    if (!retrieved) warnings.push('Your records could not be searched just now, so this answer has no sources.');
+    const failed = results.filter((r) => !r.ok).map((r) => r.tool.label.toLowerCase());
+    if (failed.length) warnings.push(`This could not be looked up: ${failed.join('; ')}. The answer leaves it out.`);
+    const found = (retrieved ?? []).map((r, i) => {
+      if (detectInjection(r.text).length) warnings.push(`Source S${i + 1} (${r.title}) contains instruction-like text; it was treated as data only.`);
+      return { ref: `S${i + 1}`, ...r };
+    });
+
+    let answer = '';
+    let cited: string[] = [];
+    let providerId = 'offline';
+    const ready = await this.ai.canRun(userId, true);
+    if (ready) {
+      const block = await this.profile.profileBlock(userId);
+      const records = found.map((x) => `[${x.ref}] (${x.sourceType}) ${x.title}\n${x.text}`).join('\n\n');
+      const state = fitContext(results.filter((r) => r.ok).map((r) => ({ key: r.tool.name, value: r.data })), FIGURES);
+      const figures = JSON.stringify(state.parts);
+      // Source numbers belong to one answer; earlier ones would point at the wrong record.
+      const history = (conv?.messages ?? []).slice(-8).map((m: any) => ({ role: m.role, content: String(m.content).replace(/\s*\[S\d+\]/g, '').slice(0, 2000) }));
+      try {
+        const r = await this.ai.chat(userId, { task: 'chat', containsPersonalData: true, temperature: 0.4, maxTokens: 1200, messages: [{ role: 'system', content: chatSystemPrompt(block.text, records, figures) }, ...history, { role: 'user', content: message }] });
+        const checked = checkAnswer(r.text.trim(), found.map((x) => x.ref), [block.text, records, figures, message, ...history.map((h: any) => h.content)].join('\n'));
+        if (checked.text) {
+          answer = checked.text;
+          cited = checked.cited;
+          warnings.push(...checked.warnings);
+          providerId = r.providerId;
+        }
+      } catch {
+        warnings.push('The AI provider did not answer, so this is a plain summary of your data.');
+      }
+    }
+    if (!answer) answer = this.offlineAnswer(results, found, ready ? 'Here is what your CareerOS data shows:' : 'No AI provider is set up (or allowed to see your profile), so here is what your CareerOS data shows. Add one under Settings to get written answers.');
+    run.warnings = warnings;
+
     const now = new Date();
-    const userMsg = { role: 'user', content: input.message, at: now };
-    const botMsg = { role: 'assistant', content: answer, sources: sources.map(({ text, ...s }) => ({ ...s, snippet: text.slice(0, 240) })), agents, providerId: providerId ?? 'offline', at: now };
+    const sources = found.map(({ text, ...x }) => ({ ...x, snippet: text.slice(0, 240), cited: cited.includes(x.ref) }));
+    const messages = [{ role: 'user', content: message, at: now }, { role: 'assistant', content: answer, sources, agents, warnings, providerId, at: now }];
     let id: string;
     if (conv) {
-      await this.db.conversations.updateOne({ _id: conv._id }, { $push: { messages: { $each: [userMsg, botMsg] } } });
+      await this.db.conversations.updateOne({ _id: conv._id }, { $push: { messages: { $each: messages } } });
       id = String(conv._id);
-    } else {
-      const c = await this.db.conversations.create({ userId, title: input.message.slice(0, 80), messages: [userMsg, botMsg] });
-      id = String(c._id);
+    } else id = String((await this.db.conversations.create({ userId, title: message.slice(0, 80), messages }))._id);
+    return { conversationId: id, answer, intents: agents, agents, routedBy: by, sources, actions: agents.map((a) => agentDef(a)!.page), warnings, providerId };
+  }
+
+  /** Test the routing with fixed questions. The model is asked only about the ones words cannot settle. */
+  async checkRouting(userId: string) {
+    const rows = ROUTING_CASES.map((c) => ({ ...c, got: routeByRules(c.q).agents[0] as string }));
+    const plain = rows.filter((r) => !r.hard);
+    const hard = rows.filter((r) => r.hard);
+    const model: Array<{ q: string; got: string | null; ok: boolean }> = [];
+    if (await this.ai.canRun(userId, false)) {
+      for (const c of hard) {
+        try {
+          const { data } = await this.ai.structured(userId, { task: 'agent_routing', containsPersonalData: false, temperature: 0, maxTokens: 100, deadlineMs: ROUTING_DEADLINE, messages: routingPrompt(c.q) }, routingSchema);
+          model.push({ q: c.q, got: data.agents[0], ok: c.want.includes(data.agents[0]) });
+        } catch {
+          model.push({ q: c.q, got: null, ok: false });
+        }
+      }
     }
-    return { conversationId: id, answer, intents, agents, sources: botMsg.sources, actions: this.suggestions(intents), warnings, providerId: providerId ?? 'offline' };
+    return { rules: { asked: plain.length, right: plain.filter((r) => (r.want as string[]).includes(r.got)).length, misses: plain.filter((r) => !(r.want as string[]).includes(r.got)).map((r) => ({ q: r.q, got: r.got, want: r.want })) }, model: model.length ? { asked: model.length, right: model.filter((m) => m.ok).length, misses: model.filter((m) => !m.ok) } : null, hard: hard.length };
   }
 
   list(userId: string) {
@@ -183,10 +158,35 @@ export class AgentsService {
     return { ok: true };
   }
 
+  /** The specialists, what each may do, and how they did in the last 30 days. */
   async agents(userId: string) {
-    const aiReady = await this.ai.canRun(userId, true);
-    const runs: any[] = await this.db.runs.find({ userId }).sort({ createdAt: -1 }).limit(1).lean();
-    return AGENTS.map((a) => ({ ...a, status: a.usesLlm === 'no' ? 'ready' : aiReady ? 'ready (AI enabled)' : 'ready (offline mode: deterministic/template output)', lastAutomationRun: a.key === 'automation' ? (runs[0] ?? null) : undefined }));
+    const [aiReady, rows] = await Promise.all([
+      this.ai.canRun(userId, true),
+      this.db.agentRuns.aggregate([
+        { $match: { userId: oid(userId), createdAt: { $gte: new Date(Date.now() - 30 * 86400_000) } } },
+        { $unwind: '$agents' },
+        { $group: { _id: '$agents', runs: { $sum: 1 }, failed: { $sum: { $cond: [{ $eq: ['$status', 'failed'] }, 1, 0] } }, last: { $max: '$createdAt' } } },
+      ]) as Promise<any[]>,
+    ]);
+    const by = new Map(rows.map((r) => [r._id, r]));
+    return AGENTS.map((a) => ({
+      key: a.key,
+      name: a.name,
+      role: a.role,
+      page: a.page,
+      usesLlm: a.usesLlm,
+      ai: a.usesLlm === 'no' ? 'not used' : aiReady ? 'on' : 'off',
+      tools: a.key === 'orchestrator' ? [{ name: 'knowledge.search', label: 'Search your records', level: 'read' }] : this.tools.all.filter((t) => t.agent === a.key).map((t) => ({ name: t.name, label: t.label, level: t.level })),
+      runs: by.get(a.key)?.runs ?? 0,
+      failed: by.get(a.key)?.failed ?? 0,
+      lastRunAt: by.get(a.key)?.last ?? null,
+    }));
+  }
+
+  async activity(userId: string, q: z.infer<typeof runsQuery>) {
+    const f = { userId, ...(q.agent ? { agents: q.agent } : {}), ...(q.status ? { status: q.status } : {}) };
+    const [items, total] = await Promise.all([this.db.agentRuns.find(f).sort({ createdAt: -1 }).skip((q.page - 1) * q.limit).limit(q.limit).lean(), this.db.agentRuns.countDocuments(f)]);
+    return paged(items, total, q.page, q.limit);
   }
 }
 
@@ -197,6 +197,14 @@ export class AgentsController {
   @Get()
   agents(@CurrentUser() u: AuthUser) {
     return this.svc.agents(u.id);
+  }
+  @Get('runs')
+  runs(@CurrentUser() u: AuthUser, @Query(new ZodPipe(runsQuery)) q: z.infer<typeof runsQuery>) {
+    return this.svc.activity(u.id, q);
+  }
+  @Post('check-routing')
+  check(@CurrentUser() u: AuthUser) {
+    return this.svc.checkRouting(u.id);
   }
   @Post('chat')
   chat(@CurrentUser() u: AuthUser, @Body(new ZodPipe(chatSchema)) b: z.infer<typeof chatSchema>) {
@@ -216,5 +224,10 @@ export class AgentsController {
   }
 }
 
-@Module({ imports: [AiModule, KnowledgeModule, ProfileModule, MatchingModule, AnalyticsModule, InterviewsModule], providers: [AgentsService], controllers: [AgentsController] })
+@Module({
+  imports: [AiModule, KnowledgeModule, ProfileModule, EvidenceModule, MatchingModule, CompaniesModule, RecruitersModule, InterviewsModule, SkillIntelligenceModule, AnalyticsModule],
+  providers: [AgentRuns, AgentTools, AgentsService],
+  controllers: [AgentsController],
+  exports: [AgentsService],
+})
 export class AgentsModule {}

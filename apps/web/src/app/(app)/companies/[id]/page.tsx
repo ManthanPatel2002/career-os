@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { CompanyForm } from '@/components/company-form';
+import { CompanyBrief, CompanyFindings } from '@/components/company-research';
 import { ContactForm } from '@/components/contact-form';
 import { Badge, Button, Card, ErrorBox, Field, Input, Loading, MatchRing, Modal, Notice, PageHeader, Select, Textarea } from '@/components/ui';
 import { api } from '@/lib/api';
@@ -19,6 +20,7 @@ export default function CompanyDetail() {
   const router = useRouter();
   const q = useApi<any>(['company', id], `/companies/${id}`);
   const [edit, setEdit] = useState(false);
+  const [allRoles, setAllRoles] = useState(false);
   const [addContact, setAddContact] = useState(false);
   const inv = [['company', id], ['companies']];
   const move = useAction((stage: string) => api(`/companies/${id}/stage`, { body: { stage } }), { success: 'Stage updated', invalidate: inv });
@@ -62,7 +64,7 @@ export default function CompanyDetail() {
           <Card title={`Open roles (${c.openRoleCount})`} actions={c.board ? <Badge tone="green">{topicLabel(c.board.source)} board followed</Badge> : <Link href="/integrations" className="text-xs text-brand-2">Follow its job board →</Link>}>
             {c.openRoles.length ? (
               <ul className="divide-y divide-line/50">
-                {c.openRoles.map((j: any) => (
+                {(allRoles ? c.openRoles : c.openRoles.slice(0, 8)).map((j: any) => (
                   <li key={j._id} className="flex items-center gap-3 py-2">
                     <MatchRing score={j.score} size={36} />
                     <div className="min-w-0 flex-1">
@@ -72,9 +74,12 @@ export default function CompanyDetail() {
                     {j.status !== 'active' && <Badge tone="amber">{j.status.replace(/_/g, ' ')}</Badge>}
                   </li>
                 ))}
+                {!allRoles && c.openRoles.length > 8 && <li className="pt-2"><button className="text-xs text-brand-2" onClick={() => setAllRoles(true)}>Show {c.openRoles.length - 8} more</button></li>}
               </ul>
             ) : <p className="text-sm text-muted">No open roles seen. You get an alert when a scan finds one.</p>}
           </Card>
+          <CompanyFindings company={c} inv={inv} />
+          <CompanyBrief company={c} inv={inv} />
           <Research id={id} notes={c.research ?? []} inv={inv} />
           <Card title="Your notes">{c.notes ? <p className="whitespace-pre-wrap text-sm">{c.notes}</p> : <p className="text-sm text-muted">No notes. Use Edit to add some.</p>}</Card>
         </div>
@@ -128,7 +133,7 @@ function Research({ id, notes, inv }: { id: string; notes: any[]; inv: string[][
   const add = useAction(() => api(`/companies/${id}/research`, { body: { ...f, sourceUrl: f.sourceUrl || null } }), { success: 'Research saved', invalidate: inv, onSuccess: () => setF(blank) });
   const del = useAction((noteId: string) => api(`/companies/${id}/research/${noteId}`, { method: 'DELETE' }), { success: 'Note deleted', invalidate: inv });
   return (
-    <Card title={`Research (${notes.length})`}>
+    <Card title={`Research notes (${notes.length})`}>
       <form className="mb-4 space-y-2" onSubmit={(e) => { e.preventDefault(); add.mutate(undefined); }}>
         <div className="grid gap-2 sm:grid-cols-2">
           <Field label="Topic"><Select value={f.topic} onChange={(e) => setF({ ...f, topic: e.target.value })}>{RESEARCH_TOPICS.map((t) => <option key={t} value={t}>{topicLabel(t)}</option>)}</Select></Field>
@@ -153,7 +158,7 @@ function Research({ id, notes, inv }: { id: string; notes: any[]; inv: string[][
             </li>
           ))}
         </ul>
-      ) : <p className="text-sm text-muted">Nothing saved yet. CareerOS does not write company facts for you.</p>}
+      ) : <p className="text-sm text-muted">Nothing saved yet. Keep a finding from above, or add what you found yourself.</p>}
     </Card>
   );
 }

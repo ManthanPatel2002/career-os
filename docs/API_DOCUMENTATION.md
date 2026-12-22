@@ -46,6 +46,8 @@ _modules/agents/agents.ts_
 | Method | Path | Auth |
 | --- | --- | --- |
 | `GET` | `/agents` | session |
+| `GET` | `/agents/runs?agent=&status=&page=` | session |
+| `POST` | `/agents/check-routing` | session |
 | `POST` | `/agents/chat` | session |
 | `GET` | `/agents/conversations` | session |
 | `GET` | `/agents/conversations/:id` | session |
@@ -219,6 +221,8 @@ _modules/knowledge/knowledge.ts_
 | Method | Path | Auth |
 | --- | --- | --- |
 | `GET` | `/knowledge/stats` | session |
+| `GET` | `/knowledge/sources` | session |
+| `PUT` | `/knowledge/sources` | session |
 | `POST` | `/knowledge/reindex` | session |
 | `POST` | `/knowledge/search` | session |
 
@@ -288,6 +292,9 @@ _modules/companies/companies.ts_
 | `POST` | `/companies/:id/stage` | session |
 | `POST` | `/companies/:id/research` | session |
 | `DELETE` | `/companies/:id/research/:noteId` | session |
+| `POST` | `/companies/:id/research/run` | session |
+| `POST` | `/companies/:id/findings` | session |
+| `POST` | `/companies/:id/brief` | session |
 | `DELETE` | `/companies/:id` | session |
 
 ### Contacts  

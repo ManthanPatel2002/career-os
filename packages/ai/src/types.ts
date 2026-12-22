@@ -31,6 +31,10 @@ export interface LlmRequest {
   json?: boolean;
   /** True when the prompt contains the user's personal/profile data. Hosted providers need consent. */
   containsPersonalData: boolean;
+  /** The prompt used, when a task has more than one. Defaults to the task name. */
+  prompt?: string;
+  /** Give up on the whole request after this long, whatever the provider's own timeout is. */
+  deadlineMs?: number;
 }
 
 export interface LlmUsage {

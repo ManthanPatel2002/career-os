@@ -15,6 +15,8 @@ import {
   COMPANY_STAGES,
   CONTACT_CATEGORIES,
   RESEARCH_TOPICS,
+  KNOWLEDGE_SOURCES,
+  type KnowledgeSource,
   INTERACTION_CHANNELS,
 } from './constants';
 
@@ -446,3 +448,8 @@ export const interviewPrepSchema = z.object({
   topics: z.array(z.string().max(60)).max(20).optional(),
   count: z.number().int().min(3).max(40).default(12),
 });
+
+export const knowledgeSettingsSchema = z.object({ sources: z.partialRecord(z.enum(Object.keys(KNOWLEDGE_SOURCES) as [KnowledgeSource, ...KnowledgeSource[]]), z.boolean()) });
+
+/** What the user decided about facts found by company research. `apply` also fills the matching field of the company record. */
+export const companyFindingsSchema = z.object({ ids: z.array(z.string().regex(/^[a-f0-9]{24}$/)).min(1).max(40), action: z.enum(['keep', 'dismiss']), apply: z.boolean().default(false) });

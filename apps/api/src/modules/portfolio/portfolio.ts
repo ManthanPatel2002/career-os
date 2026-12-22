@@ -17,6 +17,7 @@ import { ApiTags } from '@nestjs/swagger';
 import { PORTFOLIO_FORMATS, checkPortfolioEntry, entryFromRepo, portfolioPrBody, portfolioSlug, renderPortfolioFile, repoEvidenceText, type PortfolioEntry, type PortfolioIssue } from '@careeros/ai';
 import { randomBytes } from 'node:crypto';
 import { z } from 'zod';
+import { AgentTask } from '../../common/agent-run';
 import { AuthUser, CurrentUser, ObjectIdPipe, TokenScope, ZodPipe } from '../../common/common';
 import { AuditService } from '../../database/audit.service';
 import { DbService } from '../../database/database.module';
@@ -334,6 +335,7 @@ export class PortfolioController {
     return this.svc.get(u.id, id);
   }
   @TokenScope('prepare')
+  @AgentTask('portfolio', 'Prepare a portfolio entry')
   @Post('items')
   generate(@CurrentUser() u: AuthUser, @Body(new ZodPipe(generateSchema)) b: z.infer<typeof generateSchema>) {
     return this.svc.generate(u.id, b);

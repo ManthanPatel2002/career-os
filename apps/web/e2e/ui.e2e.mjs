@@ -256,7 +256,52 @@ describe('CareerOS UI', () => {
     await page.getByText('Thinking…').waitFor({ state: 'detached', timeout: 20000 });
     // The reply carries the provider badge ("offline" without an LLM) and the agents used.
     await page.locator('main').getByText('offline', { exact: true }).waitFor();
-    await page.locator('main').getByText('application', { exact: true }).waitFor();
+    await page.locator('main').getByText('Application', { exact: true }).waitFor();
+  });
+
+  test('company findings: kept ones become sourced notes and a summary; dismissed ones go away', async () => {
+    await page.goto(`${WEB}/companies`);
+    await page.locator('main a[href^="/companies/"]').first().click();
+    await page.waitForURL(/\/companies\/[a-f0-9]{24}$/);
+    const id = page.url().split('/').pop();
+    // FIXTURE findings are put in the database: this test must not read real websites.
+    await mongoose.connect(DB);
+    const at = new Date();
+    const f = (key, topic, text, extra = {}) => ({ _id: new mongoose.Types.ObjectId(), key, source: 'website', topic, text, sourceUrl: 'https://fixture.example/about', foundAt: at, ...extra });
+    await mongoose.connection.collection('companies').updateOne({ _id: new mongoose.Types.ObjectId(id) }, { $set: { researchRun: { at, skipped: [{ source: 'wikidata', reason: 'FIXTURE no entry' }] }, findings: [f('site.about', 'overview', 'FIXTURE runs twelve clinics.'), f('site.hq', 'overview', 'FIXTURE is based in Leeds.', { field: 'headquarters', value: 'Leeds' }), f('site.old', 'news', 'FIXTURE outdated news.')] } });
+    await mongoose.disconnect();
+    await page.reload();
+    await page.getByRole('checkbox', { name: 'FIXTURE outdated news.' }).uncheck();
+    await page.getByRole('button', { name: 'Keep 2 selected' }).click();
+    await page.getByText('Leeds', { exact: true }).waitFor();
+    await page.getByRole('button', { name: 'Dismiss selected' }).click();
+    await page.getByText(/Nothing is waiting for you/).waitFor();
+    await page.getByRole('button', { name: 'Summarise my research' }).click();
+    await page.getByText('Your notes, one per topic').waitFor();
+    assert.equal(await page.getByText('FIXTURE outdated news.').count(), 0);
+  });
+
+  test('assistant tabs: specialists, activity without the question, and switching a source off', async () => {
+    await page.goto(`${WEB}/assistant?tab=agents`);
+    await page.getByText('Company Research', { exact: true }).waitFor();
+    await page.getByText('Send an email', { exact: true }).waitFor();
+    await page.getByRole('button', { name: 'Test the routing' }).click();
+    await page.getByText(/Plain questions: (\d+) of \1 went to the right specialist/).waitFor();
+    await page.getByRole('tab', { name: 'Activity' }).click();
+    const run = page.locator('main details', { hasText: 'Answer a question' }).filter({ visible: true }).first();
+    await run.locator('summary').click();
+    await run.getByText('No AI model was used.').waitFor();
+    assert.equal(await page.locator('main').getByText('Which applications need a follow-up?').filter({ visible: true }).count(), 0);
+    await page.getByRole('tab', { name: 'What it can look up' }).click();
+    const profile = page.getByRole('checkbox', { name: /Headline and summary/ });
+    assert.equal(await page.getByRole('checkbox', { name: /^Contacts/ }).isChecked(), false);
+    await profile.click();
+    await page.locator('li', { hasText: 'Headline and summary' }).getByText('off', { exact: true }).waitFor();
+    await profile.click();
+    await page.locator('li', { hasText: 'Headline and summary' }).getByText(/passage/).waitFor();
+    await page.getByLabel('Search your records').fill('clinics');
+    await page.keyboard.press('Enter');
+    await page.getByRole('link', { name: /^Company: / }).first().waitFor();
   });
 
   test('automation rejects schedules more frequent than hourly and accepts a daily rule', async () => {

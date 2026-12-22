@@ -24,7 +24,7 @@ import { DbService } from '../../database/database.module';
 import { config } from '../../config';
 import { ApprovalsModule, ApprovalsService } from '../approvals/approvals';
 import { MCP_CALLER } from '../job-sources/job-sources';
-import { isPublicHost } from '../jobs/jobs';
+import { isPublicHost } from '../../common/public-fetch';
 
 /**
  * Official servers CareerOS knows about. Listing here does NOT connect anything: the user adds

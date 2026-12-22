@@ -30,7 +30,7 @@ import { DbService } from '../../database/database.module';
 import { ApplicationsModule, ApplicationsService } from '../applications/applications';
 import { DocumentsModule, DocumentsService } from '../documents/documents';
 import { EmailModule, EmailService } from '../email/email';
-import { guardedFetch } from '../jobs/jobs';
+import { guardedFetch } from '../../common/public-fetch';
 import { MatchingModule, MatchingService } from '../matching/matching';
 import { ProfileModule, ProfileService } from '../profile/profile';
 import { RecruitersModule, OutreachService } from '../recruiters/recruiters';

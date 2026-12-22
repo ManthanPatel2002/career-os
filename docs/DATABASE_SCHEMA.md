@@ -13,6 +13,7 @@ Conventions:
 - **`achievements`** (v3): STAR text, `date`, `skills`, `evidenceRefs [{kind, id, url, label}]`, `metrics [{claim, evidenceIndex, basis}]`, `visibility` (`private` by default), `status` (`draft` or `ready`), `deletedAt`. Index `{userId, status, updatedAt}`.
 - **`profile_items`** (v3) adds `verifiedAt`, `proficiency` (1–5), `expiresAt` and `credentialId`; **`career_documents`** adds `version`, `previousVersions` (their file paths are never returned) and `tags`. All additive: no migration is needed.
 
+- **`agent_runs`** (v3-M4): one entry per chat or draft: agents, tools, model, prompt version, result. No question or answer text. Deleted after 180 days. Also new: `findings`, `dismissedFindings`, `researchRun` and `brief` on **`companies`**; `prompt` on **`ai_usage`**; `warnings` on conversation messages; `knowledge` on **`settings`**; source types `application`, `company` and `contact` in **`knowledge_chunks`**. On start, saved posts with broken characters are repaired.
 - **`companies`** (v3), and `category`, `tags`, `goal` on **`recruiters`**; `qualityChecks` on **`applications`**. On start, contacts without a category become `recruiter`, and match weights still equal to the old defaults move to the new ones; customised weights stay. Nothing is deleted.
 - **`jobs`** (v3) adds `wordingWarnings` (kinds of request worth checking) and `requirements.version`. Older jobs are read again when they are next scored; requirements refined by AI are kept. Skill gaps, listing quality and rates are worked out on read and not stored.
 
@@ -145,6 +146,14 @@ Fields: `userId` uid; `title` String; `messages` [{ role: String, content: Strin
 Fields: `userId` uid; `task` String; `providerId` String; `model` String; `inputTokens` Number; `outputTokens` Number; `costUsd` Number; `latencyMs` Number; `ok` Boolean; `error` String
 
 Indexes: `{ userId: 1, createdAt: -1 }`
+
+## `agent_runs` (AgentRun)
+
+Audit of agent work.
+
+Fields: `userId`; `trigger` chat, page; `task` String; `agents` [String]; `routedBy` rules, model, page; `status` ok, partial, failed; `steps` [{agent, tool, level, ok, attempts, ms, items, error}]; `models` [{task, prompt, providerId, model, ok, ms, tokens}]; `warnings` [String]; `entityId`; `ms`; `error`.
+
+Indexes: `{userId, createdAt: -1}`; `{createdAt: 1}` with expiry after 180 days.
 
 ## `knowledge_chunks` (KnowledgeChunk)
 

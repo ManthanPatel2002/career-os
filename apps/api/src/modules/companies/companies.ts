@@ -11,7 +11,10 @@ import { z } from 'zod';
 import { AuthUser, CurrentUser, ObjectIdPipe, ZodPipe, oid } from '../../common/common';
 import { AuditService } from '../../database/audit.service';
 import { DbService } from '../../database/database.module';
+import { AiModule } from '../ai/ai';
+import { KnowledgeModule, KnowledgeService } from '../knowledge/knowledge';
 import { ProfileModule, ProfileService } from '../profile/profile';
+import { CompanyResearchController, CompanyResearchService } from './research';
 
 const CLOSED = ['expired', 'closed'];
 /** Statuses that say nothing about being in touch. */
@@ -30,6 +33,7 @@ export class CompaniesService {
     private readonly db: DbService,
     private readonly profile: ProfileService,
     private readonly audit: AuditService,
+    private readonly kb: KnowledgeService,
   ) {}
 
   private async one(userId: string, id: string): Promise<any> {
@@ -78,11 +82,11 @@ export class CompaniesService {
   }
 
   async list(userId: string) {
-    const cs: any[] = await this.db.companies.find({ userId }).select('-notes -stageHistory -research.text').sort({ updatedAt: -1 }).limit(500).lean();
+    const cs: any[] = await this.db.companies.find({ userId }).select('-notes -stageHistory -research.text -brief -researchRun -findings.text').sort({ updatedAt: -1 }).limit(500).lean();
     const d = await this.load(userId, cs);
-    return cs.map(({ research, ...c }) => {
+    return cs.map(({ research, findings, ...c }) => {
       const f = this.facts({ ...c, research }, d);
-      return { ...c, researchCount: research?.length ?? 0, openRoles: f.open.length, fittingRoles: f.fitting.length, bestMatch: f.open[0]?.score ?? null, contacts: f.contacts.length, applications: f.apps.length, boardFollowed: !!f.board, suggestion: f.suggestion };
+      return { ...c, researchCount: research?.length ?? 0, newFindings: findings?.length ?? 0, openRoles: f.open.length, fittingRoles: f.fitting.length, bestMatch: f.open[0]?.score ?? null, contacts: f.contacts.length, applications: f.apps.length, boardFollowed: !!f.board, suggestion: f.suggestion };
     });
   }
 
@@ -164,6 +168,7 @@ export class CompaniesService {
   async remove(userId: string, id: string) {
     const c = await this.one(userId, id);
     await this.db.companies.deleteOne({ _id: id, userId });
+    await this.kb.remove(userId, 'company', id);
     await this.audit.log({ userId, action: 'company.delete', entity: 'company', entityId: id, meta: { name: c.name } });
     return { ok: true };
   }
@@ -260,5 +265,5 @@ export class CompaniesController {
   }
 }
 
-@Module({ imports: [ProfileModule], providers: [CompaniesService], controllers: [CompaniesController], exports: [CompaniesService] })
+@Module({ imports: [AiModule, KnowledgeModule, ProfileModule], providers: [CompaniesService, CompanyResearchService], controllers: [CompaniesController, CompanyResearchController], exports: [CompaniesService, CompanyResearchService] })
 export class CompaniesModule {}

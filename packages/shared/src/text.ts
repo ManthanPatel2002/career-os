@@ -1,5 +1,19 @@
 const TRACKING_PARAMS = /^(utm_|ref$|refid$|trk|trackingid|src$|source$|gh_src$|lever-source|fbclid$|gclid$|mc_|_hs)/i;
 
+/**
+ * Repair text that was encoded twice, as in "whatâ\u0080\u0099s" for "what's". Some job feeds publish it that way.
+ * Only runs that decode cleanly are changed, so correct accents stay as they are.
+ */
+export function fixEncoding(s: string): string {
+  return s.replace(/[\u00c2-\u00f4][\u0080-\u00bf]{1,3}/g, (run) => {
+    try {
+      return new TextDecoder('utf-8', { fatal: true }).decode(Uint8Array.from(run, (c) => c.charCodeAt(0)));
+    } catch {
+      return run;
+    }
+  });
+}
+
 /** Remove HTML tags and decode the common entities. */
 export function stripHtml(input: string | null | undefined): string {
   if (!input) return '';

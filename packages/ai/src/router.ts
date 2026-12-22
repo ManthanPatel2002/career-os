@@ -1,5 +1,6 @@
 import type { z } from 'zod';
 import { createProvider, type FetchLike } from './providers';
+import { promptId } from './prompt-registry';
 import { LlmError, NoProviderError, type LlmProvider, type LlmRequest, type LlmResponse, type ProviderConfig } from './types';
 
 export interface RouterSettings {
@@ -18,6 +19,8 @@ export interface UsageRecord {
   latencyMs: number;
   ok: boolean;
   error?: string;
+  /** The CareerOS prompt behind this call and its version, such as `chat@2`. */
+  prompt?: string | null;
 }
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -70,16 +73,19 @@ export class LlmRouter {
         : undefined,
     );
     let lastErr: unknown;
+    const signal = req.deadlineMs ? AbortSignal.timeout(req.deadlineMs) : undefined;
+    const prompt = promptId(req.prompt ?? req.task);
     for (const p of list) {
       for (let attempt = 0; attempt <= this.maxRetries; attempt++) {
         try {
-          const res = await p.chat(req);
-          await this.onUsage?.({ task: req.task, providerId: p.config.id, model: res.model, ...res.usage, latencyMs: res.latencyMs, ok: true });
+          const res = await p.chat(req, signal);
+          await this.onUsage?.({ task: req.task, providerId: p.config.id, model: res.model, ...res.usage, latencyMs: res.latencyMs, ok: true, prompt });
           return res;
         } catch (e) {
           lastErr = e;
           const retryable = e instanceof LlmError ? e.retryable : true;
-          await this.onUsage?.({ task: req.task, providerId: p.config.id, model: p.config.model, inputTokens: 0, outputTokens: 0, costUsd: 0, latencyMs: 0, ok: false, error: String((e as Error).message).slice(0, 300) });
+          await this.onUsage?.({ task: req.task, providerId: p.config.id, model: p.config.model, inputTokens: 0, outputTokens: 0, costUsd: 0, latencyMs: 0, ok: false, error: String((e as Error).message).slice(0, 300), prompt });
+          if (signal?.aborted) throw e;
           if (!retryable) break;
           if (attempt < this.maxRetries) await sleep(400 * 2 ** attempt + Math.random() * 200);
         }

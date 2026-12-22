@@ -14,12 +14,12 @@ A private, self-hosted workspace for one person's job search: research jobs from
 | Location priority | Your own: up to three priority areas (default Ahmedabad → Gandhinagar → Gujarat) → remote in your home country → elsewhere in it → International remote → Freelance/contract (international onsite opt-in), each a separate section; a missing location is never treated as remote |
 | Matching | Weighted 25/20/15/15/10/5/5/5 (skills, experience, projects, responsibilities, seniority, location, pay, other), with matched/missing skills and reasons |
 | Resume Studio | Versions, compare, ATS-safe DOCX/PDF export, tailored resumes, cover letters, application answers (draft → approve) |
-| Target companies | Nine-stage pipeline, sourced research notes, open roles, skills and pay from the posts seen, comparison, alerts for new roles |
+| Target companies | Nine-stage pipeline, research from public sources that you accept or dismiss, open roles, skills and pay from the posts seen, comparison, alerts for new roles |
 | Pipeline | Kanban tracker with duplicate detection and a ten-point quality checklist; "Applied" requires you to confirm you submitted it yourself |
 | Contacts and recruiter CRM | Recruiters, managers, mentors, clients and colleagues; calls, meetings and messages, follow-ups, outreach drafts with channel limits; never sent automatically |
 | Email | Gmail send-only OAuth; every message needs a preview and a single-use approval token |
 | Interviews | Question bank + profile-based questions, practice with key-point feedback, weak areas |
-| AI assistant | Orchestrator + 9 specialist agents, RAG over your own documents with sources and prompt-injection warnings |
+| AI assistant | 19 specialists with fixed tools, answers from your own records with sources, checks for invented sources and figures, an activity log and a switch per knowledge source |
 | Automation | 08:00 full scan, hourly incremental scans until 21:00 (Asia/Kolkata), cursors, pacing, circuit breakers, daily report; BullMQ with retries and dead-letter queue |
 | Application Assistant | 10 steps per job: open check, evidence, method (official API → verified MCP → assisted fill on company ATS forms → manual), documents, answers, validation; you submit and confirm |
 | Message generator | Types A–H × 3 versions (recommended, formal, concise) from verified facts, checked for invented numbers, links and names |

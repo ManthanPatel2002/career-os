@@ -2,6 +2,7 @@ import { BadRequestException, Body, Controller, Delete, Get, Injectable, Module,
 import { ApiTags } from '@nestjs/swagger';
 import { checkMessage, messageType, type MessageFacts } from '@careeros/ai';
 import { z } from 'zod';
+import { AgentTask } from '../../common/agent-run';
 import { AuthUser, CurrentUser, ObjectIdPipe, ZodPipe, TokenScope } from '../../common/common';
 import { AuditService } from '../../database/audit.service';
 import { DbService } from '../../database/database.module';
@@ -239,6 +240,7 @@ export class FreelanceController {
   update(@CurrentUser() u: AuthUser, @Param('id', ObjectIdPipe) id: string, @Body(new ZodPipe(updateSchema)) b: z.infer<typeof updateSchema>) {
     return this.svc.update(u.id, id, b);
   }
+  @AgentTask('freelance', 'Draft a proposal')
   @Post(':id/proposal')
   proposal(@CurrentUser() u: AuthUser, @Param('id', ObjectIdPipe) id: string, @Body(new ZodPipe(proposalSchema)) b: z.infer<typeof proposalSchema>) {
     return this.svc.proposal(u.id, id, b);

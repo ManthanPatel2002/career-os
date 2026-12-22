@@ -144,23 +144,18 @@ function PortfolioEntries() {
   );
 }
 
-function DocumentsAndKnowledge() {
+function CareerDocuments() {
   const docs = useApi<any[]>(['career-docs'], '/career-documents');
-  const kb = useApi<any[]>(['kb-stats'], '/knowledge/stats');
   const [file, setFile] = useState<File | null>(null);
   const [category, setCategory] = useState('certificate');
   const [title, setTitle] = useState('');
-  const [query, setQuery] = useState('');
-  const [hits, setHits] = useState<any[] | null>(null);
-  const inv = [['career-docs'], ['kb-stats']];
-  const upload = useAction(() => { const fd = new FormData(); fd.append('file', file!); return api(`/career-documents?category=${category}${title ? `&title=${encodeURIComponent(title)}` : ''}`, { form: fd }); }, { success: (r: any) => `Uploaded${r.chunks ? `, ${r.chunks} chunks indexed` : ''}`, invalidate: inv, onSuccess: () => { setFile(null); setTitle(''); } });
+  const inv = [['career-docs'], ['kb']];
+  const upload = useAction(() => { const fd = new FormData(); fd.append('file', file!); return api(`/career-documents?category=${category}${title ? `&title=${encodeURIComponent(title)}` : ''}`, { form: fd }); }, { success: (r: any) => `Uploaded${r.chunks ? `, ${r.chunks} passages the assistant can look up` : ''}`, invalidate: inv, onSuccess: () => { setFile(null); setTitle(''); } });
   const newVersion = useAction((v: { id: string; file: File }) => { const fd = new FormData(); fd.append('file', v.file); return api<any>(`/career-documents/${v.id}/versions`, { form: fd }); }, { success: (r) => `Saved as version ${r.version}. The earlier file is kept.`, invalidate: inv });
   const remove = useAction((id: string) => api(`/career-documents/${id}`, { method: 'DELETE' }), { success: 'Deleted', invalidate: inv });
-  const reindex = useAction(() => api('/knowledge/reindex', { method: 'POST' }), { success: (r: any) => `Index rebuilt: ${r.total} chunks (${r.newChunks} new, ${r.removed} removed)`, invalidate: inv });
-  const search = useAction(() => api('/knowledge/search', { body: { query, k: 6 } }), { onSuccess: (r: any) => setHits(r) });
   return (
     <div className="grid gap-4 lg:grid-cols-2">
-      <Card title="Career documents" actions={<span className="text-xs text-muted">certificates, references, portfolio, interview notes</span>}>
+      <Card title="Career documents" actions={<Link href="/assistant?tab=knowledge" className="text-xs text-brand-2">Choose what the assistant can look up →</Link>}>
         <div className="mb-3 grid gap-2 sm:grid-cols-3">
           <Input type="file" accept=".pdf,.docx,.txt,.md" onChange={(e) => setFile(e.target.files?.[0] ?? null)} className="py-1.5 sm:col-span-3" />
           <Input placeholder="Title (optional)" value={title} onChange={(e) => setTitle(e.target.value)} />
@@ -188,24 +183,6 @@ function DocumentsAndKnowledge() {
           </ul>
         ) : <p className="text-sm text-muted">No documents uploaded.</p>}
       </Card>
-      <Card title="Knowledge base (RAG)" actions={<Button size="sm" onClick={() => reindex.mutate(undefined)} loading={reindex.isPending}><RefreshCw className="size-3.5" /> Rebuild index</Button>}>
-        <p className="mb-2 text-sm text-muted">The Career AI Assistant retrieves from: verified profile items, included GitHub repos, approved documents and uploads. {kb.data ? `${kb.data.reduce((a, r) => a + r.chunks, 0)} chunks indexed.` : ''}</p>
-        {kb.data && kb.data.length > 0 && <div className="mb-3 flex flex-wrap gap-1">{kb.data.map((r) => <Badge key={r.sourceType + r.embeddingModel} title={r.embeddingModel}>{r.sourceType}: {r.chunks}</Badge>)}</div>}
-        <div className="flex gap-2">
-          <Input placeholder="Test a search, e.g. “RAG project with Qdrant”" value={query} onChange={(e) => setQuery(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && query && search.mutate(undefined)} />
-          <Button onClick={() => search.mutate(undefined)} disabled={!query}>Search</Button>
-        </div>
-        {hits && (
-          <ul className="mt-3 space-y-2 text-sm">
-            {hits.length ? hits.map((h) => (
-              <li key={h.id} className="rounded-lg border border-line bg-panel-2 p-2">
-                <div className="flex justify-between text-xs text-muted"><span>{h.sourceType} · {h.title}</span><span>{h.score.toFixed(3)}</span></div>
-                <div className="line-clamp-3">{h.text}</div>
-              </li>
-            )) : <li className="text-muted">No results — rebuild the index first.</li>}
-          </ul>
-        )}
-      </Card>
     </div>
   );
 }
@@ -213,13 +190,13 @@ function DocumentsAndKnowledge() {
 export default function Portfolio() {
   return (
     <>
-      <PageHeader title="Portfolio" subtitle="Portfolio entries from your repositories and verified projects, published only as a pull request you approve. Plus your career documents and knowledge base." />
+      <PageHeader title="Portfolio" subtitle="Portfolio entries from your repositories and verified projects, published only as a pull request you approve. Plus your career documents." />
       <div className="space-y-4">
         <div className="grid gap-4 lg:grid-cols-3">
           <div className="lg:col-span-2"><PortfolioEntries /></div>
           <PublishTarget />
         </div>
-        <DocumentsAndKnowledge />
+        <CareerDocuments />
       </div>
     </>
   );

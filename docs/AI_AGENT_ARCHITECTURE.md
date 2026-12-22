@@ -1,46 +1,87 @@
 # AI agent architecture
 
-CareerOS works fully without an LLM. When a provider is configured, it improves parsing, writing and conversation, but numbers (match scores, analytics) are always computed deterministically.
+CareerOS works fully without an AI provider. A provider improves parsing, wording and conversation. Scores, counts and rates are always computed by code.
 
-## Agents
+## What "agent" means here
 
-| Key | Agent | Does | Uses LLM |
-| --- | --- | --- | --- |
-| `orchestrator` | Career Researcher | Classifies intent, gathers state from specialists, retrieves documents, answers with sources | optional |
-| `profile` | Profile Agent | Resume parsing, GitHub import, verification states | optional |
-| `discovery` | Job Discovery Agent | Runs permitted sources, normalises, de-duplicates | no |
-| `matching` | Matching Agent | Deterministic score, explanation, gaps | explanations only |
-| `resume` | Resume Agent | Tailored resume versions | optional |
-| `application` | Application Agent | Cover letters, answers, tracker, follow-ups (never submits) | optional |
-| `outreach` | Recruiter Outreach Agent | CRM, outreach drafts (never sends) | optional |
-| `interview` | Interview Coach | Question sets, answer feedback, weak areas | optional |
-| `analytics` | Analytics Agent | Funnel, sources, gaps, reports | no |
-| `automation` | Automation Agent | Schedules, retries, catch-up | no |
+An agent is a named responsibility with a fixed list of tools. There is no autonomous loop: nothing decides on its own to act again, and nothing an agent does can send, submit, publish or delete.
 
-The orchestrator is a router, not an autonomous loop: `classifyIntents` (keyword rules) selects agents; `gather` reads their state from MongoDB (top matches, follow-ups, upcoming interviews, skill gaps …); `KnowledgeService.search` retrieves up to 6 chunks; the answer is produced by the LLM with `chatSystemPrompt`, or by `offlineAnswer` from the same state. The reply lists the agents used, the sources (`[S1]…`) and suggested pages. No agent can send, submit or delete anything.
+One catalogue (`packages/ai/src/agents.ts`) lists the 19 agents, what each is for, its page and whether it uses a model. One registry (`apps/api/src/modules/agents/tools.ts`) lists their tools. The page **Career AI Assistant → Specialists** shows both.
+
+| Level | Meaning | Who can start it |
+| --- | --- | --- |
+| `read` | Looks something up in your records | The assistant, for the agents chosen for a question |
+| `prepare` | Produces a draft or proposals | You, from a button on the page |
+| `external` | Something leaves CareerOS | Only you, through Approvals. The registry holds no code to run it |
+
+## A question, step by step
+
+1. **Routing.** Word rules pick one to three agents (`routeByRules`). Only when no rule matches or too many do, and a provider is allowed to see personal data, a model is asked (`agent_routing`, 15 s limit, answer checked against the list). If that fails, the rules stand.
+2. **Lookups.** The chosen agents' `read` tools run in parallel. Each has an output schema, an 8 s limit and one retry. A tool outside the run's agents is refused. A failed lookup is named in a warning; the rest of the answer stands.
+3. **Records.** The knowledge base returns up to six passages (below).
+4. **Answer.** With a provider: `chatSystemPrompt` with the profile, the passages and the figures, each marked as data. Whole parts are dropped when the figures exceed 7,000 characters; nothing is cut in the middle. Without one, or if it fails: a plain summary written by each tool from the same data.
+5. **Check.** `checkAnswer` removes references to sources that do not exist and lists money, percentages and counts that are not in your data. Warnings are saved with the conversation.
+
+## Activity log
+
+Every chat and every draft button marked `@AgentTask` writes one `agent_runs` entry: agents, tools, time, attempts, model, **prompt name and version**, warnings and result (`ok`, `partial`, `failed`). It never holds the question, the answer or a document. Entries are deleted after 180 days. Scheduled work is logged under Automation.
+
+## Prompt versions
+
+`packages/ai/src/prompt-registry.ts` lists the 14 prompts with a version and a fingerprint of the text. A test fails when a prompt changes without a new version. `ai_usage` and `agent_runs` store the version, such as `chat@2`.
+
+## Evaluation
+
+`agent-cases.ts` holds 45 routing questions (39 plain, 6 ambiguous) and 7 answer checks. Unit tests require all plain ones to route correctly. **Test the routing** on the Specialists tab runs the same questions, and asks your provider about the ambiguous ones. These cases were written together with the rules, so they protect against regressions; they do not measure accuracy on questions nobody has thought of.
+
+## Company research
+
+`researchCompany` (`packages/integrations`) reads, for a company on your list: its website, its public job board, its GitHub organisation, Wikidata and Wikipedia. The API adds a sentence from job posts you saved.
+
+- Every finding has the page it came from. It becomes a research note only when you keep it. Dismissed findings are not offered again.
+- Wikidata is used only when its official website matches the company's website, so a namesake is not mixed in.
+- People are never looked up, and names or contact details on a page are not collected.
+- Pages are read over https with robots.txt respected. What could not be read is listed with the reason.
+- Text aimed at an AI is not used.
+- The summary uses only notes with a source. Points without a valid note, or with a figure the note does not contain, are dropped and counted.
 
 ## LLM router
 
-`LlmRouter` picks providers in this order: per-task routing → default → fallbacks. For each request it skips:
+`LlmRouter` picks providers in this order: per-task routing → default → fallbacks. For each request it skips disabled providers, and hosted providers without `allowPersonalData` when the request contains personal data. Local Ollama is always allowed.
 
-- disabled providers;
-- hosted providers without `allowPersonalData` when the request contains personal data (resume, profile, applications). Local Ollama is always allowed.
+Failures fall through to the next provider and are logged to `ai_usage`. A request may carry a deadline; no further provider is tried after it. Structured tasks ask for JSON, parse it leniently and validate it with zod; invalid output counts as a failure.
 
-Failures fall through to the next provider and are logged to `ai_usage` (task, provider, tokens, latency, estimated cost, ok). Structured tasks ask for JSON, parse it leniently and validate it with zod; invalid output counts as a failure.
+## Knowledge base
 
-## RAG
+| Source | Indexed | Default |
+| --- | --- | --- |
+| Headline, summary, confirmed profile items | yes | on |
+| Achievements | ready, shareable and still backed by evidence | on |
+| GitHub repositories, career documents, letters and answers | included, chosen or approved ones | on |
+| Applications, interviews, target companies | status, dates, your notes, kept research | on |
+| Contacts | name, role, company, your notes. **Never** email, phone or links; "do not contact" is left out | **off** |
 
-- **Indexed:** profile, profile items, included GitHub repositories, approved application documents, career documents you uploaded with indexing on, and interview prep sets. Chunks of ~1200 characters with 150 overlap, stored in `knowledge_chunks` with the embedding model name and the source version (re-indexed when the source changes).
-- **Retrieval:** dense cosine similarity when an embedding model is available, merged with MongoDB text search; lexical-only without embeddings.
-- **Untrusted data:** retrieved text and job descriptions are wrapped in clearly delimited blocks (`wrapUntrusted`) with an instruction that they are data. `detectInjection` flags phrases such as "ignore previous instructions", role markers or requests for secrets; flagged sources produce a visible warning in the chat.
+- Switching a source off deletes its passages at once. Deleting a record removes its passages.
+- Before each search a signature (count and latest change per collection) shows whether anything changed. If so, only changed entries are embedded again. A search waits up to 5 s; a longer update continues in the background.
+- Passages are about 1,200 characters with 150 overlap, stored with source, version and embedding model. Changing the model re-embeds them.
+- Search combines vector similarity and MongoDB text search, at most two passages per record. Weakly related passages are left out. Results link to the record.
+- Without an embedding model a built-in word hash is used. It matches words, not meaning.
 
-## Grounding rules for generated documents
+## Untrusted text
 
-1. Only facts from the `GenerationContext` (your profile) may be used.
-2. `checkGrounding` lists organisations, numbers, percentages and years in the output that are not in the profile; these are shown as warnings and the document stays a draft.
-3. Unverified (extracted) facts are excluded unless you confirm them.
+Job posts, retrieved passages, web pages and MCP results are wrapped with `wrapUntrusted` and an instruction that they are data. `detectInjection` flags phrases such as "ignore previous instructions"; flagged passages produce a visible warning.
+
+## Rules for generated documents
+
+1. Only facts from your confirmed profile may be used.
+2. `checkGrounding` lists organisations, numbers, percentages and years that are not in the profile. The document stays a draft.
+3. Unconfirmed facts are excluded.
 4. Nothing generated is sent or submitted automatically.
 
-## Local model guidance
+## Adding an agent
+
+Add it to `AGENTS` with its words and page, add at least one `read` tool with an output schema and a `say` text, and add routing cases. Tests check that every read tool has all three and works on real records.
+
+## Local models
 
 `GET /settings/ai/hardware` reports RAM, cores and disk, and recommends a model: 16 GB RAM → `qwen2.5:7b-instruct`; 8 GB → `qwen2.5:3b`; less → embeddings only (`nomic-embed-text`) plus a hosted model with consent.

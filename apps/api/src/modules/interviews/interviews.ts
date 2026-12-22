@@ -3,6 +3,7 @@ import { ApiTags } from '@nestjs/swagger';
 import { answerFeedbackPrompt, answerFeedbackSchema, interviewQuestionsPrompt, interviewQuestionsSchema } from '@careeros/ai';
 import { INTERVIEW_BANK, INTERVIEW_TOPICS, extractSkills, interviewPrepSchema, interviewSchema, interviewUpdateSchema, mockAnswerSchema, skillKey, tokenize } from '@careeros/shared';
 import { z } from 'zod';
+import { AgentTask } from '../../common/agent-run';
 import { AuthUser, CurrentUser, ObjectIdPipe, ZodPipe, toDate } from '../../common/common';
 import { DbService } from '../../database/database.module';
 import { AiModule, AiService } from '../ai/ai';
@@ -87,10 +88,15 @@ export class InterviewsService {
     for (const p of projects.slice(0, 2)) {
       questions.push({ topic: 'Projects', category: 'project', difficulty: 'medium', question: `Walk me through ${p.title}: the problem, your role, the architecture, and one hard decision you made.`, keyPoints: ['problem and users', 'your specific contribution', 'architecture and stack', 'trade-off and why', 'measurable outcome (only if real)'], source: 'profile' });
     }
+    const known: any = job?.companyNorm ? await this.db.companies.findOne({ userId, $or: [{ companyNorm: job.companyNorm }, { aliasNorms: job.companyNorm }] }).select('name research').lean() : null;
+    const facts = (known?.research ?? []).filter((n: any) => n.sourceUrl).slice(-3);
+    if (facts.length) questions.push({ topic: 'Company', category: 'hr', difficulty: 'medium', question: `What do you know about ${known.name}, and why do you want to work there?`, keyPoints: [...facts.map((n: any) => String(n.text).slice(0, 160)), 'which of your own work fits what they do'], source: 'company research' });
     if (await this.ai.canRun(userId, true)) {
       try {
         const block = await this.profile.profileBlock(userId);
-        const { data, response } = await this.ai.structured(userId, { task: 'interview_prep', containsPersonalData: true, temperature: 0.4, maxTokens: 2500, messages: interviewQuestionsPrompt(block.text, job?.title ?? 'Full Stack AI Engineer', job?.description ?? '', Math.max(3, input.count - questions.length)) }, interviewQuestionsSchema);
+        const me: any = job ? null : await this.profile.get(userId);
+        const role = job?.title ?? me?.preferences?.jobTitles?.[0] ?? me?.headline ?? 'the role you are preparing for';
+        const { data, response } = await this.ai.structured(userId, { task: 'interview_prep', containsPersonalData: true, temperature: 0.4, maxTokens: 2500, messages: interviewQuestionsPrompt(block.text, role, job?.description ?? '', Math.max(3, input.count - questions.length)) }, interviewQuestionsSchema);
         questions.push(...data.questions.map((q) => ({ ...q, source: 'ai' })));
         generatedBy = `bank+llm:${response.providerId}`;
       } catch {
@@ -174,6 +180,7 @@ export class InterviewsController {
   preps(@CurrentUser() u: AuthUser) {
     return this.svc.listPreps(u.id);
   }
+  @AgentTask('interview', 'Prepare interview questions')
   @Post('preps')
   prepare(@CurrentUser() u: AuthUser, @Body(new ZodPipe(interviewPrepSchema)) b: z.infer<typeof interviewPrepSchema>) {
     return this.svc.prepare(u.id, b);
@@ -182,6 +189,7 @@ export class InterviewsController {
   prep(@CurrentUser() u: AuthUser, @Param('id', ObjectIdPipe) id: string) {
     return this.svc.getPrep(u.id, id);
   }
+  @AgentTask('interview', 'Review a practice answer')
   @Post('preps/:id/answers')
   answer(@CurrentUser() u: AuthUser, @Param('id', ObjectIdPipe) id: string, @Body(new ZodPipe(mockAnswerSchema)) b: z.infer<typeof mockAnswerSchema>) {
     return this.svc.answer(u.id, id, b);

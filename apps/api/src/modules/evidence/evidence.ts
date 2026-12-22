@@ -11,6 +11,7 @@ import { ApiTags } from '@nestjs/swagger';
 import { achievementDraftPrompt, achievementDraftSchema } from '@careeros/ai';
 import { achievementQuestions, achievementSchema, buildTimeline, checkAchievement, claimsIn, draftAchievement, extractSkills, isExpired, normalizeSkill, skillEvidence, unsupportedClaims, updateOf, type AchievementDraft, type AchievementInput, type EvidenceSource, type ResolvedRef } from '@careeros/shared';
 import { z } from 'zod';
+import { AgentTask } from '../../common/agent-run';
 import { AuthUser, CurrentUser, ObjectIdPipe, ZodPipe } from '../../common/common';
 import { AuditService } from '../../database/audit.service';
 import { DbService } from '../../database/database.module';
@@ -211,6 +212,7 @@ export class EvidenceController {
   remove(@CurrentUser() u: AuthUser, @Param('id', ObjectIdPipe) id: string) {
     return this.svc.remove(u.id, id);
   }
+  @AgentTask('evidence', 'Sort a note into an achievement')
   @Post('assist')
   assist(@CurrentUser() u: AuthUser, @Body(new ZodPipe(assistSchema)) b: { note: string }) {
     return this.svc.assist(u.id, b.note);

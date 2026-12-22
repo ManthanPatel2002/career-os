@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { applicationQuality, type QualityInput } from './application-quality';
-import { companyKey, postingTrend, suggestStage, techFromPosts, type CompanyEvidence } from './company';
+import { companyIntro, companyKey, postingTrend, suggestStage, techFromPosts, type CompanyEvidence } from './company';
 import { LEGACY_MATCH_WEIGHTS } from './constants';
 import { normalizeWeights } from './matching';
 import * as schemas from './schemas';
@@ -82,5 +82,21 @@ describe('partial updates', () => {
     expect(schemas.updateOf(schemas.automationRuleSchema).parse({})).toEqual({});
     expect(schemas.profileSchema.parse({ preferences: { noticePeriodDays: 30 } })).toEqual({ preferences: { noticePeriodDays: 30 } });
     expect(() => schemas.recruiterUpdateSchema.parse({ status: 'nope' })).toThrow();
+  });
+});
+
+describe('companyIntro', () => {
+  const p = (text: string, url = 'https://jobs.example/1') => ({ text, url });
+  it('quotes the sentence most posts share, not hiring or legal wording', () => {
+    const intro = 'Acme runs forty community clinics across the north of England.';
+    const r = companyIntro('Acme', [p(`${intro} You will report to the ward manager.`), p(`About us\n${intro}`), p('Acme is an equal opportunity employer and values every person who works here.'), p('Acme is looking for a nurse who enjoys working with children and families.'), p('Acme provides something else entirely to its many customers.')]);
+    expect(r).toEqual({ quote: intro, url: 'https://jobs.example/1', posts: 2 });
+  });
+  it('gives nothing when no post describes the company', () => {
+    expect(companyIntro('Acme', [p('We need a nurse. Acme pays well.')])).toBeNull();
+    expect(companyIntro('', [p('is a')])).toBeNull();
+  });
+  it('a name with special characters is taken literally', () => {
+    expect(companyIntro('C++ Co. (UK)', [p('C++ Co. (UK) is a small workshop that repairs old radios.')])?.posts).toBe(1);
   });
 });

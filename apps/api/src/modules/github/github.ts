@@ -2,6 +2,7 @@ import { BadRequestException, Body, Controller, Get, Injectable, Logger, Module,
 import { ApiTags } from '@nestjs/swagger';
 import { extractRequirements, extractSkills, normalizeSkill, skillKey, stripHtml } from '@careeros/shared';
 import { z } from 'zod';
+import { AgentTask } from '../../common/agent-run';
 import { AuthUser, CurrentUser, ObjectIdPipe, ZodPipe, TokenScope } from '../../common/common';
 import { CryptoService } from '../../common/crypto.service';
 import { config } from '../../config';
@@ -300,6 +301,7 @@ export class GithubController {
   settings(@CurrentUser() u: AuthUser, @Body(new ZodPipe(settingsSchema)) body: z.infer<typeof settingsSchema>) {
     return this.svc.saveSettings(u.id, body);
   }
+  @AgentTask('portfolio', 'Read GitHub repositories')
   @Post('sync')
   sync(@CurrentUser() u: AuthUser, @Body(new ZodPipe(syncSchema)) body: z.infer<typeof syncSchema>) {
     return this.svc.sync(u.id, body.includePrivate);

@@ -12,7 +12,16 @@ _Last updated: 2026-12-22. Plan: [PLAN_V2.md](PLAN_V2.md); all milestones M1–M
 | **V3-M1** Evidence Vault | ✅ | `/evidence` page: achievements as STAR records, skill evidence, career timeline. A number needs a linked proof or a stated basis before a record can be marked ready. Records are private by default; only ready and shareable ones reach documents, AI prompts or the knowledge base. Skill rating 1–5, last used and covering work derived from confirmed items. Certification credential ID and expiry. Document versions, tags and nine categories |
 | **V3-M2** companies, contacts, applications | ✅ | Target Companies (`/companies`): nine stages, sourced or own research notes, open roles, skills, stated pay and posting counts from the posts CareerOS has seen, comparison of up to four, one alert per company and scan. Contacts (`/contacts`) with nine categories; `/recruiters` is the recruiter view. Pay is its own match factor with a rewritten salary reader. Ten-point quality checklist, saved with each submission. Ten navigation workspaces |
 | **V3-M3** skill and job intelligence | ✅ | Skill Gap Analysis (`/skills`): what a role asks for, counted per employer from saved posts, next to your confirmed work; skill matrix with your own rating; rising skills. Job pages show listing quality (seven signals), a suggested approach, questions to ask, and what the post says about team, growth and stability, quoted. Analytics read each application's history and show rates only from 10 applications, with a 95% range. "Business development" and "Developer Relations" titles no longer count as software development (matching v6) |
-| V3-M4 … V3-M9 | not started | |
+| **V3-M4** agents, knowledge base, company research | ✅ | 19 specialists with 32 listed tools at three levels (look up, draft, needs approval). Lookups have output schemas, time limits and one retry. Activity log without questions or answers. 14 versioned prompts. Model routing only when word rules cannot decide. Answers are checked for sources and figures that do not exist. Company research from public pages, kept only when you accept it, with a summary that rests on kept notes. Ten knowledge sources with switches and automatic refresh |
+| V3-M5 … V3-M9 | not started | |
+
+Known limits after V3-M4:
+- AI answers, routing and summaries were tested against a fake provider only. No real provider is set up in the sandbox.
+- Company research was run live for a Greenhouse job board and saved job posts. Reading a website, Wikidata, Wikipedia and GitHub was tested on saved examples, because the sandbox blocks those sites.
+- It reads the home page, an about page and structured data. Sites that render everything in the browser give little.
+- Without an embedding model the search matches words, not meaning.
+- `checkAnswer` recognises numbers and source marks. It cannot tell whether a sentence without figures is true.
+- Remote OK delivers some posts with broken characters. They are repaired on arrival, and saved ones once at start (40 posts in the test data).
 
 Known limits after V3-M3:
 - Role profiles describe the posts CareerOS has saved, not the whole market. Your sources and searches decide what is in them.
@@ -24,7 +33,6 @@ Known limits after V3-M3:
 - After an update, jobs scored by older rules are scored again in the background at the first start.
 
 Known limits after V3-M2:
-- Company facts and research are typed in by you. There is no automatic company research yet (planned with the agents, V3-M4).
 - Companies join to jobs, contacts and applications by name. If a company posts under another name, add it under "Other names".
 - A company followed only by board slug can appear in lower case ("gitlab"); rename it on its page.
 - Figures such as posts per month count what CareerOS has seen, not the company's full hiring.

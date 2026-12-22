@@ -3,10 +3,12 @@ import { ApiTags } from '@nestjs/swagger';
 import { outreachPrompt } from '@careeros/ai';
 import { CONTACT_CATEGORIES, RECRUITER_STATUSES, communicationSchema, normalizeCompany, outreachGenerateSchema, outreachUpdateSchema, paginationSchema, recruiterSchema, recruiterUpdateSchema } from '@careeros/shared';
 import { z } from 'zod';
+import { AgentTask } from '../../common/agent-run';
 import { AuthUser, CurrentUser, ObjectIdPipe, ZodPipe, escapeRegex, paged, parseSort, toDate } from '../../common/common';
 import { DbService } from '../../database/database.module';
 import { AuditService } from '../../database/audit.service';
 import { AiModule, AiService } from '../ai/ai';
+import { KnowledgeModule, KnowledgeService } from '../knowledge/knowledge';
 import { ProfileModule, ProfileService } from '../profile/profile';
 
 type RecruiterInput = z.infer<typeof recruiterSchema>;
@@ -22,6 +24,7 @@ export class RecruitersService {
   constructor(
     private readonly db: DbService,
     private readonly audit: AuditService,
+    private readonly kb: KnowledgeService,
   ) {}
 
   async findDuplicates(userId: string, r: Partial<RecruiterInput>, excludeId?: string) {
@@ -98,6 +101,7 @@ export class RecruitersService {
 
   async remove(userId: string, id: string) {
     await this.db.recruiters.updateOne({ _id: id, userId }, { deletedAt: new Date() });
+    await this.kb.remove(userId, 'contact', id);
     return { ok: true };
   }
 
@@ -271,6 +275,7 @@ export class OutreachController {
   list(@CurrentUser() u: AuthUser, @Query(new ZodPipe(outreachListQuery)) q: z.infer<typeof outreachListQuery>) {
     return this.svc.list(u.id, q);
   }
+  @AgentTask('outreach', 'Draft an outreach message')
   @Post('generate')
   generate(@CurrentUser() u: AuthUser, @Body(new ZodPipe(outreachGenerateSchema)) b: z.infer<typeof outreachGenerateSchema>) {
     return this.svc.generate(u.id, b);
@@ -289,5 +294,5 @@ export class OutreachController {
   }
 }
 
-@Module({ imports: [AiModule, ProfileModule], providers: [RecruitersService, OutreachService], controllers: [RecruitersController, OutreachController], exports: [RecruitersService, OutreachService] })
+@Module({ imports: [AiModule, KnowledgeModule, ProfileModule], providers: [RecruitersService, OutreachService], controllers: [RecruitersController, OutreachController], exports: [RecruitersService, OutreachService] })
 export class RecruitersModule {}

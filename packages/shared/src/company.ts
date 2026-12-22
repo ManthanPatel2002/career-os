@@ -63,3 +63,30 @@ export function postingTrend(dates: Array<Date | string | null | undefined>, now
   }
   return out;
 }
+
+const HIRING_TALK = /\b(equal[- ](?:employment[- ])?opportunity|(?:is|are) (?:\w+ )?(?:committed|looking|hiring|seeking|searching|proud|unable|not|able|an? e-verify|considered|growing|entering|becoming|expanding|scaling)|accommodat\w*|discriminat\w*|applicants?|candidates?|recruit(?:ers|ing|ment)|salary|compensation|benefits|fees|visa|our employees|our team)\b/i;
+
+/**
+ * How a company describes itself in its own job posts: the sentence starting with its name that most of its posts share.
+ * Quoted as written, never rephrased.
+ */
+export function companyIntro(name: string, posts: Array<{ text: string; url?: string | null }>): { quote: string; url: string | null; posts: number } | null {
+  const own = name.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  if (!own) return null;
+  const starts = new RegExp(`^(?:at )?${own}(?:,? (?:inc|llc|ltd|limited|gmbh|corp)\\.?)?(?:,| is| are| builds?| provides?| helps?| makes?| develops?| operates?| delivers?| offers?| runs?| enables?| gives?| creates?| powers?)\\b`, 'i');
+  const n = new Map<string, { quote: string; url: string | null; posts: number }>();
+  for (const p of posts) {
+    const seen = new Set<string>();
+    for (const line of p.text.split(/\n+|(?<=[.!?])\s+(?=[A-Z])/)) {
+      const quote = line.replace(/\s+/g, ' ').trim();
+      if (quote.length < 40 || quote.length > 320 || !starts.test(quote) || HIRING_TALK.test(quote)) continue;
+      const key = quote.toLowerCase();
+      if (seen.has(key)) continue;
+      seen.add(key);
+      const e = n.get(key) ?? { quote, url: p.url ?? null, posts: 0 };
+      e.posts++;
+      n.set(key, e);
+    }
+  }
+  return [...n.values()].sort((a, b) => b.posts - a.posts || b.quote.length - a.quote.length)[0] ?? null;
+}

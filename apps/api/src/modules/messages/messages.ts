@@ -3,6 +3,7 @@ import { ApiTags } from '@nestjs/swagger';
 import { MESSAGE_CHANNELS, MESSAGE_TYPES, MESSAGE_TYPE_KEYS, MESSAGE_VARIANTS, checkMessage, messageType, messageVariantsPrompt, messageVariantsSchema, missingFor, templateVariants, type DraftVariant, type MessageChannel, type MessageFacts, type MessageTypeKey } from '@careeros/ai';
 import { applyEmailFrom } from '@careeros/integrations';
 import { z } from 'zod';
+import { AgentTask } from '../../common/agent-run';
 import { AuthUser, CurrentUser, ObjectIdPipe, ZodPipe, TokenScope } from '../../common/common';
 import { AuditService } from '../../database/audit.service';
 import { DbService } from '../../database/database.module';
@@ -135,7 +136,7 @@ export class MessagesService {
     if (input.useAi) {
       if (await this.ai.canRun(userId, true)) {
         try {
-          const r = await this.ai.structured(userId, { task: 'outreach', containsPersonalData: true, temperature: 0.5, maxTokens: 1800, messages: messageVariantsPrompt(def, channel, facts, profileText, job?.description?.slice(0, 2500)) }, messageVariantsSchema);
+          const r = await this.ai.structured(userId, { task: 'outreach', prompt: 'message_variants', containsPersonalData: true, temperature: 0.5, maxTokens: 1800, messages: messageVariantsPrompt(def, channel, facts, profileText, job?.description?.slice(0, 2500)) }, messageVariantsSchema);
           const byV = new Map(r.data.variants.map((v) => [v.variant, v]));
           if (MESSAGE_VARIANTS.every((v) => byV.has(v))) {
             variants = MESSAGE_VARIANTS.map((v) => {
@@ -251,6 +252,7 @@ export class MessagesController {
     return this.svc.types(u.id);
   }
   @TokenScope('prepare')
+  @AgentTask('outreach', 'Draft a message')
   @Post('compose')
   compose(@CurrentUser() u: AuthUser, @Body(new ZodPipe(composeSchema)) b: z.infer<typeof composeSchema>) {
     return this.svc.compose(u.id, b);

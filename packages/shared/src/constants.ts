@@ -209,3 +209,21 @@ export const GAP_LABELS = { backed: 'Shown in your work', refresh: 'Not used in 
 
 /** Below this many records, counts are shown without a percentage. */
 export const MIN_SAMPLE = 10;
+
+/** What the assistant can look things up in. The user can switch each one off; a source that is off is not indexed at all. */
+export const KNOWLEDGE_SOURCES = {
+  profile: { label: 'Headline and summary', note: '', on: true },
+  profile_item: { label: 'Experience, projects and other profile items', note: 'Confirmed items only', on: true },
+  achievement: { label: 'Achievements', note: 'Only records marked ready and shareable', on: true },
+  github: { label: 'GitHub repositories', note: 'Only the ones you included', on: true },
+  document: { label: 'Career documents', note: 'Only files you chose to index', on: true },
+  application_document: { label: 'Letters and answers', note: 'Approved ones only', on: true },
+  application: { label: 'Applications', note: 'Status, dates, your notes', on: true },
+  interview: { label: 'Interviews', note: 'Practice answers and your interview notes', on: true },
+  company: { label: 'Target companies', note: 'Research you saved and your notes', on: true },
+  contact: { label: 'Contacts', note: 'Names, roles and your notes about other people. Email addresses and phone numbers are never included', on: false },
+} as const;
+export type KnowledgeSource = keyof typeof KNOWLEDGE_SOURCES;
+
+/** What an agent may do with a tool. */
+export const TOOL_LEVEL_LABELS = { read: 'Looks up', prepare: 'Drafts', external: 'Needs your approval' } as const;

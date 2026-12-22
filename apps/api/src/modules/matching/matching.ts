@@ -4,6 +4,7 @@ import { createHash } from 'node:crypto';
 import { MATCH_ALGORITHM_VERSION, REQUIREMENTS_VERSION, applicationStrategy, computeMatch, cosine, extractRequirements, extractSalary, extractSkills, jobQuality, postFacts, questionsToClarify, similarSkills, skillKey, wordingFlags, type MatchProfileInput, type MatchWeights } from '@careeros/shared';
 import { jobExtractionPrompt, jobExtractionSchema } from '@careeros/ai';
 import { z } from 'zod';
+import { AgentTask } from '../../common/agent-run';
 import { AuthUser, CurrentUser, ObjectIdPipe, ZodPipe, oid, paged, TokenScope } from '../../common/common';
 import { DbService } from '../../database/database.module';
 import { AiModule, AiService, LOCAL_EMBEDDING_MODEL } from '../ai/ai';
@@ -251,6 +252,7 @@ export class MatchingController {
     return this.svc.skillGaps(u.id);
   }
   @TokenScope('prepare')
+  @AgentTask('matching', 'Score jobs')
   @Post('recompute')
   recompute(@CurrentUser() u: AuthUser, @Body(new ZodPipe(recomputeSchema)) body: z.infer<typeof recomputeSchema>) {
     return this.svc.matchJobs(u.id, undefined, { force: body.force });
@@ -266,10 +268,12 @@ export class MatchingController {
     return this.svc.insights(u.id, id);
   }
   @TokenScope('prepare')
+  @AgentTask('matching', 'Explain a match')
   @Post(':jobId/explain')
   explain(@CurrentUser() u: AuthUser, @Param('jobId', ObjectIdPipe) id: string) {
     return this.svc.explain(u.id, id);
   }
+  @AgentTask('job_intelligence', 'Read a job description')
   @Post(':jobId/refine')
   refine(@CurrentUser() u: AuthUser, @Param('jobId', ObjectIdPipe) id: string) {
     return this.svc.refineRequirements(u.id, id);

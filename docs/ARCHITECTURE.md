@@ -45,6 +45,8 @@ Cross-cutting: global `AuthGuard` (session cookie + CSRF on writes), `ThrottlerG
 
 **Rates.** `outcomes.ts` reads an application's status history, so a rejection after an interview still counts as an interview. `stats.ts` gives a 95% Wilson range, no percentage under 10 records, and calls one group better only when the ranges do not overlap.
 
+**Agents.** `common/agent-run.ts` opens a run (AsyncLocalStorage) for a chat or an `@AgentTask` endpoint and collects tool steps and model calls into `agent_runs`. `modules/agents/tools.ts` is the only place agents reach other modules. `modules/companies/research.ts` reads public pages through `common/public-fetch.ts` (https only, public addresses only, robots.txt). See [AI_AGENT_ARCHITECTURE.md](AI_AGENT_ARCHITECTURE.md).
+
 **Companies and contacts.** `companies` holds the ones you chose. Open roles, contacts, applications, skills and pay are counted on read by normalised name plus your aliases; nothing is stored twice. A stage move is suggested from your records and made only when you click. Contacts of every category share one collection (`recruiters`), served at `/contacts` and `/recruiters`.
 
 **Data upgrades.** `database/upgrades.ts` runs at start. It only fills fields that are missing, or replaces settings still equal to an old default, so it is safe to repeat.
