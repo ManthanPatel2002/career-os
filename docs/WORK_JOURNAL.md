@@ -1,6 +1,6 @@
-# Work journal, meetings and reviews (V3-M7)
+# Work journal, meetings and reviews (V3-M7, redesigned in R4)
 
-Page: **Work Journal** (`/journal`) with four tabs: Journal, Meetings, Reviews, Promotion.
+Pages: **Work journal** (`/journal`) with the tabs Journal, Meetings & decisions and OKRs, and **Review & promotion** (`/reviews`). Older links to `/journal?tab=reviews` still work.
 
 Everything here is optional and private. CareerOS records nothing by itself: no meetings, no calls, no screen. Your employer may have rules about what you keep outside its systems.
 
@@ -8,6 +8,8 @@ Everything here is optional and private. CareerOS records nothing by itself: no 
 
 An entry has a day, a kind (accomplishment, project work, outcome, problem solved, decision, working with others, something learned, challenge), what you did, and what changed because of it. Skills, people, a goal, a project and evidence are optional.
 
+- **The day form** has five fields: what you did, decisions and problems solved, learned, blockers, what changed because of it. It saves a draft while you type, also across tabs. Saving turns each filled field into one entry; the same text on the same day is added once.
+- **Save + suggest achievement** also starts a private draft in the Evidence vault.
 - **This week** counts entries by kind, names those without a result, and lists figures that no evidence backs.
 - **Turn into achievement** starts a private draft in the Evidence Vault. It has to pass the vault's checks like any other. An entry by itself does not count as proof of a skill.
 - **Sensitive** entries stay in the journal: never searched, never sent to an AI provider, never used in a draft or as an achievement.
@@ -37,7 +39,10 @@ Self-assessment, quarterly review, annual review, achievement summary, promotion
 | Finished learning, certificates | in the period |
 
 - Each point carries the number of its source. "Copy" leaves the numbers out.
-- **What would make it stronger** names empty sections, entries without a result, figures you should be able to show, and months with nothing recorded.
+- **Make it shorter** and **More specific** change the wording with fixed rules: words are cut, or details of the same record are added. Your AI provider does it only if you tick that each time.
+- **Versions:** each *Save version* keeps the text before it (up to 30). *Bring back* loads one; it counts once you save.
+- **Export:** Word, PDF or plain text of the last saved version, without source numbers.
+- **Gaps noticed** names empty sections, entries without a result, figures you should be able to show, and months with nothing recorded.
 - After an edit, figures that no source contains are listed.
 - Goals about finding another job, pay or freelance work never appear in a draft. A growth plan also takes skill and leadership goals.
 - **AI wording** is off until you tick it, each time. It gets the numbered records only, without sensitive entries or achievements you keep private. A point is dropped when it cites no source, or contains a figure or skill that its sources do not. If nothing is left in a section, your own sentences stay.
@@ -46,7 +51,11 @@ Self-assessment, quarterly review, annual review, achievement summary, promotion
 
 You write what your employer expects at the next level and link records that show it. CareerOS suggests records that share words or skills; you decide. Five areas (scope, impact, leadership, depth, work across teams) sort the last two years by wording.
 
-There is no readiness score. CareerOS cannot tell whether an employer will promote anyone.
+**Promotion readiness** counts your records per area. There is no readiness score. CareerOS cannot tell whether an employer will promote anyone.
+
+## Talking points for a 1:1
+
+Up to five points from your own records of the last five weeks: results to bring up, what blocks you, expectations without an example. Sensitive entries are left out.
 
 ## Who can read it
 

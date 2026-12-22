@@ -1,6 +1,7 @@
 'use client';
 
 import { keepPreviousData, useMutation, useQuery, useQueryClient, type QueryKey } from '@tanstack/react-query';
+import { useCallback, useRef } from 'react';
 import { toast } from 'sonner';
 import { api } from './api';
 
@@ -8,11 +9,23 @@ export function useApi<T = any>(key: QueryKey, path: string | null, { keep, ...o
   return useQuery<T>({ queryKey: key, queryFn: () => api<T>(path!), enabled: !!path, ...opts, ...(keep ? { placeholderData: keepPreviousData } : {}) });
 }
 
-/** Mutation helper: toast on success/error and invalidate related queries. */
+/** The same call twice is a double click. Files cannot be compared by their text, so they always count as different. */
+export function sameCall(v: unknown): string | null {
+  try {
+    let file = false;
+    const s = JSON.stringify(v, (_, x) => { if (typeof Blob !== 'undefined' && x instanceof Blob) file = true; return x; }) ?? '';
+    return file || (typeof FormData !== 'undefined' && v instanceof FormData) ? null : s;
+  } catch {
+    return null;
+  }
+}
+
+/** Mutation helper: toast on success/error and invalidate related queries. The same action is not started again while it runs. */
 export function useAction<V = any, R = any>(fn: (v: V) => Promise<R>, opts: { success?: string | ((r: R) => string); invalidate?: QueryKey[]; onSuccess?: (r: R, v: V) => void; /** Stay busy until the changed lists are read again: for switches, which would jump back otherwise. */ wait?: boolean } = {}) {
   const qc = useQueryClient();
-  return useMutation<R, Error, V>({
-    mutationFn: fn,
+  const running = useRef(new Set<string>());
+  const m = useMutation<R, Error, V>({
+    mutationFn: async (v) => { try { return await fn(v); } finally { const key = sameCall(v); if (key !== null) running.current.delete(key); } },
     onSuccess: (r, v) => {
       if (opts.success) toast.success(typeof opts.success === 'function' ? opts.success(r) : opts.success);
       // The dashboard adds up every part of CareerOS, so any change can alter it.
@@ -23,6 +36,16 @@ export function useAction<V = any, R = any>(fn: (v: V) => Promise<R>, opts: { su
     },
     onError: (e) => toast.error(e.message),
   });
+  const start = m.mutate;
+  const mutate = useCallback((...a: Parameters<typeof start>) => {
+    const key = sameCall(a[0]);
+    if (key !== null) {
+      if (running.current.has(key)) return;
+      running.current.add(key);
+    }
+    start(...a);
+  }, [start]);
+  return { ...m, mutate };
 }
 
 export interface LocationSettings {

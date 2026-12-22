@@ -298,7 +298,9 @@ function silentMonths(dates: string[], from: string, to: string): string[] {
 }
 
 export function buildReview(input: { type: ReviewType; from: string; to: string; records: WorkRecord[]; goals?: PlanLine[]; next?: string[]; expectations?: Expectation[] }): ReviewDraft {
-  const { type, from, to, goals = [], next = [], expectations = [] } = input;
+  const { type, from, to, goals = [], expectations = [] } = input;
+  // The same step can stand in a goal and in a meeting.
+  const next = [...new Map((input.next ?? []).map((x) => [x.trim().toLowerCase().replace(/[.\s]+$/, ''), x])).values()];
   const records: WorkRecord[] = [...input.records.filter((r) => !r.date || (r.date.slice(0, 10) >= from && r.date.slice(0, 10) <= to) || ['experience', 'project'].includes(r.type)), ...goals.map((g): WorkRecord => ({ kind: 'goal', id: g.id, type: 'goal', date: null, text: g.text }))];
   const sources: ReviewSource[] = [];
   const cite = (r: WorkRecord) => {

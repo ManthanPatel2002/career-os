@@ -130,7 +130,7 @@ describe('CareerOS career and evidence (e2e)', () => {
   it('skills: what records name and the profile does not list, and how each skill is backed', async () => {
     const f = (await get('/skill-intelligence/found').expect(200)).body;
     expect(f.resume).toBe('profile.json');
-    expect(f.skills.map((s: any) => s.name)).toEqual(expect.arrayContaining(['Docker', 'Excel']));
+    expect(f.skills.map((s: any) => s.name)).toEqual(expect.arrayContaining(['Docker', 'Microsoft Excel']));
     expect(f.skills.find((s: any) => s.name === 'Docker').places[0]).toBe('profile.json');
     await post('/skills', { title: 'Docker', proficiency: 3 }).expect(201);
     expect((await get('/skill-intelligence/found')).body.skills.map((s: any) => s.name)).not.toContain('Docker');
@@ -227,6 +227,14 @@ describe('CareerOS career and evidence (e2e)', () => {
     // Sent twice (a double click or a second tab): nothing is doubled.
     expect((await post('/journal/day', form).expect(201)).body.added).toBe(0);
     expect(await db.journal.countDocuments({ userId })).toBe(4);
+    // Also when both arrive in the same moment.
+    const twice = { date: day(0), did: 'FIXTURE Labelled the shelves' };
+    const both = await Promise.all([post('/journal/day', twice), post('/journal/day', twice)]);
+    expect(both.map((r) => r.body.added).sort()).toEqual([0, 1]);
+    const label = both[0].body.items[0]._id;
+    const made2 = await Promise.all([post(`/journal/${label}/achievement`), post(`/journal/${label}/achievement`)]);
+    expect(made2.map((r) => r.body.created).sort()).toEqual([false, true]);
+    expect(new Set(made2.map((r) => r.body.achievementId)).size).toBe(1);
     await post('/journal/day', { did: 'FIXTURE private matter with HR', sensitive: true }).expect(201);
     const c = (await get('/automation/capture').expect(200)).body;
     expect(c.candidates.map((x: any) => x.text)).toEqual([form.did]);

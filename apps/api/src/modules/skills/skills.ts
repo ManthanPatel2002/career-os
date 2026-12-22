@@ -4,7 +4,7 @@
  */
 import { BadRequestException, Controller, Get, Injectable, Module, Query } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
-import { extractSkills, fieldsFor, inField, isRole, MIN_SAMPLE, needsRefresh, relatedSkills, risingSkills, roleDemand, roleGap, roleTokens, skillCategory, skillKey, type MySkill, type RolePost } from '@careeros/shared';
+import { isTechnicalSkill, extractSkills, fieldsFor, inField, isRole, MIN_SAMPLE, needsRefresh, relatedSkills, risingSkills, roleDemand, roleGap, roleTokens, skillCategory, skillKey, type MySkill, type RolePost } from '@careeros/shared';
 import { z } from 'zod';
 import { AuthUser, CurrentUser, TokenScope, ZodPipe } from '../../common/common';
 import { DbService } from '../../database/database.module';
@@ -104,7 +104,7 @@ export class SkillIntelligenceService {
     return {
       employers: demand.employers,
       targets,
-      skills: mine.map((s) => ({ kinds: new Set(s.refs.map((r) => r.kind)).size, backedBy: s.refs.slice(0, 6), id: s.id, name: s.name, category: s.category, strength: s.strength, proficiency: s.proficiency, lastUsed: s.lastUsed, confirmed: s.confirmed, refresh: needsRefresh(s.lastUsed), employers: asked.get(skillKey(s.name)) ?? 0, related: relatedSkills(s.name).filter((x) => owned.has(skillKey(x))) })),
+      skills: mine.map((s) => ({ technical: isTechnicalSkill(s.name, s.category), kinds: new Set(s.refs.map((r) => r.kind)).size, by: Object.fromEntries([...new Set(s.refs.map((r) => r.kind))].map((k) => [k, s.refs.filter((r) => r.kind === k).length])), backedBy: s.refs.slice(0, 6), spanMonths: s.spanMonths, unconfirmed: s.unconfirmed.map((r: { label: string }) => r.label), id: s.id, name: s.name, category: s.category, strength: s.strength, proficiency: s.proficiency, lastUsed: s.lastUsed, confirmed: s.confirmed, refresh: needsRefresh(s.lastUsed), employers: asked.get(skillKey(s.name)) ?? 0, related: relatedSkills(s.name).filter((x) => owned.has(skillKey(x))) })),
     };
   }
 

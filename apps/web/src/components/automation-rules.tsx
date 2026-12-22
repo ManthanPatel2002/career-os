@@ -36,7 +36,7 @@ const RUN_TONE: Record<string, any> = { succeeded: 'green', failed: 'red', dead_
 
 function RuleModal({ rule, onClose }: { rule?: any; onClose: () => void }) {
   const [f, setF] = useState({ name: rule?.name ?? '', task: rule?.task ?? 'daily_research', cron: rule?.cron ?? '0 8 * * *', enabled: rule?.enabled ?? true, minMatchScore: rule?.params?.minMatchScore ?? 70, includeFreelance: rule?.params?.includeFreelance ?? true });
-  const body = { name: f.name, task: f.task, cron: f.cron, timezone: rule?.timezone ?? timeZone(), enabled: f.enabled, params: f.task === 'daily_research' ? { minMatchScore: Number(f.minMatchScore), includeFreelance: f.includeFreelance } : {} };
+  const body = { name: f.name, task: f.task, cron: f.cron, timezone: rule?.timezone ?? timeZone(), enabled: f.enabled, params: f.task === 'daily_research' ? { minMatchScore: Number(f.minMatchScore), includeFreelance: f.includeFreelance } : f.task === rule?.task ? (rule.params ?? {}) : {} };
   const save = useAction(() => (rule ? api(`/automation/rules/${rule._id}`, { method: 'PATCH', body }) : api('/automation/rules', { body })), { success: 'Rule saved', invalidate: [['rules'], ['automation-scan']], onSuccess: onClose });
   return (
     <Modal open onClose={onClose} title={rule ? 'Edit rule' : 'New automation rule'}>

@@ -50,12 +50,15 @@ export {
   roundMoney,
   PRESENCE_TYPES,
   SUBJECT_TYPES,
+  ACHIEVEMENT_CATEGORIES,
+  MILESTONE_LABELS,
+  PROMOTION_AREAS,
 } from '@careeros/shared/dist/constants';
 export { recommendationFor, RECOMMENDATION_BANDS } from '@careeros/config';
 
 /** Tiers shown as choices (8 = international onsite is opt-in). */
 export const TIER_CHOICES = [1, 2, 3, 4, 5, 6, 7, 8] as const;
-export type { ApplicationStatus, BriefPart, ClientProjectStatus, FreelanceStatus, InvoiceState, PresenceType, Pricing, CompanyStage, GoalHorizon, GoalKind, GoalStatus, JournalKind, LearningStatus, LearningType, MockLevel, ReviewType } from '@careeros/shared/dist/constants';
+export type { AchievementCategory, ApplicationStatus, BriefPart, ClientProjectStatus, FreelanceStatus, InvoiceState, PresenceType, Pricing, CompanyStage, GoalHorizon, GoalKind, GoalStatus, JournalKind, LearningStatus, LearningType, MockLevel, ReviewType } from '@careeros/shared/dist/constants';
 
 /** The person's own time zone. The shell sets it before it shows a page; until then it is this computer's. */
 export const browserZone = () => zoneName(Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC');
@@ -103,4 +106,19 @@ export const daysAgo = (d?: string | Date | null) => {
   if (!d) return 'never';
   const n = Math.round((Date.parse(`${localDay()}T00:00:00Z`) - Date.parse(`${dayInput(d)}T00:00:00Z`)) / 86400_000);
   return n <= 0 ? 'today' : n === 1 ? 'yesterday' : n < 60 ? `${n} days ago` : n < 730 ? `${Math.round(n / 30.4)} months ago` : `${Math.round(n / 365)} years ago`;
+};
+
+/** "full_time" → "Full-time". */
+export const employmentLabel = (t?: string | null) => (!t || t === 'unknown' ? '' : t.charAt(0).toUpperCase() + t.slice(1).replace('_', '-'));
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+/** "2024-03" → "Mar 2024"; a bare year stays a year. */
+export const fmtMonth = (d?: string | null) => (!d ? '' : d.length >= 7 ? `${MONTHS[Number(d.slice(5, 7)) - 1] ?? ''} ${d.slice(0, 4)}`.trim() : d);
+/** How long ago a month was, in words. */
+export const monthsAgo = (d?: string | null) => {
+  if (!d) return '';
+  if (d === 'present') return 'Now';
+  const [y, m] = d.split('-').map(Number);
+  const [ty, tm] = localDay().split('-').map(Number);
+  const n = (ty - y) * 12 + tm - (m || 12);
+  return n <= 0 ? 'This month' : n === 1 ? 'Last month' : n < 24 ? `${n} months ago` : `${Math.floor(n / 12)} years ago`;
 };

@@ -54,7 +54,7 @@ describe('Setup, profile, portfolio, accounts, alerts and insights', () => {
     await step(1);
     const file = page.getByLabel('Resume file');
     await file.setInputFiles(join(dir, 'notes.txt'));
-    await page.getByText('Choose a PDF or a DOCX file.').waitFor();
+    await page.getByText('Choose a PDF, a DOCX or a JSON Resume file.').waitFor();
     await file.setInputFiles(join(dir, 'resume.pdf'));
     await page.getByText(/resume\.pdf was read: \d+ skills?/).waitFor();
     const skills = page.getByRole('group', { name: /^Skills/ });

@@ -22,6 +22,7 @@ export const NAV: NavGroup[] = [
   ] },
   { group: 'Career', icon: User, items: [
     { href: '/profile', label: 'Career profile' },
+    { href: '/timeline', label: 'Career timeline' },
     { href: '/skills', label: 'Skills & gaps' },
     { href: '/evidence', label: 'Evidence vault' },
     { href: '/goals', label: 'Goals & plans' },
@@ -42,6 +43,7 @@ export const NAV: NavGroup[] = [
   { group: 'Growth', icon: TrendingUp, items: [
     { href: '/learning', label: 'Learning & certs' },
     { href: '/interviews', label: 'Interview coach' },
+    { href: '/reviews', label: 'Review & promotion' },
   ] },
   { group: 'Presence', icon: Globe2, items: [
     { href: '/portfolio', label: 'Portfolio & GitHub', also: ['/github'] },

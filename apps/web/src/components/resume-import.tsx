@@ -38,7 +38,7 @@ export function ResumeImport({ onImported }: { onImported?: () => void }) {
     if (!file) return;
     setDone('');
     setResult(null);
-    const bad = !/\.(pdf|docx)$/i.test(file.name) ? 'Choose a PDF or a DOCX file.' : file.size > MAX ? 'This file is larger than 5 MB.' : '';
+    const bad = !/\.(pdf|docx|json)$/i.test(file.name) ? 'Choose a PDF, a DOCX or a JSON Resume file.' : file.size > MAX ? 'This file is larger than 5 MB.' : '';
     setWrong(bad);
     if (bad) return;
     setName(file.name);
@@ -55,9 +55,9 @@ export function ResumeImport({ onImported }: { onImported?: () => void }) {
       >
         <FileUp aria-hidden className="size-7 text-brand" />
         <div className="font-semibold">Drop your resume here</div>
-        <div className="text-[13px] text-soft">PDF or DOCX, up to 5 MB</div>
+        <div className="text-[13px] text-soft">PDF, DOCX or JSON Resume, up to 5 MB</div>
         <Button loading={upload.isPending} onClick={() => input.current?.click()}>{upload.isPending ? 'Reading…' : 'Choose file'}</Button>
-        <input ref={input} type="file" accept=".pdf,.docx" className="sr-only" aria-label="Resume file" tabIndex={-1} onChange={(e) => { pick(e.target.files?.[0]); e.target.value = ''; }} />
+        <input ref={input} type="file" accept=".pdf,.docx,.json" className="sr-only" aria-label="Resume file" tabIndex={-1} onChange={(e) => { pick(e.target.files?.[0]); e.target.value = ''; }} />
       </div>
       {wrong && <Notice tone="red">{wrong}</Notice>}
       <label className={cn(row, 'text-muted')}><input type="checkbox" className="mt-0.5" checked={useAi} onChange={(e) => setUseAi(e.target.checked)} /><span>Let AI help to read it, if you have set one up. An online service sees the file only when you allowed it to see personal data.</span></label>

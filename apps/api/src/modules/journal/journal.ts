@@ -21,6 +21,7 @@ import {
 import { z } from 'zod';
 import { AgentTask } from '../../common/agent-run';
 import { AuthUser, CurrentUser, ObjectIdPipe, TokenScope, ZodPipe } from '../../common/common';
+import { oneAtATime } from '../../common/one-at-a-time';
 import { AuditService } from '../../database/audit.service';
 import { DbService } from '../../database/database.module';
 import { AiModule, AiService } from '../ai/ai';
@@ -44,7 +45,8 @@ const MAX_VERSIONS = 30;
 /** The parts of the day form and the kind of entry each becomes. */
 const DAY_PARTS: Array<[keyof JournalDayInput, (text: string) => JournalKind]> = [
   ['did', () => 'accomplishment'],
-  ['decisions', (t) => (/\b(decid\w+|decision|chose|chosen|agreed|picked|settled on|went with)\b/i.test(t) ? 'decision' : 'problem')],
+  // The words say which of the two it is. Without a word about trouble it is a decision.
+  ['decisions', (t) => (/\b(?:fix(?:ed|ing)?|sol(?:ved|ving)|resolv\w+|repair\w*|debug\w*|bugs?|problems?|issues?|faults?|broken?|errors?|complaints?|outage)\b/i.test(t) && !/\b(decid\w+|decision|chose|chosen|agreed|picked|settled on|went with)\b/i.test(t) ? 'problem' : 'decision')],
   ['learned', () => 'learning'],
   ['blockers', () => 'challenge'],
 ];
@@ -123,7 +125,10 @@ export class JournalService {
   }
 
   /** Each filled part becomes an entry of its own kind. The same words on the same day are saved once, however often it is sent. */
-  async saveDay(userId: string, input: JournalDayInput) {
+  saveDay(userId: string, input: JournalDayInput) {
+    return oneAtATime(`journal:${userId}`, () => this.addDay(userId, input));
+  }
+  private async addDay(userId: string, input: JournalDayInput) {
     await this.checkLinks(userId, input);
     const date = input.date ?? (await this.today(userId));
     const parts = DAY_PARTS.map(([k, kind]) => ({ kind, text: String(input[k] ?? '').trim() })).filter((x) => x.text.length >= 3).map((x) => ({ kind: x.kind(x.text), text: x.text }));
@@ -181,7 +186,10 @@ export class JournalService {
   }
 
   /** Start an Evidence Vault record from an entry. It begins as a private draft and still has to pass the vault's checks. */
-  async toAchievement(userId: string, id: string) {
+  toAchievement(userId: string, id: string) {
+    return oneAtATime(`journal:${userId}`, () => this.makeAchievement(userId, id));
+  }
+  private async makeAchievement(userId: string, id: string) {
     const e = await this.entry(userId, id);
     if (e.sensitive) throw new BadRequestException('This entry is marked sensitive. Change that first if it may leave the journal.');
     if (e.achievementId && (await this.db.achievements.exists({ _id: e.achievementId, userId, deletedAt: null }))) return { achievementId: String(e.achievementId), created: false };

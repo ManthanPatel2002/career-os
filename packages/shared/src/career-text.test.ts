@@ -38,7 +38,7 @@ describe('the resume line', () => {
   });
   it('is shorter, names skills, or starts with the result', () => {
     expect(achievementLine(a, 'shorter')).toBe('Built a shared template, which every team fills in the same way; the reports now go out the same day.');
-    expect(achievementLine(a, 'technical')).toMatch(/Fridays \(Excel(, Training)?\)\.$/);
+    expect(achievementLine(a, 'technical')).toMatch(/Fridays \(Microsoft Excel(, Training)?\)\.$/);
     expect(achievementLine(a, 'manager')).toMatch(/^The reports now go out the same day\. Nobody works late on Fridays\. Built/);
   });
   it('leaves out open figures and invents nothing', () => {

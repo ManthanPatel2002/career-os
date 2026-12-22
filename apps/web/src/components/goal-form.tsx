@@ -5,7 +5,7 @@ import { useState } from 'react';
 import { api } from '@/lib/api';
 import { GOAL_HORIZONS, GOAL_KIND_LABELS, dayInput } from '@/lib/constants';
 import { useAction, useApi } from '@/lib/hooks';
-import { Button, Field, Input, Modal, Select, Textarea } from './ui';
+import { Button, Field, Input, Modal, Select, Textarea, Tick } from './ui';
 
 interface Criterion { id?: string; kind: 'check' | 'number' | 'skill'; text: string; start?: number | null; target?: number | null; current?: number | null; unit?: string | null; skill?: string | null }
 interface Task { id?: string; text: string; dueAt?: string | null }
@@ -117,7 +117,7 @@ export function GoalEditor({ goal, onClose }: { goal: GoalForm; onClose: (saved?
             <Field label="Started on"><Input type="date" value={f.startDate ?? ''} onChange={(e) => set({ startDate: e.target.value })} /></Field>
             {!!projects.data?.length && (
               <Field label="Projects that belong to it" group>
-                <div className="space-y-1">{projects.data.map((p) => <label key={p._id} className="flex items-center gap-2"><input type="checkbox" className="accent-brand" checked={f.projectIds?.includes(p._id) ?? false} onChange={(e) => set({ projectIds: e.target.checked ? [...(f.projectIds ?? []), p._id] : f.projectIds?.filter((x) => x !== p._id) })} />{p.title}</label>)}</div>
+                <div className="space-y-1">{projects.data.map((p) => <label key={p._id} className="flex items-center gap-2"><Tick checked={f.projectIds?.includes(p._id) ?? false} onChange={(on) => set({ projectIds: on ? [...(f.projectIds ?? []), p._id] : f.projectIds?.filter((x) => x !== p._id) })} />{p.title}</label>)}</div>
               </Field>
             )}
           </div>

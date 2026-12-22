@@ -148,6 +148,9 @@ aliasIndex.sort((a, b) => b.alias.length - a.alias.length);
 // Ambiguous short aliases that only count when context makes them clearly technical.
 const AMBIGUOUS = new Set(['go', 'ts', 'js', 'ml', 'sip', 'zoom', 'rest', 'git', 'cdc', 'gpt', 'llm']);
 
+/** Names that are ordinary words in small letters. "Good Excel skills" names the program; "excel at sales" and a line that starts with "Excel in" do not. */
+const CAPITAL = [{ canonical: 'Microsoft Excel', re: /(?<!(?:^|[.!?•*\n-])\s*)\bExcel\b|\bExcel\b(?!\s+(?:at|in|as|with|under|through)\b)/ }];
+
 /** Aliases that are ordinary words, so prose containing them is not a mention of the skill. */
 const WORDS = new Set(['go', 'ml', 'zoom']);
 
@@ -155,7 +158,7 @@ const WORDS = new Set(['go', 'ml', 'zoom']);
 export function mentionsSkill(text: string, skill: string): boolean {
   const hay = ` ${text} `;
   const canonical = canonicalSkill(skill);
-  if (canonical) return aliasIndex.some((a) => a.canonical === canonical && !WORDS.has(a.alias) && a.re.test(hay));
+  if (canonical) return aliasIndex.some((a) => a.canonical === canonical && !WORDS.has(a.alias) && a.re.test(hay)) || CAPITAL.some((c) => c.canonical === canonical && c.re.test(text));
   const k = skill.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   return k.length > 1 && new RegExp(`(^|[^a-z0-9+#])${k}(?![a-z0-9+#])`, 'i').test(hay);
 }
@@ -163,10 +166,14 @@ export function mentionsSkill(text: string, skill: string): boolean {
 /** Skill names that posts mostly use for something else: "our hiring process", "healthcare benefits". Their other aliases still count. */
 const BOILERPLATE = new Set(['hiring', 'healthcare']);
 
+/** Words that name a skill only when they stand alone as one: in a sentence "excel" is mostly a verb. */
+const ALONE: Record<string, string> = { excel: 'Microsoft Excel' };
+
 /** Return a canonical skill name for any alias, or null if unknown. */
 export function canonicalSkill(name: string): string | null {
   const n = name.trim().toLowerCase();
   if (!n) return null;
+  if (Object.hasOwn(ALONE, n)) return ALONE[n];
   for (const [canonical, { aliases }] of Object.entries(SKILL_TAXONOMY)) {
     if (canonical.toLowerCase() === n || aliases.includes(n)) return canonical;
   }
@@ -176,6 +183,14 @@ export function canonicalSkill(name: string): string | null {
 export function skillCategory(name: string): string {
   const c = canonicalSkill(name);
   return c ? SKILL_TAXONOMY[c].category : 'Other';
+}
+
+const TECHNICAL = ['AI', 'Backend', 'Concepts', 'Data & Analytics', 'Databases', 'DevOps', 'Frontend', 'Languages', 'Messaging', 'Testing', 'Tools'];
+const TECH_WORDS = /\b(?:ai|ml|api|backend|frontend|front|back|cloud|data|databases?|devops|frameworks?|infrastructure|languages?|librar(?:y|ies)|programming|software|testing|tools?|web|message|broker|security)\b/i;
+/** A skill with software or data, by the reference list, or by the group the user put it in when the list does not know it. */
+export function isTechnicalSkill(name: string, category?: string | null): boolean {
+  const c = canonicalSkill(name);
+  return c ? TECHNICAL.includes(SKILL_TAXONOMY[c].category) : TECH_WORDS.test(category ?? '');
 }
 
 /** Normalise a free-text skill name: canonical if known, otherwise trimmed original. */
@@ -195,6 +210,7 @@ export function extractSkills(text: string): string[] {
     }
     if (re.test(hay)) found.add(canonical);
   }
+  for (const c of CAPITAL) if (c.re.test(text)) found.add(c.canonical);
   return [...found].sort();
 }
 

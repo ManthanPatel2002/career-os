@@ -103,7 +103,7 @@ Indexes: `{"userId":1}` unique
 | Field | Type |
 | --- | --- |
 | `userId` | ObjectId → User, required |
-| `type` | String (experience \| skill \| education \| certification \| project \| achievement), required |
+| `type` | String (experience \| skill \| education \| certification \| project \| achievement \| milestone), required |
 | `title` | String, required |
 | `organization` | String |
 | `location` | String |
@@ -123,6 +123,8 @@ Indexes: `{"userId":1}` unique
 | `expiresAt` | String |
 | `credentialId` | String |
 | `inApplications` | Boolean |
+| `employmentType` | String (full_time \| part_time \| contract \| freelance \| internship \| temporary \| unknown) |
+| `evidenceRefs` | [kind, id, url, label] |
 | `source` | String (resume \| github \| manual \| seed \| ai) |
 | `sourceRef` | String |
 | `order` | Number |
@@ -144,7 +146,7 @@ Indexes: `{"userId":1}`; `{"userId":1,"type":1,"order":1}`; `{"userId":1,"type":
 | `sha256` | String |
 | `extractedText` | String, never returned |
 | `parsed` | Mixed |
-| `parseMethod` | String (heuristic \| llm \| llm+heuristic) |
+| `parseMethod` | String (heuristic \| llm \| llm+heuristic \| json_resume) |
 | `status` | String (uploaded \| parsed \| reviewed \| failed \| draft \| approved) |
 | `parentId` | ObjectId → Resume |
 | `version` | Number |
@@ -407,8 +409,12 @@ Indexes: `{"userId":1}`; `{"userId":1,"companyNorm":1}` unique
 | `skills` | [String] |
 | `evidenceRefs` | [kind, id, url, label] |
 | `metrics` | [claim, evidenceIndex, basis] |
-| `visibility` | String (private \| shareable) |
+| `visibility` | String (private \| shareable \| public) |
 | `status` | String (draft \| ready) |
+| `category` | String (improvement \| delivery \| leadership \| impact \| cost \| open_source \| award) |
+| `employerId` | ObjectId → ProfileItem |
+| `projectId` | ObjectId → ProfileItem |
+| `line` | String |
 | `deletedAt` | Date |
 
 Indexes: `{"userId":1}`; `{"userId":1,"status":1,"updatedAt":-1}`
@@ -1148,6 +1154,23 @@ Indexes: `{"userId":1}`; `{"userId":1,"deletedAt":1,"status":1}`; `{"userId":1,"
 
 Indexes: `{"userId":1}`; `{"userId":1,"date":-1,"_id":-1}`
 
+## `journal_drafts` (JournalDraft)
+
+| Field | Type |
+| --- | --- |
+| `userId` | ObjectId → User, required |
+| `date` | String |
+| `did` | String |
+| `result` | String |
+| `decisions` | String |
+| `learned` | String |
+| `blockers` | String |
+| `projectId` | ObjectId → ProfileItem |
+| `goalId` | ObjectId → Goal |
+| `sensitive` | Boolean |
+
+Indexes: `{"userId":1}` unique
+
 ## `meeting_notes` (Meeting)
 
 | Field | Type |
@@ -1180,6 +1203,7 @@ Indexes: `{"userId":1}`; `{"userId":1,"date":-1}`
 | `missing` | [String] |
 | `generatedBy` | String |
 | `notice` | String |
+| `versions` | [at, text] |
 
 Indexes: `{"userId":1}`; `{"userId":1,"updatedAt":-1}`
 

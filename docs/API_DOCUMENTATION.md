@@ -336,6 +336,8 @@ _modules/automation/automation.ts_
 | `PATCH` | `/automation/rules/:id` | session |
 | `DELETE` | `/automation/rules/:id` | session |
 | `POST` | `/automation/rules/:id/run` | session |
+| `GET` | `/automation/capture` | session |
+| `PUT` | `/automation/capture` | session |
 | `GET` | `/automation/runs` | session |
 | `GET` | `/automation/scan` | session |
 | `PUT` | `/automation/scan` | session |
@@ -431,12 +433,16 @@ _modules/evidence/evidence.ts_
 | `ANY` | `/evidence/evidence` | session |
 | `GET` | `/evidence/achievements` | session |
 | `POST` | `/evidence/achievements` | session |
+| `GET` | `/evidence/achievements/:id` | session |
 | `PATCH` | `/evidence/achievements/:id` | session |
 | `POST` | `/evidence/achievements/:id/ready` | session |
 | `DELETE` | `/evidence/achievements/:id` | session |
 | `POST` | `/evidence/assist` | session |
+| `POST` | `/evidence/line` | session |
+| `POST` | `/evidence/achievements/:id/line` | session |
 | `GET` | `/evidence/skills` | session |
 | `GET` | `/evidence/timeline` | session |
+| `GET` | `/evidence/timeline/export` | session |
 | `GET` | `/evidence/options` | session |
 
 ### ClientWork
@@ -513,6 +519,7 @@ _modules/growth/growth.ts_
 | `POST` | `/growth/goals/:id/tick` | session |
 | `DELETE` | `/growth/goals/:id` | session |
 | `GET` | `/growth/plan` | session, or a token with `read` |
+| `GET` | `/growth/plan/export` | session |
 | `POST` | `/growth/plan/roadmap` | session |
 | `GET` | `/growth/learning` | session, or a token with `read` |
 | `POST` | `/growth/learning` | session |
@@ -631,6 +638,10 @@ _modules/journal/journal.ts_
 | Method | Path | Auth |
 | --- | --- | --- |
 | `ANY` | `/journal/journal` | session |
+| `GET` | `/journal/draft` | session |
+| `PUT` | `/journal/draft` | session |
+| `POST` | `/journal/day` | session |
+| `GET` | `/journal/talking-points` | session |
 | `GET` | `/journal/week` | session |
 | `GET` | `/journal/actions` | session |
 | `GET` | `/journal/meetings` | session |
@@ -642,6 +653,8 @@ _modules/journal/journal.ts_
 | `GET` | `/journal/reviews` | session |
 | `POST` | `/journal/reviews` | session |
 | `GET` | `/journal/reviews/:id` | session |
+| `POST` | `/journal/reviews/:id/wording` | session |
+| `GET` | `/journal/reviews/:id/export` | session |
 | `PATCH` | `/journal/reviews/:id` | session |
 | `DELETE` | `/journal/reviews/:id` | session |
 | `GET` | `/journal/promotion` | session |
@@ -828,6 +841,7 @@ _modules/resume/resume.ts_
 | `ANY` | `/resumes/resumes` | session |
 | `POST` | `/resumes/upload` | session |
 | `GET` | `/resumes` | session, or a token with `read` |
+| `GET` | `/resumes/claims` | session |
 | `GET` | `/resumes/studio` | session |
 | `POST` | `/resumes/versions` | session |
 | `POST` | `/resumes/versions/from-profile` | session |
@@ -852,6 +866,7 @@ _modules/skills/skills.ts_
 | `GET` | `/skill-intelligence/roles` | session, or a token with `read` |
 | `GET` | `/skill-intelligence/gap` | session, or a token with `read` |
 | `GET` | `/skill-intelligence/matrix` | session, or a token with `read` |
+| `GET` | `/skill-intelligence/found` | session |
 | `GET` | `/skill-intelligence/rising` | session, or a token with `read` |
 
 ### CareerDocuments

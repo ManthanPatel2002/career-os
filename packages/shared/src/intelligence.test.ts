@@ -6,7 +6,7 @@ import { median, outcomeOf } from './outcomes';
 import { extractRequirements } from './requirements';
 import { isRole, needsRefresh, risingSkills, roleDemand, roleGap, type RolePost } from './role-profile';
 import { BUILDS_ON, prerequisites, relatedSkills, unknownGraphSkills } from './skill-graph';
-import { canonicalSkill } from './skills';
+import { canonicalSkill, extractSkills, mentionsSkill } from './skills';
 import { clearlyHigher, compareGroups, rateOf } from './stats';
 
 const now = new Date('2026-12-22T00:00:00Z');
@@ -159,6 +159,10 @@ describe('roles', () => {
     expect(of('We are hiring! Our recruitment process is fair. You get healthcare and dental.')).toEqual([]);
     expect(of('Own the hiring plan for your team. Experience with healthcare data.')).toEqual(['Healthcare', 'Hiring']);
     expect(canonicalSkill('hiring')).toBe('Hiring');
+    // The program, not the verb.
+    for (const x of ['Good Excel skills', 'SQL, Excel, Tableau', 'I built a sheet in Excel.', 'Excel and Word']) expect([x, extractSkills(x).includes('Microsoft Excel'), mentionsSkill(x, 'Excel')]).toEqual([x, true, true]);
+    for (const x of ['You excel at sales', 'Excel in a busy team', 'We move fast. Excel at what you do.']) expect([x, extractSkills(x).includes('Microsoft Excel')]).toEqual([x, false]);
+    expect(canonicalSkill('Excel')).toBe('Microsoft Excel');
   });
   it('an employer named like a skill does not ask for it', () => {
     const text = 'GitLab is an open core company. At GitLab you build in Ruby and PostgreSQL.';

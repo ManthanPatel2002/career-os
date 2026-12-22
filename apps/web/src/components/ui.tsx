@@ -3,7 +3,7 @@
 import clsx from 'clsx';
 import { AlertTriangle, Inbox, Loader2, X } from 'lucide-react';
 import Link from 'next/link';
-import { type AnchorHTMLAttributes, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes, forwardRef, useEffect, useRef, useState } from 'react';
+import { type AnchorHTMLAttributes, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes, forwardRef, useEffect, useRef, useState, useId } from 'react';
 
 export const cn = clsx;
 
@@ -69,7 +69,7 @@ export function Tick({ checked, busy = false, disabled, onChange, ...p }: { chec
   return <input type="checkbox" {...p} checked={on} disabled={disabled || busy} onChange={(e) => { const v = e.target.checked; setOn(v); if (onChange(v) === false) setOn(!v); }} />;
 }
 export const Textarea = forwardRef<HTMLTextAreaElement, TextareaHTMLAttributes<HTMLTextAreaElement>>(function Textarea({ className, ...p }, ref) {
-  return <textarea ref={ref} className={cn(field, width(className), 'min-h-24', className)} {...p} />;
+  return <textarea ref={ref} className={cn(field, width(className), !/(^|\s)min-h-/.test(className ?? '') && 'min-h-24', className)} {...p} />;
 });
 export function Select({ className, children, ...p }: SelectHTMLAttributes<HTMLSelectElement>) {
   return (
@@ -77,6 +77,11 @@ export function Select({ className, children, ...p }: SelectHTMLAttributes<HTMLS
       {children}
     </select>
   );
+}
+/** A choice with its name in front of it, for a filter row. The name is not around the list: a name should not contain every option. */
+export function Pick({ label, children, ...p }: { label: string } & SelectHTMLAttributes<HTMLSelectElement>) {
+  const id = useId();
+  return <div className="flex items-center gap-2 text-[13px] text-soft"><label htmlFor={id}>{label}</label><Select id={id} {...p}>{children}</Select></div>;
 }
 export function Label({ children, hint }: { children: ReactNode; hint?: string }) {
   return (
@@ -321,13 +326,13 @@ export function Pager({ page, total, limit, onPage }: { page: number; total: num
 }
 
 /** One hue, and the number always beside it: the bar is never the only way to read the value. */
-export function Progress({ pct, label }: { pct: number; label: string }) {
+export function Progress({ pct, label, bare }: { pct: number; label: string; /** The number stands next to it already. */ bare?: boolean }) {
   return (
     <div className="flex items-center gap-2">
       <div role="progressbar" aria-label={label} aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100} className="h-2 min-w-0 flex-1 rounded-full bg-line-soft">
         <div className="h-2 rounded-full bg-brand" style={{ width: `${pct}%` }} />
       </div>
-      <span className="w-9 text-right text-xs text-muted">{pct}%</span>
+      {!bare && <span className="w-9 text-right text-xs text-muted">{pct}%</span>}
     </div>
   );
 }

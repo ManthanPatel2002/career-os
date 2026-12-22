@@ -8,7 +8,7 @@ import { api, qs } from '@/lib/api';
 import { fmtDay, localDay } from '@/lib/constants';
 import { useAction, useApi } from '@/lib/hooks';
 import { JOURNAL_KEYS, JournalLinks, list } from './journal-entries';
-import { Badge, Button, Card, Empty, ErrorBox, Field, Input, Loading, Modal, Notice, Textarea, cn } from './ui';
+import { Badge, Button, Card, Empty, ErrorBox, Field, Input, Loading, Modal, Notice, Textarea, Tick, cn } from './ui';
 
 const LINK = 'text-brand-2 hover:underline';
 interface Action { id?: string; text: string; owner?: string | null; dueAt?: string | null }
@@ -89,7 +89,7 @@ function ImportDialog({ onParsed, onClose }: { onParsed: (f: Form) => void; onCl
 }
 
 function MeetingCard({ m, focus, onEdit }: { m: any; focus: boolean; onEdit: () => void }) {
-  const tick = useAction((v: { id: string; done: boolean }) => api(`/journal/meetings/${m._id}/actions/${v.id}`, { body: { done: v.done } }), { invalidate: JOURNAL_KEYS });
+  const tick = useAction((v: { id: string; done: boolean }) => api(`/journal/meetings/${m._id}/actions/${v.id}`, { body: { done: v.done } }), { invalidate: JOURNAL_KEYS, wait: true });
   const remove = useAction(() => api(`/journal/meetings/${m._id}`, { method: 'DELETE' }), { success: 'Meeting deleted', invalidate: JOURNAL_KEYS });
   return (
     <Card className={cn('min-w-0', focus && 'ring-2 ring-brand/60')} title={m.title} actions={<><Button size="sm" variant="ghost" aria-label={`Edit meeting ${m.title}`} onClick={onEdit}><Pencil className="size-3.5" /></Button><Button size="sm" variant="ghost" aria-label={`Delete meeting ${m.title}`} onClick={() => confirm(`Delete “${m.title}” and its notes? This cannot be undone.`) && remove.mutate(undefined)}><Trash2 className="size-3.5" /></Button></>}>
@@ -104,7 +104,7 @@ function MeetingCard({ m, focus, onEdit }: { m: any; focus: boolean; onEdit: () 
         {m.actions.length > 0 && (
           <div>
             <h3 className="mb-1 font-medium">Actions</h3>
-            <ul className="space-y-1.5">{m.actions.map((a: any) => <li key={a._id}><label className="flex items-start gap-2"><input type="checkbox" className="mt-1 accent-brand" checked={!!a.done} disabled={tick.isPending} onChange={(e) => tick.mutate({ id: a._id, done: e.target.checked })} /><span className={cn('min-w-0', a.done && 'text-muted line-through')}>{a.owner && <span className="text-muted">{a.owner}: </span>}{a.text}{a.dueAt && !a.done && <span className={cn('ml-2 whitespace-nowrap text-xs', a.dueAt < localDay() ? 'text-warn' : 'text-muted')}>{a.dueAt < localDay() ? 'was due' : 'due'} {fmtDay(a.dueAt)}</span>}</span></label></li>)}</ul>
+            <ul className="space-y-1.5">{m.actions.map((a: any) => <li key={a._id}><label className="flex items-start gap-2"><Tick className="mt-0.5" checked={!!a.done} busy={tick.isPending && tick.variables?.id === a._id} onChange={(done) => tick.mutate({ id: a._id, done })} /><span className={cn('min-w-0', a.done && 'text-muted line-through')}>{a.owner && <span className="text-muted">{a.owner}: </span>}{a.text}{a.dueAt && !a.done && <span className={cn('ml-2 whitespace-nowrap text-xs', a.dueAt < localDay() ? 'text-warn' : 'text-muted')}>{a.dueAt < localDay() ? 'was due' : 'due'} {fmtDay(a.dueAt)}</span>}</span></label></li>)}</ul>
           </div>
         )}
         {m.notes && <details><summary className="cursor-pointer text-muted">Notes</summary><p className="mt-2 whitespace-pre-wrap break-words">{m.notes}</p></details>}
@@ -139,5 +139,39 @@ export function JournalMeetings({ focus }: { focus: string | null }) {
       {paste && <ImportDialog onClose={() => setPaste(false)} onParsed={(f) => { setPaste(false); setForm({ f, imported: true }); }} />}
       {form && <MeetingEditor meeting={form.f} imported={form.imported} onClose={() => setForm(null)} />}
     </div>
+  );
+}
+
+/** The last meetings, for the side of the journal. */
+export function RecentMeetings({ onAll }: { onAll: () => void }) {
+  const q = useApi<any[]>(['journal', 'meetings', ''], '/journal/meetings');
+  const mine = useApi<any[]>(['journal', 'actions'], '/journal/actions');
+  const [add, setAdd] = useState(false);
+  const day = localDay();
+  return (
+    <Card title="Recent meeting notes" actions={<Button size="sm" onClick={() => setAdd(true)}><Plus className="size-3.5" /> Add</Button>}>
+      {q.isLoading ? <Loading rows={2} /> : q.isError ? <ErrorBox error={q.error} retry={() => q.refetch()} /> : (
+        <>
+          {q.data!.length ? (
+            <ul className="divide-y divide-line-soft">
+              {q.data!.slice(0, 3).map((m) => {
+                const todo = (mine.data ?? []).filter((a) => a.meetingId === m._id);
+                const due = todo.map((a) => a.dueAt).filter(Boolean).sort()[0];
+                const line = [m.participants.length && `With ${m.participants.map((p: any) => p.name).join(', ')}`, m.decisions[0] && `Decision: ${m.decisions[0]}`].filter(Boolean).join(' · ');
+                return (
+                  <li key={m._id} className="py-3 first:pt-0 text-[13px]">
+                    <div className="flex items-baseline justify-between gap-3"><Link href={`/journal?tab=meetings&open=${m._id}`} className="min-w-0 break-words text-sm font-semibold hover:text-brand-2">{m.title}</Link><span className="whitespace-nowrap text-xs text-muted">{fmtDay(m.date)}</span></div>
+                    {line && <p className="mt-0.5 line-clamp-2 text-soft">{line}</p>}
+                    {todo.length > 0 && <p className="mt-0.5 text-xs font-semibold text-warn">{todo.length} {todo.length === 1 ? 'action' : 'actions'} for you{due && ` · ${due < day ? 'was due' : 'due'} ${fmtDay(due)}`}</p>}
+                  </li>
+                );
+              })}
+            </ul>
+          ) : <p className="text-[13px] text-soft">No meeting notes yet.</p>}
+          <p className="mt-2 text-xs leading-relaxed text-muted">You type or paste the notes. CareerOS never records meetings. <button type="button" className={LINK} onClick={onAll}>{q.data!.length ? 'All meetings' : 'Meetings & decisions'}</button></p>
+        </>
+      )}
+      {add && <MeetingEditor meeting={{ ...NEW, date: day }} onClose={() => setAdd(false)} />}
+    </Card>
   );
 }

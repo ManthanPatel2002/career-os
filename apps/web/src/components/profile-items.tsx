@@ -3,28 +3,34 @@
 import { CheckCheck, Pencil, Plus, Trash2 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { api } from '@/lib/api';
-import { PROFICIENCY_LABELS } from '@/lib/constants';
+import { EMPLOYMENT_TYPES, MILESTONE_LABELS, PROFICIENCY_LABELS, employmentLabel } from '@/lib/constants';
 import { useAction, useApi } from '@/lib/hooks';
+import { EvidenceLinks, linkInput, type EvidenceLink } from './evidence-links';
 import { Badge, Button, Card, Empty, Field, Input, Loading, Modal, Select, Textarea, VerificationBadge } from './ui';
 
-export const TYPE_LABEL: Record<string, string> = { experience: 'Experience', skill: 'Skills', project: 'Projects', education: 'Education', certification: 'Certifications', achievement: 'Achievements' };
-export const PROFILE_KEYS = [['items'], ['profile'], ['completeness'], ['portfolio-items'], ['skills']];
+export const TYPE_LABEL: Record<string, string> = { experience: 'Experience', skill: 'Skills', project: 'Projects', education: 'Education', certification: 'Certifications', milestone: 'Milestones', achievement: 'Achievements' };
+export const PROFILE_KEYS = [['items'], ['profile'], ['completeness'], ['portfolio-items'], ['skills'], ['timeline'], ['skill-matrix'], ['skill-found'], ['claims'], ['evidence-options']];
 const csv = (a?: string[]) => (a ?? []).join(', ');
 const fromCsv = (s: string) => s.split(',').map((x) => x.trim()).filter(Boolean);
 
 /** Earlier skills used words for the level. */
 const LEVEL_TO_PROFICIENCY: Record<string, number> = { beginner: 1, intermediate: 3, advanced: 4, expert: 5 };
-const BLANK = { title: '', organization: '', location: '', startDate: '', endDate: '', current: false, description: '', bullets: '', skills: '', url: '', level: '', category: '', proficiency: '', expiresAt: '', credentialId: '' };
+const BLANK = { title: '', organization: '', location: '', startDate: '', endDate: '', current: false, description: '', bullets: '', skills: '', url: '', level: '', category: '', proficiency: '', expiresAt: '', credentialId: '', employmentType: '' };
 
 export function ItemModal({ type, item, onClose }: { type: string; item: any | null; onClose: () => void }) {
   const [f, setF] = useState<any>(BLANK);
+  const [refs, setRefs] = useState<EvidenceLink[]>([]);
+  const milestone = type === 'milestone';
+  const proof = ['experience', 'project', 'education', 'certification', 'milestone'].includes(type);
   useEffect(() => {
-    setF(item ? { ...BLANK, ...item, bullets: (item.bullets ?? []).join('\n'), skills: csv(item.skills), startDate: item.startDate ?? '', endDate: item.endDate ?? '', proficiency: item.proficiency ?? LEVEL_TO_PROFICIENCY[item.level] ?? '' } : BLANK);
-  }, [item]);
+    setRefs(item?.evidenceRefs ?? []);
+    setF(item ? { ...BLANK, ...item, bullets: (item.bullets ?? []).join('\n'), skills: csv(item.skills), startDate: item.startDate ?? '', endDate: item.endDate ?? '', proficiency: item.proficiency ?? LEVEL_TO_PROFICIENCY[item.level] ?? '' } : { ...BLANK, category: milestone ? 'promotion' : '' });
+  }, [item, milestone]);
   const body = () => ({
     type, title: f.title, organization: f.organization || null, location: f.location || null, startDate: f.startDate || null, endDate: f.current ? null : f.endDate || null, current: !!f.current,
     description: f.description || null, bullets: f.bullets.split('\n').map((b: string) => b.trim()).filter(Boolean), skills: fromCsv(f.skills), url: f.url || null, level: f.level || null, category: f.category || null,
     ...(type === 'skill' ? { proficiency: f.proficiency ? Number(f.proficiency) : null } : {}), ...(type === 'certification' ? { expiresAt: f.expiresAt || null, credentialId: f.credentialId || null } : {}),
+    ...(type === 'experience' ? { employmentType: f.employmentType || null } : {}), ...(proof ? { evidenceRefs: refs.map(linkInput) } : {}),
   });
   const save = useAction(() => (item?._id ? api(`/profile/items/${item._id}`, { method: 'PATCH', body: body() }) : api('/profile/items', { body: { ...body(), verification: 'user' } })), { success: 'Saved', invalidate: PROFILE_KEYS, onSuccess: onClose });
   const set = (k: string, v: any) => setF({ ...f, [k]: v });
@@ -32,12 +38,15 @@ export function ItemModal({ type, item, onClose }: { type: string; item: any | n
   return (
     <Modal open onClose={onClose} title={`${item?._id ? 'Edit' : 'Add'} ${TYPE_LABEL[type].replace(/s$/, '').toLowerCase()}`} wide>
       <div className="grid gap-3 sm:grid-cols-2">
-        <Field label={type === 'skill' ? 'Skill' : type === 'education' ? 'Degree' : 'Title'}><Input value={f.title} onChange={(e) => set('title', e.target.value)} /></Field>
+        {milestone && <Field label="Kind"><Select value={f.category || 'other'} onChange={(e) => set('category', e.target.value)}>{Object.entries(MILESTONE_LABELS).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</Select></Field>}
+        <Field label={type === 'skill' ? 'Skill' : type === 'education' ? 'Degree' : milestone ? 'What happened' : 'Title'}><Input placeholder={milestone ? 'Promoted to team lead' : undefined} value={f.title} onChange={(e) => set('title', e.target.value)} /></Field>
         {type !== 'skill' && <Field label={type === 'education' ? 'Institution' : type === 'certification' ? 'Issuer' : 'Organization'}><Input value={f.organization ?? ''} onChange={(e) => set('organization', e.target.value)} /></Field>}
         {type === 'skill' && <Field label="Category"><Input value={f.category ?? ''} onChange={(e) => set('category', e.target.value)} /></Field>}
         {type === 'skill' && <Field label="Your rating"><Select value={f.proficiency ?? ''} onChange={(e) => set('proficiency', e.target.value)}><option value="">—</option>{Object.entries(PROFICIENCY_LABELS).map(([k, l]) => <option key={k} value={k}>{k} · {l}</option>)}</Select></Field>}
         {type === 'certification' && <Field label="Credential ID"><Input value={f.credentialId ?? ''} onChange={(e) => set('credentialId', e.target.value)} /></Field>}
         {type === 'certification' && <Field label="Expires (YYYY-MM)" hint="leave empty if it does not expire"><Input value={f.expiresAt ?? ''} onChange={(e) => set('expiresAt', e.target.value)} /></Field>}
+        {type === 'experience' && <Field label="Employment type"><Select value={f.employmentType ?? ''} onChange={(e) => set('employmentType', e.target.value)}><option value="">Not set</option>{EMPLOYMENT_TYPES.filter((t) => t !== 'unknown').map((t) => <option key={t} value={t}>{employmentLabel(t)}</option>)}</Select></Field>}
+        {milestone && <Field label="When (YYYY-MM)"><Input value={f.startDate} onChange={(e) => set('startDate', e.target.value)} placeholder="2024-04" /></Field>}
         {dated && <Field label="Start (YYYY-MM)"><Input value={f.startDate} onChange={(e) => set('startDate', e.target.value)} placeholder="2023-01" /></Field>}
         {dated && (
           <Field label="End (YYYY-MM)" group>
@@ -55,6 +64,12 @@ export function ItemModal({ type, item, onClose }: { type: string; item: any | n
           <Field label="Description"><Textarea rows={3} value={f.description ?? ''} onChange={(e) => set('description', e.target.value)} /></Field>
           {['experience', 'project'].includes(type) && <Field label="Bullets" hint="one per line; only real, verifiable facts"><Textarea rows={5} value={f.bullets} onChange={(e) => set('bullets', e.target.value)} /></Field>}
           {['experience', 'project'].includes(type) && <Field label="Skills used" hint="comma separated"><Input value={f.skills} onChange={(e) => set('skills', e.target.value)} /></Field>}
+        </div>
+      )}
+      {proof && (
+        <div className="mt-3" role="group" aria-label="What shows this">
+          <span className="mb-1 block text-xs font-semibold text-muted">What shows this <span className="font-normal">— a certificate, letter, email or page. Without one the entry counts as your own word.</span></span>
+          <EvidenceLinks refs={refs} exclude={item?._id} onAdd={(r) => setRefs((x) => [...x, r])} onRemove={(i) => setRefs((x) => x.filter((_, k) => k !== i))} />
         </div>
       )}
       <div className="mt-4 flex justify-end gap-2">

@@ -1,6 +1,6 @@
-# Goals, learning and interview practice (V3-M6)
+# Goals, learning and interview practice (V3-M6, goals redesigned in R4)
 
-Pages: **Goals** (`/goals`), **Learning** (`/learning`), **Interview Prep** (`/interviews`, `/interviews/:id`).
+Pages: **Goals & plans** (`/goals`; goals and the development plan on one page), **Learning** (`/learning`), **Interview Prep** (`/interviews`, `/interviews/:id`).
 
 ## Goals
 
@@ -25,6 +25,8 @@ A goal has a period (30 days, 90 days, 6 months, a year, or your own date), one 
 - **Beyond tools:** ten competencies such as leading people or working with clients, found by wording in the posts and in your records. English only.
 - **Work that would show it:** a small addition to one of your own projects when it already uses related skills.
 - **Three phases** with a milestone each. "Use as a goal" copies them into a goal that you can edit first.
+
+**Export plan** saves it as Word, PDF or plain text.
 
 CareerOS does **not** recommend courses. It cannot know which are good or still offered. It links only to a fixed list of official documentation. With an AI provider, "Spread over weeks" arranges the same plan by week; a skill, link or number that is not in the plan is refused (`checkRoadmap`).
 

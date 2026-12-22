@@ -216,24 +216,29 @@ describe('CareerOS UI', () => {
 
   test('evidence vault: a rough note becomes a STAR record; a number needs a source before it is ready', async () => {
     await page.goto(`${WEB}/evidence`);
-    await page.getByLabel('What did you do?').fill('Reports took two days. I was asked to speed them up. I built a shared React template. Preparation time fell by 80%.');
-    await page.getByRole('button', { name: 'Draft from note' }).click();
-    const dlg = page.getByRole('dialog');
-    await dlg.getByText('Still to answer').waitFor();
-    assert.equal(await dlg.getByLabel('Situation').inputValue(), 'Reports took two days.');
-    await dlg.getByRole('button', { name: 'Save achievement' }).click();
-    await toast('Achievement saved').waitFor();
-    assert.equal(await page.getByRole('button', { name: 'Mark ready' }).isDisabled(), true);
-    await page.getByRole('button', { name: /^Edit / }).first().click();
-    for (const box of await dlg.getByLabel(/^How you know number/).all()) await box.fill('Shared drive timestamps');
-    await dlg.getByRole('button', { name: 'Save achievement' }).click();
-    await dlg.waitFor({ state: 'detached' });
-    await page.getByRole('button', { name: 'Mark ready' }).click();
-    await page.getByRole('button', { name: 'Back to draft' }).waitFor();
-    await page.getByText('Private', { exact: true }).waitFor();
-    await page.getByRole('button', { name: 'Skill evidence' }).or(page.getByRole('tab', { name: 'Skill evidence' })).first().click();
-    await page.getByRole('row', { name: /React.*Shown in your work/ }).first().waitFor();
-    await page.getByRole('button', { name: 'Career timeline' }).or(page.getByRole('tab', { name: 'Career timeline' })).first().click();
+    await page.getByLabel('Quick note').fill('Reports took two days. I was asked to speed them up. I built a shared React template. Preparation time fell by 80%.');
+    await page.getByRole('button', { name: 'Turn into STAR' }).click();
+    await page.waitForURL(/\/evidence\/new$/);
+    await page.getByText('Still to answer').waitFor();
+    assert.equal(await page.getByLabel('Situation').inputValue(), 'Reports took two days.');
+    // The number has no proof: it is not in the resume line, and the record cannot go into the vault yet.
+    await page.getByRole('heading', { name: 'No numbers until there is proof' }).waitFor();
+    assert.doesNotMatch(await page.getByLabel('Resume line (draft)').inputValue(), /80/);
+    assert.equal(await page.getByRole('button', { name: 'Save to vault' }).isDisabled(), true);
+    await page.getByRole('button', { name: 'Save draft' }).click();
+    await toast('Draft saved').waitFor();
+    await page.waitForURL(/\/evidence$/);
+    await page.getByRole('link', { name: /^Edit / }).first().click();
+    await page.getByLabel(/^How you know /).first().waitFor();
+    for (const box of await page.getByLabel(/^How you know /).all()) await box.fill('Shared drive timestamps');
+    await page.getByRole('button', { name: 'Save to vault' }).click();
+    await toast('Saved in your vault').waitFor();
+    const card = page.getByRole('article').first();
+    await card.getByText('Private', { exact: true }).waitFor();
+    await card.getByText('Draft', { exact: true }).waitFor({ state: 'detached' });
+    await page.goto(`${WEB}/skills`);
+    await page.getByRole('row', { name: /React.*achievement.*Demonstrated/ }).first().waitFor();
+    await page.goto(`${WEB}/timeline`);
     await page.getByText('Without dates').waitFor();
   });
 
@@ -588,25 +593,27 @@ describe('CareerOS UI', () => {
     assert.equal((await call('/profile/items', 'POST', { type: 'skill', title: 'Tableau' })).status, 201);
 
     await page.goto(`${WEB}/skills`);
-    await page.getByLabel('Or check another role').fill('Ward Coordinator');
-    await page.getByRole('button', { name: 'Check' }).click();
+    const check = async (role) => { await page.getByLabel('Target role').selectOption('*'); await page.getByLabel('Check another role').fill(role); await page.getByRole('button', { name: 'Check', exact: true }).click(); };
+    await check('Ward Coordinator');
     await page.getByText('Only 2 employers so far.').waitFor();
-    const row = page.getByRole('row').filter({ hasText: 'Power BI' });
-    assert.match(await row.textContent(), /2 of 2.*Not in your profile/);
-    assert.match(await page.getByRole('row').filter({ hasText: 'Tableau' }).textContent(), /No work shows it yet/);
+    await page.getByRole('region', { name: 'Missing for this role' }).getByText('Power BI').waitFor();
+    await page.getByRole('region', { name: /^Partial/ }).getByText('Tableau').waitFor();
+    await page.getByText('Every skill, with counts and what to do').click();
+    assert.match(await page.getByRole('row').filter({ hasText: 'Power BI' }).textContent(), /2 of 2.*Not in your profile/);
+    assert.match(await page.getByRole('row').filter({ hasText: 'No work shows it yet' }).textContent(), /Tableau/);
     await page.getByText(/Knowing Tableau helps/).waitFor();
-    await page.getByLabel('Or check another role').fill('Astronaut');
-    await page.getByRole('button', { name: 'Check' }).click();
+    await check('Astronaut');
     await page.getByText('No saved job posts for “Astronaut”').waitFor();
 
-    await page.getByRole('tab', { name: 'Skill matrix' }).click();
-    await page.getByRole('button', { name: 'Tableau', exact: true }).click();
-    await page.getByLabel('Your rating').selectOption('4');
+    await page.getByLabel('Show', { exact: true }).selectOption('self');
+    await page.getByLabel('Your rating of Tableau').selectOption('4');
     await toast('Rating saved').waitFor();
-    await page.getByRole('button', { name: /Rated 4–5, no work shows it \(1\)/ }).click();
-    await page.getByRole('columnheader', { name: '4 · Advanced' }).waitFor();
-    await page.getByRole('tab', { name: 'Rising skills' }).click();
-    await page.getByText('Not enough job posts to see a change').waitFor();
+    await page.getByLabel('Show', { exact: true }).selectOption('unproven');
+    await page.getByRole('row', { name: /Tableau.*Self-reported/ }).waitFor();
+    assert.equal(await page.getByRole('row').count(), 2);
+    await page.getByRole('button', { name: 'Tableau', exact: true }).click();
+    await page.getByText('Asked for by your target roles', { exact: true }).waitFor();
+    await page.getByText(/^Not enough job posts to see a change/).waitFor();
 
     await page.goto(`${WEB}/job/${ids[0]}`);
     await page.getByText('Listing quality').waitFor();
@@ -623,9 +630,12 @@ describe('CareerOS UI', () => {
   });
   test('goals: a plan from saved posts becomes a goal; a skill counts only once work shows it; reviews are kept', async () => {
     await page.goto(`${WEB}/goals?tab=plan`);
-    await page.getByLabel('Or another role').fill('Ward Coordinator');
+    await page.getByLabel('Role', { exact: true }).selectOption('*');
+    await page.getByLabel('Another role').fill('Ward Coordinator');
     await page.getByRole('button', { name: 'Show plan' }).click();
-    await page.getByText(/From 2 saved posts by 2 employers.*That is few/).waitFor();
+    await page.getByText(/From 2 saved job posts by 2 employers.*That is few/).waitFor();
+    await page.getByRole('region', { name: 'Skills to learn' }).getByText('Power BI').waitFor();
+    await page.getByText(/^The plan in detail/).click();
     await page.getByText(/CareerOS does not recommend courses/).waitFor();
     await page.getByRole('button', { name: 'Use as a goal' }).click();
     const dialog = page.getByRole('dialog');
@@ -638,6 +648,8 @@ describe('CareerOS UI', () => {
     await page.getByRole('dialog').getByRole('button', { name: /Save/ }).click();
     await page.getByRole('dialog').waitFor({ state: 'detached' });
     await page.goto(`${WEB}/goals`);
+    await page.getByText(/Last review today/).waitFor();
+    await page.getByRole('button', { name: 'Open FIXTURE Ward coordinator in 90 days' }).click();
     await page.getByRole('button', { name: 'History (1)' }).click();
     await page.getByText('Read the first chapter.').waitFor();
   });
@@ -659,9 +671,11 @@ describe('CareerOS UI', () => {
     await page.getByText(/^4 of 10 lessons/).waitFor();
     await page.getByText('45 min', { exact: true }).waitFor();
     await page.goto(`${WEB}/skills`);
-    await page.getByLabel('Or check another role').fill('Ward Coordinator');
-    await page.getByRole('button', { name: 'Check' }).click();
-    await page.getByRole('row').filter({ hasText: 'Power BI' }).getByRole('link', { name: 'Learning' }).click();
+    await page.getByLabel('Target role').selectOption('*');
+    await page.getByLabel('Check another role').fill('Ward Coordinator');
+    await page.getByRole('button', { name: 'Check', exact: true }).click();
+    await page.getByText('Every skill, with counts and what to do').click();
+    await page.getByRole('row').filter({ hasText: 'Power BI' }).getByRole('link', { name: 'You are learning it' }).click();
     await page.getByRole('button', { name: 'Finished', exact: true }).click();
     await page.getByRole('button', { name: 'Add to profile' }).click();
     await toast('Added to your profile as self-reported').waitFor();
@@ -717,23 +731,27 @@ describe('CareerOS UI', () => {
   test('work journal: add, finish with a result, keep one private, turn one into an achievement', async () => {
     await page.goto(`${WEB}/journal`);
     await page.getByText('Your journal is empty').waitFor();
-    await page.getByLabel('What did you do?').fill('FIXTURE Rewrote the shift plan');
-    await page.getByRole('button', { name: 'Add entry' }).click();
+    await page.getByLabel('What I did').fill('FIXTURE Rewrote the shift plan');
+    await page.getByText('Auto-saved').waitFor();
+    await page.getByRole('button', { name: 'Save entry' }).click();
     await toast('Added to your journal').waitFor();
     await page.getByRole('button', { name: 'Add what changed because of it' }).click();
-    await page.getByRole('dialog').getByLabel(/^What changed because of it/).fill('Planning takes 20 minutes');
-    await page.getByRole('dialog').getByLabel(/^Skills used/).fill('Negotiation');
-    await page.getByRole('button', { name: 'Save entry' }).click();
+    const d = page.getByRole('dialog');
+    await d.getByLabel(/^What changed because of it/).fill('Planning takes 20 minutes');
+    await d.getByLabel(/^Skills used/).fill('Negotiation');
+    await d.getByRole('button', { name: 'Save entry' }).click();
     await toast('Entry saved').waitFor();
     await page.getByText('Figures with no evidence linked: 20 minutes.').waitFor();
-    await page.getByLabel('What did you do?').fill('FIXTURE PRIVATE-MATTER settled');
-    await page.getByLabel('Sensitive').check();
-    await page.getByRole('button', { name: 'Add entry' }).click();
+    await page.getByLabel('What I did').fill('FIXTURE PRIVATE-MATTER settled');
+    await page.getByText('Another day, project, goal, sensitive').click();
+    await page.getByLabel(/^Sensitive/).check();
+    // A sensitive entry never becomes an achievement.
+    assert.equal(await page.getByRole('button', { name: 'Save + suggest achievement' }).isDisabled(), true);
+    await page.getByRole('button', { name: 'Save entry' }).click();
     await page.getByText('FIXTURE PRIVATE-MATTER settled').waitFor();
-    // Only the entry that is not sensitive can leave the journal.
     assert.equal(await page.getByRole('button', { name: 'Turn into achievement' }).count(), 1);
     await page.getByRole('button', { name: 'Turn into achievement' }).click();
-    await page.getByRole('link', { name: 'In your Evidence Vault (draft)' }).waitFor();
+    await page.getByRole('link', { name: 'In your Evidence vault (draft)' }).waitFor();
     await page.getByLabel('Search the journal').fill('shift plan');
     await page.getByText('FIXTURE PRIVATE-MATTER settled').waitFor({ state: 'detached' });
   });
@@ -755,19 +773,23 @@ describe('CareerOS UI', () => {
   });
 
   test('review draft and promotion: sources, warnings for new figures, no score', async () => {
-    await page.goto(`${WEB}/journal?tab=reviews`);
+    await page.goto(`${WEB}/journal?tab=reviews`); // the older address still leads there
+    await page.waitForURL(/\/reviews$/);
+    await page.getByRole('button', { name: 'New draft' }).first().click();
     await page.getByLabel('What for').selectOption('annual');
     await page.getByRole('button', { name: 'Make draft' }).click();
     await toast('Draft ready').waitFor();
+    await page.getByRole('link', { name: /1 · Journal: FIXTURE Rewrote the shift plan/ }).waitFor();
+    await page.getByRole('button', { name: 'Edit text' }).click();
     const draft = page.getByLabel('Draft text');
     const text = await draft.inputValue();
     assert.match(text, /- FIXTURE Rewrote the shift plan\. Planning takes 20 minutes\. \[1\]/);
     assert.match(text, /Decided in “FIXTURE Ward planning”: Start the new rota on Monday\./);
     assert.doesNotMatch(text, /PRIVATE-MATTER/);
     await draft.fill(`${text}\n- Saved 35% of the budget`);
-    await page.getByRole('button', { name: 'Save changes' }).click();
+    await page.getByRole('button', { name: 'Save version' }).click();
     await page.getByText('Not in your records: 35%.').waitFor();
-    await page.getByRole('tab', { name: 'Promotion' }).click();
+    await page.getByRole('button', { name: 'Set the next level and what it expects' }).click();
     await page.getByText(/so there is no score here/).waitFor();
     await page.getByLabel(/^Add an expectation/).fill('Improves how shifts are planned');
     await page.getByRole('button', { name: 'Add', exact: true }).click();
