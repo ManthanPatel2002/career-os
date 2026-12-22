@@ -6,7 +6,7 @@ import { useState, type ReactNode } from 'react';
 import { rateText, type Rate } from '@/components/rate-ranges';
 import { Badge, Button, Card, ErrorBox, Initials, Kpi, LinkButton, Loading, MatchPill, Notice, PageHeader } from '@/components/ui';
 import { api } from '@/lib/api';
-import { APPLICATION_STATUSES, APPLICATION_STATUS_LABELS, fmtDate, fmtDay, fmtTime } from '@/lib/constants';
+import { APPLICATION_STATUSES, APPLICATION_STATUS_LABELS, fmtDate, fmtDay, fmtTime, plural } from '@/lib/constants';
 import { useAction, useApi } from '@/lib/hooks';
 import { LANE, age, applyHref, short } from '@/lib/lanes';
 
@@ -136,7 +136,6 @@ function Facts({ title, facts }: { title: string; facts: Fact[] }) {
   );
 }
 const rate = (label: string, r: Rate, what: string): Fact => ({ label, value: r.pct == null ? `${r.k} of ${r.n}` : `${Math.round(r.pct)}%`, note: r.pct == null ? undefined : `${r.k} of ${r.n} ${what}, ${rateText(r).replace(/^.*?\(/, '').replace(')', '')}`, href: '/analytics' });
-const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
 /** Counts from every part of CareerOS. */
 function AtAGlance({ x }: { x: any }) {
@@ -182,6 +181,8 @@ export default function Today() {
   const t = useApi<any>(['dashboard', 'today'], '/home/today');
   const d = useApi<any>(['dashboard'], '/dashboard');
   const due = useApi<any>(['briefing'], '/dashboard/briefing');
+  const settings = useApi<any>(['settings'], '/settings');
+  const hide = useAction(() => api('/settings/onboarding', { method: 'PUT', body: { finished: true } }), { invalidate: [['settings']] });
   const scan = useAction(() => api<any>('/automation/scan/run', { method: 'POST' }), { success: (r) => (r.queued ? 'The scan has started. New matches appear here when it is done.' : 'Scan finished'), invalidate: [['jobs'], ['search-history'], ['runs'], ['matches']] });
   if (t.isLoading) return <Loading rows={6} />;
   if (t.isError) return <ErrorBox error={t.error} retry={() => t.refetch()} />;
@@ -191,6 +192,7 @@ export default function Today() {
   const late = (due.data?.items ?? []).filter((i: any) => ['application', 'contact'].includes(i.kind) && ['overdue', 'today'].includes(i.when));
   const overdue = late.filter((i: any) => i.when === 'overdue').length;
   const s = y.scan;
+  const setup = settings.data?.onboarding && !settings.data.onboarding.finishedAt ? settings.data.onboarding.step ?? 1 : 0;
   const who = y.replies.items.reduce((o: any, r: any) => { const k = r.category === 'recruiter' ? 'recruiter' : r.category === 'client' ? 'client' : 'other'; return { ...o, [k]: (o[k] ?? 0) + 1 }; }, {});
   const read = (s?.sources ?? []).filter((r: any) => r.state === 'read').length;
   return (
@@ -204,7 +206,8 @@ export default function Today() {
         <Button onClick={() => scan.mutate(undefined)} loading={scan.isPending}><RefreshCw className="size-4" /> Run scan now</Button>
         <LinkButton href={n ? '/jobs?fresh=true' : '/jobs'} variant="primary">Review all matches</LinkButton>
       </div>
-      {!y.setup.sources && <div className="mb-4"><Notice tone="amber">No job source is switched on yet, so a scan finds nothing. <Link href="/automation" className="text-brand-2 underline">Choose your sources</Link>.</Notice></div>}
+      {setup > 0 && <div className="mb-4"><Notice>Your setup stopped at step {setup} of 4. <Link href="/onboarding" className="font-semibold underline">Go on with the setup</Link> or <button type="button" className="font-semibold underline" onClick={() => hide.mutate(undefined)}>hide this</button>.</Notice></div>}
+      {!setup && !y.setup.sources && <div className="mb-4"><Notice tone="amber">No job source is switched on yet, so a scan finds nothing. <Link href="/automation" className="text-brand-2 underline">Choose your sources</Link>.</Notice></div>}
       {x && x.profileCompleteness < 80 && (
         <div className="mb-4">
           <Notice tone="amber">
@@ -214,7 +217,7 @@ export default function Today() {
       )}
       {x?.startingPreferences && (
         <div className="mb-4">
-          <Notice>Your target roles and job places are still the ones CareerOS starts with. <Link href="/profile" className="text-brand-2 underline">Set your own</Link>, so searches and scores fit you.</Notice>
+          <Notice>Your target roles and job places are still the ones CareerOS starts with. <Link href="/profile?tab=edit" className="text-brand-2 underline">Set your own</Link>, so searches and scores fit you.</Notice>
         </div>
       )}
       <div className="mb-5 grid grid-cols-2 gap-3 lg:grid-cols-4 lg:gap-4">

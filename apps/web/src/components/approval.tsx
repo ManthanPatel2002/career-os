@@ -81,7 +81,7 @@ export function ApprovalDialog({ approval, onClose, onApproved }: { approval: { 
           <span className="text-xs text-muted">{preparedBy(a.requestedBy)}{a.expiresAt ? ` · waits until ${fmtDateTime(a.expiresAt)}` : ''}</span>
         </div>
         {a.detail ? <ApprovalFacts approval={a} /> : <PayloadView payload={a.payload} />}
-        {a.detail?.blocked && <Notice tone="amber">{a.detail.blocked} <Link href="/integrations" className="font-semibold underline">Open Accounts</Link></Notice>}
+        {a.detail?.blocked && <Notice tone="amber">{a.detail.blocked} <Link href="/accounts" className="font-semibold underline">Open Accounts</Link></Notice>}
         <div className="flex flex-wrap justify-end gap-2">
           <Button onClick={() => decide.mutate(false)} disabled={decide.isPending}>Reject</Button>
           <Button variant="primary" onClick={() => decide.mutate(true)} loading={decide.isPending} disabled={!!a.detail?.blocked}>{a.detail?.approveLabel ?? 'Approve'}</Button>

@@ -76,7 +76,8 @@ export const CareerProfileSchema = new Schema(
     email: String,
     phone: String,
     location: String,
-    links: { github: String, linkedin: String, portfolio: String, website: String },
+    links: { github: String, linkedin: String, portfolio: String, website: String, naukri: String },
+    naukriUpdatedAt: Date,
     softSkills: [String],
     totalYearsExperience: Number,
     preferences: {
@@ -97,6 +98,8 @@ export const CareerProfileSchema = new Schema(
       currentSalary: Number,
       salaryCurrency: { type: String, default: 'INR' },
       noticePeriodDays: Number,
+      freelanceRate: Number,
+      freelanceCurrency: String,
       openToRelocation: { type: Boolean, default: false },
       minMatchScore: { type: Number, default: 60 },
     },
@@ -134,6 +137,8 @@ export const ProfileItemSchema = new Schema(
     proficiency: Number,
     expiresAt: String,
     credentialId: String,
+    /** Projects: false keeps it out of resumes and messages. Not set means it may be used. */
+    inApplications: Boolean,
     source: { type: String, enum: ['resume', 'github', 'manual', 'seed', 'ai'], default: 'manual' },
     sourceRef: String,
     order: { type: Number, default: 0 },
@@ -630,6 +635,8 @@ export const EmailAccountSchema = new Schema(
     connectedAt: Date,
     lastError: String,
     oauthState: { type: String, select: false },
+    /** Where in CareerOS the user started connecting. */
+    oauthFrom: String,
     /** Reading answers from Gmail. Off until the user switches it on. */
     reading: { enabled: { type: Boolean, default: false }, enabledAt: Date, lastCheckedAt: Date, lastError: String },
   },
@@ -836,6 +843,10 @@ export const NotificationSchema = new Schema(
     dedupeKey: String,
     data: Mixed,
     readAt: Date,
+    /** How the user wanted to be told at that moment. */
+    channel: String,
+    /** When it went out in the daily email. */
+    digestedAt: Date,
   },
   { ...opts, collection: 'notifications' },
 );
@@ -905,6 +916,12 @@ export const SettingsSchema = new Schema(
     scan: { type: Mixed },
     /** The daily email to your own connected address. `approvedAt`: when you switched it on, for `to` only. */
     digest: { enabled: Boolean, approvedAt: Date, to: String },
+    /** The user's own daily limits and data rules (SafetySettings). */
+    safety: { emailPerDay: Number, linkedinPerDay: Number, stopOnBlock: Boolean, localOnly: Boolean },
+    /** Setup of a new account. Not set for accounts from before there was one. */
+    onboarding: { step: Number, startedAt: Date, finishedAt: Date },
+    /** Contributions of the last twelve months, as GitHub counts them. */
+    githubActivity: { at: Date, login: String, total: Number, months: [{ _id: false, month: String, n: Number }] },
     githubTokenEnc: { type: String, select: false },
     githubUsername: String,
     /** Which records the assistant may look things up in, and the state of the records when they were last indexed. */
@@ -1020,6 +1037,8 @@ export const ConnectedAccountSchema = new Schema(
     tokenExpiresAt: Date,
     lastSyncAt: Date,
     meta: Mixed,
+    /** The last real check the user asked for. */
+    test: { at: Date, ok: Boolean, detail: String },
   },
   { ...opts, collection: 'connected_accounts' },
 );

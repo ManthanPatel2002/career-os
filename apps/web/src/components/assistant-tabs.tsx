@@ -3,7 +3,7 @@
 import { RefreshCw } from 'lucide-react';
 import Link from 'next/link';
 import { useState } from 'react';
-import { Badge, Button, Card, Empty, ErrorBox, Input, Loading, Notice, Pager, Select } from '@/components/ui';
+import { Badge, Button, Card, Empty, ErrorBox, Input, Loading, Notice, Pager, Select, Tick } from '@/components/ui';
 import { api, qs } from '@/lib/api';
 import { KNOWLEDGE_SOURCES, TOOL_LEVEL_LABELS, ago, fmtDateTime } from '@/lib/constants';
 import { useAction, useApi } from '@/lib/hooks';
@@ -105,7 +105,7 @@ export function KnowledgeTab() {
   const [only, setOnly] = useState('');
   const [hits, setHits] = useState<any[] | null>(null);
   const inv = [['kb']];
-  const toggle = useAction((v: { key: string; on: boolean }) => api('/knowledge/sources', { method: 'PUT', body: { sources: { [v.key]: v.on } } }), { invalidate: inv, onSuccess: () => setHits(null) });
+  const toggle = useAction((v: { key: string; on: boolean }) => api('/knowledge/sources', { method: 'PUT', body: { sources: { [v.key]: v.on } } }), { invalidate: inv, wait: true, onSuccess: () => setHits(null) });
   const update = useAction(() => api('/knowledge/reindex', { method: 'POST' }), { success: (r: any) => (r.newChunks || r.removed ? `Updated: ${r.newChunks} passages added, ${r.removed} records removed` : 'Already up to date'), invalidate: inv });
   const search = useAction(() => api('/knowledge/search', { body: { query, k: 8, ...(only ? { sourceTypes: [only] } : {}) } }), { onSuccess: (r: any) => setHits(r) });
   if (q.isLoading) return <Loading rows={6} />;
@@ -119,7 +119,7 @@ export function KnowledgeTab() {
           {k.sources.map((s: any) => (
             <li key={s.key}>
               <label className="flex cursor-pointer items-start gap-3 py-2 text-sm">
-                <input type="checkbox" className="mt-1" checked={s.on} disabled={toggle.isPending} onChange={(e) => toggle.mutate({ key: s.key, on: e.target.checked })} />
+                <Tick className="mt-1" checked={s.on} busy={toggle.isPending} onChange={(on) => toggle.mutate({ key: s.key, on })} />
                 <span className="flex-1">{s.label}{s.note && <span className="block text-xs text-muted">{s.note}</span>}</span>
                 <span className="text-xs text-muted">{s.on ? `${s.chunks} passage${s.chunks === 1 ? '' : 's'}` : 'off'}</span>
               </label>

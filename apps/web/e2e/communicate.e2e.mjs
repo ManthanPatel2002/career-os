@@ -73,10 +73,16 @@ describe('Applying and communicating', () => {
     await page.getByText('Gmail is not connected, so CareerOS cannot send this for you.').waitFor();
     assert.equal(await button(/Approve & send/).count(), 0);
     await page.goto(`${WEB}/integrations?tab=accounts`);
-    await button(/^Connect Gmail/).click();
+    await page.waitForURL(/\/accounts/);
+    const card = page.getByTestId('account-gmail');
+    await button('Connect', card).click();
+    await dialog().getByText(/cannot read your inbox/).waitFor();
+    await button('Connect Gmail', dialog()).click();
     await toast('Gmail connected').waitFor();
-    await page.getByText('Connected as owner@gmail.example').waitFor();
-    await page.getByText(/Send-only: CareerOS cannot read your inbox/).waitFor();
+    await dialog().getByText('Connected as owner@gmail.example').waitFor();
+    await dialog().getByText('Read answers to your job emails').getByText('off').waitFor();
+    await page.keyboard.press('Escape');
+    await card.getByText('Sends the emails you approve').waitFor();
   });
 
   test('apply by email: draft from the profile, exact preview, rejected first, then sent once and recorded', async () => {
@@ -235,7 +241,7 @@ describe('Applying and communicating', () => {
     await page.getByRole('tab', { name: /Needs reply\s*0/ }).waitFor();
     assert.equal(mails().length, 2);
     assert.equal(mails()[1].threadId, mails()[0].threadId);
-    await page.goto(`${WEB}/integrations?tab=accounts`);
+    await page.goto(`${WEB}/accounts?open=gmail`);
     await button('Switch off').click();
     await button('Switch on').waitFor();
   });

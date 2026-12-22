@@ -31,6 +31,9 @@ const STAGES: Array<[string, string[]]> = [
   ['Lost', ['lost']],
 ];
 
+/** Did the client write back after the proposal went out? A lost lead may have been discussed before it was lost. */
+export const proposalAnswered = (l: any): boolean => ['discussion', 'negotiation', 'won', 'in_progress', 'completed'].includes(l.status) || (l.history ?? []).some((h: any) => h.at >= l.sentAt && ['discussion', 'negotiation', 'won'].includes(h.status));
+
 @Injectable()
 export class CareerInsightsService {
   constructor(
@@ -180,7 +183,7 @@ export class CareerInsightsService {
       this.db.clientProjects.find({ userId }).select('time').lean(),
     ]);
     const sent = leads.filter((l: any) => l.sentAt && calendarDay(l.sentAt, tz) >= from);
-    const answered = sent.filter((l: any) => ['discussion', 'negotiation', 'won', 'in_progress', 'completed'].includes(l.status) || (l.history ?? []).some((h: any) => h.at >= l.sentAt && ['discussion', 'negotiation', 'won'].includes(h.status)));
+    const answered = sent.filter(proposalAnswered);
     const hours = projects.flatMap((p: any) => (p.time ?? []).map((t: any) => ({ day: t.date, value: t.hours })));
     return {
       periodDays: days,

@@ -47,7 +47,7 @@ function Composer() {
   return (
     <div className="grid gap-4 lg:grid-cols-3">
       <div className="space-y-4 lg:col-span-2">
-        {st && !st.oauthConfigured && <Notice tone="amber">{st.note} <Link href="/integrations" className="text-brand-2 underline">How to set up</Link></Notice>}
+        {st && !st.oauthConfigured && <Notice tone="amber">{st.note} <Link href="/accounts?open=gmail" className="text-brand-2 underline">How to set up</Link></Notice>}
         {st?.oauthConfigured && !st.connected && <Notice>Gmail is configured but not connected. <button className="text-brand-2 underline" onClick={() => connect.mutate(undefined)}>Connect Gmail</button> (send-only permission).</Notice>}
         {!preview ? (
           <Card title="Write an email" actions={<Link href="/messages?type=recruiter_email" className="flex items-center gap-1 text-xs text-brand-2"><Sparkles className="size-3.5" /> Draft it for me</Link>}>

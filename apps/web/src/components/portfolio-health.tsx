@@ -19,7 +19,7 @@ export function PortfolioHealthCard() {
   if (q.isError) return <Card title="Portfolio health"><ErrorBox error={q.error} retry={() => q.refetch()} /></Card>;
   if (!q.data) return <Card title="Portfolio health"><Loading /></Card>;
   const h = q.data;
-  if (!h.projects.length) return <Card title="Portfolio health"><Empty title="Nothing to check yet" body={<>Confirm a project in <Link href="/profile" className="underline">Career Profile</Link> or sync <Link href="/github" className="underline">GitHub</Link>.</>} /></Card>;
+  if (!h.projects.length) return <Card title="Portfolio health"><Empty title="Nothing to check yet" body={<>Confirm a project in <Link href="/profile?tab=edit" className="underline">Career profile</Link> or sync <Link href="/portfolio?settings=github" className="underline">GitHub</Link>.</>} /></Card>;
   return (
     <Card title="Portfolio health">
       <div className="space-y-4">
@@ -45,7 +45,7 @@ export function PortfolioHealthCard() {
             </details>
           </li>
         ))}</ul>
-        {h.notRead > 0 && <p className="text-xs text-muted">{h.notRead} {h.notRead === 1 ? 'repository was' : 'repositories were'} never read in detail. <Link className={LINK} href="/github">Sync GitHub</Link> to check documentation, tests and set-up files.</p>}
+        {h.notRead > 0 && <p className="text-xs text-muted">{h.notRead} {h.notRead === 1 ? 'repository was' : 'repositories were'} never read in detail. <Link className={LINK} href="/portfolio?settings=github">Sync GitHub</Link> to check documentation, tests and set-up files.</p>}
         {h.others.length > 0 && <details className="text-xs text-muted"><summary className="cursor-pointer">Confirmed projects that are not in your portfolio ({h.others.length})</summary><p className="mt-1">{h.others.map((o: any) => o.title).join(', ')}</p></details>}
       </div>
     </Card>

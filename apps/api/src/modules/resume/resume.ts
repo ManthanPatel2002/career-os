@@ -123,6 +123,7 @@ export class ResumeService {
     const has = (type: string, title: string, org?: string | null) =>
       existing.some((e) => e.type === type && e.title.trim().toLowerCase() === title.trim().toLowerCase() && (!org || !e.organization || e.organization.toLowerCase() === org.toLowerCase()));
     const create = async (type: string, data: Record<string, unknown>, key: 'experiences' | 'projects' | 'education' | 'certifications') => {
+      if (!String(data.title ?? '').trim()) return;
       if (has(type, data.title as string, data.organization as string)) {
         counts.skippedDuplicates++;
         return;
@@ -231,7 +232,7 @@ export class ResumeService {
 
   /** Base version from every trusted profile item. */
   async versionFromProfile(userId: string, name = 'Master resume') {
-    const items: any[] = await this.db.items.find({ userId, deletedAt: null, verification: { $in: ['verified', 'user'] } }).sort({ order: 1, startDate: -1 }).lean();
+    const items: any[] = await this.db.items.find({ userId, deletedAt: null, inApplications: { $ne: false }, verification: { $in: ['verified', 'user'] } }).sort({ order: 1, startDate: -1 }).lean();
     const p: any = await this.profile.get(userId);
     const ids = (t: string) => items.filter((i) => i.type === t).map((i) => String(i._id));
     if (!items.length) throw new BadRequestException('No verified profile items yet. Verify your profile first.');

@@ -29,7 +29,7 @@ function NewText({ start, onCreated }: { start: { type?: string | null; subject?
         <p className="text-xs text-muted">{PRESENCE_TYPES[type].hint}</p>
         {about && (subjects.isLoading ? <Loading rows={1} /> : options.length ? (
           <Field label={type === 'readme' ? 'Repository' : 'Project'}><Select value={subject} onChange={(e) => setSubject(e.target.value)}><option value="">Choose</option>{options.map((o) => <option key={o.id} value={o.id}>{o.title}{o.organization ? `, ${o.organization}` : ''}</option>)}</Select></Field>
-        ) : <Notice tone="amber">{type === 'readme' ? <>No repository is synced. <Link href="/github" className="underline">Open GitHub</Link></> : <>No confirmed project yet. <Link href="/profile" className="underline">Open Career Profile</Link></>}</Notice>)}
+        ) : <Notice tone="amber">{type === 'readme' ? <>No repository is synced. <Link href="/portfolio?settings=github" className="underline">Open GitHub</Link></> : <>No confirmed project yet. <Link href="/profile" className="underline">Open Career profile</Link></>}</Notice>)}
         {!about && <Field label="Written as"><Select value={voice} onChange={(e) => setVoice(e.target.value as typeof voice)}><option value="">Usual for this text</option><option value="first">I …</option><option value="third">Your name …</option></Select></Field>}
         <div className="flex flex-wrap gap-2">
           <Button variant="primary" disabled={!ready} loading={create.isPending && !create.variables} onClick={() => create.mutate(false)}>Write from my records</Button>

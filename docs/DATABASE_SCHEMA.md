@@ -69,6 +69,8 @@ Indexes: `{"userId":1}`; `{"tokenHash":1}` unique; `{"expiresAt":1}` expires aft
 | `links.linkedin` | String |
 | `links.portfolio` | String |
 | `links.website` | String |
+| `links.naukri` | String |
+| `naukriUpdatedAt` | Date |
 | `softSkills` | [String] |
 | `totalYearsExperience` | Number |
 | `preferences.locationTiers` | [Number] |
@@ -87,6 +89,8 @@ Indexes: `{"userId":1}`; `{"tokenHash":1}` unique; `{"expiresAt":1}` expires aft
 | `preferences.currentSalary` | Number |
 | `preferences.salaryCurrency` | String |
 | `preferences.noticePeriodDays` | Number |
+| `preferences.freelanceRate` | Number |
+| `preferences.freelanceCurrency` | String |
 | `preferences.openToRelocation` | Boolean |
 | `preferences.minMatchScore` | Number |
 | `fieldVerification` | Mixed |
@@ -118,6 +122,7 @@ Indexes: `{"userId":1}` unique
 | `proficiency` | Number |
 | `expiresAt` | String |
 | `credentialId` | String |
+| `inApplications` | Boolean |
 | `source` | String (resume \| github \| manual \| seed \| ai) |
 | `sourceRef` | String |
 | `order` | Number |
@@ -562,6 +567,7 @@ Indexes: `{"userId":1}`; `{"userId":1,"key":1}` unique
 | `connectedAt` | Date |
 | `lastError` | String |
 | `oauthState` | String, never returned |
+| `oauthFrom` | String |
 | `reading.enabled` | Boolean |
 | `reading.enabledAt` | Date |
 | `reading.lastCheckedAt` | Date |
@@ -748,13 +754,15 @@ Indexes: `{"userId":1}`; `{"userId":1,"createdAt":-1}`; `{"ruleId":1,"scheduledF
 | Field | Type |
 | --- | --- |
 | `userId` | ObjectId → User, required |
-| `type` | String (high_match \| target_company \| freelance \| daily_report \| follow_up \| interview \| recruiter \| growth \| integration_failure \| system), required |
+| `type` | String (high_match \| target_company \| freelance \| daily_report \| follow_up \| interview \| recruiter \| certification \| growth \| integration_failure \| system), required |
 | `title` | String |
 | `body` | String |
 | `link` | String |
 | `dedupeKey` | String |
 | `data` | Mixed |
 | `readAt` | Date |
+| `channel` | String |
+| `digestedAt` | Date |
 
 Indexes: `{"userId":1}`; `{"userId":1,"dedupeKey":1}` unique; `{"userId":1,"readAt":1,"createdAt":-1}`
 
@@ -801,6 +809,17 @@ Indexes: `{"userId":1}`; `{"userId":1,"createdAt":-1}`
 | `digest.enabled` | Boolean |
 | `digest.approvedAt` | Date |
 | `digest.to` | String |
+| `safety.emailPerDay` | Number |
+| `safety.linkedinPerDay` | Number |
+| `safety.stopOnBlock` | Boolean |
+| `safety.localOnly` | Boolean |
+| `onboarding.step` | Number |
+| `onboarding.startedAt` | Date |
+| `onboarding.finishedAt` | Date |
+| `githubActivity.at` | Date |
+| `githubActivity.login` | String |
+| `githubActivity.total` | Number |
+| `githubActivity.months` | [month, n] |
 | `githubTokenEnc` | String, never returned |
 | `githubUsername` | String |
 | `knowledge.sources` | Mixed |
@@ -912,6 +931,9 @@ Indexes: `{"userId":1}`; `{"userId":1,"at":-1}`
 | `tokenExpiresAt` | Date |
 | `lastSyncAt` | Date |
 | `meta` | Mixed |
+| `test.at` | Date |
+| `test.ok` | Boolean |
+| `test.detail` | String |
 
 Indexes: `{"userId":1}`; `{"userId":1,"platform":1}` unique
 

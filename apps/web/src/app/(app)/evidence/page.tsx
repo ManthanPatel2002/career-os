@@ -125,7 +125,7 @@ function Skills() {
                   <td className="pr-3">{s.proficiency ? PROFICIENCY_LABELS[s.proficiency] : '—'}</td>
                   <td className="pr-3">{s.lastUsed === 'present' ? 'Now' : (s.lastUsed ?? '—')}</td>
                   <td className="whitespace-nowrap pr-3">{s.spanMonths ? `up to ${span(s.spanMonths)}` : '—'}</td>
-                  <td className="text-xs text-muted">{s.refs.slice(0, 3).map((r: any) => r.label).join(' · ') || (s.unconfirmed.length ? '' : '—')}{s.refs.length > 3 ? ` +${s.refs.length - 3}` : ''}{s.unconfirmed.length > 0 && <div>Not counted until you <Link href="/profile" className="text-brand-2 hover:underline">confirm</Link>: {s.unconfirmed.map((r: any) => r.label).join(' · ')}</div>}</td>
+                  <td className="text-xs text-muted">{s.refs.slice(0, 3).map((r: any) => r.label).join(' · ') || (s.unconfirmed.length ? '' : '—')}{s.refs.length > 3 ? ` +${s.refs.length - 3}` : ''}{s.unconfirmed.length > 0 && <div>Not counted until you <Link href="/profile?tab=achievement" className="text-brand-2 hover:underline">confirm</Link>: {s.unconfirmed.map((r: any) => r.label).join(' · ')}</div>}</td>
                 </tr>
               ))}
             </tbody>

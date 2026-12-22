@@ -10,6 +10,7 @@ import { api } from '@/lib/api';
 import { NOTE_MAX, shortChannel } from '@/lib/channels';
 import { fmtDateTime } from '@/lib/constants';
 import { useAction } from '@/lib/hooks';
+import { useLinkedInLimit } from '@/lib/linkedin';
 import { ApproveAndRun } from './approval';
 import { QualityList, type Quality } from './quality-card';
 import { ScheduleModal } from './schedule';
@@ -104,6 +105,7 @@ export function MessageComposer({ data, channel, draft, onDraft, templateKey, on
   };
 
   const fields = () => ({ to: email ? d.to : null, recruiterId: d.recruiterId, subject: email ? d.subject : null, body: d.body, attachmentIds: email ? d.attachmentIds : [], variant: d.variant, templateId: d.templateId, generatedBy: d.generatedBy });
+  const linkedin = useLinkedInLimit();
   const [problem, setProblem] = useState<any>(null);
   const lists = [['inbox'], ['outreach'], ['app-board'], ['apps'], ['approvals'], ['apply', data.id]];
   const after = { onError: (e: any) => setProblem(e.body?.code ? { code: e.body.code, message: e.message, existingId: e.body.existingId } : null) };
@@ -197,9 +199,9 @@ export function MessageComposer({ data, channel, draft, onDraft, templateKey, on
             <span className="flex-1" />
             {email && data.gmail.connected && <Button variant="primary" disabled={!complete || busy} loading={send.isPending && dialog !== 'schedule'} onClick={() => send.mutate(undefined, after)}>Approve &amp; send via Gmail</Button>}
             {email && !data.gmail.connected && <Button variant="primary" disabled={!complete} onClick={() => setDialog('sent')}>I sent it myself</Button>}
-            {!email && <Button variant="primary" disabled={!complete || busy} onClick={() => { void copy(); if (profileUrl) window.open(profileUrl, '_blank', 'noopener,noreferrer'); else toast.message('No LinkedIn page is saved for this job. Open the person’s profile and paste the text.'); setDialog('sent'); }}>Copy &amp; open LinkedIn <ExternalLink className="size-4" /></Button>}
+            {!email && <Button variant="primary" disabled={!complete || busy} onClick={() => { if (linkedin.stop()) return; void copy(); if (profileUrl) window.open(profileUrl, '_blank', 'noopener,noreferrer'); else toast.message('No LinkedIn page is saved for this job. Open the person’s profile and paste the text.'); setDialog('sent'); }}>Copy &amp; open LinkedIn <ExternalLink className="size-4" /></Button>}
           </div>
-          {email && !data.gmail.connected && <p className="mt-3 text-xs text-muted">Gmail is not connected, so CareerOS cannot send this for you. <Link href="/integrations" className="font-semibold text-brand-2 hover:underline">Connect Gmail</Link></p>}
+          {email && !data.gmail.connected && <p className="mt-3 text-xs text-muted">Gmail is not connected, so CareerOS cannot send this for you. <Link href="/accounts?open=gmail" className="font-semibold text-brand-2 hover:underline">Connect Gmail</Link></p>}
         </div>
       </Card>
 

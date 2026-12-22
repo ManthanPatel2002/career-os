@@ -56,6 +56,9 @@ const updateSchema = z.object({
   techStack: z.array(z.string().trim().min(1).max(40)).max(20).optional(),
   links: z.array(linkSchema).max(5).optional(),
 });
+const useSchema = z
+  .object({ repoId: z.string().regex(/^[a-f0-9]{24}$/).optional(), projectId: z.string().regex(/^[a-f0-9]{24}$/).optional(), use: z.boolean() })
+  .refine((b) => !!b.repoId || !!b.projectId, 'Name a repository or a project');
 const publishSchema = z.object({ itemIds: z.array(z.string().regex(/^[a-f0-9]{24}$/)).min(1).max(20) });
 const executeSchema = z.object({ approvalId: z.string().regex(/^[a-f0-9]{24}$/), approvalToken: z.string().min(10).max(200) });
 
@@ -305,7 +308,8 @@ export class PortfolioService {
   // ---------- health ----------
 
   /** One row per project: a profile project, its repository and its portfolio entry are the same project. */
-  private async projects(userId: string): Promise<Array<ProjectForHealth & { entryId: string | null; repoId: string | null; projectId: string | null; contributions: { mine: number; total: number; contributors: number } | null; shown: boolean }>> {
+  /** `every`: also repositories that are neither on the portfolio nor in the profile. */
+  private async projects(userId: string, every = false): Promise<Array<ProjectForHealth & { entryId: string | null; repoId: string | null; projectId: string | null; contributions: { mine: number; total: number; contributors: number } | null; shown: boolean; used: boolean }>> {
     const [items, repos, entries, vault]: any[][] = await Promise.all([
       this.db.items.find({ userId, type: 'project', deletedAt: null, verification: { $in: TRUSTED } }).lean(),
       this.db.repos.find({ userId }).lean(),
@@ -330,6 +334,7 @@ export class PortfolioService {
         projectId: item ? String(item._id) : null,
         contributions: repo?.contributions?.total ? repo.contributions : null,
         shown: !!entry || !!repo?.included,
+        used: item?.inApplications !== false,
       };
     };
     const rows = [];
@@ -344,7 +349,7 @@ export class PortfolioService {
     for (const repo of repos) {
       if (done.has(String(repo._id))) continue;
       const entry = entryOf(repo._id);
-      if (!entry && !repo.included) continue;
+      if (!entry && !repo.included && !every) continue;
       if (entry) done.add(String(entry._id));
       rows.push(row(null, repo, entry));
     }
@@ -375,12 +380,97 @@ export class PortfolioService {
     };
   }
 
+  /**
+   * Everything the page shows: the GitHub account, the site, a year of activity, and one card per project with its two
+   * switches. A project from GitHub or a CV that nobody confirmed yet can be put in neither place without a look first.
+   */
+  async overview(userId: string) {
+    const [settings, profile, repos, items, entries, rows, demand]: any[] = await Promise.all([
+      this.db.settings.findOne({ userId }).select('+githubTokenEnc').lean(),
+      this.db.profiles.findOne({ userId }).select('links').lean(),
+      this.db.repos.find({ userId }).sort({ pushedAt: -1 }).limit(200).lean(),
+      this.db.items.find({ userId, type: 'project', deletedAt: null }).sort({ order: 1, createdAt: 1 }).lean(),
+      this.db.portfolio.find({ userId, status: { $ne: 'archived' } }).lean(),
+      this.projects(userId, true),
+      this.skills.targetDemand(userId),
+    ]);
+    // One tip per card: the first thing a visitor would miss.
+    const todo = new Map<string, string>();
+    const checked = new Map(portfolioHealth(rows, demand).projects.map((p) => [p.id, p.checks]));
+    for (const r of rows) {
+      const xs = (checked.get(r.id) ?? []).filter((c) => c.todo);
+      const tip = (xs.find((c) => c.state === 'missing') ?? xs.find((c) => c.state === 'part'))?.todo;
+      if (tip) for (const id of [r.repoId, r.projectId, r.entryId]) if (id) todo.set(id, tip);
+    }
+    const itemOf = (r: any) => items.find((i: any) => String(i._id) === String(r.projectItemId));
+    const entryOf = (...ids: unknown[]) => entries.find((e: any) => ids.some((x) => x && String(e.sourceId) === String(x)));
+    const card = (repo: any, item: any) => {
+      const entry = entryOf(item?._id, repo?._id);
+      const tip = [repo?._id, item?._id, entry?._id].map((x) => x && todo.get(String(x))).find(Boolean) ?? null;
+      return {
+        id: String((repo ?? item)._id),
+        repoId: repo ? String(repo._id) : null,
+        projectId: item ? String(item._id) : null,
+        name: item?.title ?? repo.name,
+        description: entry?.summary || item?.description || repo?.description || null,
+        text: item ? { description: item.description ?? null, bullets: item.bullets ?? [], skills: item.skills ?? [] } : null,
+        stack: [...new Set([...(item?.skills ?? []), ...(repo?.detectedSkills ?? [])])].slice(0, 8),
+        url: repo ? repo.htmlUrl : (item?.url ?? null),
+        private: !!repo?.private, fork: !!repo?.fork, archived: !!repo?.archived,
+        stars: repo?.stars ?? null, pushedAt: repo?.pushedAt ?? null,
+        tip,
+        entry: entry ? { id: String(entry._id), status: entry.status } : null,
+        /** on: may be named to employers. confirm: on once you say the text is true. */
+        use: !item ? 'off' : item.inApplications === false ? 'off' : TRUSTED.includes(item.verification) ? 'on' : 'confirm',
+      };
+    };
+    const linked = new Set(repos.map((r: any) => String(r.projectItemId ?? '')).filter(Boolean));
+    const projects = [...repos.map((r: any) => card(r, itemOf(r))), ...items.filter((i: any) => !linked.has(String(i._id))).map((i: any) => card(null, i))];
+    const yearAgo = Date.now() - 365 * 86400_000;
+    const recent = repos.filter((r: any) => r.pushedAt && +new Date(r.pushedAt) >= yearAgo && !r.fork);
+    const share = new Map<string, number>();
+    for (const r of recent) for (const [lang, pct] of Object.entries(r.languages ?? {})) share.set(lang, (share.get(lang) ?? 0) + Number(pct) / recent.length);
+    const n = (...s: string[]) => entries.filter((e: any) => s.includes(e.status)).length;
+    const a = settings?.githubActivity;
+    return {
+      github: { username: settings?.githubUsername ?? null, tokenConfigured: !!settings?.githubTokenEnc, repos: repos.length, syncedAt: repos.reduce((m: Date | null, r: any) => (r.lastSyncedAt && (!m || r.lastSyncedAt > m) ? r.lastSyncedAt : m), null) },
+      site: {
+        url: profile?.links?.portfolio || profile?.links?.website || null,
+        repo: settings?.portfolio?.repo ?? null,
+        publishedAt: entries.reduce((m: Date | null, e: any) => (e.publishedAt && (!m || e.publishedAt > m) ? e.publishedAt : m), null),
+        drafts: n('draft'), ready: n('reviewed'), waiting: n('pr_requested', 'pr_open'), published: n('published'),
+        readyIds: entries.filter((e: any) => e.status === 'reviewed').map((e: any) => String(e._id)),
+      },
+      activity: a?.at && a.login === settings?.githubUsername ? { at: a.at, total: a.total, months: a.months } : null,
+      languages: [...share].sort((x, y) => y[1] - x[1]).slice(0, 4).map(([name, pct]) => ({ name, pct: Math.round(pct) })),
+      activeRepos: recent.length,
+      projects,
+    };
+  }
+
+  /** May this project be named in resumes, messages and answers to employers? A repository joins the profile first, unconfirmed. */
+  async use(userId: string, b: z.infer<typeof useSchema>) {
+    const repo: any = b.repoId ? await this.db.repos.findOne({ _id: b.repoId, userId }).lean() : null;
+    if (b.repoId && !repo) throw new NotFoundException('Repository not found. Sync GitHub first.');
+    const id = b.projectId ?? (repo?.projectItemId ? String(repo.projectItemId) : null);
+    let item: any = id ? await this.db.items.findOne({ _id: id, userId, type: 'project', deletedAt: null }).lean() : null;
+    if (b.projectId && !item) throw new NotFoundException('Project not found');
+    if (b.use && repo) {
+      const r: any = await this.github.include(userId, String(repo._id), true);
+      item = await this.db.items.findOne({ _id: r.projectItemId, userId }).lean();
+    }
+    if (!item) return { use: 'off', projectId: null };
+    item = await this.profile.updateItem(userId, String(item._id), { inApplications: b.use });
+    if (repo && !b.use) await this.github.include(userId, String(repo._id), false);
+    return { use: !b.use ? 'off' : TRUSTED.includes(item.verification) ? 'on' : 'confirm', projectId: String(item._id) };
+  }
+
   /** Projects worth showing for one job, with the skills they share with the post. */
   async forJob(userId: string, jobId: string) {
     const job: any = await this.db.jobs.findOne({ _id: jobId, userId }).select('title requirements.requiredSkills requirements.preferredSkills').lean();
     if (!job) throw new NotFoundException('Job not found');
     const asked = { required: job.requirements?.requiredSkills ?? [], preferred: job.requirements?.preferredSkills ?? [] };
-    const xs = projectsForJob(await this.projects(userId), asked);
+    const xs = projectsForJob((await this.projects(userId)).filter((p) => p.used), asked);
     return { asked: asked.required.length + asked.preferred.length, projects: xs.map((p) => ({ id: p.id, title: p.title, required: p.required, preferred: p.preferred, results: p.results, liveUrl: p.liveUrl ?? null, repo: p.repo && !p.repo.private ? p.repo.fullName : null, projectId: p.projectId })) };
   }
 
@@ -443,6 +533,14 @@ export class PortfolioController {
   @Delete('items/:id')
   archive(@CurrentUser() u: AuthUser, @Param('id', ObjectIdPipe) id: string) {
     return this.svc.archive(u.id, id);
+  }
+  @Get('overview')
+  overview(@CurrentUser() u: AuthUser) {
+    return this.svc.overview(u.id);
+  }
+  @Put('use')
+  use(@CurrentUser() u: AuthUser, @Body(new ZodPipe(useSchema)) b: z.infer<typeof useSchema>) {
+    return this.svc.use(u.id, b);
   }
   @TokenScope('read')
   @Get('health')

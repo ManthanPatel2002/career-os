@@ -13,15 +13,15 @@ describe('navigation', () => {
     const hrefs = [...items, ...MORE].map((i) => i.href);
     expect(new Set(hrefs).size).toBe(hrefs.length);
     const root = join(__dirname, '../app/(app)');
-    for (const h of hrefs) expect([h, existsSync(join(root, h, 'page.tsx')) || (h.startsWith('/jobs/') && existsSync(join(root, 'jobs/[segment]/page.tsx')))]).toEqual([h, true]);
+    for (const h of hrefs) expect([h, existsSync(join(root, h.split('?')[0], 'page.tsx')) || (h.startsWith('/jobs/') && existsSync(join(root, 'jobs/[segment]/page.tsx')))]).toEqual([h, true]);
   });
   it('keeps every earlier page reachable', () => {
     const hrefs = [...items, ...MORE].map((i) => i.href);
-    for (const h of ['/matches', '/hiring-posts', '/jobs/area-1', '/jobs/area-2', '/jobs/area-3', '/jobs/remote-home', '/jobs/other-home', '/jobs/international', '/jobs/contract', '/jobs/startup', '/jobs/freelance', '/apply', '/messages', '/email', '/recruiters', '/github', '/integrations', '/freelance', '/reports']) expect(hrefs).toContain(h);
+    for (const h of ['/matches', '/hiring-posts', '/jobs/area-1', '/jobs/area-2', '/jobs/area-3', '/jobs/remote-home', '/jobs/other-home', '/jobs/international', '/jobs/contract', '/jobs/startup', '/jobs/freelance', '/apply', '/messages', '/email', '/recruiters', '/portfolio?settings=github', '/integrations', '/freelance', '/reports']) expect(hrefs).toContain(h);
   });
   it('names location pages from the user’s settings, with no built-in places', () => {
     const named = MORE.map((i) => navLabel(i, { 1: 'London', 4: 'Remote United Kingdom' }));
-    expect(named).toEqual(expect.arrayContaining(['London jobs', 'Remote United Kingdom jobs', 'GitHub']));
+    expect(named).toEqual(expect.arrayContaining(['London jobs', 'Remote United Kingdom jobs', 'GitHub settings']));
     expect([...items, ...MORE].map((i) => i.label).join()).not.toMatch(/Ahmedabad|Gandhinagar|Gujarat|India/);
   });
   it('marks one menu item per page', () => {

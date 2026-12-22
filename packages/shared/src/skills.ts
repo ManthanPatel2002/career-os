@@ -138,7 +138,8 @@ const aliasIndex: Array<{ alias: string; canonical: string; re: RegExp }> = [];
 for (const [canonical, { aliases }] of Object.entries(SKILL_TAXONOMY)) {
   for (const alias of new Set([canonical.toLowerCase(), ...aliases])) {
     const esc = alias.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    aliasIndex.push({ alias, canonical, re: new RegExp(`(^|[^a-z0-9+#])${esc}(?![a-z0-9+#])`, 'i') });
+    // “js” in “Node.js” is part of that name, not a mention of JavaScript.
+    aliasIndex.push({ alias, canonical, re: new RegExp(`(^|[^a-z0-9+#${alias === 'js' ? '.' : ''}])${esc}(?![a-z0-9+#])`, 'i') });
   }
 }
 // Longest aliases first so "react native" style phrases win over single words.

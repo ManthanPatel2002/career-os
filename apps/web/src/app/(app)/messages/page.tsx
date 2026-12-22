@@ -10,6 +10,7 @@ import { Badge, Button, Card, Empty, ErrorBox, Field, Input, Loading, Notice, Pa
 import { api } from '@/lib/api';
 import { CONTACT_CATEGORY_LABELS, fmtDateTime, interviewLabel } from '@/lib/constants';
 import { useAction, useApi } from '@/lib/hooks';
+import { useLinkedInLimit } from '@/lib/linkedin';
 
 const VARIANT_LABEL: Record<string, string> = { recommended: 'Recommended', formal: 'Formal', concise: 'Concise', detailed: 'Detailed' };
 const CHANNEL_LABEL: Record<string, string> = { email: 'Email', linkedin_message: 'LinkedIn message', linkedin_connection: 'LinkedIn connection note', other: 'Paste on platform' };
@@ -38,6 +39,7 @@ function Issues({ issues }: { issues: any[] }) {
 }
 
 function VariantCard({ v, ctx, result, onSaved }: { v: any; ctx: any; result: any; onSaved: () => void }) {
+  const linkedin = useLinkedInLimit();
   const [subject, setSubject] = useState<string>(v.subject ?? '');
   const [body, setBody] = useState<string>(v.body);
   const [issues, setIssues] = useState<any[]>(v.issues ?? []);
@@ -90,6 +92,7 @@ function VariantCard({ v, ctx, result, onSaved }: { v: any; ctx: any; result: an
           <Button
             size="sm"
             onClick={() => {
+              if (result.channel !== 'email' && linkedin.stop()) return;
               copyText(body);
               window.open(openUrl, '_blank', 'noopener,noreferrer');
             }}
@@ -106,6 +109,7 @@ function VariantCard({ v, ctx, result, onSaved }: { v: any; ctx: any; result: an
 }
 
 function DraftRow({ m, types, gmail }: { m: any; types: any[]; gmail: boolean }) {
+  const linkedin = useLinkedInLimit();
   const t = types.find((x) => x.key === m.messageType);
   const inv = [['outreach', 'messages'], ['communications']];
   const [edit, setEdit] = useState<{ subject: string; body: string } | null>(null);
@@ -187,7 +191,7 @@ function DraftRow({ m, types, gmail }: { m: any; types: any[]; gmail: boolean })
             <Pencil className="size-3.5" /> Edit
           </Button>
           {m.channel !== 'email' && m.recipient && /^https:\/\//.test(m.recipient) && (
-            <Button size="sm" onClick={() => { copyText(m.body); window.open(m.recipient, '_blank', 'noopener,noreferrer'); }}>
+            <Button size="sm" onClick={() => { if (linkedin.stop()) return; copyText(m.body); window.open(m.recipient, '_blank', 'noopener,noreferrer'); }}>
               <ExternalLink className="size-3.5" /> Copy &amp; open
             </Button>
           )}

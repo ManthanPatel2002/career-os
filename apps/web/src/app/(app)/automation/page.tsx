@@ -5,7 +5,9 @@ import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { toast } from 'sonner';
 import { AllAutomations } from '@/components/automation-rules';
-import { Badge, Button, Card, ErrorBox, Input, Loading, Notice, PageHeader, Pager, table } from '@/components/ui';
+import { Badge, Button, Card, ErrorBox, Input, Loading, Notice, PageHeader, Pager, table, Tick } from '@/components/ui';
+import { alertChannel, alertOn } from '@careeros/shared/dist/alerts';
+import { askDesktop, prefsOf } from '@/components/alert-choices';
 import { api } from '@/lib/api';
 import { TIER_CHOICES, fmtDate, fmtTime } from '@/lib/constants';
 import { useAction, useApi, useLocationLabels } from '@/lib/hooks';
@@ -17,11 +19,11 @@ const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 
 const hour = (h: number) => `${String(h).padStart(2, '0')}:00`;
 const zoneLabel = (z: string) => z.split('/').at(-1)!.replace(/_/g, ' ');
 
-function Row({ children, on, onChange, label, disabled }: { children: React.ReactNode; on?: boolean; onChange?: (v: boolean) => void; label?: string; disabled?: boolean }) {
+function Row({ children, on, onChange, label, disabled, busy }: { children: React.ReactNode; on?: boolean; onChange?: (v: boolean) => unknown; label?: string; disabled?: boolean; busy?: boolean }) {
   return (
     <div className="flex items-center justify-between gap-4 border-t border-line py-3 text-sm">
       <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1.5">{children}</div>
-      {onChange && <input type="checkbox" className="size-5.5 shrink-0" checked={!!on} disabled={disabled} aria-label={label} onChange={(e) => onChange(e.target.checked)} />}
+      {onChange && <Tick className="size-5.5 shrink-0" checked={!!on} busy={busy} disabled={disabled} aria-label={label} onChange={onChange} />}
     </div>
   );
 }
@@ -30,10 +32,10 @@ function Schedule({ s, save, busy }: { s: any; save: (b: object) => void; busy: 
   const sc = s.schedule ?? { time: '08:00', daysOff: [], recheckEvery: 3, recheckUntil: 21 };
   const put = (x: object) => save({ schedule: { ...sc, ...x } });
   const settings = useApi<any>(['settings'], '/settings');
-  const alerts = useAction(async (o: { browser?: boolean; highMatchThreshold?: number }) => {
-    if (o.browser && typeof Notification !== 'undefined' && Notification.permission !== 'granted' && (await Notification.requestPermission()) !== 'granted') throw new Error('The browser blocked notifications. Allow them for this site and try again.');
-    const n = settings.data?.notifications ?? {};
-    return api('/settings/notifications', { method: 'PUT', body: { inApp: n.inApp ?? true, browser: n.browser ?? false, highMatchThreshold: n.highMatchThreshold ?? 75, types: n.types ?? {}, ...o } });
+  const alerts = useAction(async (o: { desktop?: boolean; highMatchThreshold?: number }) => {
+    if (o.desktop) await askDesktop();
+    const p = prefsOf(settings.data?.notifications);
+    return api('/settings/notifications', { method: 'PUT', body: { ...p, ...(o.highMatchThreshold != null ? { highMatchThreshold: o.highMatchThreshold } : {}), ...(o.desktop != null ? { types: { ...p.types, ...(o.desktop ? { high_match: true } : {}) }, channels: { high_match: o.desktop ? 'app_desktop' : 'app' } } : {}) } });
   }, { invalidate: [['settings'], ['automation-scan']], success: 'Saved' });
   const [time, setTime] = useState(sc.time);
   useEffect(() => setTime(sc.time), [sc.time]);
@@ -45,7 +47,7 @@ function Schedule({ s, save, busy }: { s: any; save: (b: object) => void; busy: 
         <input type="time" className={pick} aria-label="Time of the full scan" value={time} onChange={(e) => setTime(e.target.value)} onBlur={() => time && time !== sc.time && put({ time })} onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()} />
         <span>{zoneLabel(s.timeZone)} time{!s.schedule && <button type="button" className="ml-3 font-semibold text-brand-2 hover:underline" onClick={() => put({ time })}>Use this time</button>}</span>
       </div>
-      <Row label="Look for new posts again during the day" on={sc.recheckEvery > 0} disabled={busy} onChange={(v) => put({ recheckEvery: v ? 3 : 0 })}>
+      <Row label="Look for new posts again during the day" on={sc.recheckEvery > 0} busy={busy} onChange={(v) => put({ recheckEvery: v ? 3 : 0 })}>
         Look again every
         <select aria-label="Hours between short scans" className={pick} value={sc.recheckEvery || 3} disabled={busy || !sc.recheckEvery} onChange={(e) => put({ recheckEvery: Number(e.target.value) })}>{[1, 2, 3, 4, 6].map((n) => <option key={n} value={n}>{n === 1 ? 'hour' : `${n} hours`}</option>)}</select>
         until
@@ -58,15 +60,15 @@ function Schedule({ s, save, busy }: { s: any; save: (b: object) => void; busy: 
           return <button key={d} type="button" aria-pressed={off} aria-label={`No scans on ${DAYS[d]}`} disabled={busy || (!off && sc.daysOff.length >= 6)} onClick={() => put({ daysOff: off ? sc.daysOff.filter((x: number) => x !== d) : [...sc.daysOff, d].sort() })} className={`h-8 rounded-full border px-2.5 text-xs font-semibold ${off ? 'border-ink bg-ink text-white' : 'border-line-strong bg-panel text-soft hover:bg-panel-2'}`}>{DAYS[d].slice(0, 3)}</button>;
         })}</span>
       </Row>
-      <Row label="Email me what is new" on={s.digest.on} disabled={busy || (!s.digest.gmailConnected && !s.digest.on)} onChange={(v) => (!v || confirm(`CareerOS will send one email a day from your Gmail address to ${s.digest.to}, and to nobody else. You can stop it here at any time. Switch it on?`)) && save({ digest: { on: v, time: s.digest.time } })}>
+      <Row label="Email me what is new" on={s.digest.on} busy={busy} disabled={!s.digest.gmailConnected && !s.digest.on} onChange={(v) => (!v || confirm(`CareerOS will send one email a day from your Gmail address to ${s.digest.to}, and to nobody else. You can stop it here at any time. Switch it on?`)) && save({ digest: { on: v, time: s.digest.time } })}>
         <span>Email me what is new at</span>
         <input type="time" className={pick} aria-label="Time of the daily email" defaultValue={s.digest.time} key={s.digest.time} disabled={busy || !s.digest.on} onBlur={(e) => e.target.value && e.target.value !== s.digest.time && save({ digest: { on: true, time: e.target.value } })} />
         {s.digest.gmailConnected ? <span className="basis-full text-[13px] text-muted">To your own address only: {s.digest.to}</span> : <span className="basis-full text-[13px] text-muted"><Link href="/accounts" className="text-brand-2 underline">Connect Gmail</Link> to use this. It writes to your own address only.</span>}
       </Row>
-      <Row label="Show a desktop alert for strong matches" on={s.alerts.browser} disabled={alerts.isPending || !settings.data} onChange={(v) => alerts.mutate({ browser: v })}>
+      <Row label="Show a desktop alert for strong matches" on={alertOn(settings.data?.notifications, 'high_match') && alertChannel(settings.data?.notifications, 'high_match') === 'app_desktop'} busy={alerts.isPending} disabled={!settings.data} onChange={(v) => alerts.mutate({ desktop: v })}>
         <span>Desktop alert for matches from</span>
         <select aria-label="Match score for alerts" className={pick} value={s.alerts.threshold} disabled={alerts.isPending || !settings.data} onChange={(e) => alerts.mutate({ highMatchThreshold: Number(e.target.value) })}>{[...new Set([50, 60, 70, 75, 80, 85, 90, 95, s.alerts.threshold])].sort((a, b) => a - b).map((n) => <option key={n} value={n}>{n}%</option>)}</select>
-        <span className="basis-full text-[13px] text-muted">Shown while CareerOS is open in a browser tab.</span>
+        <span className="basis-full text-[13px] text-muted">Shown while CareerOS is open in a browser tab. <Link href="/notifications" className="text-brand-2 underline">All alerts</Link></span>
       </Row>
     </Card>
   );
@@ -127,7 +129,7 @@ function WhatToSearch({ s, save, busy }: { s: any; save: (b: object) => void; bu
 
 function Sources() {
   const q = useApi<any[]>(['job-sources'], '/job-sources');
-  const toggle = useAction((v: { key: string; enabled: boolean }) => api(`/job-sources/${v.key}`, { method: 'PUT', body: { enabled: v.enabled } }), { invalidate: [['job-sources'], ['sources']], success: 'Saved' });
+  const toggle = useAction((v: { key: string; enabled: boolean }) => api(`/job-sources/${v.key}`, { method: 'PUT', body: { enabled: v.enabled } }), { invalidate: [['job-sources'], ['sources']], success: 'Saved', wait: true });
   const manual = (q.data ?? []).filter((s) => s.access === 'manual');
   return (
     <Card title="Sources" actions={<Link href="/integrations" className="text-[13px] font-semibold text-brand-2 hover:underline">Keys, tests and new sources</Link>}>
@@ -140,7 +142,7 @@ function Sources() {
               return (
                 <li key={s.key} className="flex items-center justify-between gap-3 border-t border-line py-3 text-sm">
                   <span className="min-w-0"><span className="block truncate font-medium">{s.label}</span><span className="block text-xs text-muted">{needs ? <Link className="text-brand-2 underline" href="/integrations">needs a key</Link> : s.lastError ? <span className="text-accent" title={s.lastError}>last read failed</span> : s.lastRunAt ? `read ${fmtDate(s.lastRunAt)}` : s.enabled ? 'not read yet' : 'off'}</span></span>
-                  <input type="checkbox" className="size-5.5 shrink-0" aria-label={`Read ${s.label}`} checked={!!s.enabled} disabled={needs || (toggle.isPending && toggle.variables?.key === s.key)} onChange={(e) => toggle.mutate({ key: s.key, enabled: e.target.checked })} />
+                  <Tick className="size-5.5 shrink-0" aria-label={`Read ${s.label}`} checked={!!s.enabled} disabled={needs} busy={toggle.isPending && toggle.variables?.key === s.key} onChange={(enabled) => toggle.mutate({ key: s.key, enabled })} />
                 </li>
               );
             })}
@@ -190,7 +192,7 @@ function Runs() {
 
 export default function Automation() {
   const q = useApi<any>(['automation-scan'], '/automation/scan');
-  const save = useAction((b: object) => api('/automation/scan', { method: 'PUT', body: b }), { invalidate: [['automation-scan'], ['rules'], ['profile'], ['jobs']], onSuccess: () => toast.success('Saved', { id: 'scan-saved' }) });
+  const save = useAction((b: object) => api('/automation/scan', { method: 'PUT', body: b }), { invalidate: [['automation-scan'], ['rules'], ['profile'], ['jobs']], wait: true, onSuccess: () => toast.success('Saved', { id: 'scan-saved' }) });
   const run = useAction(() => api<any>('/automation/scan/run', { method: 'POST' }), { success: (r) => (r.queued ? 'The scan has started' : 'Scan finished'), invalidate: [['search-history'], ['runs'], ['jobs'], ['job-sources']] });
   const s = q.data;
   return (

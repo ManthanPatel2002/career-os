@@ -1,16 +1,17 @@
 'use client';
 
-import { BadgeCheck, Bell, Building2, CalendarDays, Flag, Handshake, Search, TriangleAlert, UserRound, type LucideIcon } from 'lucide-react';
+import { Award, BadgeCheck, Bell, Building2, CalendarDays, Flag, Handshake, MessageSquareReply, Search, TriangleAlert, type LucideIcon } from 'lucide-react';
 import Link from 'next/link';
 import { useState } from 'react';
-import { Button, Card, Empty, ErrorBox, LinkButton, Loading, PageHeader, Pager, Tabs, cn, tones, type Tone } from '@/components/ui';
+import { AlertChoices } from '@/components/alert-choices';
+import { Button, Card, Empty, ErrorBox, Loading, PageHeader, Pager, Tabs, cn, tones, type Tone } from '@/components/ui';
 import { api } from '@/lib/api';
 import { calendarDay, fmtDate, fmtTime, localDay, timeZone } from '@/lib/constants';
 import { useAction, useApi } from '@/lib/hooks';
 
 const LOOK: Record<string, { icon: LucideIcon; tone: Tone }> = {
-  high_match: { icon: Search, tone: 'green' }, target_company: { icon: Building2, tone: 'green' }, freelance: { icon: Handshake, tone: 'green' }, follow_up: { icon: Bell, tone: 'amber' }, recruiter: { icon: UserRound, tone: 'blue' },
-  interview: { icon: CalendarDays, tone: 'green' }, growth: { icon: Flag, tone: 'default' }, daily_report: { icon: BadgeCheck, tone: 'default' }, integration_failure: { icon: TriangleAlert, tone: 'amber' }, system: { icon: Bell, tone: 'default' },
+  high_match: { icon: Search, tone: 'green' }, target_company: { icon: Building2, tone: 'green' }, freelance: { icon: Handshake, tone: 'green' }, follow_up: { icon: Bell, tone: 'amber' }, recruiter: { icon: MessageSquareReply, tone: 'blue' },
+  interview: { icon: CalendarDays, tone: 'green' }, certification: { icon: Award, tone: 'amber' }, growth: { icon: Flag, tone: 'default' }, daily_report: { icon: BadgeCheck, tone: 'default' }, integration_failure: { icon: TriangleAlert, tone: 'amber' }, system: { icon: Bell, tone: 'default' },
 };
 const LIMIT = 30;
 
@@ -36,11 +37,14 @@ export default function NotificationsPage() {
   const read = useAction((id: string) => api(`/notifications/${id}/read`, { method: 'POST' }), refresh);
   const all = useAction(() => api('/notifications/read-all', { method: 'POST' }), { ...refresh, success: 'All marked as read' });
   const items: any[] = list.data?.items ?? [];
-  const today = localDay();
-  const groups = [{ label: 'Today', items: items.filter((n) => calendarDay(n.createdAt, timeZone()) === today) }, { label: 'Earlier', items: items.filter((n) => calendarDay(n.createdAt, timeZone()) !== today) }].filter((g) => g.items.length);
+  const [today, week] = [localDay(), localDay(-6)];
+  const when = (n: any) => { const d = calendarDay(n.createdAt, timeZone()); return d >= today ? 'Today' : d >= week ? 'Last 7 days' : 'Earlier'; };
+  const groups = ['Today', 'Last 7 days', 'Earlier'].map((label) => ({ label, items: items.filter((n) => when(n) === label) })).filter((g) => g.items.length);
   return (
     <>
-      <PageHeader title="Notifications" subtitle="One alert per change. A job that has not changed does not alert you twice." actions={<><LinkButton href="/settings?tab=notifications">What alerts you</LinkButton><Button disabled={!list.data?.unread} loading={all.isPending} onClick={() => all.mutate(undefined)}>Mark all read</Button></>} />
+      <PageHeader title="Notifications" subtitle="One alert per change. A job that has not changed does not alert you twice." actions={<><Button disabled={!list.data?.unread} loading={all.isPending} onClick={() => all.mutate(undefined)}>Mark all read</Button></>} />
+      <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_340px]">
+      <div className="min-w-0">
       <div className="mb-4"><Tabs label="Show" value={show} onChange={(v) => { setShow(v); setPage(1); }} items={[{ value: 'all', label: 'All' }, { value: 'unread', label: 'Unread', count: list.data?.unread }]} /></div>
       {list.isLoading ? <Loading rows={5} /> : list.isError ? <ErrorBox error={list.error} retry={() => list.refetch()} /> : !items.length ? <Empty title={show === 'unread' ? 'Nothing unread' : 'No notifications yet'} body="New strong matches, follow-ups, interviews and problems with a source show up here." /> : (
         <Card>
@@ -53,6 +57,9 @@ export default function NotificationsPage() {
           <Pager page={page} total={list.data.total} limit={LIMIT} onPage={setPage} />
         </Card>
       )}
+      </div>
+      <AlertChoices />
+      </div>
     </>
   );
 }

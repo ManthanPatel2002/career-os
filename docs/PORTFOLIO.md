@@ -2,7 +2,7 @@
 
 ![Portfolio page](screenshot-portfolio.png)
 
-**GitHub** (`/github`) syncs your repositories:
+**Portfolio & GitHub** (`/portfolio`, *GitHub settings*; `/github` still leads there) syncs your repositories:
 
 - languages;
 - dependency manifests;
@@ -74,7 +74,7 @@ Short lists and flat objects that the file writes on one line stay on one line, 
 
 ## GitHub token
 
-Publishing uses only the token **you** saved on the GitHub page, stored encrypted. The server's fallback `GITHUB_TOKEN` is never used for writes.
+Publishing uses only the token **you** saved in GitHub settings, stored encrypted. The server's fallback `GITHUB_TOKEN` is never used for writes.
 
 Create a **fine-grained personal access token** with:
 
@@ -103,7 +103,7 @@ Portfolio health and case studies: [PROFILE_TEXTS.md](PROFILE_TEXTS.md).
 
 **Not verified live.** The cloud build session can reach only the GitHub repositories attached to it, so neither sync nor a real pull request on your portfolio repository could be run there. To check both on your machine:
 
-1. Save the fine-grained token on the GitHub page and sync.
+1. Save the fine-grained token in *GitHub settings* on the portfolio page and sync.
 2. On the Portfolio page, set your portfolio repository and file, then use *Check access*.
 3. Create a draft, review it and propose it.
 4. Approve it, then review the pull request on GitHub.

@@ -15,6 +15,7 @@ import { shortChannel } from '@/lib/channels';
 import { APPLICATION_STATUS_LABELS, dayInput, fmtDate, fmtDateTime, fromTimeInput, localDay, shortWhen, timeInput } from '@/lib/constants';
 import { bracketsIn } from '@careeros/shared/dist/apply-advice';
 import { useAction, useApi } from '@/lib/hooks';
+import { useLinkedInLimit } from '@/lib/linkedin';
 import { short } from '@/lib/lanes';
 
 type View = 'needs_reply' | 'follow_up' | 'sent' | 'all';
@@ -60,6 +61,7 @@ function Received({ thread, onClose, onSaved }: { thread: Detail | null; onClose
 
 function Reply({ t, onKey }: { t: Detail; onKey: (k: string) => void }) {
   const qc = useQueryClient();
+  const linkedin = useLinkedInLimit();
   const [channel, setChannel] = useState<'email' | 'linkedin_message'>(t.draft ? (t.draft.channel === 'email' ? 'email' : 'linkedin_message') : t.canEmail && t.channel === 'email' ? 'email' : 'linkedin_message');
   const [body, setBody] = useState(t.draft?.body ?? t.suggestions[0]?.body ?? '');
   const [subject, setSubject] = useState(t.draft?.subject ?? t.subject);
@@ -92,7 +94,7 @@ function Reply({ t, onKey }: { t: Detail; onKey: (k: string) => void }) {
         <span className="flex-1" />
         <Button loading={save.isPending} disabled={!body.trim()} onClick={() => save.mutate(undefined)}>Save</Button>
         {email && t.gmail.connected ? <Button variant="primary" loading={send.isPending} disabled={!body.trim() || !subject.trim() || over} onClick={() => send.mutate(undefined)}>Approve &amp; send</Button>
-          : <Button variant="primary" disabled={!body.trim() || over} onClick={() => { void copy(); if (!email && t.contact?.linkedinUrl) window.open(t.contact.linkedinUrl, '_blank', 'noopener,noreferrer'); setDialog('sent'); }}>{email ? 'Copy text' : <>Copy &amp; open LinkedIn <ExternalLink className="size-4" /></>}</Button>}
+          : <Button variant="primary" disabled={!body.trim() || over} onClick={() => { if (!email && linkedin.stop()) return; void copy(); if (!email && t.contact?.linkedinUrl) window.open(t.contact.linkedinUrl, '_blank', 'noopener,noreferrer'); setDialog('sent'); }}>{email ? 'Copy text' : <>Copy &amp; open LinkedIn <ExternalLink className="size-4" /></>}</Button>}
       </div>
       <p className="mt-2.5 text-xs text-muted">{email ? (t.gmail.connected ? 'You see the exact email once more before it goes out.' : 'Gmail is not connected: send it from your own mail app, then say so here.') : 'CareerOS never sends LinkedIn messages. You paste it there and confirm here.'}</p>
       {dialog === 'template' && <TemplatePicker channel={email ? 'email' : 'linkedin'} onClose={() => setDialog(null)} onPick={(k) => fill.mutate(k)} />}
@@ -208,7 +210,7 @@ function Inbox() {
         <LinkButton size="sm" href="/messages">Write a new message</LinkButton>
         <LinkButton size="sm" href="/email">Write an email</LinkButton>
         {g?.reading.enabled && <Button size="sm" loading={check.isPending} onClick={() => check.mutate(undefined)}><RefreshCw className="size-3.5" /> Check Gmail</Button>}
-        <span className="text-xs text-muted">{g?.reading.enabled ? (g.reading.lastError ? `Gmail could not be read: ${g.reading.lastError}` : `Gmail checked ${g.reading.lastCheckedAt ? shortWhen(g.reading.lastCheckedAt) : 'not yet'}`) : <>Answers do not come in by themselves. Add them here{g?.connected ? <>, or <Link className="font-semibold text-brand-2 hover:underline" href="/integrations?tab=accounts">switch on reading answers</Link></> : ''}.</>}</span>
+        <span className="text-xs text-muted">{g?.reading.enabled ? (g.reading.lastError ? `Gmail could not be read: ${g.reading.lastError}` : `Gmail checked ${g.reading.lastCheckedAt ? shortWhen(g.reading.lastCheckedAt) : 'not yet'}`) : <>Answers do not come in by themselves. Add them here{g?.connected ? <>, or <Link className="font-semibold text-brand-2 hover:underline" href="/accounts?open=gmail">switch on reading answers</Link></> : ''}.</>}</span>
       </div>
       {view === 'sent' && <Planned />}
       {q.isLoading ? <Loading rows={6} /> : q.error ? <ErrorBox error={q.error} retry={() => q.refetch()} /> : !cur ? <Empty title={EMPTY[view]} body={view === 'all' ? 'Messages you send from CareerOS, and answers you add, show here.' : q.data?.total ? 'Look under “All” for every conversation.' : 'Messages you send from CareerOS, and answers you add, show here.'} /> : (

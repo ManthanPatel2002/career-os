@@ -1,4 +1,5 @@
-// A FAKE Google for the browser tests, loaded into the API process with NODE_OPTIONS. No request reaches Google.
+// A FAKE Google and GitHub for the browser tests, loaded into the API process with NODE_OPTIONS. No request reaches them.
+// With FAKE_CLOSED every other address outside this machine answers “nothing here”, so a scan stays on this machine too.
 // Emails "sent" are appended to sent.jsonl; the mailbox is read from mailbox.json, both in FAKE_GOOGLE_DIR.
 const { appendFileSync, existsSync, readFileSync } = require('node:fs');
 const { join } = require('node:path');
@@ -14,6 +15,14 @@ const message = (m) => ({
   payload: { mimeType: 'text/plain', headers: [{ name: 'From', value: m.from }, { name: 'Subject', value: m.subject }, { name: 'Message-ID', value: `<${m.id}@mail.example>` }], body: { data: Buffer.from(m.body).toString('base64url') } },
 });
 let sent = 0;
+const repo = (id, name, description, more = {}) => ({ id, full_name: `fixture/${name}`, name, description, html_url: `https://github.com/fixture/${name}`, private: false, fork: false, archived: false, topics: [], stargazers_count: 4, pushed_at: new Date(Date.now() - 3 * 86400_000).toISOString(), created_at: '2025-01-01T00:00:00Z', language: 'TypeScript', homepage: null, default_branch: 'main', owner: { login: 'fixture' }, ...more });
+const github = (path) => {
+  if (path === '/graphql') return json({ data: { user: { contributionsCollection: { contributionCalendar: { totalContributions: 12, weeks: [{ contributionDays: [{ date: '2026-05-01', contributionCount: 5 }, { date: '2026-06-01', contributionCount: 7 }] }] } } } } });
+  if (path === '/user' || path === '/users/fixture') return json({ login: 'fixture', public_repos: 2 });
+  if (/\/repos$/.test(path)) return json([repo(7, 'shop', 'A shop with React and Node.js'), repo(8, 'copied-tool', null, { fork: true })]);
+  if (/\/languages$/.test(path)) return json({ TypeScript: 900, CSS: 100 });
+  return json({ message: 'Not Found' }, 404);
+};
 
 if (dir)
   globalThis.fetch = async (input, init = {}) => {
@@ -23,7 +32,9 @@ if (dir)
       const claims = Buffer.from(JSON.stringify({ email: 'owner@gmail.example' })).toString('base64url');
       return json({ access_token: 'fake', refresh_token: 'fake', expires_in: 3600, scope: ['openid', 'email', SEND, ...(code === 'read' ? [READ] : [])].join(' '), id_token: `x.${claims}.x` });
     }
-    if (!url.startsWith('https://gmail.googleapis.com/')) return real(input, init);
+    if (url.startsWith('https://oauth2.googleapis.com/tokeninfo')) return json({ scope: `openid email ${SEND}` });
+    if (url.startsWith('https://api.github.com/') && process.env.FAKE_CLOSED) return github(url.slice(22).split('?')[0]);
+    if (!url.startsWith('https://gmail.googleapis.com/')) return process.env.FAKE_CLOSED && !/^https?:\/\/(127\.0\.0\.1|localhost)/.test(url) ? json({ message: 'not found' }, 404) : real(input, init);
     if (url.endsWith('/messages/send')) {
       const b = JSON.parse(init.body);
       sent++;

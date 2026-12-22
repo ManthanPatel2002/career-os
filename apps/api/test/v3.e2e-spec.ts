@@ -998,7 +998,7 @@ describe('CareerOS v3 (e2e)', () => {
       expect(rule).toMatchObject({ enabled: true, cron: '15 9 * * *' });
       await post(`/automation/rules/${rule._id}/run`).expect(201);
       await post(`/automation/rules/${rule._id}/run`).expect(201);
-      const seen = async () => ((await get('/notifications?limit=100').expect(200)).body.items ?? []).filter((n: any) => n.type === 'growth').map((n: any) => n.title).sort();
+      const seen = async () => ((await get('/notifications?limit=100').expect(200)).body.items ?? []).filter((n: any) => ['growth', 'certification'].includes(n.type)).map((n: any) => n.title).sort();
       const titles = await seen();
       // The certificate that ran out years ago is history, not news.
       expect(titles).toEqual(['Do you still remember: FIXTURE Kafka basics?', 'Expires in 20 days: FIXTURE First Aid', 'No time logged for 12 days: FIXTURE quiet book', 'Task due: Ask Meera for advice', 'Time to look at your goal: FIXTURE become clinic manager']);

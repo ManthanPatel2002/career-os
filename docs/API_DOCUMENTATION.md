@@ -171,6 +171,7 @@ _modules/accounts/accounts.ts_
 | `ANY` | `/accounts/accounts` | session |
 | `GET` | `/accounts` | session |
 | `POST` | `/accounts/:id/revoke` | session |
+| `POST` | `/accounts/:id/test` | session |
 
 ### Agents
 
@@ -197,6 +198,9 @@ _modules/ai/ai.ts_
 | `GET` | `/settings` | session |
 | `PUT` | `/settings/ai` | session |
 | `PUT` | `/settings/notifications` | session |
+| `GET` | `/settings/safety` | session |
+| `PUT` | `/settings/safety` | session |
+| `PUT` | `/settings/onboarding` | session |
 | `POST` | `/settings/ai/providers` | session |
 | `PUT` | `/settings/ai/providers/:id` | session |
 | `DELETE` | `/settings/ai/providers/:id` | session |
@@ -580,6 +584,7 @@ _modules/job-sources/job-sources.ts_
 | `GET` | `/job-sources/board-suggestions` | session |
 | `POST` | `/job-sources/follow-board` | session |
 | `GET` | `/job-sources/search-links` | session |
+| `POST` | `/job-sources/enable-free` | session |
 | `PUT` | `/job-sources/:key` | session |
 | `POST` | `/job-sources/:key/health` | session |
 
@@ -749,6 +754,8 @@ _modules/portfolio/portfolio.ts_
 | `PATCH` | `/portfolio/items/:id` | session, or a token with `prepare` |
 | `POST` | `/portfolio/items/:id/review` | session |
 | `DELETE` | `/portfolio/items/:id` | session |
+| `GET` | `/portfolio/overview` | session |
+| `PUT` | `/portfolio/use` | session |
 | `GET` | `/portfolio/health` | session, or a token with `read` |
 | `GET` | `/portfolio/for-job/:jobId` | session, or a token with `read` |
 | `GET` | `/portfolio/settings` | session |
@@ -785,7 +792,8 @@ _modules/profile/profile.ts_
 | `ANY` | `/profile/profile` | session |
 | `GET` | `/profile` | session, or a token with `read` |
 | `PUT` | `/profile` | session |
-| `GET` | `/profile/completeness` | session, or a token with `read` |
+| `GET` | `/profile/skill-groups` | session, or a token with `read` |
+| `GET` | `/profile/completeness` | session |
 | `GET` | `/profile/summary` | session, or a token with `read` |
 | `GET` | `/profile/items` | session, or a token with `read` |
 | `POST` | `/profile/items` | session |

@@ -95,3 +95,12 @@ export const shortWhen = (d?: string | Date | null) => {
   const at = dayInput(d);
   return at === localDay() ? fmtTime(d) : at === localDay(-1) ? 'Yesterday' : at === localDay(1) ? 'Tomorrow' : new Date(d).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: zone });
 };
+
+export const plural = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString('en-US')} ${n === 1 ? one : many}`;
+
+/** "today", "yesterday", "5 days ago", "3 months ago": for facts where the hour does not matter. */
+export const daysAgo = (d?: string | Date | null) => {
+  if (!d) return 'never';
+  const n = Math.round((Date.parse(`${localDay()}T00:00:00Z`) - Date.parse(`${dayInput(d)}T00:00:00Z`)) / 86400_000);
+  return n <= 0 ? 'today' : n === 1 ? 'yesterday' : n < 60 ? `${n} days ago` : n < 730 ? `${Math.round(n / 30.4)} months ago` : `${Math.round(n / 365)} years ago`;
+};

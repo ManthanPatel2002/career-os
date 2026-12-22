@@ -126,6 +126,8 @@ export interface DigestInput {
   lanes: Array<{ title: string; total: number; items: Array<{ id: string; title: string; company: string | null; place: string | null; score: number }> }>;
   due: Array<{ title: string; detail: string | null; link: string; late: boolean }>;
   replies: number;
+  /** Alerts the user wants in this email and that are not listed above it already. */
+  alerts?: Array<{ title: string; body: string | null; link: string | null }>;
   threshold: number;
   day: string;
   origin: string;
@@ -134,9 +136,10 @@ export interface DigestInput {
 /** Plain text, for the person's own inbox. Null when there is nothing to say. */
 export function digestText(d: DigestInput): { subject: string; body: string } | null {
   const total = d.lanes.reduce((n, l) => n + l.total, 0);
-  if (!total && !d.due.length && !d.replies) return null;
+  const alerts = d.alerts ?? [];
+  if (!total && !d.due.length && !d.replies && !alerts.length) return null;
   const count = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
-  const subject = [total ? count(total, 'new match', 'new matches') : null, d.due.length ? `${d.due.length} due` : null, d.replies ? count(d.replies, 'reply waiting', 'replies waiting') : null].filter(Boolean).join(', ');
+  const subject = [total ? count(total, 'new match', 'new matches') : null, d.due.length ? `${d.due.length} due` : null, d.replies ? count(d.replies, 'reply waiting', 'replies waiting') : null, !total && !d.due.length && !d.replies ? count(alerts.length, 'alert') : null].filter(Boolean).join(', ');
   const out: string[] = [];
   for (const l of d.lanes.filter((x) => x.total)) {
     out.push(`${l.title}: ${l.total} new`);
@@ -148,7 +151,12 @@ export function digestText(d: DigestInput): { subject: string; body: string } | 
     for (const i of d.due.slice(0, 12)) out.push(`- ${i.title}${i.detail ? `, ${i.detail}` : ''}${i.late ? ' (late)' : ''}\n  ${d.origin}${i.link}`);
     out.push('');
   }
-  if (d.replies) out.push(`${count(d.replies, 'person is', 'people are')} waiting for your answer: ${d.origin}/contacts`, '');
+  if (alerts.length) {
+    out.push('Alerts you asked for by email');
+    for (const a of alerts.slice(0, 20)) out.push(`- ${a.title}${a.body ? `: ${a.body.slice(0, 160)}` : ''}${a.link ? `\n  ${d.origin}${a.link}` : ''}`);
+    out.push('');
+  }
+  if (d.replies) out.push(`${count(d.replies, 'person is', 'people are')} waiting for your answer: ${d.origin}/inbox`, '');
   out.push(`A match is counted from ${d.threshold}%. The number says how well a listing fits your profile, not your chance of being hired.`, `You switched this email on yourself. Switch it off here: ${d.origin}/automation`);
   return { subject: `CareerOS: ${subject}`, body: out.join('\n') };
 }

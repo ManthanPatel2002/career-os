@@ -61,6 +61,8 @@ export class ProfileService {
       input.title = normalizeSkill(input.title);
       input.category = input.category || skillCategory(input.title);
       const existing = await this.db.items.findOne({ userId, type: 'skill', deletedAt: null, title: new RegExp(`^${input.title.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i') });
+      // You typed a skill that was only read from a CV or repository: that is you confirming it.
+      if (existing && source === 'manual' && existing.verification === 'extracted') return this.updateItem(userId, String(existing._id), { verification: input.verification ?? 'user' });
       if (existing) return existing.toObject();
     }
     const item = await this.db.items.create({ ...input, userId, source, verification: input.verification ?? (source === 'manual' ? 'user' : 'extracted'), ...(input.verification === 'verified' ? { verifiedAt: new Date() } : {}) });
@@ -73,6 +75,8 @@ export class ProfileService {
     const set = { ...input, ...(input.verification ? { verifiedAt: input.verification === 'verified' ? new Date() : null } : {}) };
     const item = await this.db.items.findOneAndUpdate({ _id: id, userId, deletedAt: null }, { $set: set }, { new: true }).lean();
     if (!item) throw new NotFoundException('Item not found');
+    // Scores worked out earlier name the projects that fit. One taken out of applications must not come back through them.
+    if (input.inApplications === false) await this.db.matches.updateMany({ userId, 'result.relevantProjects.id': id }, { $pull: { 'result.relevantProjects': { id } } });
     await this.bumpVersion(userId);
     return item;
   }
@@ -109,7 +113,7 @@ export class ProfileService {
     const items = await this.listItems(userId);
     const by = (t: string) => items.filter((i: any) => i.type === t);
     const checks: Array<{ key: string; label: string; ok: boolean; hint: string }> = [
-      { key: 'headline', label: 'Professional headline', ok: !!p.headline, hint: 'Add a headline in Career Profile.' },
+      { key: 'headline', label: 'Professional headline', ok: !!p.headline, hint: 'Add it under Edit profile.' },
       { key: 'summary', label: 'Professional summary', ok: !!p.summary, hint: 'Write or import a summary.' },
       { key: 'contact', label: 'Contact details', ok: !!(p.email && p.phone && p.location), hint: 'Email, phone and location.' },
       { key: 'experience', label: 'Work experience', ok: by('experience').length > 0, hint: 'Add or import experience.' },
@@ -117,9 +121,9 @@ export class ProfileService {
       { key: 'projects', label: 'Projects', ok: by('project').length > 0, hint: 'Add projects or import from GitHub.' },
       { key: 'education', label: 'Education', ok: by('education').length > 0, hint: 'Add your degree.' },
       { key: 'links', label: 'GitHub / LinkedIn links', ok: !!(p.links?.github && p.links?.linkedin), hint: 'Add profile links.' },
-      { key: 'salary', label: 'Salary expectation', ok: p.preferences?.expectedSalaryMin != null, hint: 'Set expected CTC in Preferences.' },
-      { key: 'notice', label: 'Notice period', ok: p.preferences?.noticePeriodDays != null, hint: 'Set notice period in Preferences.' },
-      { key: 'verified', label: 'All extracted items reviewed', ok: !items.some((i: any) => i.verification === 'extracted'), hint: 'Review items marked "AI-extracted" in Verification.' },
+      { key: 'salary', label: 'Salary expectation', ok: p.preferences?.expectedSalaryMin != null, hint: 'Set your expected pay under Edit profile.' },
+      { key: 'notice', label: 'Notice period', ok: p.preferences?.noticePeriodDays != null, hint: 'Set it under Edit profile.' },
+      { key: 'verified', label: 'Every entry confirmed', ok: !items.some((i: any) => i.verification === 'extracted'), hint: 'Confirm or remove what was read from your resume or GitHub.' },
     ];
     const done = checks.filter((c) => c.ok).length;
     return { percent: Math.round((done / checks.length) * 100), checks, unverifiedCount: items.filter((i: any) => i.verification === 'extracted').length };
@@ -144,7 +148,8 @@ export class ProfileService {
       totalYears: years,
       seniority: seniorityFromYears(years),
       experienceTexts: exps.map((e) => ({ id: String(e._id), label: `${e.title}${e.organization ? ` @ ${e.organization}` : ''}`, text: [e.title, e.description, ...(e.bullets ?? [])].join('\n') })),
-      projects: projects.map((pr) => ({ id: String(pr._id), name: pr.title, text: [pr.title, pr.description, ...(pr.bullets ?? [])].join('\n'), skills: pr.skills ?? [] })),
+      // A project kept out of applications still shows a skill, but is never named to an employer.
+      projects: projects.filter((pr) => pr.inApplications !== false).map((pr) => ({ id: String(pr._id), name: pr.title, text: [pr.title, pr.description, ...(pr.bullets ?? [])].join('\n'), skills: pr.skills ?? [] })),
       preferredTiers: (p.preferences?.locationTiers ?? DEFAULT_LOCATION_TIERS) as LocationTier[],
       preferredWorkModes: (p.preferences?.workModes ?? []) as WorkMode[],
       hasDegree: items.some((i) => i.type === 'education' && /bachelor|master|b\.?e|b\.?tech|m\.?tech|degree|mca|bca/i.test(i.title)),
@@ -162,7 +167,7 @@ export class ProfileService {
    */
   async profileBlock(userId: string, opts: { includeContact?: boolean } = {}): Promise<{ text: string; allowedSkills: string[]; evidenceText: string }> {
     const p: any = await this.get(userId);
-    const items: any[] = (await this.listItems(userId)).filter((i) => TRUSTED.includes(i.verification));
+    const items: any[] = (await this.listItems(userId)).filter((i) => TRUSTED.includes(i.verification) && i.inApplications !== false);
     const years = await this.totalYears(userId, p);
     const lines: string[] = [];
     lines.push(`Name: ${p.fullName ?? 'n/a'}`);
@@ -239,6 +244,18 @@ export class ProfileService {
   }
 }
 
+/** Skills by group, with how many roles and projects show each one. Those count most in a match score. */
+function skillGroups(items: any[]) {
+  const work = items.filter((i) => ['experience', 'project'].includes(i.type)).map(evidenceSource);
+  const by = new Map<string, Array<{ id: string; title: string; verification: string; proof: number; core: boolean }>>();
+  for (const s of items.filter((i) => i.type === 'skill')) {
+    const group = s.category || skillCategory(s.title) || 'Other';
+    const proof = skillEvidence(s.title, work).refs.length;
+    by.set(group, [...(by.get(group) ?? []), { id: String(s._id), title: s.title, verification: s.verification, proof, core: proof > 0 && TRUSTED.includes(s.verification) }]);
+  }
+  return [...by].map(([name, skills]) => ({ name, skills: skills.sort((a, b) => Number(b.core) - Number(a.core) || b.proof - a.proof) })).sort((a, b) => b.skills.length - a.skills.length);
+}
+
 const verifySchema = z.object({ ids: z.array(z.string().max(40)).min(1).max(500), state: z.enum(['verified', 'extracted', 'user']).default('verified') });
 const reorderSchema = z.object({ ids: z.array(z.string().max(40)).max(500) });
 const typeQuery = z.object({ type: z.enum(PROFILE_ITEM_TYPES).optional() });
@@ -259,6 +276,10 @@ export class ProfileController {
     return this.svc.update(u.id, body);
   }
   @TokenScope('read')
+  @Get('skill-groups')
+  async skillGroups(@CurrentUser() u: AuthUser) {
+    return skillGroups(await this.svc.listItems(u.id));
+  }
   @Get('completeness')
   completeness(@CurrentUser() u: AuthUser) {
     return this.svc.completeness(u.id);

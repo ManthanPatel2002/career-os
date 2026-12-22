@@ -31,3 +31,4 @@ export * from './keywords';
 export * from './leads';
 export * from './apply-advice';
 export * from './threads';
+export * from './alerts';

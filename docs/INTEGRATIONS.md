@@ -51,7 +51,7 @@ There is no LinkedIn API (or MCP connector) that allows personal job search or r
 2. *OAuth consent screen*: External, add your Google account as a test user. Scopes: `gmail.send`, `openid`, `email`.
 3. *Credentials* → *Create OAuth client ID* → Web application. Authorized redirect URI: `http://localhost:3000/api/v1/email/gmail/callback` (or your domain).
 4. Put `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_REDIRECT_URI` in `.env`, restart the API.
-5. **Integrations → Accounts & AI → Connect Gmail**. This asks for sending only: CareerOS cannot read your inbox. Disconnect revokes the token at Google.
+5. **Accounts & capabilities → Gmail → Connect** (or step 2 of the setup). This asks for sending only: CareerOS cannot read your inbox. Disconnect revokes the token at Google.
 
 Every email: compose → **Preview** (exact recipients, subject, body, attachments) → **Approve & send**. A request waits up to 24 hours for your decision. The approval works once, for 15 minutes, and only for exactly the previewed content.
 

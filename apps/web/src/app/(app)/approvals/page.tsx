@@ -74,7 +74,7 @@ function Detail({ a, onMoved, onCode }: { a: Approval; onMoved: (id: string | nu
           <ApprovalFacts approval={a} />
           {pending ? (
             <>
-              {a.detail.blocked && <div className="mt-4"><Notice tone="amber">{a.detail.blocked} <Link href="/integrations" className="font-semibold underline">Open Accounts</Link></Notice></div>}
+              {a.detail.blocked && <div className="mt-4"><Notice tone="amber">{a.detail.blocked} <Link href="/accounts" className="font-semibold underline">Open Accounts</Link></Notice></div>}
               <div className="mt-5 flex flex-wrap items-center justify-between gap-2.5 border-t border-line-soft pt-4">
                 <div className="flex gap-2.5">
                   <Button onClick={() => decide.mutate('reject')} disabled={decide.isPending}>Reject</Button>

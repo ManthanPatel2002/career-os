@@ -73,7 +73,7 @@ function RoleGap() {
           <Button type="submit">Check</Button>
         </form>
       </div>
-      {!role && <Empty title="No target roles yet" body={<>Add job titles in <Link href="/profile" className={LINK}>Career Profile</Link>, or check any role above.</>} />}
+      {!role && <Empty title="No target roles yet" body={<>Add job titles in <Link href="/profile?tab=edit" className={LINK}>your profile</Link>, or check any role above.</>} />}
       {gap.isLoading && <Loading rows={5} />}
       {gap.isError && <ErrorBox error={gap.error} />}
       {g && !g.posts && <Empty title={`No saved job posts for “${g.role}”`} body={<>The gap is counted from job posts, so there is nothing to compare yet. Run <Link href="/jobs" className={LINK}>Job Research</Link> for this title first.</>} />}
@@ -107,11 +107,11 @@ function RoleGap() {
               <p className="mt-3 text-xs text-muted">Each employer counts once. A skill is listed when at least two employers name it. A post naming a skill shows demand, not how much of it the job needs.</p>
             </Card>
             <div className="min-w-0 space-y-4 lg:col-span-2">
-              <NextList title="Learn next" rows={g.next.learn} of={g.employers} empty="Every listed skill is in your profile." intro={<>Not in your profile. Already use one? <Link href="/profile" className={LINK}>Add it</Link> instead.</>}>
+              <NextList title="Learn next" rows={g.next.learn} of={g.employers} empty="Every listed skill is in your profile." intro={<>Not in your profile. Already use one? <Link href="/profile?tab=skill" className={LINK}>Add it</Link> instead.</>}>
                 {(r) => <>{r.learnFirst.length > 0 && <>Usually after {r.learnFirst.join(' and ')}. </>}{r.helpedBy.length > 0 && <>Knowing {r.helpedBy.slice(0, 3).join(' and ')} helps.</>}</>}
               </NextList>
               <NextList title="Add evidence" rows={g.next.prove} of={g.employers} empty="Nothing waiting for evidence.">
-                {(r) => (r.state === 'unconfirmed' ? <>Imported. <Link href="/profile" className={LINK}>Confirm it</Link> if it is right.</> : <>No confirmed work shows it. <Link href="/evidence" className={LINK}>Record where you used it</Link>.</>)}
+                {(r) => (r.state === 'unconfirmed' ? <>Imported. <Link href="/profile?tab=skill" className={LINK}>Confirm it</Link> if it is right.</> : <>No confirmed work shows it. <Link href="/evidence" className={LINK}>Record where you used it</Link>.</>)}
               </NextList>
               {g.next.refresh.length > 0 && <NextList title="Refresh" rows={g.next.refresh} of={g.employers} empty="">{() => 'Your work last shows it more than 2 years ago.'}</NextList>}
               <Link href="/goals?tab=plan" className={`block text-sm ${LINK}`}>Turn this into a development plan</Link>
@@ -140,7 +140,7 @@ function Matrix() {
   if (q.isLoading) return <Loading rows={5} />;
   if (q.isError) return <ErrorBox error={q.error} retry={() => q.refetch()} />;
   const { skills, employers } = q.data!;
-  if (!skills.length) return <Empty title="No skills yet" body={<>Add skills in <Link href="/profile" className={LINK}>Career Profile</Link>.</>} />;
+  if (!skills.length) return <Empty title="No skills yet" body={<>Add skills in <Link href="/profile?tab=skill" className={LINK}>your profile</Link>.</>} />;
   const shown = skills.filter((s) => matches(s, filter));
   const s = skills.find((x) => x.id === open);
   const levels = [5, 4, 3, 2, 1, null].filter((l) => skills.some((x) => x.proficiency === l));

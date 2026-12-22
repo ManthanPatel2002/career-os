@@ -28,10 +28,8 @@ export class HomeService {
     private readonly comms: CommunicationsService,
   ) {}
 
-  /** The score from which a listing counts as a match worth telling you about. Your own alert threshold. */
-  async threshold(userId: string): Promise<number> {
-    const s: any = await this.db.settings.findOne({ userId }).select('notifications').lean();
-    return s?.notifications?.highMatchThreshold ?? 75;
+  threshold(userId: string): Promise<number> {
+    return this.db.matchThreshold(userId);
   }
 
   private scored(userId: string, match: object, min: number) {

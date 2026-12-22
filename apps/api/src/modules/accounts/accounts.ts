@@ -12,12 +12,18 @@
  * calls it. Where a provider has none (a GitHub personal access token), the card says so.
  */
 import { BadRequestException, Body, Controller, Get, Injectable, Module, NotFoundException, Param, Post } from '@nestjs/common';
+import { createProvider } from '@careeros/ai';
 import { ApiTags } from '@nestjs/swagger';
 import { PERMISSION_TIERS } from '@careeros/config';
 import { CAPABILITY_MAP, PLATFORM_CAPABILITIES, type PlatformCapability } from '@careeros/integrations';
 import { z } from 'zod';
-import { AuthUser, CurrentUser, ZodPipe } from '../../common/common';
+import { AuthUser, CurrentUser, ZodPipe, oid } from '../../common/common';
+import { config } from '../../config';
+import { fetchPublic, isPublicHost, NO_FETCH_HOSTS } from '../../common/public-fetch';
+import { safetyOf } from '../../common/safety';
 import { AuditService } from '../../database/audit.service';
+import { AiModule, AiService } from '../ai/ai';
+import { GithubModule, GithubService } from '../github/github';
 import { DbService } from '../../database/database.module';
 import { EmailModule, EmailService } from '../email/email';
 import { JobSourcesModule, JobSourcesService } from '../job-sources/job-sources';
@@ -30,8 +36,8 @@ export interface AccountCard {
   id: string;
   platform: string;
   label: string;
-  group: 'communication' | 'code' | 'job_platforms' | 'mcp' | 'job_apis' | 'calendar';
-  mode: 'oauth' | 'api_key' | 'mcp' | 'assisted' | 'link' | 'none';
+  group: 'communication' | 'code' | 'job_platforms' | 'ai' | 'data' | 'mcp' | 'job_apis' | 'calendar';
+  mode: 'oauth' | 'api_key' | 'mcp' | 'assisted' | 'link' | 'local' | 'none';
   state: AccountState;
   /** Safe to show: an email address or username the user connected; never a token. */
   identifier: string | null;
@@ -46,7 +52,27 @@ export interface AccountCard {
   tokenExpiry: string | null;
   stats: Record<string, number>;
   actions: { connectHref?: string; revoke?: boolean; revokeNote?: string };
+  /** What it reads and what it does, in a few words each. */
+  reads: string;
+  acts: string;
+  /** Can the connection be checked with a real call? The result of the last one the user asked for. */
+  testable: boolean;
+  test: { at: Date; ok: boolean; detail: string } | null;
 }
+
+/** What each connection does with your data. MCP servers and job APIs say it from their own tools. */
+const READS_ACTS: Record<string, [string, string]> = {
+  gmail: ['Your email address only', 'Sends the emails you approve'],
+  github: ['Repositories, languages, activity', 'Opens a pull request to your portfolio, after your OK'],
+  portfolio: ['Nothing', 'Links your site in resumes and messages'],
+  linkedin: ['Posts you save or paste', 'Prepares text; you send it on LinkedIn'],
+  naukri: ['Jobs you paste, or read from the page with you', 'Prepares the application; you send it on Naukri'],
+  wellfound: ['Jobs you paste', 'Prepares the application; you send it on Wellfound'],
+  indeed: ['Job search through Indeed’s own server', 'You apply on the job page'],
+  dice: ['Job search through Dice’s own server', 'You apply on the job page'],
+  upwork: ['Project search through Upwork’s own server', 'You send the proposal on Upwork'],
+  google_calendar: ['Nothing', 'Nothing. Each interview can be downloaded as a calendar file'],
+};
 
 const capOf = (c: PlatformCapability | undefined) => (c ? { discover: c.discover, apply: c.apply, message: c.message, email: c.email } : null);
 
@@ -58,6 +84,8 @@ export class AccountsService {
     private readonly email: EmailService,
     private readonly mcp: McpService,
     private readonly sources: JobSourcesService,
+    private readonly github: GithubService,
+    private readonly ai: AiService,
   ) {}
 
   async list(userId: string) {
@@ -73,7 +101,7 @@ export class AccountsService {
       this.countAppsBySite(userId),
       this.db.jobs.countDocuments({ userId, kind: 'hiring_post' }),
     ]);
-    const cards: AccountCard[] = [];
+    const cards: Omit<AccountCard, 'reads' | 'acts' | 'testable' | 'test'>[] = [];
 
     // Gmail (send-only OAuth).
     const g = gmail.account;
@@ -88,12 +116,12 @@ export class AccountsService {
       scopes: g?.scopes?.length ? g.scopes : gmail.scopes,
       can: capOf(CAPABILITY_MAP.get('email')),
       canCondition: null,
-      note: gmail.note ?? 'Send-only permission: CareerOS cannot read your inbox. Every email is shown to you and needs your approval before it is sent.',
+      note: gmail.note ?? (gmail.reading?.enabled ? 'Reading answers is on: Google’s permission covers the whole mailbox, and CareerOS opens only messages from your contacts and applications.' : 'Send-only permission: CareerOS cannot read your inbox. Every email is shown to you and needs your approval before it is sent.'),
       health: g ? { ok: gmail.connected, detail: g.lastError ?? (gmail.connected ? 'Token stored encrypted' : `Status: ${g.status}`), checkedAt: null } : null,
       lastSyncAt: g?.connectedAt ?? null,
       tokenExpiry: gmail.connected ? 'Access token refreshes automatically; valid until you revoke it' : null,
       stats: { sent: await this.db.emails.countDocuments({ userId, status: 'sent' }) },
-      actions: { connectHref: '/email', revoke: gmail.connected },
+      actions: { connectHref: '/accounts?open=gmail', revoke: gmail.connected },
     });
 
     // GitHub (public profile; optional personal access token).
@@ -114,7 +142,7 @@ export class AccountsService {
       lastSyncAt: lastRepo?.updatedAt ?? null,
       tokenExpiry: tokenSet ? 'Set on GitHub when the token was created' : null,
       stats: { repositories: repoCount },
-      actions: { connectHref: '/github', revoke: tokenSet, revokeNote: 'Removes the token from CareerOS. GitHub has no API to revoke a personal access token for you: delete it at github.com/settings/tokens too.' },
+      actions: { connectHref: '/portfolio?settings=github', revoke: tokenSet, revokeNote: 'Removes the token from CareerOS. GitHub has no API to revoke a personal access token for you: delete it at github.com/settings/tokens too.' },
     });
 
     // Portfolio website (a link; publishing happens only through an approved pull request, M11).
@@ -135,7 +163,7 @@ export class AccountsService {
       lastSyncAt: null,
       tokenExpiry: null,
       stats: { portfolioItems: await this.db.portfolio.countDocuments({ userId }) },
-      actions: { connectHref: '/profile' },
+      actions: { connectHref: site ? '/portfolio' : '/profile?tab=edit' },
     });
 
     // Platforms with no official job-seeker access: assisted mode, with what CareerOS tracks.
@@ -157,7 +185,7 @@ export class AccountsService {
         lastSyncAt: null,
         tokenExpiry: null,
         stats: { jobsTracked: jobsBySite[key] ?? 0, applications: appsBySite[key] ?? 0, ...(key === 'linkedin' ? { hiringPosts } : {}) },
-        actions: { connectHref: key === 'linkedin' ? '/hiring-posts' : '/integrations' },
+        actions: { connectHref: key === 'linkedin' ? '/hiring-posts' : '/integrations?tab=manual' },
       });
     }
 
@@ -244,7 +272,7 @@ export class AccountsService {
       scopes: [],
       can: null,
       canCondition: null,
-      note: 'Optional and not built yet. Interviews are kept in CareerOS and can be exported as .ics from Interview Prep.',
+      note: 'Left out on purpose. Interviews are kept in CareerOS, and each one can be downloaded as a calendar file.',
       health: null,
       lastSyncAt: null,
       tokenExpiry: null,
@@ -252,8 +280,103 @@ export class AccountsService {
       actions: {},
     });
 
+    // AI services, as you set them up, and where everything is kept.
+    const [providers, safety, usage]: [Awaited<ReturnType<AiService['providerConfigs']>>, Awaited<ReturnType<typeof safetyOf>>, any[]] = await Promise.all([
+      this.ai.providerConfigs(userId, true),
+      safetyOf(this.db, userId),
+      this.db.aiUsage.aggregate([{ $match: { userId: oid(userId), createdAt: { $gte: new Date(Date.now() - 30 * 86400_000) } } }, { $group: { _id: '$providerId', calls: { $sum: 1 } } }]),
+    ]);
+    const calls = new Map(usage.map((u) => [String(u._id), u.calls as number]));
+    for (const p of providers) {
+      const local = createProvider(p).isLocal;
+      const blocked = safety.localOnly && !local;
+      if (!p.enabled && !p.apiKey && !local) continue;
+      cards.push({
+        id: `ai:${p.id}`, platform: 'ai', label: p.label, group: 'ai', mode: local ? 'local' : 'api_key',
+        state: !p.enabled || blocked ? 'not_connected' : 'connected',
+        identifier: p.model, scopes: [], can: null, canCondition: null,
+        note: blocked ? 'Not used: you chose to keep your data on this computer.' : local ? 'Runs on your own computer. Nothing leaves it.' : p.allowPersonalData ? 'An online service. You allowed it to see your profile when it writes for you.' : 'An online service. It may not see your profile, because you have not allowed that.',
+        health: null, lastSyncAt: null, tokenExpiry: null,
+        stats: { 'requests in 30 days': calls.get(p.id) ?? 0 },
+        actions: { connectHref: '/settings?tab=ai' },
+      });
+    }
+    cards.push({
+      id: 'database', platform: 'database', label: 'Database', group: 'data', mode: 'local', state: 'connected',
+      identifier: this.localData() ? 'On this computer' : 'On another server',
+      scopes: [], can: null, canCondition: null,
+      note: 'Everything CareerOS knows is stored here. You can save it to one file in Settings, Data & backup.',
+      health: null, lastSyncAt: null, tokenExpiry: null, stats: {}, actions: { connectHref: '/settings?tab=data' },
+    });
+
     await this.snapshot(userId, cards);
-    return { accounts: cards, capabilities: PLATFORM_CAPABILITIES, tiers: PERMISSION_TIERS };
+    const tests = new Map(((await this.db.accounts.find({ userId, 'test.at': { $exists: true } }).select('platform test').lean()) as any[]).map((a) => [a.platform as string, a.test]));
+    const accounts = cards.map((c): AccountCard => {
+      const s: any = c.id.startsWith('mcp:') ? servers.find((x: any) => `mcp:${x.id}` === c.id) : null;
+      const [reads, acts] = c.platform === 'gmail' && gmail.reading?.enabled ? ['Answers from your contacts and applications', READS_ACTS.gmail![1]]
+        : READS_ACTS[c.platform] ?? (c.group === 'ai' ? [c.state !== 'connected' ? 'Nothing now' : c.mode === 'local' || providers.find((p) => `ai:${p.id}` === c.id)?.allowPersonalData ? 'Job texts and your profile' : 'Job texts only', 'Writes drafts for you to check']
+        : c.group === 'data' ? ['Everything', 'Stores everything']
+        : s ? [`${s.toolSummary.read} reading ${s.toolSummary.read === 1 ? 'tool' : 'tools'}`, s.toolSummary.external ? `${s.toolSummary.external} that act outside, each after your approval` : 'Nothing outside CareerOS']
+        : ['Its job listings', 'Nothing: you apply on the job page']);
+      const testable = ['gmail', 'github', 'portfolio', 'database'].includes(c.id) ? ['connected', 'error'].includes(c.state) : c.id.startsWith('ai:') ? c.state === 'connected' : c.id.startsWith('mcp:') ? c.state !== 'needs_auth' : c.id.startsWith('source:') && c.state !== 'not_configured';
+      return { ...c, reads: reads!, acts: acts!, testable, test: tests.get(c.id) ?? null };
+    });
+    return { accounts, capabilities: PLATFORM_CAPABILITIES, tiers: PERMISSION_TIERS };
+  }
+
+  private localData(): boolean {
+    return /@?(localhost|127\.0\.0\.1|\[::1\]|mongo|mongodb|careeros-mongo)(:\d+)?\//.test(config().MONGODB_URI.replace(/^mongodb(\+srv)?:\/\//, ''));
+  }
+
+  /** One real call to the service, now. The result is kept with its time, so the page can say when it last worked. */
+  async test(userId: string, id: string) {
+    let r: { ok: boolean; detail: string };
+    try {
+      r = await this.check(userId, id);
+    } catch (e) {
+      if (e instanceof NotFoundException || (e instanceof BadRequestException && (e.getResponse() as any)?.code === 'NOTHING_TO_TEST')) throw e;
+      r = { ok: false, detail: (e as Error).message.slice(0, 300) };
+    }
+    const test = { at: new Date(), ok: r.ok, detail: r.detail.slice(0, 300) };
+    await this.db.accounts.updateOne({ userId, platform: id }, { $set: { test }, $setOnInsert: { mode: 'assisted', status: r.ok ? 'connected' : 'error' } }, { upsert: true });
+    await this.audit.log({ userId, action: 'account.tested', entity: 'connected_account', meta: { id, ok: r.ok } });
+    return { id, ...test };
+  }
+
+  private async check(userId: string, id: string): Promise<{ ok: boolean; detail: string }> {
+    const [kind, key] = [id.split(':')[0]!, id.slice(id.indexOf(':') + 1)];
+    if (id === 'gmail') return this.email.test(userId);
+    if (id === 'github') return this.github.test(userId);
+    if (id === 'database') {
+      const t0 = Date.now();
+      await this.db.users.db.db!.admin().ping();
+      return { ok: true, detail: `Answered in ${Date.now() - t0} ms.` };
+    }
+    if (id === 'portfolio') {
+      const p: any = await this.db.profiles.findOne({ userId }).select('links').lean();
+      const url = p?.links?.portfolio || p?.links?.website;
+      if (!url) throw new BadRequestException({ message: 'Add your website under Profile, Links first.', code: 'NOTHING_TO_TEST' });
+      const u = new URL(url);
+      if (NO_FETCH_HOSTS.test(u.hostname) || !(await isPublicHost(u.hostname))) return { ok: false, detail: 'This address is not a public website CareerOS can open.' };
+      const res = await fetchPublic(url, { 'user-agent': config().HTTP_USER_AGENT });
+      return { ok: res.ok, detail: res.ok ? 'Your website opens.' : `Your website answered with error ${res.status}.` };
+    }
+    if (kind === 'ai') {
+      const r = await this.ai.test(userId, key);
+      return { ok: r.ok, detail: r.ok ? 'It answered a test question.' : r.detail };
+    }
+    if (kind === 'mcp') {
+      if (!/^[a-f0-9]{24}$/.test(key)) throw new BadRequestException({ message: 'Invalid server id', code: 'NOTHING_TO_TEST' });
+      const s: any = (await this.mcp.list(userId)).find((x: any) => x.id === key);
+      if (!s) throw new NotFoundException('Server not found');
+      const h = await this.mcp.health(userId, key);
+      // After a restart the line is closed although the server is one you connected: open it again, then ask.
+      if (h.ok || s.status !== 'connected') return h;
+      await this.mcp.connect(userId, key);
+      return this.mcp.health(userId, key);
+    }
+    if (kind === 'source') return this.sources.health(userId, key);
+    throw new BadRequestException({ message: 'There is no connection to test here. You use this site yourself, and CareerOS prepares the text.', code: 'NOTHING_TO_TEST' });
   }
 
   /** Revoke one connection. Requires `confirm: true` from the browser. */
@@ -279,7 +402,7 @@ export class AccountsService {
   }
 
   /** Persist what was shown (no secrets) so export and history include it. */
-  private async snapshot(userId: string, cards: AccountCard[]) {
+  private async snapshot(userId: string, cards: Array<Pick<AccountCard, 'id' | 'mode' | 'state' | 'identifier' | 'scopes' | 'lastSyncAt' | 'label' | 'group'>>) {
     const ops = cards
       .filter((c) => c.state !== 'not_configured' || c.mode === 'api_key')
       .map((c) => ({
@@ -287,7 +410,7 @@ export class AccountsService {
           filter: { userId, platform: c.id },
           update: {
             $set: {
-              mode: c.mode === 'link' || c.mode === 'none' ? 'assisted' : c.mode,
+              mode: ['link', 'local', 'none'].includes(c.mode) ? 'assisted' : c.mode,
               identifier: c.identifier,
               scopes: c.scopes,
               status: c.state === 'connected' ? 'connected' : c.state === 'assisted' ? 'assisted' : c.state === 'revoked' ? 'revoked' : c.state === 'error' ? 'error' : 'expired',
@@ -317,6 +440,7 @@ export class AccountsService {
   }
 }
 
+const ID = /^[a-z0-9_:.-]{2,80}$/i;
 const revokeSchema = z.object({ confirm: z.literal(true) });
 
 @ApiTags('accounts')
@@ -330,10 +454,15 @@ export class AccountsController {
   /** Human-only: browser session + CSRF + explicit confirm. */
   @Post(':id/revoke')
   revoke(@CurrentUser() u: AuthUser, @Param('id') id: string, @Body(new ZodPipe(revokeSchema)) _b: z.infer<typeof revokeSchema>) {
-    if (!/^[a-z0-9_:-]{2,80}$/i.test(id)) throw new BadRequestException('Invalid account id');
+    if (!ID.test(id)) throw new BadRequestException('Invalid account id');
     return this.svc.revoke(u.id, id);
+  }
+  @Post(':id/test')
+  test(@CurrentUser() u: AuthUser, @Param('id') id: string) {
+    if (!ID.test(id)) throw new BadRequestException('Invalid account id');
+    return this.svc.test(u.id, id);
   }
 }
 
-@Module({ imports: [EmailModule, McpModule, JobSourcesModule], providers: [AccountsService], controllers: [AccountsController] })
+@Module({ imports: [EmailModule, McpModule, JobSourcesModule, GithubModule, AiModule], providers: [AccountsService], controllers: [AccountsController] })
 export class AccountsModule {}

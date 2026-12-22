@@ -147,6 +147,7 @@ export class InboxService {
   /** Email: opens the approval for exactly this answer, in the same Gmail conversation when one is known. */
   async send(userId: string, b: z.infer<typeof writeSchema>) {
     if (b.channel !== 'email') throw new BadRequestException('Only email can be sent from CareerOS. Copy LinkedIn messages and send them yourself.');
+    await this.email.withinLimit(userId);
     const { t, id, subject, issues } = await this.keep(userId, b, true);
     if (!t.address) throw new BadRequestException('There is no email address for this person. Add it to the contact first.');
     if (!(await this.email.status(userId)).connected) throw new BadRequestException({ message: 'Connect Gmail in Accounts to send from CareerOS, or copy the text into your own mail app.', code: 'GMAIL_NOT_CONNECTED' });

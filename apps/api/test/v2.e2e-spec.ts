@@ -220,7 +220,7 @@ describe('CareerOS v2 (e2e)', () => {
     expect(byId.linkedin).toMatchObject({ state: 'assisted', mode: 'assisted' });
     expect(byId.linkedin.note).toMatch(/No official access: assisted mode/);
     expect(byId.naukri.state).toBe('assisted');
-    expect(byId.google_calendar.note).toMatch(/not built yet/);
+    expect(byId.google_calendar.note).toMatch(/Left out on purpose/);
     // Upwork is in the catalog but not connected: its capabilities are shown as conditional.
     expect(byId.upwork.canCondition).toMatch(/Possible once you connect/);
     expect(byId.upwork.actions.connectHref).toBe('/mcp');

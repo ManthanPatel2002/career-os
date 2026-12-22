@@ -2,7 +2,7 @@ import { BadRequestException, Body, Controller, Delete, Get, Injectable, Logger,
 import { ApiTags } from '@nestjs/swagger';
 import { Queue, Worker, type Job } from 'bullmq';
 import { createHash } from 'node:crypto';
-import { DEFAULT_LOCATION_TIERS, NO_SCAN_RULES, digestText, laneOf, readScanCrons, recheckHours, scanCrons, scanRulesSchema, scanScheduleSchema, tierLabels, type ScanRules, automationRuleSchema, dayIn, interviewName, paginationSchema, startOfDayIn, timeZones, timeZoneSchema, updateOf } from '@careeros/shared';
+import { DEFAULT_LOCATION_TIERS, NO_SCAN_RULES, alertChannel, alertOn, digestText, laneOf, readScanCrons, recheckHours, scanCrons, scanRulesSchema, scanScheduleSchema, tierLabels, type ScanRules, automationRuleSchema, dayIn, interviewName, paginationSchema, startOfDayIn, timeZones, timeZoneSchema, updateOf } from '@careeros/shared';
 import { z } from 'zod';
 import { AuthUser, CurrentUser, ObjectIdPipe, ZodPipe, paged } from '../../common/common';
 import { nextOccurrence, previousOccurrence, validateCron } from '../../common/cron';
@@ -112,11 +112,12 @@ export class AutomationRunner {
         if (r.status === 'failed') throw new Error(`Full scan failed: all ${r.attemptedSources} attempted sources failed`);
         const report = await this.analytics.report(userId, 'daily');
         await this.db.reports.create({ userId, type: 'daily', periodStart: report.periodStart, periodEnd: report.periodEnd, data: { ...report, search: r } });
+        const failed = r.perSource.filter((s: any) => s.error).length;
         const top = (report.topNew as any[]).filter((m) => m.score >= (p.minMatchScore ?? 60));
         await this.notifications.notify(userId, {
           type: 'daily_report',
           title: `Daily research: ${r.totals.created} new listings`,
-          body: r.noSourcesEnabled ? 'No job sources are enabled. Enable sources in Integrations.' : `${top.length} new jobs at or above ${p.minMatchScore ?? 60}% match. ${r.perSource.filter((s: any) => s.error).length} source(s) failed.`,
+          body: r.noSourcesEnabled ? 'No job source is switched on. Choose your sources in Automation.' : `${top.length} new jobs at or above ${p.minMatchScore ?? 60}% match. ${failed ? `${failed} ${failed === 1 ? 'source' : 'sources'} failed.` : 'Every source answered.'}`,
           link: '/reports',
           dedupeKey: `daily:${dayIn(tz)}`,
         });
@@ -161,15 +162,19 @@ export class AutomationRunner {
 
   /** The morning email to your own address: new matches by lane and what is due. Nothing new and nothing due: no email. */
   async digest(userId: string) {
-    const [t, due] = await Promise.all([this.home.today(userId), this.career.briefing(userId)]);
+    // New matches and what is due have their own part in this email.
+    const wanted = { userId, channel: { $in: ['app_digest', 'digest'] }, digestedAt: null, type: { $nin: ['high_match', 'follow_up'] }, dedupeKey: { $not: /^match:/ }, createdAt: { $gte: new Date(Date.now() - 7 * 86400_000) } };
+    const [t, due, alerts]: [Awaited<ReturnType<HomeService['today']>>, Awaited<ReturnType<CareerInsightsService['briefing']>>, any[]] = await Promise.all([this.home.today(userId), this.career.briefing(userId), this.db.notifications.find(wanted).sort({ createdAt: -1 }).limit(20).lean()]);
     const mail = digestText({
       lanes: t.lanes.map((l) => ({ title: l.title, total: l.new, items: l.fresh ? l.items.map((j: any) => ({ title: j.title, company: j.company ?? null, place: j.location ?? null, score: j.score, id: j._id })) : [] })),
       due: due.items.filter((i) => ['now', 'overdue', 'today'].includes(i.when)).map((i) => ({ title: i.title, detail: i.detail ?? null, link: i.link, late: i.when === 'overdue' })),
       replies: t.replies.total, threshold: t.threshold, day: t.day, origin: config().WEB_ORIGIN,
+      alerts: alerts.map((n) => ({ title: n.title, body: n.body ?? null, link: n.link ?? null })),
     });
     if (!mail) return { skipped: 'nothing new and nothing due' };
     const r = await this.email.sendToSelf(userId, mail);
-    return { emailed: r.to, newMatches: t.newMatches.total, due: due.items.length };
+    if (alerts.length) await this.db.notifications.updateMany({ _id: { $in: alerts.map((n) => n._id) } }, { $set: { digestedAt: new Date() } });
+    return { emailed: r.to, newMatches: t.newMatches.total, due: due.items.length, alerts: alerts.length };
   }
 
   /**
@@ -229,14 +234,35 @@ export class AutomationRunner {
       this.db.interviews.find({ userId, scheduledAt: { $gte: now, $lte: new Date(now.getTime() + 2 * 86400_000) }, outcome: 'pending' }).lean(),
     ]);
     for (const a of apps as any[]) await this.notifications.notify(userId, { type: 'follow_up', title: `Follow up: ${a.title} @ ${a.company}`, link: `/applications/${a._id}`, dedupeKey: `fu_app:${a._id}:${day}` });
-    for (const r of recs as any[]) await this.notifications.notify(userId, { type: 'recruiter', title: `Follow up with ${r.name}${r.company ? ` (${r.company})` : ''}`, link: `/contacts/${r._id}`, dedupeKey: `fu_rec:${r._id}:${day}` });
-    for (const i of interviews as any[]) await this.notifications.notify(userId, { type: 'interview', title: `${interviewName(i.type)}${i.company ? ` with ${i.company}` : ''} is coming up`, body: new Date(i.scheduledAt).toLocaleString('en-GB', { timeZone: tz, weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }), link: `/interviews/${i._id}`, dedupeKey: `iv:${i._id}:${day}` });
+    for (const r of recs as any[]) await this.notifications.notify(userId, { type: 'follow_up', title: `Follow up with ${r.name}${r.company ? ` (${r.company})` : ''}`, link: `/contacts/${r._id}`, dedupeKey: `fu_rec:${r._id}:${day}` });
+    await this.interviewReminders(now, userId);
     const after = await this.afterInterviews(userId, now);
     const chosen: any[] = await this.db.interviews.find({ userId, outcome: { $in: ['pending', 'passed'] }, followUpAt: { $ne: null, $lte: soon } }).select('company title followUpAt').lean();
     for (const i of chosen) await this.notifications.notify(userId, { type: 'follow_up', title: `Follow up on your interview${i.company ? ` with ${i.company}` : ''}`, body: 'You chose this date.', link: `/interviews/${i._id}`, dedupeKey: `iv_fu:${i._id}:${i.followUpAt.toISOString().slice(0, 10)}` });
     const journal = await this.journal.remind(userId);
     const client = await this.clientWork.remind(userId);
     return { applications: apps.length, recruiters: recs.length, interviews: interviews.length, interviewFollowUps: chosen.length, ...after, meetingActions: journal.actions, meetingFollowUps: journal.meetings, overdueInvoices: client.invoices, clientMilestones: client.milestones, unansweredProposals: client.proposals };
+  }
+
+  /** A day and an hour before an interview. Each once: moving the interview to another time starts again. */
+  async interviewReminders(now = new Date(), userId?: string) {
+    const HOUR = 3600_000;
+    const soon: any[] = await this.db.interviews.find({ ...(userId ? { userId } : {}), scheduledAt: { $gt: now, $lte: new Date(+now + 24 * HOUR) }, outcome: 'pending' }).select('userId type company scheduledAt createdAt').limit(200).lean();
+    let told = 0;
+    for (const i of soon) {
+      const left = +i.scheduledAt - +now;
+      const near = left <= HOUR;
+      // Written down less than a day before: the day-before reminder would only repeat what you just typed.
+      if (!near && +i.createdAt > +i.scheduledAt - 24 * HOUR) continue;
+      const tz = await this.db.timeZone(String(i.userId));
+      const at = new Date(i.scheduledAt);
+      const time = at.toLocaleTimeString('en-GB', { timeZone: tz, hour: '2-digit', minute: '2-digit' });
+      const day = dayIn(tz, at) === dayIn(tz, now) ? 'today' : 'tomorrow';
+      const who = `${interviewName(i.type)}${i.company ? ` with ${i.company}` : ''}`;
+      const n = await this.notifications.notify(String(i.userId), { type: 'interview', title: near ? `${who} starts in ${Math.max(1, Math.round(left / 60_000))} minutes` : `${who} ${day} at ${time}`, body: 'Open it for the company notes, likely questions and your stories.', link: `/interviews/${i._id}`, dedupeKey: `iv${near ? '1' : '24'}:${i._id}:${at.toISOString()}` });
+      if (n) told++;
+    }
+    return told;
   }
 
   /** One reminder for a thank-you within three days of an interview, and one to ask for news after a week without an outcome. */
@@ -281,7 +307,7 @@ export class AutomationScheduler implements OnApplicationShutdown {
   ) {}
 
   /**
-   * Scheduled emails and answers from Gmail. They need no Redis, so they work with queues switched off too. Only the
+   * Scheduled emails, answers from Gmail and interview reminders. They need no Redis, so they work with queues switched off too. Only the
    * process that does the work runs this; each scheduled email is claimed before it is sent.
    */
   private startMail() {
@@ -291,6 +317,7 @@ export class AutomationScheduler implements OnApplicationShutdown {
       busy = true;
       await this.email.runDue().catch((e: Error) => this.log.warn(`scheduled email: ${e.message}`));
       await this.replies.checkAll().catch((e: Error) => this.log.warn(`reading answers: ${e.message}`));
+      await this.runner.interviewReminders().catch((e: Error) => this.log.warn(`interview reminders: ${e.message}`));
       busy = false;
     };
     void tick();
@@ -492,7 +519,7 @@ export class AutomationService {
       minMatchScore: p.preferences?.minMatchScore ?? 60,
       rules: { ...NO_SCAN_RULES, ...s?.scan } as ScanRules,
       digest: { on: !!(digest?.enabled && s?.digest?.enabled), time: time ? `${time[2].padStart(2, '0')}:${time[1].padStart(2, '0')}` : '09:00', to: mail.connected ? mail.account?.email ?? null : null, gmailConnected: mail.connected, gmailConfigured: mail.oauthConfigured },
-      alerts: { browser: !!s?.notifications?.browser, threshold: s?.notifications?.highMatchThreshold ?? 75 },
+      alerts: { browser: alertOn(s?.notifications, 'high_match') && alertChannel(s?.notifications, 'high_match') === 'app_desktop', threshold: s?.notifications?.highMatchThreshold ?? 75 },
     };
   }
 

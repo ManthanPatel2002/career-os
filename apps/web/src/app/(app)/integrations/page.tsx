@@ -2,8 +2,8 @@
 
 import { CheckCircle2, ExternalLink, KeyRound, Mail, PlugZap, RefreshCw, XCircle } from 'lucide-react';
 import Link from 'next/link';
-import { useSearchParams } from 'next/navigation';
-import { Suspense, useState } from 'react';
+import { useRouter, useSearchParams } from 'next/navigation';
+import { Suspense, useEffect, useState } from 'react';
 import { Badge, Button, Card, ErrorBox, Field, Input, Loading, Modal, Notice, PageHeader, Tabs, LinkButton } from '@/components/ui';
 import { api } from '@/lib/api';
 import { fmtDateTime } from '@/lib/constants';
@@ -116,76 +116,6 @@ function Manual() {
 }
 
 /** Reading answers is off until the user switches it on, and Google's permission is wider than what CareerOS uses. */
-function GmailReading({ r, pending, onAllow, onSwitch }: { r: { allowed: boolean; enabled: boolean; lastCheckedAt: string | null; lastError: string | null }; pending: boolean; onAllow: () => void; onSwitch: (on: boolean) => void }) {
-  return (
-    <div className="mb-3 rounded-xl border border-line px-4 py-3 text-sm">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <span className="font-semibold">Read answers to your job emails <Badge tone={r.enabled ? 'green' : 'default'}>{r.enabled ? 'on' : 'off'}</Badge></span>
-        {r.allowed ? <Button size="sm" loading={pending} onClick={() => onSwitch(!r.enabled)}>{r.enabled ? 'Switch off' : 'Switch on'}</Button> : <Button size="sm" loading={pending} onClick={onAllow}>Allow in Google</Button>}
-      </div>
-      <p className="mt-1.5 text-xs text-muted">Google gives this permission for your whole mailbox. CareerOS only searches for emails from your contacts and in conversations it started, keeps those on this computer, and shows them in your Outreach inbox. It never changes or deletes an email.</p>
-      {r.enabled && <p className="mt-1 text-xs text-muted">{r.lastError ? `Last check failed: ${r.lastError}` : r.lastCheckedAt ? `Last checked ${fmtDateTime(r.lastCheckedAt)}` : 'Not checked yet'}</p>}
-    </div>
-  );
-}
-
-function Accounts() {
-  const gmail = useApi<any>(['email-status'], '/email/status');
-  const gh = useApi<any>(['github-status'], '/github/status');
-  const health = useApi<any>(['health'], '/health');
-  const settings = useApi<any>(['settings'], '/settings');
-  const connect = useAction((read: boolean) => api<{ url: string }>('/email/gmail/connect', { body: { read } }), { onSuccess: (r) => { location.href = r.url; } });
-  const reading = useAction((enabled: boolean) => api('/email/gmail/reading', { body: { enabled } }), { success: 'Saved', invalidate: [['email-status'], ['inbox']] });
-  const disconnect = useAction(() => api('/email/gmail/disconnect', { method: 'POST' }), { success: 'Gmail disconnected and token revoked', invalidate: [['email-status']] });
-  const Row = ({ ok, children }: { ok: boolean; children: React.ReactNode }) => <li className="flex items-start gap-2 text-sm">{ok ? <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-ok" /> : <XCircle className="mt-0.5 size-4 shrink-0 text-muted" />}<span>{children}</span></li>;
-  const providers: any[] = settings.data?.ai.providers ?? [];
-  return (
-    <div className="grid gap-3 md:grid-cols-2">
-      <Card title={<span className="flex items-center gap-2"><Mail className="size-4" /> Gmail</span>}>
-        {gmail.data && (
-          <>
-            <ul className="mb-3 space-y-1.5">
-              <Row ok={gmail.data.oauthConfigured}>OAuth client {gmail.data.oauthConfigured ? 'configured on the server' : 'not configured'}</Row>
-              <Row ok={gmail.data.connected}>{gmail.data.connected ? `Connected as ${gmail.data.account.email}` : 'Not connected'}</Row>
-            </ul>
-            <p className="mb-3 text-xs text-muted">Scopes requested: {gmail.data.scopes.join(', ')}. {gmail.data.reading.allowed ? '' : 'Send-only: CareerOS cannot read your inbox. '}Every email needs a preview and your explicit approval.</p>
-            {gmail.data.connected && <GmailReading r={gmail.data.reading} pending={connect.isPending || reading.isPending} onAllow={() => connect.mutate(true)} onSwitch={(on) => reading.mutate(on)} />}
-            {gmail.data.note && <div className="mb-3"><Notice tone="amber">{gmail.data.note}</Notice></div>}
-            {gmail.data.account?.lastError && <div className="mb-3"><Notice tone="red">{gmail.data.account.lastError}</Notice></div>}
-            {gmail.data.connected ? <Button size="sm" variant="danger" loading={disconnect.isPending} onClick={() => disconnect.mutate(false)}>Disconnect & revoke</Button> : <Button size="sm" variant="primary" disabled={!gmail.data.oauthConfigured} loading={connect.isPending} onClick={() => connect.mutate(false)}>Connect Gmail</Button>}
-          </>
-        )}
-      </Card>
-      <Card title="GitHub">
-        {gh.data && (
-          <>
-            <ul className="mb-3 space-y-1.5">
-              <Row ok={!!gh.data.username}>{gh.data.username ? `Username: ${gh.data.username}` : 'No username set'}</Row>
-              <Row ok={gh.data.tokenConfigured}>{gh.data.tokenConfigured ? 'Personal access token saved (encrypted)' : 'No token: public repositories only, 60 requests/hour'}</Row>
-              <Row ok={gh.data.repos > 0}>{gh.data.repos} repositories synced, {gh.data.included} included in your profile</Row>
-            </ul>
-            <LinkButton href="/github" size="sm">Open GitHub</LinkButton>
-          </>
-        )}
-      </Card>
-      <Card title={<span className="flex items-center gap-2"><PlugZap className="size-4" /> AI providers</span>}>
-        <ul className="mb-3 space-y-1.5">
-          <Row ok={health.data?.checks.ollama === 'up'}>Ollama (local): {health.data?.checks.ollama ?? '…'}</Row>
-          {providers.map((p) => <Row key={p.id} ok={p.enabled}>{p.label} · {p.kind} · {p.model}{p.allowPersonalData ? ' · may receive personal data' : ' · no personal data'}</Row>)}
-          {!providers.length && <li className="text-sm text-muted">No providers configured. AI features fall back to deterministic, template-based output.</li>}
-        </ul>
-        <LinkButton href="/settings?tab=ai" size="sm">Manage providers</LinkButton>
-      </Card>
-      <Card title="LinkedIn, Naukri, Indeed, Wellfound, Upwork">
-        <p className="text-sm text-muted">No permitted personal-use API is available, so there is no live connection. Use the <b>Manual platforms</b> tab for search links, paste hiring posts in <Link className="text-brand-2" href="/hiring-posts">Hiring posts</Link>, and track recruiters in the <Link className="text-brand-2" href="/recruiters">Recruiter CRM</Link>. Outreach is drafted here and sent by you.</p>
-      </Card>
-      <Card title="Server health">
-        {health.data && <ul className="space-y-1.5">{Object.entries(health.data.checks).map(([k, v]) => <Row key={k} ok={v === 'up' || v === true}>{k}: {String(v)}</Row>)}</ul>}
-      </Card>
-    </div>
-  );
-}
-
 function History() {
   const q = useApi<any>(['search-history'], '/job-search/history?limit=20');
   if (q.isLoading) return <Loading />;
@@ -210,18 +140,21 @@ function History() {
   );
 }
 
-const TABS = ['sources', 'custom', 'boards', 'manual', 'accounts', 'history'] as const;
+const TABS = ['sources', 'custom', 'boards', 'manual', 'history'] as const;
 export default function IntegrationsPage() {
   return <Suspense fallback={<Loading />}><Integrations /></Suspense>;
 }
 function Integrations() {
   const asked = useSearchParams().get('tab');
+  const router = useRouter();
+  // Accounts have their own page now. Old links still get there.
+  useEffect(() => { if (asked === 'accounts') router.replace('/accounts'); }, [asked, router]);
   const [tab, setTab] = useState<(typeof TABS)[number]>(TABS.find((t) => t === asked) ?? 'sources');
   return (
     <>
-      <PageHeader title="Job Sources" subtitle="Built-in sources worldwide, your own feeds, careers pages and MCP tools, and company boards found in your listings. Each with its real verified status." />
-      <Tabs value={tab} onChange={setTab} items={[{ value: 'sources', label: 'Built-in sources' }, { value: 'custom', label: 'Your sources' }, { value: 'boards', label: 'Company boards found' }, { value: 'manual', label: 'Manual platforms' }, { value: 'accounts', label: 'Accounts & AI' }, { value: 'history', label: 'Run history' }]} />
-      <div className="mt-4">{tab === 'sources' ? <Sources /> : tab === 'custom' ? <CustomSources /> : tab === 'boards' ? <BoardSuggestions /> : tab === 'manual' ? <Manual /> : tab === 'accounts' ? <Accounts /> : <History />}</div>
+      <PageHeader back={{ href: '/automation', label: 'Automation' }} title="Job sources" subtitle="Built-in sources worldwide, your own feeds, careers pages and MCP tools, and company boards found in your listings. Each with its real verified status." actions={<LinkButton href="/accounts">Accounts</LinkButton>} />
+      <Tabs value={tab} onChange={setTab} items={[{ value: 'sources', label: 'Built-in sources' }, { value: 'custom', label: 'Your sources' }, { value: 'boards', label: 'Company boards found' }, { value: 'manual', label: 'Manual platforms' }, { value: 'history', label: 'Run history' }]} />
+      <div className="mt-4">{tab === 'sources' ? <Sources /> : tab === 'custom' ? <CustomSources /> : tab === 'boards' ? <BoardSuggestions /> : tab === 'manual' ? <Manual /> : <History />}</div>
     </>
   );
 }

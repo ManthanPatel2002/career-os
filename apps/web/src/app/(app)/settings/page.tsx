@@ -4,10 +4,11 @@ import { Cpu, Download, LogOut, Plus, ShieldAlert, Trash2 } from 'lucide-react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { Suspense, useEffect, useState } from 'react';
 import { toast } from 'sonner';
+import { AlertChoices } from '@/components/alert-choices';
 import { McpTokensTab } from '@/components/mcp-tokens';
 import { Badge, Button, Card, ErrorBox, Field, Input, Loading, Modal, Notice, PageHeader, Pager, Select, Tabs } from '@/components/ui';
 import { api, download } from '@/lib/api';
-import { DEFAULT_MATCH_WEIGHTS, NOTIFICATION_TYPES, browserZone, fmtDateTime, setTimeZone } from '@/lib/constants';
+import { DEFAULT_MATCH_WEIGHTS, browserZone, fmtDateTime, setTimeZone } from '@/lib/constants';
 import { useAction, useApi } from '@/lib/hooks';
 
 type Tab = 'general' | 'ai' | 'matching' | 'notifications' | 'security' | 'mcp' | 'data';
@@ -148,37 +149,6 @@ function MatchingTab({ s }: { s: any }) {
   );
 }
 
-const NOTIF_LABELS: Record<string, string> = { high_match: 'High match found', target_company: 'New role at a target company', freelance: 'New freelance project', daily_report: 'Daily, weekly and monthly reports', follow_up: 'Follow-up due', interview: 'Interview reminder', recruiter: 'Contact follow-up', growth: 'Goals, learning, certificates and portfolio', integration_failure: 'Integration failure', system: 'System' };
-
-function NotificationsTab({ s }: { s: any }) {
-  const n = s.notifications ?? {};
-  const [f, setF] = useState({ inApp: n.inApp ?? true, browser: n.browser ?? false, highMatchThreshold: n.highMatchThreshold ?? 75, types: Object.fromEntries(NOTIFICATION_TYPES.map((t) => [t, n.types?.[t] ?? true])) as Record<string, boolean> });
-  const [perm, setPerm] = useState<string>('default');
-  useEffect(() => {
-    setPerm(typeof Notification === 'undefined' ? 'unsupported' : Notification.permission);
-  }, []);
-  const save = useAction(async () => {
-    if (f.browser && typeof Notification !== 'undefined' && Notification.permission !== 'granted') {
-      const r = await Notification.requestPermission();
-      setPerm(r);
-      if (r !== 'granted') throw new Error('The browser blocked notifications. Allow them for this site and try again.');
-    }
-    localStorage.setItem('cos_browser_notif', f.browser ? '1' : '0');
-    return api('/settings/notifications', { method: 'PUT', body: f });
-  }, { success: 'Notification settings saved', invalidate: [['settings']] });
-  return (
-    <Card title="Notifications">
-      <div className="space-y-3 text-sm">
-        <label className="flex items-center gap-2"><input type="checkbox" checked={f.inApp} onChange={(e) => setF({ ...f, inApp: e.target.checked })} /> In-app notifications (bell)</label>
-        <label className="flex items-center gap-2"><input type="checkbox" checked={f.browser} onChange={(e) => setF({ ...f, browser: e.target.checked })} /> Browser notifications while CareerOS is open <span className="text-xs text-muted">(permission: {perm})</span></label>
-        <Field label="High-match threshold"><Input type="number" min={0} max={100} className="w-28" value={f.highMatchThreshold} onChange={(e) => setF({ ...f, highMatchThreshold: Number(e.target.value) })} /></Field>
-        <div className="grid gap-1.5 sm:grid-cols-2">{NOTIFICATION_TYPES.map((t) => <label key={t} className="flex items-center gap-2"><input type="checkbox" checked={f.types[t]} onChange={(e) => setF({ ...f, types: { ...f.types, [t]: e.target.checked } })} /> {NOTIF_LABELS[t] ?? t}</label>)}</div>
-        <Button variant="primary" loading={save.isPending} onClick={() => save.mutate(undefined)}>Save</Button>
-      </div>
-    </Card>
-  );
-}
-
 function SecurityTab() {
   const sessions = useApi<any[]>(['sessions'], '/auth/sessions');
   const [pw, setPw] = useState({ currentPassword: '', newPassword: '', confirm: '' });
@@ -287,7 +257,7 @@ function SettingsInner() {
     if (params.get('tab') === 'integrations') {
       if (g === 'connected') toast.success('Gmail connected');
       else if (g) toast.error(`Gmail connection failed: ${g}`);
-      router.replace('/integrations?tab=accounts');
+      router.replace('/accounts?open=gmail');
     }
   }, [params, router]);
   return (
@@ -295,7 +265,7 @@ function SettingsInner() {
       <PageHeader title="Settings" subtitle="Time zone, AI providers, matching, notifications, security and your data." />
       <Tabs value={tab} onChange={setTab} items={[{ value: 'general', label: 'General' }, { value: 'ai', label: 'AI providers' }, { value: 'matching', label: 'Matching' }, { value: 'notifications', label: 'Notifications' }, { value: 'security', label: 'Security' }, { value: 'mcp', label: 'MCP access tokens' }, { value: 'data', label: 'Data & audit' }]} />
       <div className="mt-4">
-        {s.isLoading ? <Loading /> : s.error ? <ErrorBox error={s.error} /> : tab === 'general' ? <GeneralTab /> : tab === 'ai' ? <AiTab s={s.data} /> : tab === 'matching' ? <MatchingTab s={s.data} /> : tab === 'notifications' ? <NotificationsTab s={s.data} /> : tab === 'security' ? <SecurityTab /> : tab === 'mcp' ? <McpTokensTab /> : <DataTab />}
+        {s.isLoading ? <Loading /> : s.error ? <ErrorBox error={s.error} /> : tab === 'general' ? <GeneralTab /> : tab === 'ai' ? <AiTab s={s.data} /> : tab === 'matching' ? <MatchingTab s={s.data} /> : tab === 'notifications' ? <div className="max-w-xl"><AlertChoices title="Notifications" /></div> : tab === 'security' ? <SecurityTab /> : tab === 'mcp' ? <McpTokensTab /> : <DataTab />}
       </div>
     </>
   );

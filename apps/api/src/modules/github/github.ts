@@ -248,8 +248,36 @@ export class GithubService {
       );
       synced++;
     }
+    await this.activity(userId, username, token);
     await this.audit.log({ userId, action: 'github.sync', meta: { synced, includePrivate } });
     return { synced, total: repos.length };
+  }
+
+  /** The contribution calendar of the last twelve months. GitHub gives it only to someone who is signed in, so it needs a token. */
+  private async activity(userId: string, login: string, token: string | null) {
+    if (!token) return;
+    const query = 'query($login:String!){user(login:$login){contributionsCollection{contributionCalendar{totalContributions weeks{contributionDays{date contributionCount}}}}}}';
+    const r = await this.call(token, 'POST', '/graphql', { query, variables: { login } }).catch(() => null);
+    const cal = r?.data?.data?.user?.contributionsCollection?.contributionCalendar;
+    if (!cal) return; // what was read before stays, with its date
+    const months = new Map<string, number>();
+    for (const w of cal.weeks ?? []) for (const d of w.contributionDays ?? []) months.set(String(d.date).slice(0, 7), (months.get(String(d.date).slice(0, 7)) ?? 0) + (Number(d.contributionCount) || 0));
+    await this.db.settings.updateOne({ userId }, { $set: { githubActivity: { at: new Date(), login, total: Number(cal.totalContributions) || 0, months: [...months].sort().map(([month, n]) => ({ month, n })) } } });
+  }
+
+  /** Asks GitHub who the token belongs to, or, without one, whether the username exists. */
+  async test(userId: string): Promise<{ ok: boolean; detail: string }> {
+    const token = await this.userToken(userId);
+    const { username } = await this.creds(userId);
+    if (!username) return { ok: false, detail: 'Save your GitHub username first.' };
+    if (!token) {
+      const u = await this.gh(`/users/${encodeURIComponent(username)}`, null);
+      return u ? { ok: true, detail: `GitHub knows ${u.login}: ${u.public_repos} public repositories. No token saved, so only public data is read.` } : { ok: false, detail: `GitHub has no user called ${username}.` };
+    }
+    const r = await this.call(token, 'GET', '/user');
+    if (r.status === 401) return { ok: false, detail: 'GitHub no longer accepts the saved token (expired or revoked). Save a new one.' };
+    if (r.status !== 200) return { ok: false, detail: `GitHub answered ${r.status}.` };
+    return { ok: true, detail: `The token works for ${r.data.login}.${String(r.data.login).toLowerCase() === username.toLowerCase() ? '' : ` Your saved username is ${username}.`}` };
   }
 
   /** Dependencies and the root package.json's commands. Only files the repository has are read. */

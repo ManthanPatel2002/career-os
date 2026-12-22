@@ -172,6 +172,7 @@ export const NOTIFICATION_TYPES = [
   'follow_up',
   'interview',
   'recruiter',
+  'certification',
   'growth',
   'integration_failure',
   'system',

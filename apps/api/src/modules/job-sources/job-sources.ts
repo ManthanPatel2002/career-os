@@ -7,6 +7,7 @@ import { CryptoService } from '../../common/crypto.service';
 import { DbService } from '../../database/database.module';
 import { AuditService } from '../../database/audit.service';
 import { guardedFetch } from '../../common/public-fetch';
+import { safetyOf } from '../../common/safety';
 import { JobsModule, JobsService } from '../jobs/jobs';
 import { MatchingModule, MatchingService } from '../matching/matching';
 import { NotificationsModule, NotificationsService } from '../notifications/notifications';
@@ -183,6 +184,15 @@ export class JobSourcesService {
     return (await this.list(userId)).find((s) => s.key === key);
   }
 
+  /** Switches on the open job sites that need no account or key. One you switched off yourself stays off. */
+  async enableFree(userId: string, keys?: string[]) {
+    const known = new Set((await this.db.sources.find({ userId }).select('key').lean() as any[]).map((d) => d.key));
+    const free = ADAPTERS.filter((a) => ['public_api', 'feed'].includes(a.info.access) && !a.info.credentials.length && !known.has(a.info.key) && (!keys || keys.includes(a.info.key)));
+    for (const a of free) await this.db.sources.updateOne({ userId, key: a.info.key }, { $set: { enabled: true }, $setOnInsert: { userId, key: a.info.key } }, { upsert: true });
+    if (free.length) await this.audit.log({ userId, action: 'job_source.enable_free', meta: { keys: free.map((a) => a.info.key) } });
+    return { enabled: free.map((a) => ({ key: a.info.key, label: a.info.label })) };
+  }
+
   async health(userId: string, key: string) {
     const a = await this.adapterFor(userId, key);
     if (!a) throw new NotFoundException('Unknown source');
@@ -193,7 +203,8 @@ export class JobSourcesService {
     } catch (e) {
       result = { ok: false, detail: (e as Error).message.slice(0, 300) };
     }
-    await this.db.sources.updateOne({ userId, key }, { $set: { health: { ...result, checkedAt: new Date() } }, $setOnInsert: { userId, key } }, { upsert: true });
+    // A passed test ends the pause.
+    await this.db.sources.updateOne({ userId, key }, { $set: { health: { ...result, checkedAt: new Date() }, ...(result.ok ? { circuitOpenUntil: null, consecutiveFailures: 0 } : {}) }, $setOnInsert: { userId, key } }, { upsert: true });
     return result;
   }
 
@@ -237,6 +248,7 @@ export class JobSourcesService {
     const rules: ScanRules = { ...NO_SCAN_RULES, ...saved?.scan };
     const perSource: any[] = [];
     const toMatch: string[] = [];
+    const safety = await safetyOf(this.db, userId);
     const createdIds: string[] = [];
     const now = Date.now();
     for (const key of keys) {
@@ -245,7 +257,7 @@ export class JobSourcesService {
       const base = { source: key, fetched: 0, created: 0, updated: 0, duplicates: 0, skipped: 0, durationMs: 0, attempts: 0 };
       // Circuit breaker.
       if (doc?.circuitOpenUntil && new Date(doc.circuitOpenUntil).getTime() > now) {
-        perSource.push({ ...base, skippedReason: `circuit open until ${new Date(doc.circuitOpenUntil).toISOString()} after ${doc.consecutiveFailures} failures` });
+        perSource.push({ ...base, skippedReason: doc.lastStatus === 'blocked' && doc.consecutiveFailures < CIRCUIT_BREAKER_DEFAULTS.failureThreshold ? 'left alone for a day: the site asked for a sign-in or refused CareerOS. Press Test in Job sources to try sooner.' : `circuit open until ${new Date(doc.circuitOpenUntil).toISOString()} after ${doc.consecutiveFailures} failures` });
         continue;
       }
       // Per-source pacing (incremental scans only; a manual or full run always goes through).
@@ -297,16 +309,18 @@ export class JobSourcesService {
         await this.db.sources.updateOne({ userId, key }, { $set: { lastRunAt: new Date(), lastFetchAt: new Date(), lastStatus: 'ok', lastError: null, lastCount: raws.length, consecutiveFailures: 0, circuitOpenUntil: null, health: { ok: true, detail: `Last run fetched ${raws.length} listings`, checkedAt: new Date() } }, $setOnInsert: { userId, key } }, { upsert: true });
       } catch (e) {
         const msg = (e as Error).message.slice(0, 300);
-        const blocked = e instanceof HttpError && (e.status === 401 || e.status === 403);
+        const blocked = (e instanceof HttpError && (e.status === 401 || e.status === 403)) || /bot protection|captcha/i.test(msg);
         const failures = (doc?.consecutiveFailures ?? 0) + 1;
-        const open = failures >= CIRCUIT_BREAKER_DEFAULTS.failureThreshold;
+        const stop = blocked && safety.stopOnBlock;
+        const open = stop || failures >= CIRCUIT_BREAKER_DEFAULTS.failureThreshold;
+        const restMinutes = stop ? 24 * 60 : CIRCUIT_BREAKER_DEFAULTS.coolDownMinutes;
         perSource.push({ ...base, error: msg, durationMs: Date.now() - t0, attempts });
         await this.db.sources.updateOne(
           { userId, key },
-          { $set: { lastRunAt: new Date(), lastFetchAt: new Date(), lastStatus: blocked ? 'blocked' : 'error', lastError: msg, consecutiveFailures: failures, ...(open ? { circuitOpenUntil: new Date(Date.now() + CIRCUIT_BREAKER_DEFAULTS.coolDownMinutes * 60_000) } : {}), health: { ok: false, detail: msg, checkedAt: new Date() } }, $setOnInsert: { userId, key } },
+          { $set: { lastRunAt: new Date(), lastFetchAt: new Date(), lastStatus: blocked ? 'blocked' : 'error', lastError: msg, consecutiveFailures: failures, ...(open ? { circuitOpenUntil: new Date(Date.now() + restMinutes * 60_000) } : {}), health: { ok: false, detail: msg, checkedAt: new Date() } }, $setOnInsert: { userId, key } },
           { upsert: true },
         );
-        await this.notifications.notify(userId, { type: 'integration_failure', title: open ? `${a.info.label} paused after ${failures} failures` : `${a.info.label} failed`, body: open ? `${msg} CareerOS will retry after ${CIRCUIT_BREAKER_DEFAULTS.coolDownMinutes} minutes.` : msg, link: '/integrations', dedupeKey: `source_fail:${key}:${new Date().toISOString().slice(0, 10)}` });
+        await this.notifications.notify(userId, { type: 'integration_failure', title: stop ? `${a.info.label} ${/bot protection|captcha/i.test(msg) ? 'showed a CAPTCHA' : 'asked for a sign-in or refused CareerOS'}` : open ? `${a.info.label} paused after ${failures} failures` : `${a.info.label} failed`, body: stop ? `${msg} CareerOS leaves it alone for a day. Nothing else was affected.` : open ? `${msg} CareerOS will retry after ${CIRCUIT_BREAKER_DEFAULTS.coolDownMinutes} minutes.` : msg, link: '/integrations', dedupeKey: `source_fail:${key}:${new Date().toISOString().slice(0, 10)}` });
         this.logger.warn(`source ${key} failed (${failures}x): ${msg}`);
       }
     }
@@ -373,6 +387,8 @@ export class JobSourcesService {
 
 const historyQuery = z.object({ page: z.coerce.number().int().min(1).default(1), limit: z.coerce.number().int().min(1).max(50).default(20) });
 
+const enableFreeSchema = z.object({ keys: z.array(z.string().max(60)).max(50).optional() });
+
 @ApiTags('job-sources')
 @Controller('job-sources')
 export class JobSourcesController {
@@ -404,6 +420,10 @@ export class JobSourcesController {
   @Get('search-links')
   links(@CurrentUser() u: AuthUser) {
     return this.svc.searchLinks(u.id);
+  }
+  @Post('enable-free')
+  enableFree(@CurrentUser() u: AuthUser, @Body(new ZodPipe(enableFreeSchema)) b: z.infer<typeof enableFreeSchema>) {
+    return this.svc.enableFree(u.id, b.keys);
   }
   @Put(':key')
   configure(@CurrentUser() u: AuthUser, @Param('key') key: string, @Body(new ZodPipe(jobSourceConfigSchema)) body: z.infer<typeof jobSourceConfigSchema>) {

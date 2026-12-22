@@ -1,5 +1,6 @@
 import { EVIDENCE_KINDS } from './evidence';
 import { isTimeZone, zoneName } from './time';
+import { ALERT_CHANNELS, DAILY_LIMITS } from './alerts';
 import { LANES } from './scan';
 import { z } from 'zod';
 import {
@@ -117,9 +118,11 @@ export const profileSchema = z.object({
   phone: optStr(40),
   location: optStr(200),
   links: z
-    .object({ github: url, linkedin: url, portfolio: url, website: url })
+    .object({ github: url, linkedin: url, portfolio: url, website: url, naukri: url })
     .partial()
     .optional(),
+  /** The day you last updated your profile on Naukri, as you say it. */
+  naukriUpdatedAt: z.string().datetime().nullable().optional(),
   softSkills: z.array(z.string().trim().max(80)).max(50).optional(),
   totalYearsExperience: z.number().min(0).max(60).optional().nullable(),
   preferences: z
@@ -139,6 +142,9 @@ export const profileSchema = z.object({
       currentSalary: z.number().min(0).max(1e9).nullable(),
       salaryCurrency: z.string().trim().max(5),
       noticePeriodDays: z.number().int().min(0).max(365).nullable(),
+      /** What you ask for an hour of freelance work. */
+      freelanceRate: z.number().min(0).max(1e7).nullable(),
+      freelanceCurrency: z.string().trim().max(5),
       openToRelocation: z.boolean(),
       minMatchScore: z.number().int().min(0).max(100),
     })
@@ -169,6 +175,8 @@ export const profileItemSchema = z.object({
   expiresAt: isoDate,
   credentialId: optStr(120),
   order: z.number().int().optional(),
+  /** Projects: false keeps it in the profile but out of resumes, messages and answers to employers. */
+  inApplications: z.boolean().optional(),
 });
 export type ProfileItemInput = z.infer<typeof profileItemSchema>;
 export const profileItemUpdateSchema = updateOf(profileItemSchema);
@@ -452,8 +460,14 @@ export const notificationPrefsSchema = z.object({
   inApp: z.boolean(),
   browser: z.boolean(),
   highMatchThreshold: z.number().int().min(0).max(100),
-  types: z.record(z.string(), z.boolean()),
+  types: z.record(z.string().max(40), z.boolean()),
+  channels: z.record(z.string().max(40), z.enum(ALERT_CHANNELS)).optional(),
 });
+
+/** Your own safety rules. Reviewing every message before it goes out is not one of them: that cannot be switched off. */
+export const safetySchema = z
+  .object({ emailPerDay: z.number().int().min(1).max(DAILY_LIMITS.email.max), linkedinPerDay: z.number().int().min(1).max(DAILY_LIMITS.linkedin.max), stopOnBlock: z.boolean(), localOnly: z.boolean() })
+  .partial();
 
 export const chatSchema = z.object({
   conversationId: z.string().max(40).optional().nullable(),

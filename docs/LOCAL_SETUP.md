@@ -48,7 +48,7 @@ Open http://localhost:3000 and create your account (the first account is the own
 ## 5. First steps in the app
 
 1. **Career Profile → Upload resume** (PDF/DOCX). Review every *extracted* item and verify it.
-2. **Portfolio & GitHub**: set your GitHub username → Sync → include projects.
+2. **Portfolio & GitHub → GitHub settings**: set your GitHub username → sync → choose per project whether it may be used in applications.
 3. **Integrations → Job sources**: enable Remotive, Arbeitnow, Remote OK, Himalayas, Jobicy (no keys), click *Test*. Add free keys for Adzuna/Jooble for India coverage.
 4. **Job Research → Run search**, then browse Ahmedabad / Gandhinagar / Gujarat / India / Remote sections.
 5. **Automation → New rule**: "Every day at 08:00 → Job research".

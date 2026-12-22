@@ -29,6 +29,8 @@ describe('A whole journey: profile, job, application, interview, report', () => 
     await p.getByLabel('Email').fill('nurse@e2e.local');
     await p.getByLabel('Password').fill('E2e-Passw0rd-2027');
     await p.getByRole('button', { name: 'Create account' }).click();
+    await p.waitForURL(/\/onboarding/);
+    await p.getByRole('button', { name: 'Do the rest later' }).click();
     await p.waitForURL(/\/dashboard/);
     await p.getByText(/still the ones CareerOS starts with/).waitFor();
     await p.getByText('Nothing is due today or in the next seven days.').waitFor();
@@ -38,12 +40,15 @@ describe('A whole journey: profile, job, application, interview, report', () => 
   });
 
   test('profile: headline, target roles, places and confirmed skills', async () => {
-    await p.goto(`${WEB}/profile`);
+    await p.goto(`${WEB}/profile?tab=edit`);
     await p.getByLabel('Headline').fill('Registered Nurse');
     await p.getByLabel(/^Total experience/).fill('6');
     await p.getByLabel(/^Target job titles/).fill('Ward Nurse, Charge Nurse');
     await p.getByRole('button', { name: /^Save( profile)?$/ }).first().click();
     await say(/saved/i).waitFor();
+    await p.getByRole('heading', { name: 'Job preferences' }).waitFor();
+    await p.getByText('Registered Nurse').first().waitFor();
+    await p.goto(`${WEB}/profile?tab=edit`);
     const card = p.getByTestId('locations-card');
     await card.getByLabel('Home country').selectOption('us');
     await card.getByLabel('Area 1 name').fill('Boston');
@@ -115,7 +120,7 @@ describe('A whole journey: profile, job, application, interview, report', () => 
     const main = p.getByRole('main');
     assert.match(await main.textContent(), /New jobs1Applications sent1Interviews next 7 days1/);
     assert.match(await row('New contacts').textContent(), /0$/);
-    await p.goto(`${WEB}/analytics`);
+    await p.goto(`${WEB}/analytics?tab=applications`);
     await p.getByText(/too few for percentages to mean anything/).waitFor();
     assert.match(await main.textContent(), /Applied1.*Interviewed1/);
     assert.equal(await main.getByText(/\d%/).count(), 0);

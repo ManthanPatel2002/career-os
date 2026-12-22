@@ -82,7 +82,7 @@ export const MORE: Array<NavItem & { tier?: number }> = [
   { href: '/messages', label: 'Write a message' },
   { href: '/email', label: 'Write an email' },
   { href: '/recruiters', label: 'Recruiters' },
-  { href: '/github', label: 'GitHub' },
+  { href: '/portfolio?settings=github', label: 'GitHub settings' },
   { href: '/integrations', label: 'Job sources' },
 ];
 
@@ -100,7 +100,7 @@ export function activeHref(path: string): string | null {
 
 interface NavData { unread: number; approvals: number; newJobs: number; newLeads: number; replies: number; nextScan: string | null }
 
-/** Shows new notifications on the desktop, when the person switched that on in this browser. */
+/** Shows new notifications on the desktop, for the alerts the person wants there. */
 function DesktopAlerts() {
   const since = useRef(new Date().toISOString());
   const qc = useQueryClient();
@@ -112,8 +112,8 @@ function DesktopAlerts() {
     since.current = d.now;
     if (!fresh.length) return;
     for (const key of ['nav', 'notifications']) qc.invalidateQueries({ queryKey: [key] });
-    if (typeof Notification !== 'undefined' && Notification.permission === 'granted' && localStorage.getItem('cos_browser_notif') === '1') {
-      for (const n of fresh.slice(0, 3)) new Notification(n.title, { body: n.body ?? '', tag: n._id });
+    if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
+      for (const n of fresh.filter((n) => n.desktop).slice(0, 3)) new Notification(n.title, { body: n.body ?? '', tag: n._id });
     }
   }, [poll.data, qc]);
   return null;

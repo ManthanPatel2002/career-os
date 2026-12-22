@@ -4,16 +4,90 @@ import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { Suspense, useState, type ReactNode } from 'react';
 import { BarList, ChartCard } from '@/components/charts';
+import { LANE } from '@/lib/lanes';
 import { RateRanges, rateText } from '@/components/rate-ranges';
 import { Button, Card, ErrorBox, Loading, Notice, PageHeader, Progress, Select, Stat, Tabs, cn, LinkButton } from '@/components/ui';
-import { MIN_SAMPLE, PACE_LABELS, fmtDay, formatAmount } from '@/lib/constants';
+import { MIN_SAMPLE, PACE_LABELS, fmtDay, formatAmount, plural } from '@/lib/constants';
 import { useApi } from '@/lib/hooks';
 
-type Tab = 'applications' | 'jobs' | 'growth' | 'freelance';
-const TABS: Array<{ value: Tab; label: string }> = [{ value: 'applications', label: 'Applications' }, { value: 'jobs', label: 'Jobs' }, { value: 'growth', label: 'Growth' }, { value: 'freelance', label: 'Freelance' }];
-const PATH: Record<Tab, string> = { applications: '/analytics', jobs: '/analytics', growth: '/analytics/growth', freelance: '/analytics/freelance' };
-const plural = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString('en-US')} ${n === 1 ? one : many}`;
+type Tab = 'overview' | 'applications' | 'jobs' | 'growth' | 'freelance';
+const TABS: Array<{ value: Tab; label: string }> = [{ value: 'overview', label: 'Overview' }, { value: 'applications', label: 'Applications' }, { value: 'jobs', label: 'Jobs' }, { value: 'growth', label: 'Growth' }, { value: 'freelance', label: 'Freelance' }];
+const PATH: Record<Tab, string> = { overview: '/analytics', applications: '/analytics', jobs: '/analytics', growth: '/analytics/growth', freelance: '/analytics/freelance' };
 const share = (n: number, of: number) => (of >= MIN_SAMPLE ? `${n} (${Math.round((n / of) * 100)}%)` : String(n));
+
+/** Darker with every step: the stages have an order, and each one has its number beside it. */
+const STAGES: Array<[string, string, string]> = [['matched', 'Matched', '#c7d8d2'], ['saved', 'Saved', '#9cc4b8'], ['applied', 'Applied', '#5fa694'], ['replied', 'Replied', '#2f8b76'], ['interview', 'Interview', '#0e7c66'], ['offer', 'Offer', '#0a5e4d']];
+
+function Pipeline({ p }: { p: any }) {
+  const max = Math.max(1, ...STAGES.map(([k]) => p[k]));
+  return (
+    <Card title="Pipeline" className="min-w-0">
+      <p className="-mt-2 mb-4 text-[13px] text-soft">Matched and saved: listings found in this period with a score of {p.threshold} or more. From Applied on: applications sent in it.</p>
+      <ul className="space-y-3">
+        {STAGES.map(([k, label, color]) => (
+          <li key={k} className="grid grid-cols-[76px_1fr_52px] items-center gap-3 text-sm" title={`${label}: ${p[k]}`}>
+            <span>{label}</span>
+            <span aria-hidden className="h-6.5 overflow-hidden rounded-md bg-panel-2"><span className="block h-full rounded-md" style={{ width: `${(p[k] / max) * 100}%`, minWidth: p[k] ? 3 : 0, background: color }} /></span>
+            <b className="text-right tabular-nums">{p[k].toLocaleString('en-US')}</b>
+          </li>
+        ))}
+      </ul>
+    </Card>
+  );
+}
+
+function Channels({ c, min }: { c: any; min: number }) {
+  return (
+    <Card title="Reply rate by channel" className="min-w-0">
+      <p className="-mt-2 mb-4 text-[13px] text-soft">Answers to what you sent in this period. A percentage appears from {min} sent on.</p>
+      {!c.rows.length ? <p className="py-8 text-center text-sm text-muted">Nothing sent in this period yet.</p> : (
+        <ul className="space-y-4">
+          {c.rows.map((r: any) => (
+            <li key={r.name} className="text-sm">
+              <div className="mb-1.5 flex flex-wrap items-baseline justify-between gap-x-3"><span className="min-w-0">{r.name}</span><span className="text-[13px] text-muted">{r.rate.pct == null ? <><b className="text-text">{r.replied}</b> of {r.sent} sent</> : <><b className="text-text">{Math.round(r.rate.pct)}%</b> of {r.sent} sent</>}</span></div>
+              <div aria-hidden className="h-2.5 overflow-hidden rounded bg-panel-2" title={r.rate.pct == null ? 'Too few for a percentage' : rateText(r.rate)}>{r.rate.pct != null && <div className="h-full rounded bg-brand" style={{ width: `${r.rate.pct}%`, minWidth: r.replied ? 3 : 0 }} />}</div>
+            </li>
+          ))}
+        </ul>
+      )}
+      {c.tip && <p className="mt-4 rounded-lg bg-panel-2 px-3.5 py-3 text-[13px] leading-relaxed">{c.tip}</p>}
+    </Card>
+  );
+}
+
+const line = 'flex items-baseline justify-between gap-3 border-t border-line-soft py-3 text-sm';
+
+function Overview({ d, days }: { d: any; days: number }) {
+  const f = d.funnel;
+  const perWeek = f.applied / (days / 7);
+  const lanes = Object.entries(d.interviewsByLane as Record<string, number>).filter(([, n]) => n).map(([k, n]) => `${n} ${LANE[k as keyof typeof LANE]?.label.toLowerCase() ?? 'other'}`).join(' · ');
+  const total = d.matchesBySource.reduce((n: number, r: any) => n + r.n, 0);
+  return (
+    <>
+      <div className="grid grid-cols-2 gap-3.5 xl:grid-cols-4">
+        <Stat label="Applications sent" value={f.applied} hint={!f.applied ? 'In this period' : perWeek >= 1 ? `About ${Math.round(perWeek)} a week` : 'Less than one a week'} />
+        <Stat label="Reply rate" value={d.rates.responseRate.pct == null ? '—' : `${Math.round(d.rates.responseRate.pct)}%`} hint={`${f.responded} of ${f.applied} replied${d.rates.responseRate.pct == null && f.applied ? '. A percentage appears from ' + d.minSample + ' on' : ''}`} />
+        <Stat label="Interviews" value={f.interviewed} hint={lanes || 'From applications in this period'} />
+        <Stat label="Time to a reply" value={d.daysToResponse.median == null ? '—' : plural(d.daysToResponse.median, 'day')} hint={d.daysToResponse.n ? `Middle value of ${plural(d.daysToResponse.n, 'reply', 'replies')}` : 'No dated replies yet'} />
+      </div>
+      <div className="grid items-start gap-4 lg:grid-cols-2">
+        <Pipeline p={d.pipeline} />
+        <Channels c={d.channels} min={d.minSample} />
+        <Card title="Where your matches come from" className="min-w-0">
+          {!total ? <p className="py-6 text-center text-sm text-muted">No listing reached a score of {d.pipeline.threshold} in this period. <Link className="text-brand-2" href="/automation">Check your sources</Link></p> : <ul>{d.matchesBySource.slice(0, 8).map((r: any) => <li key={r.name} className={line}><span className="min-w-0 break-words">{r.name}</span><span className="shrink-0 text-muted">{total >= d.minSample ? `${Math.round((r.n / total) * 100)}% of ${total} matches` : plural(r.n, 'match', 'matches')}</span></li>)}</ul>}
+        </Card>
+        <Card title="Skills employers asked for that you don’t list" className="min-w-0">
+          {!d.topSkillGaps?.length ? <p className="py-6 text-center text-sm text-muted">Appears once CareerOS has scored a few jobs that fit you.</p> : (
+            <>
+              <ul>{d.topSkillGaps.slice(0, 6).map((g: any) => <li key={g.skill} className={line}><span className="min-w-0 break-words">{g.skill}</span><span className="shrink-0 text-muted">in {g.of >= d.minSample ? `${Math.round((g.jobs / g.of) * 100)}% of ${g.of}` : `${g.jobs} of ${g.of}`} jobs that fit</span></li>)}</ul>
+              <p className="mt-2 text-xs text-muted">Add a skill to your profile only if you really have it. <Link className="font-semibold text-brand-2 hover:underline" href="/skills">See all gaps</Link></p>
+            </>
+          )}
+        </Card>
+      </div>
+    </>
+  );
+}
 
 function Applications({ d }: { d: any }) {
   const f = d.funnel;
@@ -72,10 +146,10 @@ function Jobs({ d }: { d: any }) {
         <ChartCard title={`Jobs found per ${d.jobsFound.unit}`} points={d.jobsFound.points} unit="jobs" first={d.jobsFound.unit === 'day' ? 'Day' : 'Week'} line empty="No jobs were found in this period." summary={`${plural(found, 'job')} in this period.`} />
         <ChartCard title="Match scores of all your jobs" points={d.matchScoreDistribution.map((x: any) => ({ key: x.range, label: x.range, value: x.count }))} unit="jobs" first="Score" empty="No scored jobs yet." note="All matches, whatever the period. The score compares a listing with your confirmed facts. It is not a chance of being hired." />
         <Card title="Matches for your target roles" className="min-w-0">
-          {!roles.length ? <p className="py-8 text-center text-sm text-muted">Name your target roles in <Link className="text-brand-2" href="/profile">Career Profile</Link>.</p> : (
+          {!roles.length ? <p className="py-8 text-center text-sm text-muted">Name your target roles in <Link className="text-brand-2" href="/profile?tab=edit">your profile</Link>.</p> : (
             <>
               {shown.length > 0 && <BarList legend={{ value: `Score ${d.byRole.minScore} or more`, of: 'All open listings' }} rows={shown.map((r) => ({ label: r.role, value: r.strong, of: r.open, text: `${r.strong} of ${r.open}` }))} />}
-              {none.length > 0 && <p className="mt-3 text-sm text-muted">No open listings: {none.join(', ')}. <Link className="text-brand-2" href="/profile">Change target roles</Link></p>}
+              {none.length > 0 && <p className="mt-3 text-sm text-muted">No open listings: {none.join(', ')}. <Link className="text-brand-2" href="/profile?tab=edit">Change target roles</Link></p>}
               <p className="mt-3 text-xs text-muted">Open listings now, found by their title. A listing can count for more than one role.</p>
             </>
           )}
@@ -162,24 +236,24 @@ function Freelance({ d }: { d: any }) {
 function Inner() {
   const params = useSearchParams();
   const wanted = params.get('tab') as Tab;
-  const [tab, setTab] = useState<Tab>(TABS.some((t) => t.value === wanted) ? wanted : 'applications');
+  const [tab, setTab] = useState<Tab>(TABS.some((t) => t.value === wanted) ? wanted : 'overview');
   const [days, setDays] = useState(30);
   const path = PATH[tab];
   const q = useApi<any>([path.slice(1), days], `${path}?days=${days}`, { keep: true });
-  const views: Record<Tab, (p: { d: any }) => ReactNode> = { applications: Applications, jobs: Jobs, growth: Growth, freelance: Freelance };
+  const views: Record<Tab, (p: { d: any; days: number }) => ReactNode> = { overview: Overview, applications: Applications, jobs: Jobs, growth: Growth, freelance: Freelance };
   const View = views[tab];
   // The last answer stays on screen while a new one loads, but never an answer that belongs to another tab.
   const ready = q.data && (tab === 'growth' ? 'practice' in q.data : tab === 'freelance' ? 'stages' in q.data : 'jobsFound' in q.data);
   return (
     <>
-      <PageHeader title="Analytics" subtitle="Every number is counted from your own records. Rates describe your history, not a prediction of hiring outcomes." actions={<LinkButton href="/reports">Reports</LinkButton>} />
+      <PageHeader title="Insights" subtitle="What is working in your search, counted from your own records. Rates describe your history. They do not predict a result." actions={<LinkButton href="/reports">Reports</LinkButton>} />
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
         <Tabs value={tab} onChange={setTab} items={TABS} />
         <Select className="w-40" value={days} onChange={(e) => setDays(Number(e.target.value))} aria-label="Period">
           {[7, 30, 90, 180, 365].map((n) => <option key={n} value={n}>Last {n} days</option>)}
         </Select>
       </div>
-      {q.error ? <ErrorBox error={q.error} retry={() => q.refetch()} /> : !ready ? <Loading /> : <div className={cn('space-y-4 transition-opacity', q.isPlaceholderData && 'opacity-50')}><View d={q.data} /></div>}
+      {q.error ? <ErrorBox error={q.error} retry={() => q.refetch()} /> : !ready ? <Loading /> : <div className={cn('space-y-4 transition-opacity', q.isPlaceholderData && 'opacity-50')}><View d={q.data} days={days} /></div>}
     </>
   );
 }

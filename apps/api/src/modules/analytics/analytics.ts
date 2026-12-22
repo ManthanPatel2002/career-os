@@ -1,7 +1,7 @@
 import { Controller, Get, Injectable, Module, Query } from '@nestjs/common';
 import { ADAPTER_MAP } from '@careeros/integrations';
 import { ApiTags } from '@nestjs/swagger';
-import { APPLICATION_STATUSES, DEFAULT_JOB_TITLES, MIN_SAMPLE, byWeek, calendarDay, compareGroups, dayIn, median, monthBefore, outcomeOf, rateOf, shiftDay, tierLabels, versus, zonedTime, type ApplicationOutcome } from '@careeros/shared';
+import { APPLICATION_STATUSES, APPLY_METHOD_LABELS, DEFAULT_JOB_TITLES, LANES, MIN_SAMPLE, byWeek, calendarDay, compareGroups, dayIn, laneOf, median, monthBefore, outcomeOf, rateOf, shiftDay, tierLabels, versus, zonedTime, type ApplicationOutcome } from '@careeros/shared';
 import { z } from 'zod';
 import { AuthUser, CurrentUser, ZodPipe, oid, TokenScope } from '../../common/common';
 import { DbService } from '../../database/database.module';
@@ -14,7 +14,7 @@ import { MatchingModule, MatchingService } from '../matching/matching';
 import { PortfolioModule } from '../portfolio/portfolio';
 import { ProfileModule, ProfileService } from '../profile/profile';
 import { SkillIntelligenceModule, SkillIntelligenceService } from '../skills/skills';
-import { CareerInsightsService } from './career';
+import { CareerInsightsService, proposalAnswered } from './career';
 
 /** Match-score bands, the same as the recommendation bands. */
 /** From here a listing counts as a strong match. The same as the default for alerts. */
@@ -84,7 +84,7 @@ export class AnalyticsService {
     const from = shiftDay(today, -(days - 1));
     const since = zonedTime(from, '00:00', tz);
     const [apps, found, scoreDist, gaps, outreach, ai, roles, prefs] = await Promise.all([
-      this.db.applications.find({ userId, deletedAt: null, appliedAt: { $gte: since } }).select('status source jobId appliedAt activity outcome resumeVersionId').lean() as Promise<any[]>,
+      this.db.applications.find({ userId, deletedAt: null, appliedAt: { $gte: since } }).select('status source jobId appliedAt activity outcome resumeVersionId confirmation.method').lean() as Promise<any[]>,
       this.db.jobs.aggregate([
         { $match: { userId: uid, createdAt: { $gte: since } } },
         { $group: { _id: { $dateToString: { format: '%Y-%m-%d', date: '$createdAt', timezone: tz } }, n: { $sum: 1 } } },
@@ -102,7 +102,7 @@ export class AnalyticsService {
       this.db.appVersions.find({ userId, applicationId: { $in: apps.map((a) => a._id) } }).select('applicationId version match.score').sort({ version: 1 }).lean(),
       this.db.matches.find({ userId, jobId: { $in: jobIds } }).select('jobId score').lean(),
       this.db.resumes.find({ userId, _id: { $in: apps.map((a) => a.resumeVersionId).filter(Boolean) } }).select('name').lean(),
-      this.db.jobs.find({ userId, _id: { $in: jobIds } }).select('locationTier').lean(),
+      this.db.jobs.find({ userId, _id: { $in: jobIds } }).select('locationTier kind').lean(),
     ]);
     // The score as it was when you applied, or today's when no snapshot was kept.
     const now = new Map(matches.map((m) => [String(m.jobId), m.score as number]));
@@ -110,6 +110,7 @@ export class AnalyticsService {
     for (const v of snapshots) if (v.match?.score != null && !then.has(String(v.applicationId))) then.set(String(v.applicationId), v.match.score);
     const labels = tierLabels(prefs);
     const place = new Map(places.map((j) => [String(j._id), labels[(j.locationTier ?? 0) as keyof typeof labels]]));
+    const laneBy = new Map(places.map((j) => [String(j._id), laneOf(j)]));
     const names = new Map(resumes.map((r) => [String(r._id), r.name as string]));
     const rows = apps.map((a) => ({ a, o: outcomeOf(a), score: then.get(String(a._id)) ?? now.get(String(a.jobId)) ?? null }));
     const count = (xs: typeof rows, k: keyof ApplicationOutcome) => xs.filter((x) => x.o[k]).length;
@@ -126,9 +127,20 @@ export class AnalyticsService {
     const waits = rows.map((r) => r.o.daysToResponse).filter((d): d is number => d != null);
     const scoreGroups = group((x) => (x.score == null ? null : BANDS.find(([min]) => x.score! >= min)![1]));
     scoreGroups.sort((x, y) => BANDS.findIndex((b) => b[1] === x.name) - BANDS.findIndex((b) => b[1] === y.name));
+    const [before, others] = await Promise.all([this.found(userId, since), this.otherChannels(userId, since)]);
+    const method = (a: any) => APPLY_METHOD_LABELS[a.confirmation?.method as 'email'] ?? 'Way not written down';
+    const byChannel = group((x) => method(x.a)).map((g) => ({ name: g.name, what: 'applications', sent: g.applied, replied: g.responded, rate: g.response }));
+    const channels = [...byChannel, ...others].filter((c) => c.sent).sort((x, y) => y.sent - x.sent);
+    const lanes = new Map<string, number>();
+    for (const x of rows) if (x.o.interviewed) lanes.set(laneBy.get(String(x.a.jobId)) ?? 'other', (lanes.get(laneBy.get(String(x.a.jobId)) ?? 'other') ?? 0) + 1);
     return {
       periodDays: days,
       minSample: MIN_SAMPLE,
+      /** Found, kept, sent, answered. The first two count listings found in this period, the others applications sent in it. */
+      pipeline: { threshold: before.threshold, matched: before.matched, saved: before.saved, applied, replied: count(rows, 'responded'), interview: count(rows, 'interviewed'), offer: count(rows, 'offer') },
+      channels: { rows: channels, tip: compareGroups(channels.map((c) => ({ name: c.name, rate: c.rate })), 'answers') },
+      matchesBySource: before.sources,
+      interviewsByLane: Object.fromEntries([...LANES, 'other'].map((l) => [l, lanes.get(l) ?? 0])),
       funnel: { applied, responded: count(rows, 'responded'), interviewed: count(rows, 'interviewed'), offers: count(rows, 'offer'), rejected: count(rows, 'rejected'), waiting: count(rows, 'waiting') },
       rates: { responseRate: rateOf(count(rows, 'responded'), applied), interviewRate: rateOf(count(rows, 'interviewed'), applied), offerRate: rateOf(count(rows, 'offer'), applied) },
       daysToResponse: { median: median(waits), n: waits.length },
@@ -152,6 +164,46 @@ export class AnalyticsService {
       aiUsage: ai,
       note: applied < MIN_SAMPLE ? `Fewer than ${MIN_SAMPLE} applications in this period: too few for percentages to mean anything, so only counts are shown.` : null,
     };
+  }
+
+  /** Listings found since a date that reached the person's own threshold, by where they came from. */
+  private async found(userId: string, since: Date) {
+    const threshold = await this.db.matchThreshold(userId);
+    const uid = oid(userId);
+    const [matches, saved] = await Promise.all([
+      this.db.jobs.aggregate([
+        { $match: { userId: uid, createdAt: { $gte: since } } },
+        { $lookup: { from: 'job_matches', localField: '_id', foreignField: 'jobId', as: 'm', pipeline: [{ $match: { userId: uid, score: { $gte: threshold } } }, { $project: { _id: 1 } }] } },
+        { $match: { 'm.0': { $exists: true } } },
+        { $group: { _id: '$source', n: { $sum: 1 } } },
+        { $sort: { n: -1 } },
+      ]) as Promise<any[]>,
+      this.db.jobs.countDocuments({ userId, createdAt: { $gte: since }, saved: true }),
+    ]);
+    const by = new Map<string, number>();
+    for (const r of matches) {
+      const name = ADAPTER_MAP.get(r._id)?.info.label ?? (r._id && r._id !== 'manual' ? String(r._id) : 'Added by you');
+      by.set(name, (by.get(name) ?? 0) + r.n);
+    }
+    return { threshold, saved, matched: matches.reduce((n, r) => n + r.n, 0), sources: [...by].map(([name, n]) => ({ name, n })) };
+  }
+
+  /** What went out that was not an application: proposals to clients, and messages to people. */
+  private async otherChannels(userId: string, since: Date) {
+    const [proposals, messages]: any[][] = await Promise.all([
+      this.db.freelance.find({ userId, sentAt: { $gte: since } }).select('jobId status sentAt history').lean(),
+      this.db.outreach.find({ userId, sentAt: { $gte: since }, status: { $in: ['sent', 'replied'] }, applicationId: null }).select('channel status jobId').lean(),
+    ]);
+    const leads = new Set(proposals.map((p) => String(p.jobId)).filter((x) => x !== 'undefined'));
+    const plain = messages.filter((m) => !m.jobId || !leads.has(String(m.jobId)));
+    const row = (name: string, what: string, sent: number, replied: number) => ({ name, what, sent, replied, rate: rateOf(replied, sent) });
+    const of = (email: boolean) => plain.filter((m) => (m.channel === 'email') === email);
+    const answered = (xs: any[]) => xs.filter((m) => m.status === 'replied').length;
+    return [
+      row('Freelance proposals', 'proposals', proposals.length, proposals.filter(proposalAnswered).length),
+      row('Emails to contacts', 'emails', of(true).length, answered(of(true))),
+      row('LinkedIn messages', 'messages', of(false).length, answered(of(false))),
+    ];
   }
 
   /** The numbers of a day, a week, or the last complete month. Stored by the automation worker, or shown live. */

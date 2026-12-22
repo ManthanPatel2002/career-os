@@ -3,7 +3,7 @@
 import clsx from 'clsx';
 import { AlertTriangle, Inbox, Loader2, X } from 'lucide-react';
 import Link from 'next/link';
-import { type AnchorHTMLAttributes, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes, forwardRef, useEffect, useRef } from 'react';
+import { type AnchorHTMLAttributes, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes, forwardRef, useEffect, useRef, useState } from 'react';
 
 export const cn = clsx;
 
@@ -59,6 +59,15 @@ const width = (className?: string) => (/(^|\s)w-/.test(className ?? '') ? '' : '
 export const Input = forwardRef<HTMLInputElement, InputHTMLAttributes<HTMLInputElement>>(function Input({ className, ...p }, ref) {
   return <input ref={ref} className={cn(field, width(className), 'h-10', className)} {...p} />;
 });
+/**
+ * A checkbox that saves at once: it shows the new state while the server answers, and goes back when saving failed.
+ * `busy` is true from the click until the answer. An onChange that returns false takes the click back.
+ */
+export function Tick({ checked, busy = false, disabled, onChange, ...p }: { checked: boolean; busy?: boolean; disabled?: boolean; onChange: (on: boolean) => unknown } & Omit<InputHTMLAttributes<HTMLInputElement>, 'checked' | 'onChange' | 'type' | 'disabled'>) {
+  const [on, setOn] = useState(checked);
+  useEffect(() => { if (!busy) setOn(checked); }, [checked, busy]);
+  return <input type="checkbox" {...p} checked={on} disabled={disabled || busy} onChange={(e) => { const v = e.target.checked; setOn(v); if (onChange(v) === false) setOn(!v); }} />;
+}
 export const Textarea = forwardRef<HTMLTextAreaElement, TextareaHTMLAttributes<HTMLTextAreaElement>>(function Textarea({ className, ...p }, ref) {
   return <textarea ref={ref} className={cn(field, width(className), 'min-h-24', className)} {...p} />;
 });
@@ -120,10 +129,10 @@ export function MatchPill({ score }: { score?: number | null }) {
   return <span title={`Match score ${Math.round(score)}/100 (weighted fit, not a hiring probability)`} className={cn('inline-flex h-6 items-center rounded-lg px-2 text-xs font-bold tabular-nums', score >= 75 ? tones.green : score >= 50 ? tones.amber : 'bg-line-soft text-soft')}>{Math.round(score)}%</span>;
 }
 /** Initials on a grey tile, for a company or a person. */
-export function Initials({ name, round, size = 'md' }: { name?: string | null; round?: boolean; size?: 'sm' | 'md' | 'lg' }) {
+export function Initials({ name, round, size = 'md' }: { name?: string | null; round?: boolean; size?: 'sm' | 'md' | 'lg' | 'xl' }) {
   const words = (name ?? '').replace(/[^\p{L}\p{N} ]/gu, ' ').trim().split(/\s+/).filter(Boolean);
   const text = (words.length > 1 ? words[0][0] + words[1][0] : (words[0] ?? '?').slice(0, 2)).toUpperCase();
-  return <span aria-hidden className={cn('grid shrink-0 place-items-center font-bold', round ? 'rounded-full bg-brand-soft text-brand-2' : 'rounded-btn bg-panel-2 text-soft', size === 'sm' ? 'size-8 text-[11px]' : size === 'lg' ? 'size-12 text-[15px]' : 'size-10 text-[13px]')}>{text}</span>;
+  return <span aria-hidden className={cn('grid shrink-0 place-items-center font-bold', round ? 'rounded-full bg-brand-soft text-brand-2' : 'rounded-btn bg-panel-2 text-soft', size === 'sm' ? 'size-8 text-[11px]' : size === 'xl' ? 'size-19 font-head text-2xl' : size === 'lg' ? 'size-12 text-[15px]' : 'size-10 text-[13px]')}>{text}</span>;
 }
 /** A big number with its name above and what it is made of below. */
 export function Kpi({ label, value, hint, href, tone }: { label: string; value: ReactNode; hint?: ReactNode; href?: string; tone?: 'warn' | 'red' }) {

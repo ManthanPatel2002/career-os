@@ -3,10 +3,11 @@ import { ApiTags } from '@nestjs/swagger';
 import { cpus, freemem, totalmem } from 'node:os';
 import { statfsSync } from 'node:fs';
 import { LlmRouter, createProvider, hashingEmbedding, type LlmRequest, type ProviderConfig } from '@careeros/ai';
-import { aiSettingsSchema, llmProviderSchema, normalizeWeights, updateOf, notificationPrefsSchema, type LlmProviderInput } from '@careeros/shared';
-import type { z } from 'zod';
+import { DAILY_LIMITS, aiSettingsSchema, llmProviderSchema, normalizeWeights, notificationPrefsSchema, safetySchema, updateOf, type LlmProviderInput } from '@careeros/shared';
+import { z } from 'zod';
 import { AuthUser, CurrentUser, ZodPipe } from '../../common/common';
 import { noteModelCall } from '../../common/agent-run';
+import { limitsOf, safetyOf } from '../../common/safety';
 import { CryptoService } from '../../common/crypto.service';
 import { DbService } from '../../database/database.module';
 import { AuditService } from '../../database/audit.service';
@@ -27,9 +28,30 @@ export class AiService {
     return s;
   }
 
-  async providerConfigs(userId: string): Promise<ProviderConfig[]> {
+  /** Reaches the service and has it write one word. No personal data is in the question. */
+  async test(userId: string, id: string): Promise<{ ok: boolean; detail: string; sample: string | null; [k: string]: unknown }> {
+    const cfg = (await this.providerConfigs(userId, true)).find((p) => p.id === id);
+    if (!cfg) throw new NotFoundException('Provider not found');
+    const p = createProvider(cfg);
+    if (!p.isLocal && (await safetyOf(this.db, userId)).localOnly) return { ok: false, detail: 'Not tested: you chose to keep your data on this computer, so online AI is not used. Change it in Accounts, Safety rules.', sample: null };
+    const health = await p.health();
+    let sample: string | null = null;
+    if (health.ok) {
+      try {
+        const r = await p.chat({ task: 'health', messages: [{ role: 'user', content: 'Reply with the single word: ready' }], containsPersonalData: false, maxTokens: 10 });
+        sample = r.text.slice(0, 50);
+        await this.db.aiUsage.create({ userId: userId, task: 'health', providerId: id, model: r.model, ...r.usage, latencyMs: r.latencyMs, ok: true });
+      } catch (e) {
+        return { ...health, sample, ok: false, detail: `Reachable but generation failed: ${(e as Error).message}` };
+      }
+    }
+    return { ...health, sample };
+  }
+
+  /** With “keep my data on this computer”, services on the internet count as switched off. `asSet`: as they were set up. */
+  async providerConfigs(userId: string, asSet = false): Promise<ProviderConfig[]> {
     const s = await this.settings(userId);
-    return (s.ai?.providers ?? []).map((p: any) => ({
+    const all: ProviderConfig[] = (s.ai?.providers ?? []).map((p: any) => ({
       id: p.id,
       kind: p.kind,
       label: p.label,
@@ -45,6 +67,7 @@ export class AiService {
       inputCostPerMTok: p.inputCostPerMTok ?? 0,
       outputCostPerMTok: p.outputCostPerMTok ?? 0,
     }));
+    return s.safety?.localOnly && !asSet ? all.map((p) => (p.enabled && !createProvider(p).isLocal ? { ...p, enabled: false } : p)) : all;
   }
 
   async router(userId: string): Promise<LlmRouter> {
@@ -105,6 +128,7 @@ function hardwareReport() {
   return { cpu: cpus()[0]?.model ?? 'unknown', cores: cpus().length, ramGb, freeGb, diskFreeGb, gpu: 'Not detected by the API (check `nvidia-smi` on the host).', recommendation };
 }
 
+const onboardingSchema = z.object({ step: z.number().int().min(1).max(4).optional(), finished: z.literal(true).optional() });
 const providerUpdateSchema = updateOf(llmProviderSchema.omit({ id: true }));
 
 @ApiTags('settings')
@@ -128,6 +152,8 @@ export class SettingsController {
       matchWeights: normalizeWeights(s.matchWeights),
       notifications: s.notifications,
       githubUsername: s.githubUsername ?? null,
+      /** Null: an account from before there was a guided setup. */
+      onboarding: s.onboarding?.step ? { step: s.onboarding.step, finishedAt: s.onboarding.finishedAt ?? null } : null,
     };
   }
 
@@ -149,7 +175,31 @@ export class SettingsController {
 
   @Put('notifications')
   async updateNotifications(@CurrentUser() u: AuthUser, @Body(new ZodPipe(notificationPrefsSchema)) body: z.infer<typeof notificationPrefsSchema>) {
-    await this.db.settings.updateOne({ userId: u.id }, { $set: { notifications: body } }, { upsert: true });
+    // Choices that were not sent stay as they are.
+    const cur: any = await this.db.settings.findOne({ userId: u.id }).select('notifications').lean();
+    await this.db.settings.updateOne({ userId: u.id }, { $set: { notifications: { ...body, channels: { ...cur?.notifications?.channels, ...body.channels } } } }, { upsert: true });
+    return this.get(u);
+  }
+
+  /** Your daily limits, what happens when a site refuses, and whether online AI may be used at all. */
+  @Get('safety')
+  async safety(@CurrentUser() u: AuthUser) {
+    const [safety, limits] = await Promise.all([safetyOf(this.db, u.id), limitsOf(this.db, u.id)]);
+    const online = (await this.ai.providerConfigs(u.id, true)).filter((p) => p.enabled && !createProvider(p).isLocal);
+    return { ...safety, max: { email: DAILY_LIMITS.email.max, linkedin: DAILY_LIMITS.linkedin.max }, today: limits, online: online.map((p) => ({ id: p.id, label: p.label, personal: p.allowPersonalData })) };
+  }
+
+  @Put('safety')
+  async updateSafety(@CurrentUser() u: AuthUser, @Body(new ZodPipe(safetySchema)) body: z.infer<typeof safetySchema>) {
+    const set = Object.fromEntries(Object.entries(body).filter(([, v]) => v !== undefined).map(([k, v]) => [`safety.${k}`, v]));
+    if (Object.keys(set).length) await this.db.settings.updateOne({ userId: u.id }, { $set: set }, { upsert: true });
+    await this.audit.log({ userId: u.id, action: 'settings.safety', meta: body });
+    return this.safety(u);
+  }
+
+  @Put('onboarding')
+  async onboarding(@CurrentUser() u: AuthUser, @Body(new ZodPipe(onboardingSchema)) b: z.infer<typeof onboardingSchema>) {
+    await this.db.settings.updateOne({ userId: u.id }, { $set: { ...(b.step ? { 'onboarding.step': b.step } : {}), ...(b.finished ? { 'onboarding.finishedAt': new Date() } : {}) } }, { upsert: true });
     return this.get(u);
   }
 
@@ -186,21 +236,7 @@ export class SettingsController {
 
   @Post('ai/providers/:id/test')
   async testProvider(@CurrentUser() u: AuthUser, @Param('id') id: string) {
-    const cfg = (await this.ai.providerConfigs(u.id)).find((p) => p.id === id);
-    if (!cfg) throw new NotFoundException('Provider not found');
-    const p = createProvider(cfg);
-    const health = await p.health();
-    let sample: string | null = null;
-    if (health.ok) {
-      try {
-        const r = await p.chat({ task: 'health', messages: [{ role: 'user', content: 'Reply with the single word: ready' }], containsPersonalData: false, maxTokens: 10 });
-        sample = r.text.slice(0, 50);
-        await this.db.aiUsage.create({ userId: u.id, task: 'health', providerId: id, model: r.model, ...r.usage, latencyMs: r.latencyMs, ok: true });
-      } catch (e) {
-        return { ...health, ok: false, detail: `Reachable but generation failed: ${(e as Error).message}` };
-      }
-    }
-    return { ...health, sample };
+    return this.ai.test(u.id, id);
   }
 
   @Get('ai/hardware')

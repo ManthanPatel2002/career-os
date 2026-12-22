@@ -206,7 +206,7 @@ function Plan({ onSaved }: { onSaved: (id: string) => void }) {
           <Button type="submit">Show plan</Button>
         </form>
       </div>
-      {!role && <Empty title="No target roles yet" body={<>Add job titles in <Link href="/profile" className={LINK}>Career Profile</Link>, or name any role above.</>} />}
+      {!role && <Empty title="No target roles yet" body={<>Add job titles in <Link href="/profile?tab=edit" className={LINK}>your profile</Link>, or name any role above.</>} />}
       {q.isLoading && <Loading rows={5} />}
       {q.isError && <ErrorBox error={q.error} />}
       {p && !p.posts && <Empty title={`No saved job posts for “${p.role}”`} body={<>The plan is made from job posts and your own records. Run <Link href="/jobs" className={LINK}>Job Research</Link> for this title first.</>} />}

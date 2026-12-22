@@ -1,11 +1,12 @@
 import { BadRequestException, Body, Controller, Delete, ForbiddenException, Get, Injectable, Logger, Module, NotFoundException, Param, Post, Query, Res } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import type { Response } from 'express';
-import { emailSendSchema } from '@careeros/shared';
+import { emailSendSchema, limitText } from '@careeros/shared';
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import { AuthUser, CurrentUser, ObjectIdPipe, ZodPipe, TokenScope } from '../../common/common';
 import { recordReceived, recordSent } from '../../common/sent-log';
+import { assertEmailLimit, limitsOf } from '../../common/safety';
 import { CryptoService } from '../../common/crypto.service';
 import { DbService } from '../../database/database.module';
 import { AuditService } from '../../database/audit.service';
@@ -41,7 +42,7 @@ const scheduleSchema = previewSchema.extend({ sendAt: z.string().datetime({ offs
 const confirmSchema = z.object({ approvalId: z.string().regex(/^[a-f0-9]{24}$/), approvalToken: z.string().min(10).max(200) });
 const editSchema = z.object({ to: emailSendSchema.shape.to.optional(), subject: emailSendSchema.shape.subject.optional(), body: emailSendSchema.shape.body.optional(), sendAt: z.string().datetime({ offset: true }).optional() });
 const readingSchema = z.object({ enabled: z.boolean() });
-const connectSchema = z.object({ read: z.boolean().default(false) });
+const connectSchema = z.object({ read: z.boolean().default(false), from: z.enum(['accounts', 'onboarding']).optional() });
 
 /** "Thu 24 Dec 2026, 09:00 (Asia/Kolkata)" */
 const whenText = (d: Date, tz: string) => `${d.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric', timeZone: tz }).replace(',', '')}, ${d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: tz })} (${tz})`;
@@ -107,13 +108,18 @@ export class EmailService {
     };
   }
 
-  async connectUrl(userId: string, read = false) {
+  async connectUrl(userId: string, read = false, from?: string) {
     if (!this.configured()) throw new BadRequestException('Gmail OAuth is not configured on this server (GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET).');
     const state = this.crypto.token(24);
-    await this.db.emailAccounts.updateOne({ userId, provider: 'gmail' }, { $set: { oauthState: this.crypto.hash(state) }, $setOnInsert: { status: 'revoked' } }, { upsert: true });
+    await this.db.emailAccounts.updateOne({ userId, provider: 'gmail' }, { $set: { oauthState: this.crypto.hash(state), oauthFrom: from ?? null }, $setOnInsert: { status: 'revoked' } }, { upsert: true });
     const c = config();
     const p = new URLSearchParams({ client_id: c.GOOGLE_CLIENT_ID!, redirect_uri: c.GOOGLE_REDIRECT_URI, response_type: 'code', scope: [...GMAIL_SCOPES, ...(read ? [GMAIL_READ_SCOPE] : [])].join(' '), access_type: 'offline', prompt: 'consent', include_granted_scopes: 'false', state });
     return { url: `https://accounts.google.com/o/oauth2/v2/auth?${p}` };
+  }
+
+  /** The page the user pressed “Connect” on. */
+  async askedFrom(userId: string): Promise<string | null> {
+    return ((await this.db.emailAccounts.findOne({ userId, provider: 'gmail' }).select('oauthFrom').lean()) as any)?.oauthFrom ?? null;
   }
 
   async callback(userId: string, code: string, state: string) {
@@ -191,6 +197,22 @@ export class EmailService {
     await this.db.emailAccounts.updateOne({ _id: acc._id }, { status: 'revoked', tokenEnc: null, 'reading.enabled': false });
     await this.audit.log({ userId, action: 'email.gmail_disconnected', entity: 'email_account', meta: { revokedAtGoogle: revoked } });
     return { ok: true, revokedAtGoogle: revoked };
+  }
+
+  /** Throws when today's own limit is reached, before the user reads and approves something that cannot go out. */
+  withinLimit(userId: string) {
+    return assertEmailLimit(this.db, userId);
+  }
+
+  /** Asks Google whether the permission still works, without reading or sending anything. */
+  async test(userId: string): Promise<{ ok: boolean; detail: string }> {
+    const { token, email } = await this.accessToken(userId);
+    const r = await fetch('https://oauth2.googleapis.com/tokeninfo', { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ access_token: token }), signal: AbortSignal.timeout(15000) });
+    const j: any = await r.json().catch(() => ({}));
+    if (!r.ok) return { ok: false, detail: `Google no longer accepts the permission (${r.status}). Connect Gmail again.` };
+    const may = String(j.scope ?? '').split(' ');
+    if (!may.includes(GMAIL_SCOPES[0]!)) return { ok: false, detail: 'Google did not give the permission to send. Connect Gmail again and tick it.' };
+    return { ok: true, detail: `Google confirms ${email ?? 'the account'}: sending${may.includes(GMAIL_READ_SCOPE) ? ' and reading' : ' only'}.` };
   }
 
   /** Checks the records an email refers to and returns the attachment names the user will see. */
@@ -339,6 +361,7 @@ export class EmailService {
 
   /** Step 2 (after the user approved): send exactly what was approved, once. */
   async send(userId: string, input: SendInput) {
+    await assertEmailLimit(this.db, userId);
     const { msg, payload } = await this.approvedMessage(userId, input.approvalId, input.approvalToken, (m) => this.approvalPayload(String(m._id), { ...input, inReplyTo: m.inReplyTo }, m.attachmentNames ?? []), 'email.send');
     // Check the account before consuming the approval, so a missing connection doesn't waste it.
     const account = await this.accessToken(userId);
@@ -486,6 +509,12 @@ export class EmailService {
       account = await this.accessToken(userId);
     } catch (e) {
       return this.finish(s, 'failed', (e as Error).message.slice(0, 200), msg);
+    }
+    const { email: left } = await limitsOf(this.db, userId, now);
+    if (!left.left) {
+      const done = await this.finish(s, 'missed', limitText('email', left.limit), msg);
+      await this.editPending(userId, String(msg.approvalId), {}, 'automation').catch((e: Error) => this.log.warn(`ask again: ${e.message}`));
+      return done;
     }
     const changed = await this.changedSince(userId, s, msg, account.email);
     if (changed) return this.finish(s, 'changed', changed, msg);
@@ -637,7 +666,7 @@ export class EmailController {
   }
   @Post('gmail/connect')
   connect(@CurrentUser() u: AuthUser, @Body(new ZodPipe(connectSchema)) b: z.infer<typeof connectSchema>) {
-    return this.svc.connectUrl(u.id, b.read);
+    return this.svc.connectUrl(u.id, b.read, b.from);
   }
   /** Off by default. The permission covers the whole mailbox; CareerOS keeps only conversations with your contacts and applications. */
   @Post('gmail/reading')
@@ -651,7 +680,7 @@ export class EmailController {
   /** Google redirects the browser here (same-site, session cookie present). */
   @Get('gmail/callback')
   async callback(@CurrentUser() u: AuthUser, @Query(new ZodPipe(callbackQuery)) q: z.infer<typeof callbackQuery>, @Res() res: Response) {
-    const base = `${config().WEB_ORIGIN}/settings?tab=integrations`;
+    const base = `${config().WEB_ORIGIN}${(await this.svc.askedFrom(u.id)) === 'onboarding' ? '/onboarding?step=2' : '/accounts?open=gmail'}`;
     if (q.error || !q.code || !q.state) return res.redirect(`${base}&gmail=denied`);
     try {
       await this.svc.callback(u.id, q.code, q.state);
@@ -665,7 +694,8 @@ export class EmailController {
     return this.svc.disconnect(u.id);
   }
   @Post('preview')
-  preview(@CurrentUser() u: AuthUser, @Body(new ZodPipe(previewSchema)) b: PreviewInput) {
+  async preview(@CurrentUser() u: AuthUser, @Body(new ZodPipe(previewSchema)) b: PreviewInput) {
+    await this.svc.withinLimit(u.id);
     return this.svc.preview(u.id, b);
   }
   /** Change an email that waits for approval, or prepare an expired or failed one again. A new request takes its place. */

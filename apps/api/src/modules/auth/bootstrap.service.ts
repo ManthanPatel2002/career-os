@@ -65,6 +65,7 @@ export class BootstrapService {
           },
           matchWeights: { ...DEFAULT_MATCH_WEIGHTS },
           notifications: { inApp: true, browser: false, highMatchThreshold: 75, types: {} },
+          onboarding: { step: 1, startedAt: new Date() },
         },
       },
       { upsert: true },

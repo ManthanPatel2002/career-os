@@ -18,15 +18,20 @@ describe('CareerOS UI', () => {
     await page.waitForURL(/\/login/);
   });
 
-  test('first run creates the owner account and opens the dashboard', async () => {
+  test('first run creates the owner account; the setup can wait, and Home says so', async () => {
     await page.goto(`${WEB}/login`);
     await page.getByText('First run').waitFor();
     await page.getByLabel('Name').fill(OWNER.name);
     await page.getByLabel('Email').fill(OWNER.email);
     await page.getByLabel('Password').fill(OWNER.password);
     await page.getByRole('button', { name: 'Create account' }).click();
+    await page.waitForURL(/\/onboarding/);
+    await page.getByRole('button', { name: 'Do the rest later' }).click();
     await page.waitForURL(/\/dashboard/);
     await page.getByRole('heading', { name: 'At a glance' }).waitFor();
+    await page.getByText('Your setup stopped at step 1 of 4.').waitFor();
+    await page.getByRole('button', { name: 'hide this' }).click();
+    await page.getByText('Your setup stopped at step 1 of 4.').waitFor({ state: 'detached' });
     const cookies = await page.context().cookies();
     const session = cookies.find((c) => c.name === 'cos_session');
     assert.ok(session?.httpOnly, 'session cookie must be httpOnly');
@@ -190,7 +195,7 @@ describe('CareerOS UI', () => {
   });
 
   test('locations are the user’s own: changing them renames their pages', async () => {
-    await page.goto(`${WEB}/profile`);
+    await page.goto(`${WEB}/profile?tab=edit`);
     const card = page.getByTestId('locations-card');
     const save = card.getByRole('button', { name: 'Save locations' });
     await card.getByLabel('Home country').selectOption('gb');
@@ -328,15 +333,23 @@ describe('CareerOS UI', () => {
 
   test('accounts page: honest per-platform status and a capability matrix', async () => {
     await page.goto(`${WEB}/accounts`);
-    await page.getByRole('heading', { name: 'Accounts & Integrations' }).waitFor();
+    await page.getByRole('heading', { name: 'Accounts & capabilities' }).waitFor();
     const li = page.getByTestId('account-linkedin');
-    await li.getByText('Assisted mode', { exact: true }).waitFor();
-    await li.getByText(/No official access: assisted mode/).waitFor();
-    await page.getByTestId('account-gmail').getByText(/Not configured|Not connected/).waitFor();
-    await page.getByText('What CareerOS can do per platform').click();
+    await li.getByText('By hand', { exact: true }).waitFor();
+    await li.getByText('Apply: manual workflow only').waitFor();
+    assert.equal(await li.getByRole('button', { name: 'Test now' }).count(), 0);
+    await li.getByRole('button', { name: 'Details' }).click();
+    await page.getByRole('dialog').getByText(/No official access: assisted mode/).waitFor();
+    await page.keyboard.press('Escape');
+    const mail = page.getByTestId('account-gmail');
+    await mail.getByText('Supported, not configured').waitFor();
+    await mail.getByRole('button', { name: 'Set up' }).click();
+    await page.getByRole('dialog').getByText(/Gmail needs a one-time setup first/).waitFor();
+    await page.keyboard.press('Escape');
+    await page.getByRole('button', { name: /^Show \d+ sites$/ }).click();
     const row = page.locator('tr', { hasText: 'Greenhouse (company boards)' });
-    await row.getByText('yes, you submit').waitFor();
-    assert.equal(await page.locator('tr', { hasText: /^LinkedIn/ }).getByText('yes, you submit').count(), 0);
+    await row.getByText('Yes, you submit').waitFor();
+    assert.equal(await page.locator('tr', { hasText: /^LinkedIn/ }).getByText('Yes, you submit').count(), 0);
   });
 
   test('an email is sent only after the approval dialog; rejecting it sends nothing', async () => {
@@ -604,7 +617,7 @@ describe('CareerOS UI', () => {
     await page.goto(`${WEB}/jobs?minScore=0`);
     await page.getByText('Check the wording').first().waitFor();
 
-    await page.goto(`${WEB}/analytics`);
+    await page.goto(`${WEB}/analytics?tab=applications`);
     await page.getByText(/too few for percentages to mean anything/).waitFor();
     assert.equal(await page.getByText(/\d%/).count(), 0);
   });
@@ -904,7 +917,7 @@ describe('CareerOS UI', () => {
     assert.equal(await page.getByRole('button', { name: /^Monthly report · / }).count(), 1);
   });
 
-  test('analytics: four tabs, each chart also as a table; reports and analytics link to each other', async () => {
+  test('insights: five tabs, each chart also as a table; reports and analytics link to each other', async () => {
     await page.goto(`${WEB}/analytics`);
     await page.getByRole('tab', { name: 'Jobs' }).click();
     await page.getByRole('img', { name: /^Match scores of all your jobs: / }).waitFor();

@@ -332,7 +332,7 @@ export class GrowthService {
     const day = (d: Date | string) => new Date(d).toISOString().slice(0, 10);
     const sent = { goals: 0, tasks: 0, learning: 0, certificates: 0 };
     const tell = async (what: keyof typeof sent, title: string, body: string, link: string, key: string) => {
-      if (await this.notifications.notify(userId, { type: 'growth', title, body, link, dedupeKey: key })) sent[what]++;
+      if (await this.notifications.notify(userId, { type: what === 'certificates' ? 'certification' : 'growth', title, body, link, dedupeKey: key })) sent[what]++;
     };
     for (const g of goals.filter((x) => x.status === 'active')) {
       const link = `/goals?open=${g._id}`;

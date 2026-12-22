@@ -9,15 +9,17 @@ export function useApi<T = any>(key: QueryKey, path: string | null, { keep, ...o
 }
 
 /** Mutation helper: toast on success/error and invalidate related queries. */
-export function useAction<V = any, R = any>(fn: (v: V) => Promise<R>, opts: { success?: string | ((r: R) => string); invalidate?: QueryKey[]; onSuccess?: (r: R) => void } = {}) {
+export function useAction<V = any, R = any>(fn: (v: V) => Promise<R>, opts: { success?: string | ((r: R) => string); invalidate?: QueryKey[]; onSuccess?: (r: R, v: V) => void; /** Stay busy until the changed lists are read again: for switches, which would jump back otherwise. */ wait?: boolean } = {}) {
   const qc = useQueryClient();
   return useMutation<R, Error, V>({
     mutationFn: fn,
-    onSuccess: (r) => {
+    onSuccess: (r, v) => {
       if (opts.success) toast.success(typeof opts.success === 'function' ? opts.success(r) : opts.success);
       // The dashboard adds up every part of CareerOS, so any change can alter it.
-      for (const k of [...(opts.invalidate ?? []), ['dashboard'], ['briefing'], ['nav']]) qc.invalidateQueries({ queryKey: k });
-      opts.onSuccess?.(r);
+      for (const k of [['dashboard'], ['briefing'], ['nav'], ['safety']]) void qc.invalidateQueries({ queryKey: k });
+      const lists = (opts.invalidate ?? []).map((k) => qc.invalidateQueries({ queryKey: k }));
+      opts.onSuccess?.(r, v);
+      return opts.wait ? Promise.all(lists) : undefined;
     },
     onError: (e) => toast.error(e.message),
   });

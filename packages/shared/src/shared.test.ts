@@ -61,6 +61,8 @@ describe('skills extraction', () => {
     const s = extractSkills('We use JavaScript and TypeScript');
     expect(s).toContain('JavaScript');
     expect(s).not.toContain('Java');
+    expect(extractSkills('APIs in Node.js and Vue.js')).not.toContain('JavaScript');
+    expect(extractSkills('Strong JS, Node.js')).toContain('JavaScript');
   });
 });
 

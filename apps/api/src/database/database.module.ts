@@ -71,6 +71,12 @@ export class DbService {
   get audit() { return this.m('AuditLog'); }
   get settings() { return this.m('Settings'); }
 
+  /** The score from which a listing counts as a match worth telling the person about: their own alert threshold. */
+  async matchThreshold(userId: string): Promise<number> {
+    const s: any = await this.settings.findOne({ userId }).select('notifications').lean();
+    return s?.notifications?.highMatchThreshold ?? 75;
+  }
+
   /** The person's time zone: their setting, or the server's default. */
   async timeZone(userId: string): Promise<string> {
     const s: any = await this.settings.findOne({ userId }).select('timeZone').lean();

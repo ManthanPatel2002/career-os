@@ -57,6 +57,43 @@ describe('resume parser', () => {
   });
 });
 
+// Synthetic resumes (no real people) in the layouts other people use.
+describe('resume parser: other layouts and other professions', () => {
+  it('title and employer on one line, the dates under it', () => {
+    const r = parseResumeText(`Asha O'Brien\nBackend Developer\nasha@resume.example | +44 20 7946 0958\nSummary\nBackend developer who builds APIs.\nExperience\nBackend Developer, Example Works\nJan 2022 - Present\nBuilt REST APIs with Node.js.\nLed the move to Docker\nJunior Developer, Example Start\n06/2020 – 12/2021\nFixed bugs.\nSkills\nNode.js, MongoDB, Docker and Redis\nEducation\nBSc Computer Science, Example College, 2021`);
+    expect(r).toMatchObject({ fullName: "Asha O'Brien", summary: 'Backend developer who builds APIs.', phone: '+44 20 7946 0958', projects: [], warnings: [] });
+    expect(r.experiences).toMatchObject([
+      { title: 'Backend Developer', organization: 'Example Works', startDate: '2022-01', current: true, bullets: ['Built REST APIs with Node.js.', 'Led the move to Docker'] },
+      { title: 'Junior Developer', organization: 'Example Start', startDate: '2020-06', endDate: '2021-12' },
+    ]);
+    expect(r.skills.map((s) => s.name).sort()).toEqual(['Docker', 'MongoDB', 'Node.js', 'REST APIs', 'Redis']);
+    expect(r.education).toMatchObject([{ title: 'BSc Computer Science', organization: 'Example College', endDate: '2021' }]);
+  });
+  it('a nurse: employer first with the dates, the title on the next line, a school above the degree', () => {
+    const r = parseResumeText(`Curriculum Vitae\nMAYA LUND\nRegistered Nurse\nmaya@resume.example\nwww.linkedin.example/in/maya\nPROFESSIONAL SUMMARY\nNurse with ward experience. Glad to be part of a team.\nCLINICAL EXPERIENCE\nExample City Hospital March 2020 – Present\nStaff Nurse\n• Cared for 14 patients per shift.\n• Trained 3 new nurses to be ready for nights\nExample Clinic 2017 – 2020\nNursing Assistant\n• Took blood samples.\nKEY SKILLS\nPatient Care, Triage, Medication Administration\nEDUCATION\nExample University\nBachelor of Nursing 2014 – 2017\nLICENSES & CERTIFICATIONS\nAdvanced Life Support\nLANGUAGES\nEnglish, Danish`);
+    expect(r.fullName).toBe('Maya Lund');
+    expect(r.summary).toBe('Nurse with ward experience. Glad to be part of a team.');
+    expect(r.experiences).toMatchObject([
+      { title: 'Staff Nurse', organization: 'Example City Hospital', startDate: '2020-03', current: true, bullets: ['Cared for 14 patients per shift.', 'Trained 3 new nurses to be ready for nights'] },
+      { title: 'Nursing Assistant', organization: 'Example Clinic', startDate: '2017', endDate: '2020' },
+    ]);
+    expect(r.projects).toEqual([]);
+    expect(r.education).toMatchObject([{ title: 'Bachelor of Nursing', organization: 'Example University', startDate: '2014', endDate: '2017' }]);
+    expect(r.certifications.map((c) => c.title)).toEqual(['Advanced Life Support']);
+    expect(r.skills.map((s) => s.name)).toEqual(expect.arrayContaining(['Triage']));
+    expect(r.skills.map((s) => s.name)).not.toContain('Danish');
+  });
+  it('other separators, and projects without dates', () => {
+    const r = parseResumeText(`Lee Park\nProduct Designer\nlee@resume.example\nWork History\nProduct Designer at Example Labs\nFeb 2021 – Present | Oslo\nDesigned the booking flow.\nJunior Designer | Example Studio | Bergen Jan 2019 - Jan 2021\nDrew icons.\nPersonal Projects\nTravel Diary\nAn app to keep notes on trips.\nRecipe Box | React, Node.js\nKeeps recipes.`);
+    expect(r.experiences).toMatchObject([{ title: 'Product Designer', organization: 'Example Labs' }, { title: 'Junior Designer', organization: 'Example Studio', location: 'Bergen' }]);
+    expect(r.projects).toMatchObject([{ title: 'Travel Diary', bullets: ['An app to keep notes on trips.'] }, { title: 'Recipe Box' }]);
+  });
+  it('never makes an entry without a title', () => {
+    const r = parseResumeText('Kim Ro\nCook\nkim@resume.example\nExperience\n2019 - 2021\nCooked for 80 guests a day.');
+    expect([...r.experiences, ...r.projects].filter((x) => !x.title)).toEqual([]);
+  });
+});
+
 describe('rendering', () => {
   const doc = {
     name: 'Jane Doe',

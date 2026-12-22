@@ -1,6 +1,6 @@
 import { Body, Controller, Get, Injectable, Module, Param, Post, Query } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
-import type { NotificationType } from '@careeros/shared';
+import { alertChannel, alertOn, type NotificationType } from '@careeros/shared';
 import { z } from 'zod';
 import { AuthUser, CurrentUser, ObjectIdPipe, ZodPipe, paged, TokenScope } from '../../common/common';
 import { DbService } from '../../database/database.module';
@@ -10,15 +10,16 @@ export class NotificationsService {
   constructor(private readonly db: DbService) {}
 
   /**
-   * Create a notification once per dedupeKey (unique index), and respect the user's type
-   * preferences. Returns null when suppressed or already sent.
+   * Create a notification once per dedupeKey (unique index), and respect what the user chose for
+   * this kind of alert. Returns null when suppressed or already sent. An alert that is only wanted in
+   * the daily email is kept as read, so it adds nothing to the number in the menu.
    */
   async notify(userId: string, n: { type: NotificationType; title: string; body?: string; link?: string; dedupeKey?: string; data?: Record<string, unknown> }) {
     const s: any = await this.db.settings.findOne({ userId }).select('notifications').lean();
-    const prefs = s?.notifications ?? { inApp: true, types: {} };
-    if (prefs.inApp === false || prefs.types?.[n.type] === false) return null;
+    if (!alertOn(s?.notifications, n.type)) return null;
+    const channel = alertChannel(s?.notifications, n.type);
     try {
-      return (await this.db.notifications.create({ userId, ...n })).toObject();
+      return (await this.db.notifications.create({ userId, ...n, channel, readAt: channel === 'digest' ? new Date() : undefined })).toObject();
     } catch (e) {
       if ((e as { code?: number }).code === 11000) return null;
       throw e;
@@ -71,7 +72,7 @@ export class NotificationsController {
       this.db.notifications.find({ userId: u.id, createdAt: { $gt: since } }).sort({ createdAt: -1 }).limit(10).lean(),
       this.db.notifications.countDocuments({ userId: u.id, readAt: null }),
     ]);
-    return { fresh, unread, now: new Date().toISOString() };
+    return { fresh: fresh.map((n: any) => ({ ...n, desktop: n.channel === 'app_desktop' })), unread, now: new Date().toISOString() };
   }
   @Post(':id/read')
   async read(@CurrentUser() u: AuthUser, @Param('id', ObjectIdPipe) id: string) {

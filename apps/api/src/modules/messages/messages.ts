@@ -116,7 +116,7 @@ export class MessagesService {
 
     const p: any = await this.profile.get(userId);
     const years = await this.profile.totalYears(userId, p);
-    const items: any[] = (await this.profile.listItems(userId)).filter((i: any) => TRUSTED.includes(i.verification));
+    const items: any[] = (await this.profile.listItems(userId)).filter((i: any) => TRUSTED.includes(i.verification) && i.inApplications !== false);
     const block = await this.profile.profileBlock(userId);
     const byId = new Map(items.map((i) => [String(i._id), i]));
     const projOf = (i: any) => ({ name: i.title, url: i.url || null, tech: (i.skills ?? []).slice(0, 4) });

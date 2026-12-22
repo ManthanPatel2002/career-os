@@ -29,6 +29,7 @@ function LoginForm() {
     try {
       await api(`/auth/${mode}`, { body: mode === 'login' ? { email: form.email, password: form.password } : { ...form, timeZone: browserZone() } });
       const next = params.get('next');
+      if (mode === 'register') return router.replace('/onboarding');
       router.replace(next && next.startsWith('/') && !next.startsWith('//') ? next : '/dashboard');
     } catch (err) {
       setError((err as Error).message);

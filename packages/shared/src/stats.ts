@@ -30,7 +30,7 @@ export const clearlyHigher = (a: Rate, b: Rate) => a.low != null && b.high != nu
 export function compareGroups(groups: Array<{ name: string; rate: Rate }>, what = 'responses'): string | null {
   if (groups.length < 2) return null;
   const known = groups.filter((g) => g.rate.pct != null).sort((a, b) => b.rate.pct! - a.rate.pct!);
-  if (known.length < 2) return `Too few applications to compare: each group needs at least ${MIN_SAMPLE}.`;
+  if (known.length < 2) return `Too few to compare yet: each group needs at least ${MIN_SAMPLE}.`;
   const [top, ...rest] = known;
   const beaten = rest.filter((g) => clearlyHigher(top.rate, g.rate));
   if (!beaten.length) return 'No clear difference: the ranges overlap, so chance can explain it.';

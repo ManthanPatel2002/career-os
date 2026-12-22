@@ -5,7 +5,7 @@ import { useSearchParams } from 'next/navigation';
 import { Suspense, useEffect, useState } from 'react';
 import { toast } from 'sonner';
 import { ApprovalDialog } from '@/components/approval';
-import { Badge, Button, Card, Empty, Field, Input, Loading, Modal, Notice, PageHeader, Pager, Select, Tabs, Textarea } from '@/components/ui';
+import { Badge, Button, Card, Empty, Field, Input, Loading, Modal, Notice, PageHeader, Pager, Select, Tabs, Textarea, Tick } from '@/components/ui';
 import { api } from '@/lib/api';
 import { fmtDateTime } from '@/lib/constants';
 import { useAction, useApi } from '@/lib/hooks';
@@ -140,7 +140,7 @@ function ToolCallModal({ server, tool, onClose }: { server: any; tool: any; onCl
 function ServerDetail({ id }: { id: string }) {
   const s = useApi<any>(['mcp-server', id], `/mcp/servers/${id}`);
   const [testing, setTesting] = useState<any>(null);
-  const toggle = useAction(({ name, enabled }: { name: string; enabled: boolean }) => api(`/mcp/servers/${id}/tools/${encodeURIComponent(name)}`, { method: 'PATCH', body: { enabled } }), { invalidate: [['mcp-server', id], ['mcp-servers']] });
+  const toggle = useAction(({ name, enabled }: { name: string; enabled: boolean }) => api(`/mcp/servers/${id}/tools/${encodeURIComponent(name)}`, { method: 'PATCH', body: { enabled } }), { invalidate: [['mcp-server', id], ['mcp-servers']], wait: true });
   if (s.isLoading) return <Loading />;
   if (!s.data) return null;
   const d = s.data;
@@ -160,7 +160,7 @@ function ServerDetail({ id }: { id: string }) {
                   <td className="text-xs text-muted">{t.lastCalledAt ? `${fmtDateTime(t.lastCalledAt)} · ${t.lastOutcome}` : 'never'}</td>
                   <td>
                     <label className="flex items-center gap-1 text-xs">
-                      <input type="checkbox" checked={!!t.enabled} onChange={(e) => toggle.mutate({ name: t.name, enabled: e.target.checked })} aria-label={`Allow ${t.name}`} /> {t.enabled ? 'on' : 'off'}
+                      <Tick checked={!!t.enabled} busy={toggle.isPending && toggle.variables?.name === t.name} onChange={(enabled) => toggle.mutate({ name: t.name, enabled })} aria-label={`Allow ${t.name}`} /> {t.enabled ? 'on' : 'off'}
                     </label>
                   </td>
                   <td><Button size="sm" disabled={!t.enabled || d.status !== 'connected'} onClick={() => setTesting(t)}>Test</Button></td>

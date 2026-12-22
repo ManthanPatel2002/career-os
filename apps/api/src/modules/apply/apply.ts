@@ -553,6 +553,7 @@ export class ApplyService {
     const s = await this.session(userId, id);
     const job = await this.job(userId, String(s.jobId));
     if (!(await this.email.status(userId)).connected) throw new BadRequestException({ message: 'Connect Gmail in Accounts to send from CareerOS, or copy the text into your own mail app.', code: 'GMAIL_NOT_CONNECTED' });
+    if (!sendAt) await this.email.withinLimit(userId);
     const counts = await this.counts(userId, s, job, asApplication);
     const saved = await this.saveDraft(userId, id, { ...draft, channel: 'email' });
     await this.ready(userId, s, saved.issues, counts);

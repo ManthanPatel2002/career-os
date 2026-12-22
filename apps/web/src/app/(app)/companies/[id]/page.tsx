@@ -62,7 +62,7 @@ export default function CompanyDetail() {
       )}
       <div className="grid gap-4 lg:grid-cols-3">
         <div className="space-y-4 lg:col-span-2">
-          <Card title={`Open roles (${c.openRoleCount})`} actions={c.board ? <Badge tone="green">{topicLabel(c.board.source)} board followed</Badge> : <Link href="/integrations" className="text-xs text-brand-2">Follow its job board →</Link>}>
+          <Card title={`Open roles (${c.openRoleCount})`} actions={c.board ? <Badge tone="green">{topicLabel(c.board.source)} board followed</Badge> : <Link href="/integrations?tab=boards" className="text-xs text-brand-2">Follow its job board →</Link>}>
             {c.openRoles.length ? (
               <ul className="divide-y divide-line/50">
                 {(allRoles ? c.openRoles : c.openRoles.slice(0, 8)).map((j: any) => (
