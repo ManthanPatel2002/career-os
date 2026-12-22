@@ -1,33 +1,82 @@
 @import 'tailwindcss';
 
+/* The design system. Every page takes its colours from here: ink on off-white, white cards, one green accent. */
 @theme {
-  --color-bg: #0b0a10;
-  --color-panel: #13111b;
-  --color-panel-2: #1a1724;
-  --color-line: #2a2538;
-  --color-muted: #8f88a6;
-  --color-text: #ece9f5;
-  --color-brand: #8b5cf6;
-  --color-brand-2: #a78bfa;
-  --color-accent: #ef4444;
-  --color-ok: #22c55e;
-  --color-warn: #f59e0b;
-  --font-sans: ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, 'Inter', sans-serif;
+  --color-bg: #f6f7f4;
+  --color-panel: #ffffff;
+  --color-panel-2: #f0f1ed;
+  --color-line: #e4e6e1;
+  --color-line-soft: #eef0ec;
+  --color-line-strong: #d5d8d2;
+  --color-head: #fafaf8;
+  --color-muted: #5b6169;
+  --color-soft: #3d434a;
+  --color-text: #15171a;
+  --color-brand: #0e7c66;
+  --color-brand-2: #0b5f4f;
+  --color-brand-hover: #0b6a57;
+  --color-brand-soft: #e6f4f0;
+  --color-accent: #b42318;
+  --color-accent-soft: #fdecea;
+  --color-ok: #0b5f4f;
+  --color-warn: #8a4106;
+  --color-warn-soft: #fef3e2;
+  --color-info: #1a4fa8;
+  --color-info-soft: #e8f0fd;
+  /* Lane marks: local, remote, freelance. */
+  --color-remote: #1d5fd1;
+  --color-freelance: #b45309;
+  /* The dark sidebar. */
+  --color-ink: #15171a;
+  --color-ink-2: #1f2329;
+  --color-ink-3: #22262c;
+  --color-ink-4: #2e333a;
+  --color-ink-text: #bcc2c9;
+  --color-ink-muted: #9aa1a9;
+  --font-sans: 'Inter Variable', 'Inter', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --font-head: 'Space Grotesk Variable', 'Space Grotesk', 'Inter Variable', ui-sans-serif, system-ui, sans-serif;
+  --radius-card: 14px;
+  --radius-btn: 10px;
 }
 
-html,
-body {
-  color-scheme: dark;
-  background: var(--color-bg);
-  color: var(--color-text);
+@layer base {
+  html,
+  body {
+    color-scheme: light;
+    background: var(--color-bg);
+    color: var(--color-text);
+  }
+  h1,
+  h2,
+  h3 {
+    font-family: var(--font-head);
+  }
+  :focus-visible {
+    outline: 2px solid var(--color-brand);
+    outline-offset: 2px;
+  }
+  input[type='checkbox'],
+  input[type='radio'],
+  input[type='range'] {
+    accent-color: var(--color-brand);
+  }
 }
 ::selection {
-  background: color-mix(in oklab, var(--color-brand) 45%, transparent);
+  background: color-mix(in oklab, var(--color-brand) 22%, transparent);
 }
 * {
   scrollbar-width: thin;
-  scrollbar-color: var(--color-line) transparent;
+  scrollbar-color: var(--color-line-strong) transparent;
+}
+.on-ink * {
+  scrollbar-color: var(--color-ink-4) transparent;
 }
 .prose-chat p + p {
   margin-top: 0.5rem;
+}
+@media (prefers-reduced-motion: reduce) {
+  * {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
 }

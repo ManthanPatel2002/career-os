@@ -30,7 +30,7 @@ export function CommHistory({ of, show = 8, hide }: { of: string; show?: number;
             </div>
             {x.subject && <div className="font-medium">{x.subject}</div>}
             <div className="line-clamp-2 whitespace-pre-line text-muted">{x.text}</div>
-            {x.error && <div className="text-xs text-red-300">{x.error}</div>}
+            {x.error && <div className="text-xs text-accent">{x.error}</div>}
             <div className="flex flex-wrap gap-x-3 text-xs">
               {x.contact && hide !== 'contact' && <Link href={`/contacts/${x.contact.id}`} className="text-brand-2">{x.contact.name}</Link>}
               {x.application && hide !== 'application' && <Link href={`/applications/${x.application.id}`} className="text-brand-2">{x.application.title} at {x.application.company}</Link>}

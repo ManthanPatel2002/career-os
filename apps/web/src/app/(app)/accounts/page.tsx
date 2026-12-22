@@ -42,7 +42,7 @@ function AccountCard({ a, onRevoke }: { a: any; onRevoke: (a: any) => void }) {
         <Badge tone={st.tone}>{st.label}</Badge>
       </div>
       <p className="text-xs leading-relaxed text-muted">{a.note}</p>
-      {a.can && a.canCondition && <p className="text-[11px] font-medium text-amber-300">{a.canCondition}</p>}
+      {a.can && a.canCondition && <p className="text-[11px] font-medium text-warn">{a.canCondition}</p>}
       {a.can && (
         <div className={`flex flex-wrap gap-1 ${a.canCondition ? 'opacity-50' : ''}`}>
           {(['discover', 'apply', 'message', 'email'] as const).map((k) => (
@@ -52,7 +52,7 @@ function AccountCard({ a, onRevoke }: { a: any; onRevoke: (a: any) => void }) {
       )}
       <dl className="grid grid-cols-2 gap-x-3 gap-y-1 text-[11px] text-muted">
         {a.scopes?.length > 0 && <><dt>Scopes</dt><dd className="break-words text-text">{a.scopes.join(', ')}</dd></>}
-        {a.health && <><dt>Health</dt><dd className={a.health.ok ? 'text-green-300' : 'text-red-300'}>{a.health.detail}</dd></>}
+        {a.health && <><dt>Health</dt><dd className={a.health.ok ? 'text-ok' : 'text-accent'}>{a.health.detail}</dd></>}
         {a.lastSyncAt && <><dt>Last sync</dt><dd className="text-text">{fmtDateTime(a.lastSyncAt)}</dd></>}
         {a.tokenExpiry && <><dt>Token</dt><dd className="text-text">{a.tokenExpiry}</dd></>}
         {Object.entries(a.stats ?? {}).map(([k, v]) => <FragmentStat key={k} k={k} v={v as number} />)}

@@ -105,7 +105,7 @@ function GoalCard({ g, focus, onEdit }: { g: any; focus: boolean; onEdit: () => 
             <ul className="space-y-1.5">
               {g.tasks.map((t: any) => (
                 <li key={t._id}>
-                  <label className="flex items-start gap-2"><input type="checkbox" className="mt-1 accent-brand" checked={!!t.done} onChange={(e) => tick.mutate({ taskId: t._id, done: e.target.checked })} /><span className={cn('min-w-0', t.done && 'text-muted line-through')}>{t.text}{t.dueAt && !t.done && <span className={cn('ml-2 whitespace-nowrap text-xs', overdue(t) ? 'text-amber-300' : 'text-muted')}>{overdue(t) ? 'was due' : 'due'} {fmtDay(t.dueAt)}</span>}</span></label>
+                  <label className="flex items-start gap-2"><input type="checkbox" className="mt-1 accent-brand" checked={!!t.done} onChange={(e) => tick.mutate({ taskId: t._id, done: e.target.checked })} /><span className={cn('min-w-0', t.done && 'text-muted line-through')}>{t.text}{t.dueAt && !t.done && <span className={cn('ml-2 whitespace-nowrap text-xs', overdue(t) ? 'text-warn' : 'text-muted')}>{overdue(t) ? 'was due' : 'due'} {fmtDay(t.dueAt)}</span>}</span></label>
                 </li>
               ))}
             </ul>

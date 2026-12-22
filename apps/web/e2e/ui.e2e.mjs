@@ -1,77 +1,18 @@
-// Browser end-to-end tests for the CareerOS web UI.
-// Starts an isolated API (port 4100, database careeros_ui_e2e, queues off, no LLM) and the built
-// web app (port 3100), then drives Chromium through the main user journeys.
+// Browser end-to-end tests for the CareerOS web UI: one owner through every main area.
+// harness.mjs starts an isolated API and the built web app and opens Chromium.
 // Run: pnpm --filter @careeros/web test:e2e   (requires MongoDB on 127.0.0.1:27017 and `pnpm build`)
-import { spawn } from 'node:child_process';
-import { mkdtempSync, rmSync } from 'node:fs';
-import { createRequire } from 'node:module';
-import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
-import { after, afterEach, before, describe, test } from 'node:test';
+import { before, describe, test } from 'node:test';
 import assert from 'node:assert/strict';
+import { ObjectId, toastOf, useStack } from './harness.mjs';
 
-const root = resolve(import.meta.dirname, '../../..');
-const apiRequire = createRequire(join(root, 'apps/api/package.json'));
-const { chromium } = createRequire(import.meta.url)('playwright');
-const mongoose = apiRequire('mongoose');
-
-const API = 'http://127.0.0.1:4100';
-const WEB = 'http://localhost:3100';
-const DB = (process.env.E2E_MONGODB_URI ?? 'mongodb://127.0.0.1:27017/careeros_ui_e2e').replace(/careeros_e2e$/, 'careeros_ui_e2e').trim();
-const OWNER = { name: 'E2E Owner', email: 'owner@e2e.local', password: 'E2e-Passw0rd-2026' };
-
-const procs = [];
-let browser, page, storage;
-
-async function waitFor(url, ms = 60000) {
-  const end = Date.now() + ms;
-  while (Date.now() < end) {
-    try {
-      const r = await fetch(url);
-      if (r.status < 500) return;
-    } catch {}
-    await new Promise((r) => setTimeout(r, 400));
-  }
-  throw new Error(`Timed out waiting for ${url}`);
-}
-
-function start(cmd, args, env, cwd) {
-  const p = spawn(cmd, args, { cwd, env: { ...process.env, ...env }, stdio: ['ignore', 'pipe', 'pipe'] });
-  let log = '';
-  p.stdout.on('data', (d) => (log += d));
-  p.stderr.on('data', (d) => (log += d));
-  p.log = () => log;
-  procs.push(p);
-  return p;
-}
-
-const toast = (text) => page.locator('[data-sonner-toast]', { hasText: text }).first();
-
-before(async () => {
-  await mongoose.connect(DB);
-  await mongoose.connection.dropDatabase();
-  await mongoose.disconnect();
-  storage = mkdtempSync(join(tmpdir(), 'careeros-ui-e2e-'));
-  start('node', ['dist/main.js'], { API_PORT: '4100', MONGODB_URI: DB, ENABLE_QUEUES: 'false', ALLOW_REGISTRATION: 'true', STORAGE_DIR: storage, WEB_ORIGIN: WEB, OLLAMA_URL: 'http://127.0.0.1:9', NODE_ENV: 'test' }, join(root, 'apps/api'));
-  start(process.execPath, [join(root, 'apps/web/node_modules/next/dist/bin/next'), 'start', '-p', '3100'], { API_INTERNAL_URL: API }, join(root, 'apps/web'));
-  await waitFor(`${API}/api/v1/health`);
-  await waitFor(`${WEB}/login`);
-  browser = await chromium.launch();
-  page = await (await browser.newContext({ viewport: { width: 1440, height: 900 } })).newPage();
-});
-
-// Screenshot after every test (useful when one fails). E2E_SHOTS=dir to keep them.
-afterEach(async (t) => {
-  if (page && process.env.E2E_SHOTS) await page.screenshot({ path: join(process.env.E2E_SHOTS, `${t.name.replace(/[^a-z0-9]+/gi, '-').slice(0, 60)}.png`) }).catch(() => {});
-});
-
-after(async () => {
-  await browser?.close();
-  for (const p of procs) p.kill('SIGTERM');
-  if (storage) rmSync(storage, { recursive: true, force: true });
-});
+const x = useStack('main', 0);
+const { WEB, API, OWNER } = x;
+let page, browser;
+const toast = (text) => toastOf(page, text);
 
 describe('CareerOS UI', () => {
+  before(() => { ({ page, browser } = x); });
+
   test('unauthenticated visitors are sent to the login page', async () => {
     await page.goto(`${WEB}/dashboard`);
     await page.waitForURL(/\/login/);
@@ -94,9 +35,20 @@ describe('CareerOS UI', () => {
   test('every navigation item opens a page without errors', async () => {
     const errors = [];
     page.on('pageerror', (e) => errors.push(e.message));
-    const links = page.locator('nav a');
-    const hrefs = await links.evaluateAll((as) => as.map((a) => a.getAttribute('href')));
-    assert.ok(hrefs.length >= 27, `expected at least 27 nav items, got ${hrefs.length}`);
+    // One workspace is open at a time, so open each and collect its pages.
+    const nav = page.getByRole('navigation', { name: 'Main' });
+    const groups = await nav.locator('a[aria-expanded]').evaluateAll((as) => as.map((a) => a.getAttribute('href')));
+    assert.equal(groups.length, 10);
+    const found = new Set();
+    for (const href of groups) {
+      await page.goto(`${WEB}${href}`);
+      await nav.locator('a[aria-expanded="true"]').waitFor();
+      assert.equal(await nav.locator('a[aria-expanded="true"]').count(), 1);
+      for (const h of await nav.locator('a:not([aria-expanded])').evaluateAll((as) => as.map((a) => a.getAttribute('href')))) found.add(h);
+    }
+    // The pages behind Ctrl K count too.
+    const hrefs = [...found, '/matches', '/hiring-posts', '/jobs/area-1', '/jobs/remote-home', '/jobs/other-home', '/jobs/international', '/jobs/contract', '/jobs/startup', '/apply', '/messages', '/recruiters', '/github', '/integrations'];
+    assert.ok(found.size >= 25, `expected at least 25 menu pages, got ${found.size}`);
     for (const href of hrefs) {
       await page.goto(`${WEB}${href}`, { waitUntil: 'networkidle' });
       await page.locator('h1').first().waitFor();
@@ -188,15 +140,44 @@ describe('CareerOS UI', () => {
     await card.getByText('You checked this').waitFor();
   });
 
-  test('workspaces fold away and stay folded', async () => {
-    const nav = page.getByRole('navigation', { name: 'Main' });
-    const btn = nav.getByRole('button', { name: 'Professional Presence' });
-    await btn.click();
-    await page.reload();
-    await nav.locator('button[aria-expanded="false"]', { hasText: 'Professional Presence' }).waitFor();
-    assert.equal(await nav.getByRole('link', { name: 'Portfolio' }).count(), 0);
-    await btn.click();
-    await nav.getByRole('link', { name: 'Portfolio' }).waitFor();
+  test('Ctrl K opens a page by name and hands a question to the assistant', async () => {
+    await page.goto(`${WEB}/dashboard`);
+    await page.getByRole('navigation', { name: 'Main' }).waitFor();
+    await page.keyboard.press('Control+k');
+    const box = page.getByRole('combobox', { name: 'Go to a page or ask a question' });
+    await box.fill('evidence');
+    await page.getByRole('option', { name: /Evidence vault/ }).waitFor();
+    await box.press('Enter');
+    await page.waitForURL(/\/evidence$/);
+    await page.getByRole('navigation', { name: 'Main' }).locator('a[aria-current="page"]', { hasText: 'Evidence vault' }).waitFor();
+    await page.keyboard.press('Control+k');
+    await box.fill('Which applications need a follow-up?');
+    await page.getByRole('option', { name: /Ask the assistant/ }).click();
+    await page.waitForURL(/\/assistant/);
+    await page.getByRole('main').getByText('Which applications need a follow-up?').first().waitFor();
+    await page.getByRole('main').getByText('offline', { exact: true }).first().waitFor();
+    await page.keyboard.press('Control+k');
+    await box.press('Escape');
+    assert.equal(await box.count(), 0);
+  });
+
+  test('notifications have their own page: read one, then all', async () => {
+    const csrf = (await page.context().cookies()).find((c) => c.name === 'cos_csrf').value;
+    for (const title of ['Call the recruiter', 'Send the portfolio link']) assert.equal((await page.request.post(`${WEB}/api/v1/notifications`, { data: { type: 'follow_up', title, link: '/contacts' }, headers: { 'x-csrf-token': csrf } })).status(), 201);
+    await page.goto(`${WEB}/notifications`);
+    const saved = page.waitForResponse((r) => /\/notifications\/[a-f0-9]{24}\/read$/.test(r.url()) && r.ok());
+    await page.getByRole('link', { name: /Call the recruiter \(unread\)/ }).click();
+    await saved;
+    await page.waitForURL(/\/contacts$/);
+    await page.goto(`${WEB}/notifications`);
+    await page.getByRole('tab', { name: /Unread/ }).click();
+    await page.getByText('Send the portfolio link').waitFor();
+    await page.getByRole('main').getByText('Call the recruiter').waitFor({ state: 'detached' });
+    await page.getByRole('button', { name: 'Mark all read' }).click();
+    await page.getByText('Nothing unread').waitFor();
+    const left = (await (await page.request.get(`${WEB}/api/v1/notifications?unread=true`)).json()).items.map((n) => `${n.type}: ${n.title} ${n.createdAt}`);
+    assert.deepEqual(left, []);
+    assert.equal((await (await page.request.get(`${WEB}/api/v1/home/nav`)).json()).unread, 0);
   });
 
   test('a confirmed submission keeps a read-only copy of what was sent', async () => {
@@ -208,7 +189,7 @@ describe('CareerOS UI', () => {
     await page.keyboard.press('Escape');
   });
 
-  test('locations are the user’s own: changing them renames the navigation', async () => {
+  test('locations are the user’s own: changing them renames their pages', async () => {
     await page.goto(`${WEB}/profile`);
     const card = page.getByTestId('locations-card');
     const save = card.getByRole('button', { name: 'Save locations' });
@@ -219,11 +200,13 @@ describe('CareerOS UI', () => {
     await card.getByLabel('Area 3 name').fill('');
     await save.click();
     await toast('Locations saved').waitFor();
-    const nav = page.getByRole('navigation', { name: 'Main' });
-    await nav.getByRole('link', { name: 'London Jobs' }).click();
+    await page.keyboard.press('Control+k');
+    const box = page.getByRole('combobox', { name: 'Go to a page or ask a question' });
+    await box.fill('jobs');
+    await page.getByRole('option', { name: /Remote United Kingdom jobs/ }).waitFor();
+    assert.equal(await page.getByRole('option', { name: /Ahmedabad/ }).count(), 0);
+    await page.getByRole('option', { name: /London jobs/ }).click();
     await page.getByRole('heading', { name: 'London Jobs' }).waitFor();
-    await nav.getByRole('link', { name: 'Remote United Kingdom Jobs' }).waitFor();
-    assert.equal(await nav.getByText('Ahmedabad').count(), 0);
   });
 
   test('evidence vault: a rough note becomes a STAR record; a number needs a source before it is ready', async () => {
@@ -265,11 +248,9 @@ describe('CareerOS UI', () => {
     await page.waitForURL(/\/companies\/[a-f0-9]{24}$/);
     const id = page.url().split('/').pop();
     // FIXTURE findings are put in the database: this test must not read real websites.
-    await mongoose.connect(DB);
     const at = new Date();
-    const f = (key, topic, text, extra = {}) => ({ _id: new mongoose.Types.ObjectId(), key, source: 'website', topic, text, sourceUrl: 'https://fixture.example/about', foundAt: at, ...extra });
-    await mongoose.connection.collection('companies').updateOne({ _id: new mongoose.Types.ObjectId(id) }, { $set: { researchRun: { at, skipped: [{ source: 'wikidata', reason: 'FIXTURE no entry' }] }, findings: [f('site.about', 'overview', 'FIXTURE runs twelve clinics.'), f('site.hq', 'overview', 'FIXTURE is based in Leeds.', { field: 'headquarters', value: 'Leeds' }), f('site.old', 'news', 'FIXTURE outdated news.')] } });
-    await mongoose.disconnect();
+    const f = (key, topic, text, extra = {}) => ({ _id: new ObjectId(), key, source: 'website', topic, text, sourceUrl: 'https://fixture.example/about', foundAt: at, ...extra });
+    await x.db.collection('companies').updateOne({ _id: new ObjectId(id) }, { $set: { researchRun: { at, skipped: [{ source: 'wikidata', reason: 'FIXTURE no entry' }] }, findings: [f('site.about', 'overview', 'FIXTURE runs twelve clinics.'), f('site.hq', 'overview', 'FIXTURE is based in Leeds.', { field: 'headquarters', value: 'Leeds' }), f('site.old', 'news', 'FIXTURE outdated news.')] } });
     await page.reload();
     await page.getByRole('checkbox', { name: 'FIXTURE outdated news.' }).uncheck();
     await page.getByRole('button', { name: 'Keep 2 selected' }).click();
@@ -924,7 +905,7 @@ describe('CareerOS UI', () => {
     await page.getByText(/confirmed skills, \d+ added in this period/).waitFor();
     await page.getByRole('tab', { name: 'Freelance' }).click();
     await page.getByText('Invoices, all time').waitFor();
-    await page.getByRole('link', { name: 'Reports', exact: true }).click();
+    await page.getByRole('main').getByRole('link', { name: 'Reports', exact: true }).click();
     await page.waitForURL(/\/reports/);
     await page.getByRole('tab', { name: 'Last 7 days' }).click();
     await page.getByText('What you recorded').waitFor();
@@ -943,115 +924,5 @@ describe('CareerOS UI', () => {
     }
     await context.close();
     assert.deepEqual(wide, []);
-  });
-});
-
-// One person from sign-up to the report, in another field and country than the first account.
-describe('A whole journey: profile, job, application, interview, report', () => {
-  let ctx, p, jobId;
-  const say = (text) => p.locator('[data-sonner-toast]', { hasText: text }).first();
-  const me = (path) => p.evaluate(async (path) => { const r = await fetch(`/api/v1${path}`); return { status: r.status, body: await r.json() }; }, path);
-
-  before(async () => { ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, timezoneId: 'America/New_York' }); p = await ctx.newPage(); });
-  after(async () => { await ctx?.close(); });
-
-  test('a second account starts empty, in its own time zone, and is told to set its own roles', async () => {
-    await p.goto(`${WEB}/login`);
-    await p.getByRole('button', { name: 'Create another account' }).click();
-    await p.getByLabel('Name').fill('E2E Nurse');
-    await p.getByLabel('Email').fill('nurse@e2e.local');
-    await p.getByLabel('Password').fill('E2e-Passw0rd-2027');
-    await p.getByRole('button', { name: 'Create account' }).click();
-    await p.waitForURL(/\/dashboard/);
-    await p.getByText(/still the ones CareerOS starts with/).waitFor();
-    await p.getByText('Nothing is due today or in the next seven days.').waitFor();
-    const d = (await me('/dashboard')).body;
-    assert.equal(d.jobsTotal, 0);
-    assert.equal((await me('/auth/me')).body.timeZone, 'America/New_York');
-  });
-
-  test('profile: headline, target roles, places and confirmed skills', async () => {
-    await p.goto(`${WEB}/profile`);
-    await p.getByLabel('Headline').fill('Registered Nurse');
-    await p.getByLabel(/^Total experience/).fill('6');
-    await p.getByLabel(/^Target job titles/).fill('Ward Nurse, Charge Nurse');
-    await p.getByRole('button', { name: /^Save( profile)?$/ }).first().click();
-    await say(/saved/i).waitFor();
-    const card = p.getByTestId('locations-card');
-    await card.getByLabel('Home country').selectOption('us');
-    await card.getByLabel('Area 1 name').fill('Boston');
-    await card.getByLabel('Area 1 places').fill('boston');
-    await card.getByLabel('Area 2 name').fill('');
-    await card.getByLabel('Area 3 name').fill('');
-    await card.getByRole('button', { name: 'Save locations' }).click();
-    await say('Locations saved').waitFor();
-    const csrf = (await ctx.cookies()).find((c) => c.name === 'cos_csrf').value;
-    for (const data of [
-      { type: 'skill', title: 'Patient Care' }, { type: 'skill', title: 'Triage' },
-      { type: 'experience', title: 'Staff Nurse', organization: 'FIXTURE City Hospital', startDate: '2020-01', current: true, bullets: ['Cared for 14 patients per shift on a surgical ward.'], skills: ['Patient Care', 'Triage'] },
-    ]) assert.equal((await p.request.post(`${WEB}/api/v1/profile/items`, { data, headers: { 'x-csrf-token': csrf } })).status(), 201);
-    await p.goto(`${WEB}/dashboard`);
-    await p.getByText('Needs your attention').waitFor();
-    assert.equal(await p.getByText(/still the ones CareerOS starts with/).count(), 0);
-    await p.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Boston Jobs' }).waitFor();
-  });
-
-  test('job: imported, scored against the profile, then applied for with a reviewed resume', async () => {
-    await p.goto(`${WEB}/jobs`);
-    await p.getByRole('button', { name: 'Import job' }).click();
-    await p.getByLabel('Title').fill('Ward Nurse');
-    await p.getByLabel('Company').fill('FIXTURE Harbor Hospital');
-    await p.getByLabel('Location').fill('Boston, MA');
-    await p.getByLabel('Full description').fill('We need a registered nurse for our surgical ward. You will do triage and patient care. 3+ years of experience.');
-    await p.getByRole('button', { name: 'Save & score' }).click();
-    await say('Imported and scored').waitFor();
-    await p.locator('a[href^="/job/"]', { hasText: 'Ward Nurse' }).first().click();
-    await p.waitForURL(/\/job\/[a-f0-9]{24}/);
-    jobId = p.url().match(/job\/([a-f0-9]{24})/)[1];
-    await p.getByText('Match explanation').waitFor();
-    await p.getByRole('link', { name: 'Apply with assistant' }).click();
-    await p.waitForURL(/\/apply\/[a-f0-9]{24}$/);
-    await p.getByRole('button', { name: 'Tailor a version for this job' }).click();
-    await p.getByRole('button', { name: 'I reviewed it: approve' }).click();
-    await p.getByRole('button', { name: 'I reviewed it: approve' }).waitFor({ state: 'detached' });
-    const record = p.getByRole('button', { name: 'Record as applied' });
-    assert.equal(await record.isDisabled(), true, 'nothing is recorded before the person says they sent it');
-    await p.getByLabel(/I submitted this application myself/).check();
-    await record.click();
-    await say('Recorded as applied').waitFor();
-    await p.getByText(/Recorded as applied on .*you confirmed you submitted it/).waitFor();
-  });
-
-  test('interview: scheduled for the application and shown on the daily list in the person’s own time', async () => {
-    const tomorrow = await p.evaluate(() => new Date(Date.now() + 864e5).toLocaleDateString('en-CA'));
-    await p.goto(`${WEB}/interviews?tab=schedule`);
-    await p.getByRole('button', { name: 'Schedule', exact: true }).click();
-    const dialog = p.getByRole('dialog');
-    await dialog.getByRole('option', { name: 'Ward Nurse @ FIXTURE Harbor Hospital' }).waitFor({ state: 'attached' });
-    await dialog.getByLabel(/^Application/).selectOption({ label: 'Ward Nurse @ FIXTURE Harbor Hospital' });
-    await dialog.getByLabel(/^Type/).selectOption('phone');
-    await dialog.getByLabel(/^When/).fill(`${tomorrow}T10:30`);
-    await dialog.getByRole('button', { name: 'Save' }).click();
-    await say('Interview scheduled').waitFor();
-    await p.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Dashboard' }).click();
-    const item = p.getByRole('link', { name: /^Phone interview with FIXTURE Harbor Hospital/ });
-    await item.waitFor();
-    assert.match(await item.textContent(), /10:30.*tomorrow/);
-  });
-
-  test('report: the week counts the application; small numbers stay counts; the first account’s data is out of reach', async () => {
-    await p.goto(`${WEB}/reports?tab=weekly`);
-    const row = (name) => p.getByRole('row').filter({ hasText: name });
-    await p.getByRole('row', { name: /^Skills confirmed 2/ }).waitFor();
-    const main = p.getByRole('main');
-    assert.match(await main.textContent(), /New jobs1Applications sent1Interviews next 7 days1/);
-    assert.match(await row('New contacts').textContent(), /0$/);
-    await p.goto(`${WEB}/analytics`);
-    await p.getByText(/too few for percentages to mean anything/).waitFor();
-    assert.match(await main.textContent(), /Applied1.*Interviewed1/);
-    assert.equal(await main.getByText(/\d%/).count(), 0);
-    const theirs = (await page.evaluate(async () => (await (await fetch('/api/v1/jobs?limit=1')).json()).items[0]._id));
-    assert.equal((await me(`/jobs/${theirs}`)).status, 404);
-    assert.equal((await me(`/jobs/${jobId}`)).status, 200);
   });
 });

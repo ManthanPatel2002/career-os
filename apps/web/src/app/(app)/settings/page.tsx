@@ -134,7 +134,7 @@ function MatchingTab({ s }: { s: any }) {
         {Object.keys(DEFAULT_MATCH_WEIGHTS).map((k) => (
           <div key={k} className="flex items-center gap-3 text-sm">
             <span className="w-48">{WEIGHT_LABELS[k]}</span>
-            <input type="range" min={0} max={60} value={w[k]} onChange={(e) => setW({ ...w, [k]: Number(e.target.value) })} className="flex-1 accent-[#8b5cf6]" aria-label={WEIGHT_LABELS[k]} />
+            <input type="range" min={0} max={60} value={w[k]} onChange={(e) => setW({ ...w, [k]: Number(e.target.value) })} className="flex-1 accent-brand" aria-label={WEIGHT_LABELS[k]} />
             <span className="w-16 text-right tabular-nums">{w[k]} <span className="text-xs text-muted">({total ? Math.round((w[k] / total) * 100) : 0}%)</span></span>
           </div>
         ))}

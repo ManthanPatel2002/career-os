@@ -149,7 +149,7 @@ function Detail({ id, onClose, onProject }: { id: string; onClose: () => void; o
             </div>
             {issues && (
               <ul className="mt-2 space-y-1 text-xs">
-                {issues.length === 0 ? <li className="text-green-300">No problems found.</li> : issues.map((i, k) => <li key={k} className={i.level === 'error' ? 'text-red-300' : 'text-amber-300'}>{i.level === 'error' ? 'Must fix: ' : 'Check: '}{i.message}</li>)}
+                {issues.length === 0 ? <li className="text-ok">No problems found.</li> : issues.map((i, k) => <li key={k} className={i.level === 'error' ? 'text-accent' : 'text-warn'}>{i.level === 'error' ? 'Must fix: ' : 'Check: '}{i.message}</li>)}
               </ul>
             )}
             {!locked && (

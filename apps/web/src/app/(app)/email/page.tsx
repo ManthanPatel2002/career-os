@@ -203,7 +203,7 @@ function Sent() {
                 <span className="ml-auto text-xs text-muted">{fmtDateTime(m.sentAt ?? m.createdAt)}</span>
               </div>
               <div className="text-xs text-muted">to {m.to}{m.attachmentNames?.length ? ` · with ${m.attachmentNames.join(', ')}` : ''}</div>
-              {m.error && <div className="text-xs text-red-300">{m.error}</div>}
+              {m.error && <div className="text-xs text-accent">{m.error}</div>}
               <details className="mt-1 text-xs text-muted"><summary className="cursor-pointer">Read it</summary><div className="mt-1 whitespace-pre-line text-sm">{m.body}</div></details>
               <div className="mt-1 flex flex-wrap items-center gap-x-3 text-xs">
                 {m.contact && <Link href={`/contacts/${m.contact.id}`} className="text-brand-2">{m.contact.name}</Link>}

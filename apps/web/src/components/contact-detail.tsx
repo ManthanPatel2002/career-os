@@ -7,7 +7,7 @@ import { useState } from 'react';
 import { toast } from 'sonner';
 import { CommHistory } from '@/components/comm-history';
 import { ContactForm } from '@/components/contact-form';
-import { Badge, Button, Card, ErrorBox, Field, Input, Loading, Modal, Notice, PageHeader, Select, Textarea } from '@/components/ui';
+import { Badge, Button, Card, ErrorBox, Field, Input, Loading, Modal, Notice, PageHeader, Select, Textarea, LinkButton } from '@/components/ui';
 import { api } from '@/lib/api';
 import { CONTACT_CATEGORY_LABELS, INTERACTION_CHANNELS, RECRUITER_STATUSES, dayInput, fmtDate, fmtDateTime } from '@/lib/constants';
 import { useAction, useApi } from '@/lib/hooks';
@@ -41,7 +41,7 @@ function OutreachDraft({ m, recruiterId }: { m: any; recruiterId: string }) {
         <div className="mt-2 flex flex-wrap gap-2">
           {dirty && <Button size="sm" onClick={() => update.mutate({ body, subject: subject || null })}>Save edit</Button>}
           {m.status === 'draft' && !dirty && <Button size="sm" variant="primary" disabled={over} onClick={() => update.mutate({ status: 'approved' })}>Approve</Button>}
-          {m.status === 'approved' && m.channel === 'email' && <Link href={`/email?outreachId=${m._id}`}><Button size="sm" variant="primary"><Mail className="size-3.5" /> Review &amp; send via Gmail</Button></Link>}
+          {m.status === 'approved' && m.channel === 'email' && <LinkButton href={`/email?outreachId=${m._id}`} size="sm" variant="primary"><Mail className="size-3.5" /> Review &amp; send via Gmail</LinkButton>}
           {m.status === 'approved' && <Button size="sm" onClick={copy}><Copy className="size-3.5" /> Copy</Button>}
           {m.status === 'approved' && <Button size="sm" onClick={() => markSent.mutate(undefined)}>I sent it</Button>}
           <Button size="sm" variant="ghost" onClick={() => update.mutate({ status: 'discarded' })}>Discard</Button>

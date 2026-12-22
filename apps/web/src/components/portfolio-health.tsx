@@ -7,9 +7,9 @@ import { Badge, Card, Empty, ErrorBox, Loading, Progress } from './ui';
 
 const LINK = 'text-brand-2 hover:underline';
 const STATE = {
-  ok: { icon: CircleCheck, label: 'Good', tone: 'text-green-300' },
-  part: { icon: CircleDashed, label: 'Partly', tone: 'text-amber-300' },
-  missing: { icon: CircleMinus, label: 'Missing', tone: 'text-red-300' },
+  ok: { icon: CircleCheck, label: 'Good', tone: 'text-ok' },
+  part: { icon: CircleDashed, label: 'Partly', tone: 'text-warn' },
+  missing: { icon: CircleMinus, label: 'Missing', tone: 'text-accent' },
   unknown: { icon: CircleHelp, label: 'Not checked', tone: 'text-muted' },
   na: { icon: CircleHelp, label: 'Does not apply', tone: 'text-muted' },
 } as const;
@@ -35,7 +35,7 @@ export function PortfolioHealthCard() {
               <summary className="flex cursor-pointer flex-wrap items-center justify-between gap-2 p-3 text-sm"><span className="min-w-0 break-words font-medium">{p.title}</span><span className="text-xs text-muted">{p.score == null ? 'not checked' : `${p.score}%, ${p.checked} of ${p.checks.filter((c: any) => c.state !== 'na').length} checks made`}</span></summary>
               <div className="space-y-3 border-t border-line p-3 text-sm">
                 <ul className="space-y-2">{p.checks.map((c: any) => { const s = STATE[c.state as keyof typeof STATE] ?? STATE.unknown; const Icon = s.icon; return <li key={c.key} className="flex items-start gap-2"><Icon className={`mt-0.5 size-4 shrink-0 ${s.tone}`} aria-hidden /><span className="min-w-0"><span className="font-medium">{c.label}</span> <span className="text-xs text-muted">{s.label}</span><span className="block text-xs text-muted">{c.detail}</span>{c.todo && <span className="block text-xs">{c.todo}</span>}</span></li>; })}</ul>
-                {p.notes.map((n: string) => <p key={n} className="text-xs text-amber-300">{n}</p>)}
+                {p.notes.map((n: string) => <p key={n} className="text-xs text-warn">{n}</p>)}
                 {p.contributions && <p className="text-xs text-muted">{p.contributions.mine} of {p.contributions.total} commits in {p.fullName} are yours{p.contributions.contributors > 1 && ` (${p.contributions.contributors} contributors)`}. This is activity in a repository, not a job.</p>}
                 <div className="flex flex-wrap gap-3 text-xs">
                   {p.projectId && <Link className={LINK} href={`/resume-studio?tab=texts&type=case_study&subject=${p.projectId}`}>Write a case study</Link>}

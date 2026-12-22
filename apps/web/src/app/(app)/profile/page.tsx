@@ -128,7 +128,7 @@ function Overview() {
         <LocationsCard />
       </div>
       <Card title={`Completeness · ${c.data?.percent ?? 0}%`}>
-        <div className="mb-3 h-2 rounded bg-panel-2"><div className="h-2 rounded bg-gradient-to-r from-brand to-accent" style={{ width: `${c.data?.percent ?? 0}%` }} /></div>
+        <div className="mb-3 h-2 rounded bg-panel-2"><div className="h-2 rounded bg-brand" style={{ width: `${c.data?.percent ?? 0}%` }} /></div>
         <ul className="space-y-2 text-sm">
           {c.data?.checks.map((x: any) => (
             <li key={x.key} className="flex gap-2">

@@ -1,234 +1,181 @@
 'use client';
 
 import { useQueryClient } from '@tanstack/react-query';
-import {
-  BadgeCheck,
-  BarChart3,
-  Bell,
-  Bot,
-  Briefcase,
-  Building2,
-  CalendarClock,
-  ChevronDown,
-  Cog,
-  Contact,
-  FileText,
-  Flag,
-  GraduationCap,
-  FolderGit2,
-  Network,
-  Rocket,
-  ShieldCheck,
-  Globe2,
-  Handshake,
-  LayoutDashboard,
-  Megaphone,
-  LogOut,
-  Mail,
-  MapPin,
-  Menu,
-  Mic,
-  NotebookPen,
-  Plug,
-  Search,
-  Sparkles,
-  Target,
-  ClipboardCheck,
-  MessageSquareText,
-  KanbanSquare,
-  KeyRound,
-  User,
-  Users,
-  Workflow,
-  GitBranch,
-  Radar,
-} from 'lucide-react';
+import { BarChart3, Box, Briefcase, Globe2, House, KanbanSquare, LogOut, Menu, Search, Settings2, Sparkles, TrendingUp, User, X, type LucideIcon } from 'lucide-react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '@/lib/api';
-import { ago, setTimeZone } from '@/lib/constants';
+import { fmtTime, localDay, setTimeZone, calendarDay, timeZone, fmtDate } from '@/lib/constants';
 import { useApi, useLocationLabels } from '@/lib/hooks';
-import { Badge, cn, Input } from './ui';
+import { cn } from './ui';
 
-/** Workspaces. Only built pages are listed; each keeps the address it had before. */
-export const NAV = [
-  { group: 'Home', items: [
-    { href: '/dashboard', label: 'Dashboard', icon: LayoutDashboard },
+type Count = 'unread' | 'approvals' | 'newJobs' | 'newLeads';
+export interface NavItem { href: string; label: string; count?: Count; /** Other addresses that belong to this item. */ also?: string[] }
+interface NavGroup { group: string; icon: LucideIcon; items: NavItem[] }
+
+/** The ten workspaces. Only built pages are listed. */
+export const NAV: NavGroup[] = [
+  { group: 'Home', icon: House, items: [
+    { href: '/dashboard', label: 'Daily briefing' },
+    { href: '/notifications', label: 'Notifications', count: 'unread' },
   ] },
-  { group: 'Career', items: [
-    { href: '/profile', label: 'Career Profile', icon: User },
-    { href: '/evidence', label: 'Evidence Vault', icon: BadgeCheck },
+  { group: 'Career', icon: User, items: [
+    { href: '/profile', label: 'Career profile' },
+    { href: '/skills', label: 'Skills & gaps' },
+    { href: '/evidence', label: 'Evidence vault' },
+    { href: '/goals', label: 'Goals & plans' },
+    { href: '/journal', label: 'Work journal' },
   ] },
-  { group: 'Opportunities', items: [
-    { href: '/jobs', label: 'Job Research', icon: Search },
-    { href: '/matches', label: 'AI Job Matches', icon: Target },
-    { href: '/companies', label: 'Target Companies', icon: Building2 },
-    { href: '/hiring-posts', label: 'LinkedIn Hiring Posts', icon: Megaphone },
-    // Location sections are named after the user's own priority areas and home country (Career Profile → Locations).
-    { href: '/jobs/area-1', label: 'Priority area 1 Jobs', icon: MapPin, tier: 1 },
-    { href: '/jobs/area-2', label: 'Priority area 2 Jobs', icon: MapPin, tier: 2 },
-    { href: '/jobs/area-3', label: 'Priority area 3 Jobs', icon: MapPin, tier: 3 },
-    { href: '/jobs/remote-home', label: 'Remote home-country Jobs', icon: Globe2, tier: 4 },
-    { href: '/jobs/other-home', label: 'Other home-country Jobs', icon: Globe2, tier: 5 },
-    { href: '/jobs/international', label: 'International Remote', icon: Globe2 },
-    { href: '/jobs/contract', label: 'Contract Jobs', icon: Briefcase },
-    { href: '/jobs/startup', label: 'Startup Opportunities', icon: Rocket },
+  { group: 'Opportunities', icon: Search, items: [
+    { href: '/jobs', label: 'Job research', count: 'newJobs', also: ['/job', '/matches', '/hiring-posts'] },
+    { href: '/companies', label: 'Target companies' },
+    { href: '/jobs/freelance', label: 'Freelance leads', count: 'newLeads' },
   ] },
-  { group: 'Applications', items: [
-    { href: '/applications', label: 'Applications', icon: CalendarClock },
-    { href: '/apply', label: 'Application Assistant', icon: ClipboardCheck },
-    { href: '/resume-studio', label: 'Resume Studio', icon: FileText },
-    { href: '/contacts', label: 'Contacts', icon: Contact },
-    { href: '/recruiters', label: 'Recruiter CRM', icon: Users },
-    { href: '/messages', label: 'Message Generator', icon: MessageSquareText },
-    { href: '/email', label: 'Email Center', icon: Mail },
+  { group: 'Applications', icon: KanbanSquare, items: [
+    { href: '/applications', label: 'Pipeline', also: ['/apply'] },
+    { href: '/resume-studio', label: 'Resume studio' },
+    { href: '/contacts', label: 'Contacts CRM', also: ['/recruiters'] },
+    { href: '/email', label: 'Email & messages', also: ['/messages'] },
   ] },
-  { group: 'Professional Presence', items: [
-    { href: '/github', label: 'GitHub', icon: GitBranch },
-    { href: '/portfolio', label: 'Portfolio', icon: FolderGit2 },
+  { group: 'Growth', icon: TrendingUp, items: [
+    { href: '/learning', label: 'Learning & certs' },
+    { href: '/interviews', label: 'Interview coach' },
   ] },
-  { group: 'Growth', items: [
-    { href: '/goals', label: 'Goals', icon: Flag },
-    { href: '/skills', label: 'Skill Gap Analysis', icon: Radar },
-    { href: '/learning', label: 'Learning', icon: GraduationCap },
-    { href: '/interviews', label: 'Interview Prep', icon: Mic },
-    { href: '/journal', label: 'Work Journal', icon: NotebookPen },
+  { group: 'Presence', icon: Globe2, items: [
+    { href: '/portfolio', label: 'Portfolio & GitHub', also: ['/github'] },
   ] },
-  { group: 'Business', items: [
-    { href: '/jobs/freelance', label: 'Freelance Projects', icon: Handshake },
-    { href: '/freelance', label: 'Freelance Work', icon: KanbanSquare },
+  { group: 'Business', icon: Briefcase, items: [
+    { href: '/freelance', label: 'Freelance CRM' },
   ] },
-  { group: 'AI and Integrations', items: [
-    { href: '/assistant', label: 'Career AI Assistant', icon: Bot },
-    { href: '/approvals', label: 'Approvals', icon: ShieldCheck },
-    { href: '/integrations', label: 'Job Sources', icon: Plug },
-    { href: '/accounts', label: 'Accounts & Integrations', icon: KeyRound },
-    { href: '/mcp', label: 'MCP Manager', icon: Network },
+  { group: 'AI & integrations', icon: Sparkles, items: [
+    { href: '/assistant', label: 'AI assistant' },
+    { href: '/approvals', label: 'Approvals', count: 'approvals' },
+    { href: '/mcp', label: 'MCP manager' },
+    { href: '/accounts', label: 'Accounts & capabilities' },
+    { href: '/automation', label: 'Automation', also: ['/integrations'] },
   ] },
-  { group: 'Reports', items: [
-    { href: '/analytics', label: 'Analytics & Reports', icon: BarChart3 },
+  { group: 'Reports', icon: BarChart3, items: [
+    { href: '/analytics', label: 'Job search analytics' },
+    { href: '/reports', label: 'Career reports' },
   ] },
-  { group: 'Settings', items: [
-    { href: '/automation', label: 'Automation', icon: Workflow },
-    { href: '/settings', label: 'Settings', icon: Cog },
+  { group: 'Settings', icon: Settings2, items: [
+    { href: '/settings', label: 'Privacy, data & backup' },
   ] },
 ];
-const ALL = NAV.flatMap((g) => g.items);
 
-type NavItem = (typeof ALL)[number] & { tier?: number };
-/** A nav label with the user's location names filled in. */
-export function navLabel(i: NavItem, labels: Record<number, string>) {
-  return i.tier && labels[i.tier] ? `${labels[i.tier]} Jobs` : i.label;
+/** Pages that open from another page. Ctrl K finds them by name. */
+export const MORE: Array<NavItem & { tier?: number }> = [
+  { href: '/matches', label: 'AI job matches' },
+  { href: '/hiring-posts', label: 'LinkedIn hiring posts' },
+  // Named after the person's own priority areas and home country (Career profile, Locations).
+  { href: '/jobs/area-1', label: 'Priority area 1', tier: 1 },
+  { href: '/jobs/area-2', label: 'Priority area 2', tier: 2 },
+  { href: '/jobs/area-3', label: 'Priority area 3', tier: 3 },
+  { href: '/jobs/remote-home', label: 'Remote home-country', tier: 4 },
+  { href: '/jobs/other-home', label: 'Other home-country', tier: 5 },
+  { href: '/jobs/international', label: 'International remote jobs' },
+  { href: '/jobs/contract', label: 'Contract jobs' },
+  { href: '/jobs/startup', label: 'Startup opportunities' },
+  { href: '/apply', label: 'Application assistant' },
+  { href: '/messages', label: 'Message generator' },
+  { href: '/recruiters', label: 'Recruiters' },
+  { href: '/github', label: 'GitHub' },
+  { href: '/integrations', label: 'Job sources' },
+];
+
+/** A page label with the user's location names filled in. */
+export function navLabel(i: NavItem & { tier?: number }, labels: Record<number, string>) {
+  return i.tier ? `${labels[i.tier] ?? i.label} jobs` : i.label;
 }
 
-function isActive(path: string, href: string) {
-  if (href === '/jobs') return path === '/jobs';
-  return path === href || path.startsWith(`${href}/`);
+const under = (path: string, href: string) => path === href || path.startsWith(`${href}/`);
+/** The one menu item a page belongs to: the most exact address wins, so /jobs/freelance is not also Job research. */
+export function activeHref(path: string): string | null {
+  const hits = NAV.flatMap((g) => g.items).flatMap((i) => [i.href, ...(i.also ?? [])].filter((h) => under(path, h)).map((h) => ({ href: i.href, len: h.length })));
+  return hits.sort((a, b) => b.len - a.len)[0]?.href ?? null;
 }
 
-function Notifications() {
-  const qc = useQueryClient();
-  const [open, setOpen] = useState(false);
+interface NavData { unread: number; approvals: number; newJobs: number; newLeads: number; nextScan: string | null }
+
+/** Shows new notifications on the desktop, when the person switched that on in this browser. */
+function DesktopAlerts() {
   const since = useRef(new Date().toISOString());
+  const qc = useQueryClient();
   const poll = useApi<{ fresh: any[]; unread: number; now: string }>(['notif-poll'], '/notifications/poll', { refetchInterval: 60_000 });
-  const list = useApi<any>(['notifications'], open ? '/notifications?limit=15' : null);
   useEffect(() => {
     const d = poll.data;
     if (!d) return;
     const fresh = d.fresh.filter((n) => n.createdAt > since.current);
     since.current = d.now;
-    if (fresh.length && typeof Notification !== 'undefined' && Notification.permission === 'granted' && localStorage.getItem('cos_browser_notif') === '1') {
+    if (!fresh.length) return;
+    for (const key of ['nav', 'notifications']) qc.invalidateQueries({ queryKey: [key] });
+    if (typeof Notification !== 'undefined' && Notification.permission === 'granted' && localStorage.getItem('cos_browser_notif') === '1') {
       for (const n of fresh.slice(0, 3)) new Notification(n.title, { body: n.body ?? '', tag: n._id });
     }
-  }, [poll.data]);
-  const markAll = async () => {
-    await api('/notifications/read-all', { method: 'POST' });
-    qc.invalidateQueries({ queryKey: ['notif-poll'] });
-    qc.invalidateQueries({ queryKey: ['notifications'] });
-  };
-  return (
-    <div className="relative">
-      <button aria-label="Notifications" onClick={() => setOpen((o) => !o)} className="relative rounded-lg p-2 text-muted hover:bg-panel-2 hover:text-text">
-        <Bell className="size-5" />
-        {!!poll.data?.unread && <span className="absolute right-1 top-1 grid min-w-4 place-items-center rounded-full bg-accent px-1 text-[10px] font-bold text-white">{poll.data.unread > 99 ? '99+' : poll.data.unread}</span>}
-      </button>
-      {open && (
-        <div className="absolute right-0 z-40 mt-2 w-96 rounded-xl border border-line bg-panel shadow-2xl">
-          <div className="flex items-center justify-between border-b border-line px-3 py-2 text-sm">
-            <span className="font-semibold">Notifications</span>
-            <button className="text-xs text-brand-2 hover:underline" onClick={markAll}>
-              Mark all read
-            </button>
-          </div>
-          <div className="max-h-96 overflow-y-auto">
-            {list.data?.items?.length ? (
-              list.data.items.map((n: any) => (
-                <Link key={n._id} href={n.link ?? '#'} onClick={() => { setOpen(false); api(`/notifications/${n._id}/read`, { method: 'POST' }).then(() => qc.invalidateQueries({ queryKey: ['notif-poll'] })); }} className={cn('block border-b border-line/60 px-3 py-2 hover:bg-panel-2', !n.readAt && 'bg-brand/5')}>
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-sm font-medium">{n.title}</span>
-                    <span className="shrink-0 text-[11px] text-muted">{ago(n.createdAt)}</span>
-                  </div>
-                  {n.body && <p className="mt-0.5 line-clamp-2 text-xs text-muted">{n.body}</p>}
-                </Link>
-              ))
-            ) : (
-              <p className="p-4 text-center text-sm text-muted">{list.isLoading ? 'Loading…' : 'No notifications yet.'}</p>
-            )}
-          </div>
-        </div>
-      )}
-    </div>
-  );
+  }, [poll.data, qc]);
+  return null;
 }
 
-function CommandPalette() {
+/** Ctrl K: go to a page, or hand the words to the assistant. */
+function Ask() {
   const [open, setOpen] = useState(false);
   const [q, setQ] = useState('');
+  const [at, setAt] = useState(0);
   const router = useRouter();
+  const opener = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     const h = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
         setOpen((o) => !o);
       }
-      if (e.key === 'Escape') setOpen(false);
     };
     window.addEventListener('keydown', h);
     return () => window.removeEventListener('keydown', h);
   }, []);
   const labels = useLocationLabels();
-  const results = useMemo(() => ALL.map((i) => ({ ...i, label: navLabel(i, labels) })).filter((i) => i.label.toLowerCase().includes(q.toLowerCase())), [q, labels]);
+  const pages = useMemo(() => [...NAV.flatMap((g) => g.items.map((i) => ({ href: i.href, label: i.label, group: g.group }))), ...MORE.map((i) => ({ href: i.href, label: navLabel(i, labels), group: 'More' }))], [labels]);
+  const text = q.trim();
+  const found = pages.filter((i) => i.label.toLowerCase().includes(text.toLowerCase())).slice(0, 30);
+  const ask = text.length > 2 ? [{ href: `/assistant?q=${encodeURIComponent(text)}`, label: `Ask the assistant: ${text}`, group: 'Assistant' }] : [];
+  const results = [...found, ...ask];
+  const close = () => { setOpen(false); setQ(''); setAt(0); opener.current?.focus(); };
+  const go = (href: string) => { router.push(href); setOpen(false); setQ(''); setAt(0); };
   return (
     <>
-      <button onClick={() => setOpen(true)} className="hidden h-9 w-64 items-center gap-2 rounded-lg border border-line bg-panel-2 px-3 text-sm text-muted hover:border-brand/40 md:flex">
-        <Search className="size-4" /> Jump to… <kbd className="ml-auto rounded border border-line px-1 text-[10px]">Ctrl K</kbd>
+      <button ref={opener} type="button" onClick={() => setOpen(true)} className="flex min-h-10 w-full items-center gap-2.5 rounded-btn border border-ink-4 bg-ink-2 px-3 text-left text-[13px] text-ink-text hover:border-ink-muted">
+        <Sparkles className="size-4" aria-hidden /> <span className="flex-1">Ask CareerOS…</span> <kbd className="font-sans text-[11px] text-ink-muted">Ctrl K</kbd>
       </button>
       {open && (
-        <div className="fixed inset-0 z-50 bg-black/60 p-4 pt-[12vh]" onMouseDown={(e) => e.target === e.currentTarget && setOpen(false)}>
-          <div className="mx-auto max-w-md rounded-xl border border-line bg-panel shadow-2xl">
-            <div className="p-2">
-              <Input
-                autoFocus
-                placeholder="Go to page…"
-                value={q}
-                onChange={(e) => setQ(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' && results[0]) {
-                    router.push(results[0].href);
-                    setOpen(false);
-                    setQ('');
-                  }
-                }}
-              />
-            </div>
-            <div className="max-h-80 overflow-y-auto pb-2">
-              {results.map((r) => (
-                <button key={r.href} onClick={() => { router.push(r.href); setOpen(false); setQ(''); }} className="flex w-full items-center gap-2 px-4 py-2 text-left text-sm hover:bg-panel-2">
-                  <r.icon className="size-4 text-muted" /> {r.label}
-                </button>
+        <div className="fixed inset-0 z-50 bg-ink/45 p-4 pt-[12vh]" onMouseDown={(e) => e.target === e.currentTarget && close()}>
+          <div role="dialog" aria-modal="true" aria-label="Ask or go to a page" className="mx-auto max-w-lg overflow-hidden rounded-card border border-line bg-panel text-text shadow-2xl">
+            <input
+              autoFocus
+              role="combobox"
+              aria-expanded
+              aria-controls="ask-results"
+              aria-activedescendant={results[at] ? `ask-${at}` : undefined}
+              aria-label="Go to a page or ask a question"
+              placeholder="Go to a page, or ask a question…"
+              className="h-13 w-full border-b border-line px-4 text-[15px] placeholder:text-muted focus:outline-none"
+              value={q}
+              onChange={(e) => { setQ(e.target.value); setAt(0); }}
+              onKeyDown={(e) => {
+                if (e.key === 'Escape') close();
+                if (e.key === 'ArrowDown') { e.preventDefault(); setAt((n) => Math.min(n + 1, results.length - 1)); }
+                if (e.key === 'ArrowUp') { e.preventDefault(); setAt((n) => Math.max(n - 1, 0)); }
+                if (e.key === 'Enter' && results[at]) go(results[at].href);
+              }}
+            />
+            <ul id="ask-results" role="listbox" aria-label="Results" className="max-h-80 overflow-y-auto py-2">
+              {results.map((r, i) => (
+                <li key={r.href + i} id={`ask-${i}`} role="option" aria-selected={i === at} onMouseEnter={() => setAt(i)} onClick={() => go(r.href)} className={cn('flex cursor-pointer items-center justify-between gap-3 px-4 py-2 text-sm', i === at && 'bg-brand-soft')}>
+                  <span className="min-w-0 truncate font-medium">{r.label}</span><span className="shrink-0 text-xs text-muted">{r.group}</span>
+                </li>
               ))}
-            </div>
+              {!results.length && <li className="px-4 py-3 text-sm text-muted">No page with that name.</li>}
+            </ul>
           </div>
         </div>
       )}
@@ -236,99 +183,115 @@ function CommandPalette() {
   );
 }
 
-export function AppShell({ children }: { children: React.ReactNode }) {
+function when(d: string) {
+  const day = calendarDay(d, timeZone());
+  const name = day === localDay() ? 'Today' : day === localDay(1) ? 'Tomorrow' : fmtDate(d);
+  return `${name} · ${fmtTime(d)}`;
+}
+
+function Sidebar({ me, onClose }: { me: { name: string; email: string }; onClose: () => void }) {
   const path = usePathname();
   const router = useRouter();
-  const [mobile, setMobile] = useState(false);
-  // Closed workspaces are remembered in this browser; everything is open to start with.
-  const [closed, setClosed] = useState<string[]>([]);
-  useEffect(() => {
-    try {
-      const v = JSON.parse(localStorage.getItem('cos_nav_closed') ?? '[]');
-      if (Array.isArray(v)) setClosed(v);
-    } catch {
-      /* unreadable setting: keep all open */
-    }
-  }, []);
-  const toggleGroup = (g: string) => {
-    const next = closed.includes(g) ? closed.filter((x) => x !== g) : [...closed, g];
-    setClosed(next);
-    localStorage.setItem('cos_nav_closed', JSON.stringify(next));
-  };
-  const me = useApi<{ name: string; email: string; timeZone: string }>(['me'], '/auth/me');
-  // Before any page renders, so every date on it is in the person's own time zone.
-  setTimeZone(me.data?.timeZone);
+  const nav = useApi<NavData>(['nav'], '/home/nav', { refetchInterval: 60_000 });
   const health = useApi<any>(['health'], '/health', { refetchInterval: 120_000 });
-  const labels = useLocationLabels();
-  useEffect(() => {
-    setMobile(false);
-  }, [path]);
+  const active = activeHref(path);
+  const d = nav.data;
+  const n = (k?: Count) => (k && d ? d[k] : 0);
+  const show = (x: number) => (x > 99 ? '99+' : x);
   const logout = async () => {
     await api('/auth/logout', { method: 'POST' }).catch(() => undefined);
     router.push('/login');
   };
-  if (me.isLoading) return <div className="grid min-h-screen place-items-center text-sm text-muted">Loading CareerOS…</div>;
-  if (me.isError) return <div className="grid min-h-screen place-items-center text-sm text-muted">Redirecting to sign in…</div>;
   return (
-    <div className="flex min-h-screen">
-      <aside className={cn('fixed inset-y-0 left-0 z-40 w-64 shrink-0 overflow-y-auto border-r border-line bg-panel px-3 pb-6 transition-transform lg:static lg:translate-x-0', mobile ? 'translate-x-0' : '-translate-x-full')}>
-        <Link href="/dashboard" className="flex items-center gap-2 px-2 py-4">
-          <div className="grid size-8 place-items-center rounded-lg bg-gradient-to-br from-brand to-accent">
-            <Sparkles className="size-4 text-white" />
-          </div>
-          <div>
-            <div className="text-sm font-bold tracking-tight">CareerOS</div>
-            <div className="text-[11px] text-muted">AI Job Researcher</div>
-          </div>
+    <div className="on-ink flex min-h-full flex-col gap-4.5 px-3.5 py-5 text-ink-text">
+      <div className="flex items-center justify-between">
+        <Link href="/dashboard" className="flex items-center gap-2.5 px-2 py-1">
+          <span className="grid size-8 place-items-center rounded-[9px] bg-brand"><Box className="size-4.5 text-white" strokeWidth={2.2} aria-hidden /></span>
+          <span className="flex flex-col"><span className="font-head text-base font-bold leading-tight text-white">CareerOS</span><span className="text-[11px] text-ink-muted">Personal career workspace</span></span>
         </Link>
-        <nav aria-label="Main">
-          {NAV.map((g) => {
-            const open = !closed.includes(g.group);
-            const id = `nav-${g.group.toLowerCase().replace(/\s+/g, '-')}`;
-            return (
-              <div key={g.group} className="mt-2">
-                <button type="button" aria-expanded={open} aria-controls={id} onClick={() => toggleGroup(g.group)} className={cn('flex w-full items-center justify-between rounded px-2 py-1 text-[11px] font-semibold uppercase tracking-wider hover:text-text', !open && g.items.some((i) => isActive(path, i.href)) ? 'text-brand-2' : 'text-muted')}>
-                  {g.group} <ChevronDown className={cn('size-3.5 transition-transform', !open && '-rotate-90')} aria-hidden />
-                </button>
-                <div id={id} hidden={!open}>
+        <button type="button" aria-label="Close menu" className="rounded-lg p-2 hover:bg-ink-3 lg:hidden" onClick={onClose}><X className="size-5" /></button>
+      </div>
+      <Ask />
+      <nav aria-label="Main" className="flex flex-col gap-0.5">
+        {NAV.map((g) => {
+          const open = g.items.some((i) => i.href === active);
+          const total = g.items.reduce((s, i) => s + (i.count === 'unread' ? 0 : n(i.count)), 0);
+          return (
+            <div key={g.group} className="flex flex-col">
+              <Link href={g.items[0].href} aria-expanded={open} className={cn('flex min-h-9.5 items-center gap-3 rounded-[9px] px-2.5 text-sm font-semibold hover:bg-ink-3 hover:text-white', open && 'bg-ink-3 text-white')}>
+                <g.icon className="size-4.5" strokeWidth={1.8} aria-hidden /> <span className="flex-1">{g.group}</span>
+                {!open && total > 0 && <span className="grid h-5 min-w-5.5 place-items-center rounded-full bg-brand px-1.5 text-[11px] font-bold text-white">{show(total)}</span>}
+              </Link>
+              {open && (
+                <div className="flex flex-col gap-px pb-2 pt-1">
                   {g.items.map((i) => (
-                    <Link key={i.href} href={i.href} aria-current={isActive(path, i.href) ? 'page' : undefined} className={cn('flex items-center gap-2.5 rounded-lg px-2 py-1.5 text-sm', isActive(path, i.href) ? 'bg-brand/15 text-brand-2' : 'text-muted hover:bg-panel-2 hover:text-text')}>
-                      <i.icon className="size-4" /> {navLabel(i, labels)}
+                    <Link key={i.href} href={i.href} aria-current={i.href === active ? 'page' : undefined} className={cn('flex min-h-8.5 items-center gap-2.5 rounded-lg pl-10 pr-2.5 text-[13px] font-medium hover:bg-ink-4 hover:text-white', i.href === active && 'bg-ink-4 text-white')}>
+                      <span className="flex-1">{i.label}</span>
+                      {n(i.count) > 0 && <span className="text-[11px] font-bold text-[#7FD3BF]">{show(n(i.count))}</span>}
                     </Link>
                   ))}
                 </div>
-              </div>
-            );
-          })}
-        </nav>
-      </aside>
-      {mobile && <div className="fixed inset-0 z-30 bg-black/50 lg:hidden" onClick={() => setMobile(false)} />}
-      <div className="flex min-w-0 flex-1 flex-col">
-        <header className="sticky top-0 z-20 flex h-14 items-center gap-3 border-b border-line bg-bg/80 px-4 backdrop-blur">
-          <button aria-label="Open menu" className="rounded-lg p-2 text-muted hover:bg-panel-2 lg:hidden" onClick={() => setMobile(true)}>
-            <Menu className="size-5" />
-          </button>
-          <CommandPalette />
-          <div className="ml-auto flex items-center gap-2">
-            {health.data && health.data.checks.ollama !== 'up' && (
-              <Link href="/settings?tab=ai">
-                <Badge tone="amber" title="No local model running: AI features use deterministic/template mode">
-                  AI offline mode
-                </Badge>
-              </Link>
-            )}
-            <Notifications />
-            <div className="hidden text-right text-xs sm:block">
-              <div className="font-medium">{me.data?.name}</div>
-              <div className="text-muted">{me.data?.email}</div>
+              )}
             </div>
-            <button aria-label="Sign out" title="Sign out" onClick={logout} className="rounded-lg p-2 text-muted hover:bg-panel-2 hover:text-accent">
-              <LogOut className="size-4" />
-            </button>
-          </div>
-        </header>
-        <main className="mx-auto w-full max-w-7xl flex-1 px-4 py-6 md:px-6">{children}</main>
+          );
+        })}
+      </nav>
+      <div className="mt-auto flex flex-col gap-3">
+        {health.data && health.data.checks.ollama !== 'up' && (
+          <Link href="/settings?tab=ai" title="No AI model is running. Rules and templates do the work until you add one." className="px-2 text-xs text-ink-muted underline-offset-2 hover:text-white hover:underline">AI offline mode</Link>
+        )}
+        {!!d?.approvals && (
+          <Link href="/approvals" className="flex items-center gap-2.5 rounded-xl border border-[#4A3B1C] bg-[#2A2418] px-3.5 py-3">
+            <span className="flex-1"><span className="block text-[13px] font-semibold text-white">{d.approvals} {d.approvals === 1 ? 'action' : 'actions'} waiting for you</span><span className="mt-0.5 block text-xs text-[#D9C9A8]">Nothing is sent until you approve</span></span>
+            <span aria-hidden className="text-[#F2C77B]">→</span>
+          </Link>
+        )}
+        <Link href="/automation" className="block rounded-xl bg-ink-2 px-3.5 py-3 hover:bg-ink-3">
+          <span className="block text-xs text-ink-muted">Next daily scan</span>
+          <span className="mt-0.5 block text-sm font-semibold text-white">{!d ? '…' : d.nextScan ? when(d.nextScan) : 'Switched off'}</span>
+        </Link>
+        <div className="flex items-center gap-1">
+          <Link href="/settings" className="flex min-w-0 flex-1 items-center gap-2.5 rounded-lg px-2 py-1.5 hover:bg-ink-3">
+            <span aria-hidden className="grid size-8.5 shrink-0 place-items-center rounded-full bg-brand-soft text-[13px] font-bold text-brand-2">{me.name.split(/\s+/).map((w) => w[0]).join('').slice(0, 2).toUpperCase()}</span>
+            <span className="flex min-w-0 flex-col"><span className="truncate text-sm font-semibold text-white">{me.name}</span><span className="truncate text-xs text-ink-muted" title={me.email}>Local workspace · private</span></span>
+          </Link>
+          <button type="button" aria-label="Sign out" title="Sign out" onClick={logout} className="rounded-lg p-2 hover:bg-ink-3 hover:text-white"><LogOut className="size-4" /></button>
+        </div>
       </div>
+    </div>
+  );
+}
+
+export function AppShell({ children }: { children: React.ReactNode }) {
+  const path = usePathname();
+  const [mobile, setMobile] = useState(false);
+  const me = useApi<{ name: string; email: string; timeZone: string }>(['me'], '/auth/me');
+  // Before any page renders, so every date on it is in the person's own time zone.
+  setTimeZone(me.data?.timeZone);
+  useEffect(() => {
+    setMobile(false);
+  }, [path]);
+  useEffect(() => {
+    if (!mobile) return;
+    const h = (e: KeyboardEvent) => e.key === 'Escape' && setMobile(false);
+    window.addEventListener('keydown', h);
+    return () => window.removeEventListener('keydown', h);
+  }, [mobile]);
+  if (me.isLoading) return <div className="grid min-h-screen place-items-center text-sm text-muted">Loading CareerOS…</div>;
+  if (me.isError || !me.data) return <div className="grid min-h-screen place-items-center text-sm text-muted">Redirecting to sign in…</div>;
+  return (
+    <div className="flex min-h-screen flex-col lg:flex-row">
+      <a href="#content" className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-50 focus:rounded-btn focus:bg-panel focus:px-4 focus:py-2 focus:text-sm focus:font-semibold">Skip to content</a>
+      <header className="sticky top-0 z-20 flex h-14 items-center gap-3 bg-ink px-4 text-white lg:hidden">
+        <button type="button" aria-label="Open menu" aria-expanded={mobile} className="rounded-lg p-2 hover:bg-ink-3" onClick={() => setMobile(true)}><Menu className="size-5" /></button>
+        <Link href="/dashboard" className="font-head text-base font-bold">CareerOS</Link>
+      </header>
+      <aside className={cn('fixed inset-y-0 left-0 z-40 w-62 shrink-0 overflow-y-auto bg-ink transition-transform lg:sticky lg:top-0 lg:h-screen lg:translate-x-0', mobile ? 'translate-x-0' : 'invisible -translate-x-full lg:visible')}>
+        <Sidebar me={me.data} onClose={() => setMobile(false)} />
+      </aside>
+      {mobile && <div className="fixed inset-0 z-30 bg-ink/50 lg:hidden" onClick={() => setMobile(false)} />}
+      <DesktopAlerts />
+      <main id="content" className="w-full min-w-0 max-w-[1240px] flex-1 px-4 pb-12 pt-6 md:px-9 md:pt-7">{children}</main>
     </div>
   );
 }

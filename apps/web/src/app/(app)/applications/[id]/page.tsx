@@ -7,7 +7,7 @@ import { useEffect, useState } from 'react';
 import { CommHistory } from '@/components/comm-history';
 import { QualityCard, QualityList } from '@/components/quality-card';
 import { ConfirmAppliedModal, type SubmissionEvidence } from '@/components/status-modal';
-import { Badge, Button, Card, ErrorBox, Field, Input, Loading, Modal, Notice, PageHeader, Select, Textarea } from '@/components/ui';
+import { Badge, Button, Card, ErrorBox, Field, Input, Loading, Modal, Notice, PageHeader, Select, Textarea, LinkButton } from '@/components/ui';
 import { api } from '@/lib/api';
 import { APPLICATION_STATUSES, APPLICATION_STATUS_LABELS, dayInput, fmtDate, fmtDateTime, interviewLabel } from '@/lib/constants';
 import { useAction, useApi } from '@/lib/hooks';
@@ -58,10 +58,10 @@ export default function ApplicationDetail() {
                   {kit.data.checklist.map((c: any) => <li key={c.key} className="flex items-center gap-2">{c.done ? <CheckCircle2 className="size-4 text-ok" /> : <Circle className="size-4 text-muted" />}{c.label}</li>)}
                 </ul>
                 <div className="flex flex-wrap gap-2">
-                  {kit.data.officialUrl && <a href={kit.data.officialUrl} target="_blank" rel="noopener noreferrer"><Button variant="primary"><ExternalLink className="size-4" /> Open official application page</Button></a>}
-                  {a.job && <Link href={`/job/${a.job._id}`}><Button>Generate documents</Button></Link>}
-                  {kit.data.coverLetter && <Link href={`/resume-studio?doc=${kit.data.coverLetter._id}`}><Button>Cover letter</Button></Link>}
-                  {kit.data.answers && <Link href={`/resume-studio?doc=${kit.data.answers._id}`}><Button>Answers</Button></Link>}
+                  {kit.data.officialUrl && <LinkButton external href={kit.data.officialUrl} variant="primary"><ExternalLink className="size-4" /> Open official application page</LinkButton>}
+                  {a.job && <LinkButton href={`/job/${a.job._id}`}>Generate documents</LinkButton>}
+                  {kit.data.coverLetter && <LinkButton href={`/resume-studio?doc=${kit.data.coverLetter._id}`}>Cover letter</LinkButton>}
+                  {kit.data.answers && <LinkButton href={`/resume-studio?doc=${kit.data.answers._id}`}>Answers</LinkButton>}
                   {a.status !== 'applied' && <Button onClick={() => setConfirmOpen(true)}>I submitted it</Button>}
                 </div>
                 {kit.data.relevantProjects?.length > 0 && <div className="text-xs text-muted">Mention these projects: {kit.data.relevantProjects.map((p: any) => p.title).join(', ')}</div>}

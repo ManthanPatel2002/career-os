@@ -4,6 +4,12 @@ Legend: ✅ implemented and verified by tests or a live run · 🟡 implemented,
 
 _Last updated: 2026-12-22. Plan: [PLAN_V2.md](PLAN_V2.md); all milestones M1–M12 are done. Tests: [TEST_REPORT.md](TEST_REPORT.md)._
 
+## Redesign progress (branch `feature/ui-redesign`, plan: [REDESIGN_PLAN.md](REDESIGN_PLAN.md))
+
+| Step | State | What it delivered |
+| --- | --- | --- |
+| **R0** new look | ✅ | Light design for every page: colours, Inter and Space Grotesk stored in the app, cards, buttons, pills, dialogs that keep the keyboard inside. Black sidebar with ten workspaces, live counts, next scan and waiting approvals (`GET /home/nav`). Ctrl K opens a page or asks the assistant. Notifications page. Browser tests split into files that run side by side |
+
 ## v3 progress (branch `feature/careeros-v3`, plan: [IMPROVEMENT_ROADMAP.md](IMPROVEMENT_ROADMAP.md))
 
 All ten milestones are done and were merged into `main` on 2026-12-22 with the owner's approval.

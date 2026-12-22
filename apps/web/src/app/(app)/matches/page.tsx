@@ -27,10 +27,10 @@ export default function Matches() {
           <div className="h-44">
             <ResponsiveContainer>
               <BarChart data={dist.data ?? []}>
-                <XAxis dataKey="range" stroke="#8f88a6" fontSize={11} />
-                <YAxis allowDecimals={false} stroke="#8f88a6" fontSize={11} width={28} />
-                <Tooltip contentStyle={{ background: '#13111b', border: '1px solid #2a2538' }} />
-                <Bar dataKey="count" fill="#8b5cf6" radius={[4, 4, 0, 0]} />
+                <XAxis dataKey="range" stroke="#5b6169" fontSize={11} />
+                <YAxis allowDecimals={false} stroke="#5b6169" fontSize={11} width={28} />
+                <Tooltip contentStyle={{ background: '#ffffff', border: '1px solid #e4e6e1' }} />
+                <Bar dataKey="count" fill="#0e7c66" radius={[4, 4, 0, 0]} />
               </BarChart>
             </ResponsiveContainer>
           </div>

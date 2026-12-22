@@ -73,7 +73,7 @@ function Run({ r }: { r: any }) {
         <summary className="cursor-pointer"><Badge tone={RUN_TONE[r.status]}>{RUN_STATUS[r.status] ?? r.status}</Badge> <span className="ml-1">{name}</span> <span className="text-xs text-muted">{fmtDateTime(r.scheduledFor ?? r.createdAt)}{r.attempts > 1 ? `, ${r.attempts} tries` : ''}</span></summary>
         <dl className="mt-2 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 pl-4 text-xs">{facts.map(([k, v]) => <div key={k} className="contents"><dt className="text-muted">{k}</dt><dd className="min-w-0 break-words">{v}</dd></div>)}</dl>
       </details>
-      {r.error && <p className="mt-1 pl-4 text-xs text-red-300">{r.error}</p>}
+      {r.error && <p className="mt-1 pl-4 text-xs text-accent">{r.error}</p>}
       {r.status === 'succeeded' && <p className="mt-1 pl-4 text-xs text-muted">{runSummary(r.result)}</p>}
     </li>
   );

@@ -1,29 +1,37 @@
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { NAV, navLabel } from './shell';
+import { activeHref, MORE, NAV, navLabel } from './shell';
+
+const items = NAV.flatMap((g) => g.items);
 
 describe('navigation', () => {
-  const items = NAV.flatMap((g) => g.items);
-  it('has at least the 27 planned items, each with a unique internal link', () => {
-    expect(items.length).toBeGreaterThanOrEqual(27);
-    const hrefs = items.map((i) => i.href);
+  it('has the ten workspaces of the design, in order', () => {
+    expect(NAV.map((g) => g.group)).toEqual(['Home', 'Career', 'Opportunities', 'Applications', 'Growth', 'Presence', 'Business', 'AI & integrations', 'Reports', 'Settings']);
+  });
+  it('lists every page once, in the menu or behind Ctrl K, and links only to pages that exist', () => {
+    const hrefs = [...items, ...MORE].map((i) => i.href);
     expect(new Set(hrefs).size).toBe(hrefs.length);
-    for (const h of hrefs) expect(h).toMatch(/^\/[a-z0-9/-]*$/);
-  });
-  it('keeps GitHub separate from Portfolio and lists the v2 pages', () => {
-    const labels = items.map((i) => i.label);
-    for (const l of ['GitHub', 'Portfolio', 'Application Assistant', 'Message Generator', 'Freelance Work', 'MCP Manager', 'Accounts & Integrations', 'Approvals', 'Startup Opportunities', 'Target Companies', 'Contacts', 'Recruiter CRM', 'Evidence Vault', 'Skill Gap Analysis', 'Goals', 'Learning', 'Work Journal']) expect(labels).toContain(l);
-  });
-  it('groups pages into the ten workspaces and links only to pages that exist', () => {
-    expect(NAV.map((g) => g.group)).toEqual(['Home', 'Career', 'Opportunities', 'Applications', 'Professional Presence', 'Growth', 'Business', 'AI and Integrations', 'Reports', 'Settings']);
     const root = join(__dirname, '../app/(app)');
-    for (const { href } of items) expect([href, existsSync(join(root, href, 'page.tsx')) || (href.startsWith('/jobs/') && existsSync(join(root, 'jobs/[segment]/page.tsx')))]).toEqual([href, true]);
+    for (const h of hrefs) expect([h, existsSync(join(root, h, 'page.tsx')) || (h.startsWith('/jobs/') && existsSync(join(root, 'jobs/[segment]/page.tsx')))]).toEqual([h, true]);
   });
-  it('names location sections from the user’s settings, with no built-in places', () => {
-    const labels = { 1: 'London', 4: 'Remote United Kingdom' };
-    const named = items.map((i) => navLabel(i, labels));
-    expect(named).toEqual(expect.arrayContaining(['London Jobs', 'Remote United Kingdom Jobs', 'GitHub']));
-    expect(items.map((i) => i.label).join()).not.toMatch(/Ahmedabad|Gandhinagar|Gujarat|India/);
+  it('keeps every earlier page reachable', () => {
+    const hrefs = [...items, ...MORE].map((i) => i.href);
+    for (const h of ['/matches', '/hiring-posts', '/jobs/area-1', '/jobs/area-2', '/jobs/area-3', '/jobs/remote-home', '/jobs/other-home', '/jobs/international', '/jobs/contract', '/jobs/startup', '/jobs/freelance', '/apply', '/messages', '/recruiters', '/github', '/integrations', '/freelance', '/reports']) expect(hrefs).toContain(h);
+  });
+  it('names location pages from the user’s settings, with no built-in places', () => {
+    const named = MORE.map((i) => navLabel(i, { 1: 'London', 4: 'Remote United Kingdom' }));
+    expect(named).toEqual(expect.arrayContaining(['London jobs', 'Remote United Kingdom jobs', 'GitHub']));
+    expect([...items, ...MORE].map((i) => i.label).join()).not.toMatch(/Ahmedabad|Gandhinagar|Gujarat|India/);
+  });
+  it('marks one menu item per page', () => {
+    expect(activeHref('/jobs')).toBe('/jobs');
+    expect(activeHref('/jobs/freelance')).toBe('/jobs/freelance');
+    expect(activeHref('/jobs/area-1')).toBe('/jobs');
+    expect(activeHref('/job/abc')).toBe('/jobs');
+    expect(activeHref('/apply/abc')).toBe('/applications');
+    expect(activeHref('/recruiters/abc')).toBe('/contacts');
+    expect(activeHref('/messages')).toBe('/email');
+    expect(activeHref('/login')).toBeNull();
   });
 });

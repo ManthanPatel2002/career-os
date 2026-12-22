@@ -23,7 +23,7 @@ function copy(text: string) {
 function Step({ n, title, done, warn, children }: { n: number; title: string; done?: boolean; warn?: boolean; children: ReactNode }) {
   return (
     <section id={`step-${n}`} className="scroll-mt-20">
-      <Card title={<span className="flex items-center gap-2"><span className={`grid size-6 place-items-center rounded-full text-xs ${done ? 'bg-ok/20 text-green-300' : warn ? 'bg-warn/20 text-amber-300' : 'bg-panel-2 text-muted'}`}>{done ? <Check className="size-3.5" /> : n}</span>{title}</span>}>
+      <Card title={<span className="flex items-center gap-2"><span className={`grid size-6 place-items-center rounded-full text-xs ${done ? 'bg-ok/20 text-ok' : warn ? 'bg-warn/20 text-warn' : 'bg-panel-2 text-muted'}`}>{done ? <Check className="size-3.5" /> : n}</span>{title}</span>}>
         {children}
       </Card>
     </section>
@@ -113,7 +113,7 @@ export default function ApplyWizard() {
               <div><div className="mb-1 text-xs uppercase text-muted">Missing skills</div><div className="flex flex-wrap gap-1">{(rec.missingSkills ?? []).map((x: string) => <Badge key={x} tone="red">{x}</Badge>)}{!rec.missingSkills?.length && <span className="text-sm text-muted">None</span>}</div></div>
               {rec.unverifiedSkills?.length > 0 && <div><div className="mb-1 text-xs uppercase text-muted">In your profile but not verified</div><div className="flex flex-wrap gap-1">{rec.unverifiedSkills.map((x: string) => <Badge key={x} tone="amber">{x}</Badge>)}</div></div>}
               <div className="text-sm"><div className="mb-1 text-xs uppercase text-muted">Relevant work</div><List items={[...(rec.highlight?.projects ?? []).map((p: string) => `Project: ${p}`), ...(rec.highlight?.experience ?? []).map((e: string) => `Experience: ${e}`)]} empty="No closely related projects found." /></div>
-              {rec.experienceGap && <div className="text-sm text-amber-300">{rec.experienceGap}</div>}
+              {rec.experienceGap && <div className="text-sm text-warn">{rec.experienceGap}</div>}
               {rec.location && <div className="text-sm text-muted">Location: {rec.location}</div>}
             </div>
           </Step>
@@ -231,12 +231,12 @@ export default function ApplyWizard() {
               <Button onClick={() => validate.mutate(undefined)} loading={validate.isPending}>{s.validation ? 'Check again' : 'Check everything'}</Button>
               {issues.map((i, k) => (
                 <div key={k} className="flex items-start gap-2">
-                  {i.level === 'error' ? <CircleAlert className="mt-0.5 size-4 shrink-0 text-red-300" /> : i.level === 'warning' ? <CircleAlert className="mt-0.5 size-4 shrink-0 text-amber-300" /> : <CircleDashed className="mt-0.5 size-4 shrink-0 text-muted" />}
+                  {i.level === 'error' ? <CircleAlert className="mt-0.5 size-4 shrink-0 text-accent" /> : i.level === 'warning' ? <CircleAlert className="mt-0.5 size-4 shrink-0 text-warn" /> : <CircleDashed className="mt-0.5 size-4 shrink-0 text-muted" />}
                   <span>{i.message}</span>
                   {i.code === 'duplicate' && <Button size="sm" onClick={() => ackDup.mutate(undefined)}>This is a different application</Button>}
                 </div>
               ))}
-              {s.validation?.ok && <p className="text-green-300">No blocking issues{issues.length ? '; read the warnings above' : ''}.</p>}
+              {s.validation?.ok && <p className="text-ok">No blocking issues{issues.length ? '; read the warnings above' : ''}.</p>}
             </div>
           </Step>
 

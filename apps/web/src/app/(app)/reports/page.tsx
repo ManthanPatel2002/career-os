@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { Suspense, useState } from 'react';
-import { Badge, Button, Card, Empty, ErrorBox, Loading, MatchRing, Notice, PageHeader, Stat, Tabs } from '@/components/ui';
+import { Badge, Button, Card, Empty, ErrorBox, Loading, MatchRing, Notice, PageHeader, Stat, Tabs, LinkButton } from '@/components/ui';
 import { fmtDate, fmtDateTime, fmtTime, formatAmount } from '@/lib/constants';
 import { useApi, useLocationLabels } from '@/lib/hooks';
 
@@ -27,7 +27,7 @@ function ScanSummary({ s }: { s: any }) {
           <thead className="text-muted"><tr><th className="py-1">Source</th><th>OK</th><th>Failed</th><th>Skipped</th><th>Retries</th><th>New</th><th>Last error</th></tr></thead>
           <tbody className="divide-y divide-line">
             {sources.map(([k, v]) => (
-              <tr key={k}><td className="py-1 font-medium" title={k}>{v.label ?? k}</td><td>{v.ok}</td><td className={v.failed ? 'text-red-300' : ''}>{v.failed}</td><td>{v.skipped}</td><td>{v.retries}</td><td>{v.created}</td><td className="max-w-xs truncate text-muted" title={v.lastError ?? ''}>{v.lastError ?? '—'}</td></tr>
+              <tr key={k}><td className="py-1 font-medium" title={k}>{v.label ?? k}</td><td>{v.ok}</td><td className={v.failed ? 'text-accent' : ''}>{v.failed}</td><td>{v.skipped}</td><td>{v.retries}</td><td>{v.created}</td><td className="max-w-xs truncate text-muted" title={v.lastError ?? ''}>{v.lastError ?? '—'}</td></tr>
             ))}
           </tbody>
         </table>
@@ -110,7 +110,7 @@ function Inner() {
   const [open, setOpen] = useState<string | null>(null);
   return (
     <>
-      <PageHeader title="Reports" subtitle="The first three are worked out now. Saved reports come from your automation rules." actions={<Link href="/analytics"><Button>Analytics</Button></Link>} />
+      <PageHeader title="Reports" subtitle="The first three are worked out now. Saved reports come from your automation rules." actions={<LinkButton href="/analytics">Analytics</LinkButton>} />
       <Tabs value={tab} onChange={setTab} items={[{ value: 'daily', label: 'Last 24 hours' }, { value: 'weekly', label: 'Last 7 days' }, { value: 'monthly', label: 'Last month' }, { value: 'history', label: `Saved (${list.data?.length ?? 0})` }]} />
       <div className="mt-4">
         {tab !== 'history' ? (live.isLoading ? <Loading /> : live.isError ? <ErrorBox error={live.error} retry={() => live.refetch()} /> : live.data && <ReportView r={live.data} />) : list.isLoading ? <Loading /> : !list.data?.length ? (

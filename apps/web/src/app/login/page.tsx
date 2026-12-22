@@ -1,6 +1,6 @@
 'use client';
 
-import { Sparkles } from 'lucide-react';
+import { Box } from 'lucide-react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { Suspense, useEffect, useState } from 'react';
 import { Button, Field, Input, Notice } from '@/components/ui';
@@ -37,14 +37,14 @@ function LoginForm() {
     }
   };
   return (
-    <div className="grid min-h-screen place-items-center bg-[radial-gradient(ellipse_at_top,rgba(139,92,246,0.18),transparent_60%)] p-4">
-      <form onSubmit={submit} className="w-full max-w-sm space-y-4 rounded-2xl border border-line bg-panel p-6 shadow-2xl">
+    <div className="grid min-h-screen place-items-center p-4">
+      <form onSubmit={submit} className="w-full max-w-sm space-y-4 rounded-card border border-line bg-panel p-6">
         <div className="flex items-center gap-2">
-          <div className="grid size-9 place-items-center rounded-lg bg-gradient-to-br from-brand to-accent">
-            <Sparkles className="size-4 text-white" />
+          <div className="grid size-9 place-items-center rounded-[9px] bg-brand">
+            <Box className="size-5 text-white" strokeWidth={2.2} aria-hidden />
           </div>
           <div>
-            <h1 className="text-lg font-semibold">CareerOS</h1>
+            <h1 className="text-xl font-bold leading-tight">CareerOS</h1>
             <p className="text-xs text-muted">{mode === 'register' ? 'Create the owner account' : 'Sign in to your workspace'}</p>
           </div>
         </div>

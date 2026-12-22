@@ -38,7 +38,7 @@ export function AgentsTab() {
             <dl className="mt-3 space-y-2 text-xs">
               {LEVELS.map((l) => {
                 const tools = a.tools.filter((t: any) => t.level === l);
-                return tools.length ? <div key={l}><dt className={l === 'external' ? 'text-amber-300' : 'text-muted'}>{TOOL_LEVEL_LABELS[l]}</dt><dd>{tools.map((t: any) => t.label).join(' · ')}</dd></div> : null;
+                return tools.length ? <div key={l}><dt className={l === 'external' ? 'text-warn' : 'text-muted'}>{TOOL_LEVEL_LABELS[l]}</dt><dd>{tools.map((t: any) => t.label).join(' · ')}</dd></div> : null;
               })}
             </dl>
             <p className="mt-3 text-xs text-muted">
@@ -85,8 +85,8 @@ export function ActivityTab() {
                   {r.models.map((m: any, i: number) => <div key={i}><Badge tone={m.ok ? 'brand' : 'red'}>{m.providerId}</Badge> {m.model} · prompt {m.prompt ?? m.task} · {took(m.ms)}{m.tokens ? ` · ${m.tokens} tokens` : ''}{m.ok ? '' : ' · no usable answer'}</div>)}
                   {!r.models.length && <div className="text-muted">No AI model was used.</div>}
                   {r.trigger === 'chat' && <div className="text-muted">Specialists chosen {r.routedBy === 'model' ? 'by your AI provider' : 'from the words in the question'}.</div>}
-                  {r.warnings.map((w: string) => <div key={w} className="text-amber-300">{w}</div>)}
-                  {r.error && <div className="text-red-300">{r.error}</div>}
+                  {r.warnings.map((w: string) => <div key={w} className="text-warn">{w}</div>)}
+                  {r.error && <div className="text-accent">{r.error}</div>}
                 </div>
               </details>
             </li>

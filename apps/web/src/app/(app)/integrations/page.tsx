@@ -3,7 +3,7 @@
 import { CheckCircle2, ExternalLink, KeyRound, Mail, PlugZap, RefreshCw, XCircle } from 'lucide-react';
 import Link from 'next/link';
 import { useState } from 'react';
-import { Badge, Button, Card, ErrorBox, Field, Input, Loading, Modal, Notice, PageHeader, Tabs } from '@/components/ui';
+import { Badge, Button, Card, ErrorBox, Field, Input, Loading, Modal, Notice, PageHeader, Tabs, LinkButton } from '@/components/ui';
 import { api } from '@/lib/api';
 import { fmtDateTime } from '@/lib/constants';
 import { useAction, useApi } from '@/lib/hooks';
@@ -147,7 +147,7 @@ function Accounts() {
               <Row ok={gh.data.tokenConfigured}>{gh.data.tokenConfigured ? 'Personal access token saved (encrypted)' : 'No token: public repositories only, 60 requests/hour'}</Row>
               <Row ok={gh.data.repos > 0}>{gh.data.repos} repositories synced, {gh.data.included} included in your profile</Row>
             </ul>
-            <Link href="/github"><Button size="sm">Open GitHub</Button></Link>
+            <LinkButton href="/github" size="sm">Open GitHub</LinkButton>
           </>
         )}
       </Card>
@@ -157,7 +157,7 @@ function Accounts() {
           {providers.map((p) => <Row key={p.id} ok={p.enabled}>{p.label} · {p.kind} · {p.model}{p.allowPersonalData ? ' · may receive personal data' : ' · no personal data'}</Row>)}
           {!providers.length && <li className="text-sm text-muted">No providers configured. AI features fall back to deterministic, template-based output.</li>}
         </ul>
-        <Link href="/settings?tab=ai"><Button size="sm">Manage providers</Button></Link>
+        <LinkButton href="/settings?tab=ai" size="sm">Manage providers</LinkButton>
       </Card>
       <Card title="LinkedIn, Naukri, Indeed, Wellfound, Upwork">
         <p className="text-sm text-muted">No permitted personal-use API is available, so there is no live connection. Use the <b>Manual platforms</b> tab for search links, paste hiring posts in <Link className="text-brand-2" href="/hiring-posts">Hiring posts</Link>, and track recruiters in the <Link className="text-brand-2" href="/recruiters">Recruiter CRM</Link>. Outreach is drafted here and sent by you.</p>

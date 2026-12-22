@@ -32,7 +32,7 @@ function Md({ text }: { text: string }) {
   );
 }
 
-function Chat() {
+function Chat({ ask }: { ask: string | null }) {
   const convs = useApi<any[]>(['conversations'], '/agents/conversations');
   const agents = useApi<any[]>(['agents'], '/agents');
   const [cid, setCid] = useState<string | null>(null);
@@ -61,6 +61,15 @@ function Chat() {
     setInput('');
     send.mutate(text, { onError: () => setMsgs((m) => m.filter((x) => !x.pending)) });
   };
+  // A question typed in Ctrl K is asked once, in a new conversation.
+  const asked = useRef<string | null>(null);
+  useEffect(() => {
+    if (!ask || asked.current === ask) return;
+    asked.current = ask;
+    window.history.replaceState(null, '', '/assistant');
+    submit(ask);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ask]);
   return (
       <div className="grid gap-4 lg:grid-cols-4">
         <div>
@@ -76,7 +85,7 @@ function Chat() {
             </ul>
           </Card>
         </div>
-        <div className="flex min-h-[70vh] flex-col rounded-xl border border-line bg-panel lg:col-span-3">
+        <div className="flex min-h-[70vh] flex-col rounded-card border border-line bg-panel lg:col-span-3">
           <div className="flex-1 space-y-4 overflow-y-auto p-4">
             {!msgs.length && (
               <div className="mx-auto max-w-lg py-10 text-center">
@@ -87,8 +96,8 @@ function Chat() {
             )}
             {msgs.map((m, i) => (
               <div key={i} className={`flex gap-3 ${m.role === 'user' ? 'flex-row-reverse' : ''}`}>
-                <div className={`grid size-7 shrink-0 place-items-center rounded-full ${m.role === 'user' ? 'bg-panel-2' : 'bg-gradient-to-br from-brand to-accent'}`}>{m.role === 'user' ? <User className="size-3.5" /> : <Bot className="size-3.5 text-white" />}</div>
-                <div className={`max-w-[85%] rounded-xl px-3 py-2 ${m.role === 'user' ? 'bg-brand/20' : 'border border-line bg-panel-2'} ${m.pending ? 'animate-pulse text-muted' : ''}`}>
+                <div className={`grid size-7 shrink-0 place-items-center rounded-full ${m.role === 'user' ? 'bg-panel-2' : 'bg-brand'}`}>{m.role === 'user' ? <User className="size-3.5" /> : <Bot className="size-3.5 text-white" />}</div>
+                <div className={`max-w-[85%] rounded-xl px-3 py-2 ${m.role === 'user' ? 'bg-brand-soft' : 'border border-line bg-panel-2'} ${m.pending ? 'animate-pulse text-muted' : ''}`}>
                   {m.role === 'user' ? <p className="whitespace-pre-wrap text-sm">{m.content}</p> : <Md text={m.content} />}
                   {m.warnings?.length > 0 && <div className="mt-2"><Notice tone="amber">{m.warnings.map((w: string) => <p key={w}>{w}</p>)}</Notice></div>}
                   {m.sources?.length > 0 && (
@@ -119,12 +128,14 @@ const TABS = [{ value: 'chat', label: 'Chat' }, { value: 'agents', label: 'Speci
 type Tab = (typeof TABS)[number]['value'];
 
 function Assistant() {
-  const wanted = useSearchParams().get('tab');
+  const params = useSearchParams();
+  const wanted = params.get('tab');
   const [tab, setTab] = useState<Tab>(TABS.find((t) => t.value === wanted)?.value ?? 'chat');
   return (
     <>
-      <PageHeader title="Career AI Assistant" subtitle="Answers from your own records, with sources." actions={<Tabs value={tab} onChange={setTab} items={[...TABS]} />} />
-      <div className={tab === 'chat' ? '' : 'hidden'}><Chat /></div>
+      <PageHeader title="Career AI Assistant" subtitle="Answers from your own records, with sources." />
+      <div className="mb-4"><Tabs label="Assistant" value={tab} onChange={setTab} items={[...TABS]} /></div>
+      <div className={tab === 'chat' ? '' : 'hidden'}><Chat ask={params.get('q')} /></div>
       {tab === 'agents' && <AgentsTab />}
       {tab === 'activity' && <ActivityTab />}
       {tab === 'knowledge' && <KnowledgeTab />}

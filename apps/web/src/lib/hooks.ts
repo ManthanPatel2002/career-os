@@ -16,7 +16,7 @@ export function useAction<V = any, R = any>(fn: (v: V) => Promise<R>, opts: { su
     onSuccess: (r) => {
       if (opts.success) toast.success(typeof opts.success === 'function' ? opts.success(r) : opts.success);
       // The dashboard adds up every part of CareerOS, so any change can alter it.
-      for (const k of [...(opts.invalidate ?? []), ['dashboard'], ['briefing']]) qc.invalidateQueries({ queryKey: k });
+      for (const k of [...(opts.invalidate ?? []), ['dashboard'], ['briefing'], ['nav']]) qc.invalidateQueries({ queryKey: k });
       opts.onSuccess?.(r);
     },
     onError: (e) => toast.error(e.message),

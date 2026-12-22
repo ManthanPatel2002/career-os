@@ -5,7 +5,7 @@ import { useSearchParams } from 'next/navigation';
 import { Suspense, useState, type ReactNode } from 'react';
 import { BarList, ChartCard } from '@/components/charts';
 import { RateRanges, rateText } from '@/components/rate-ranges';
-import { Button, Card, ErrorBox, Loading, Notice, PageHeader, Progress, Select, Stat, Tabs, cn } from '@/components/ui';
+import { Button, Card, ErrorBox, Loading, Notice, PageHeader, Progress, Select, Stat, Tabs, cn, LinkButton } from '@/components/ui';
 import { MIN_SAMPLE, PACE_LABELS, fmtDay, formatAmount } from '@/lib/constants';
 import { useApi } from '@/lib/hooks';
 
@@ -172,7 +172,7 @@ function Inner() {
   const ready = q.data && (tab === 'growth' ? 'practice' in q.data : tab === 'freelance' ? 'stages' in q.data : 'jobsFound' in q.data);
   return (
     <>
-      <PageHeader title="Analytics" subtitle="Every number is counted from your own records. Rates describe your history, not a prediction of hiring outcomes." actions={<Link href="/reports"><Button>Reports</Button></Link>} />
+      <PageHeader title="Analytics" subtitle="Every number is counted from your own records. Rates describe your history, not a prediction of hiring outcomes." actions={<LinkButton href="/reports">Reports</LinkButton>} />
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
         <Tabs value={tab} onChange={setTab} items={TABS} />
         <Select className="w-40" value={days} onChange={(e) => setDays(Number(e.target.value))} aria-label="Period">

@@ -21,6 +21,7 @@ import { CompaniesModule } from './modules/companies/companies';
 import { DocumentsModule } from './modules/documents/documents';
 import { EmailModule } from './modules/email/email';
 import { EvidenceModule } from './modules/evidence/evidence';
+import { HomeModule } from './modules/home/home';
 import { GithubModule } from './modules/github/github';
 import { InterviewsModule } from './modules/interviews/interviews';
 import { JobSourcesModule } from './modules/job-sources/job-sources';
@@ -62,6 +63,7 @@ export const DOMAIN_MODULES = [
   AnalyticsModule,
   AgentsModule,
   AutomationModule,
+  HomeModule,
   ApprovalsModule,
   AccountsModule,
   ApplyModule,

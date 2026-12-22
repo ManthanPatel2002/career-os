@@ -24,11 +24,11 @@ function full(v: { subject?: string | null; body: string }) {
 }
 
 function Issues({ issues }: { issues: any[] }) {
-  if (!issues?.length) return <p className="text-xs text-green-300">No problems found: every name, link and number comes from your records.</p>;
+  if (!issues?.length) return <p className="text-xs text-ok">No problems found: every name, link and number comes from your records.</p>;
   return (
     <ul className="space-y-1 text-xs">
       {issues.map((i, k) => (
-        <li key={k} className={i.level === 'error' ? 'text-red-300' : 'text-amber-300'}>
+        <li key={k} className={i.level === 'error' ? 'text-accent' : 'text-warn'}>
           {i.level === 'error' ? 'Must fix: ' : 'Check: '}
           {i.message}
         </li>
@@ -76,7 +76,7 @@ function VariantCard({ v, ctx, result, onSaved }: { v: any; ctx: any; result: an
         </div>
       )}
       <Textarea rows={result.channel === 'linkedin_connection' ? 5 : v.variant === 'detailed' ? 16 : 12} value={body} onChange={(e) => setBody(e.target.value)} aria-label={`${v.variant} message`} />
-      <div className={`mt-1 text-right text-xs ${body.length > limit ? 'text-red-300' : 'text-muted'}`}>
+      <div className={`mt-1 text-right text-xs ${body.length > limit ? 'text-accent' : 'text-muted'}`}>
         {body.length} / {limit} characters{edited && ' · edited'}
       </div>
       <div className="mt-2 flex-1">

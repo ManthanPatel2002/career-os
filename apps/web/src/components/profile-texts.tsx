@@ -76,15 +76,15 @@ function TextEditor({ id, onBack }: { id: string; onBack: () => void }) {
         )}
         <Card title="New text" actions={!two && <Button size="sm" variant="ghost" onClick={() => setCompare(true)}>Compare with my current text</Button>}>
           <Textarea aria-label="New text" rows={16} value={text} onChange={(e) => setText(e.target.value)} />
-          <p className={cn('mt-1 text-xs', text.length > t.max ? 'text-red-300' : 'text-muted')}>{text.length.toLocaleString('en-US')} of {t.max.toLocaleString('en-US')} characters</p>
+          <p className={cn('mt-1 text-xs', text.length > t.max ? 'text-accent' : 'text-muted')}>{text.length.toLocaleString('en-US')} of {t.max.toLocaleString('en-US')} characters</p>
           <div className="mt-3 flex flex-wrap gap-2">
             <Button variant="primary" disabled={!dirty || !text.trim()} loading={act.isPending} onClick={() => act.mutate({ method: 'PATCH', body: { text } })}>Save</Button>
             {!dirty && d.status !== 'approved' && <Button disabled={!!errors.length || !d.text.trim()} loading={act.isPending} onClick={() => act.mutate({ path: '/approve' })}><Check className="size-4" /> Approve</Button>}
             <Button disabled={!text.trim()} onClick={() => navigator.clipboard.writeText(text).then(() => toast.success('Copied. Paste it where you publish it.'))}><Copy className="size-4" /> Copy</Button>
             {!dirty && !!d.text.trim() && (['pdf', 'docx', 'md'] as const).map((f) => <Button key={f} size="sm" className="h-9" onClick={() => download(`/presence/${id}/export?format=${f}`, `text.${f}`)}><Download className="size-3.5" /> {{ pdf: 'PDF', docx: 'Word', md: 'Markdown' }[f]}</Button>)}
           </div>
-          {!dirty && d.issues.length > 0 && <ul className="mt-3 space-y-1 text-xs">{d.issues.map((i: any, k: number) => <li key={k} className={i.level === 'error' ? 'text-red-300' : 'text-amber-300'}>{i.level === 'error' ? 'Must fix: ' : 'Check: '}{i.message}</li>)}</ul>}
-          {!dirty && !d.issues.length && !!d.text.trim() && <p className="mt-3 text-xs text-green-300">No figure or skill in it is missing from your records.</p>}
+          {!dirty && d.issues.length > 0 && <ul className="mt-3 space-y-1 text-xs">{d.issues.map((i: any, k: number) => <li key={k} className={i.level === 'error' ? 'text-accent' : 'text-warn'}>{i.level === 'error' ? 'Must fix: ' : 'Check: '}{i.message}</li>)}</ul>}
+          {!dirty && !d.issues.length && !!d.text.trim() && <p className="mt-3 text-xs text-ok">No figure or skill in it is missing from your records.</p>}
         </Card>
         <div className={cn('space-y-4', two && 'lg:col-span-2 lg:grid lg:grid-cols-2 lg:gap-4 lg:space-y-0')}>
           {d.missing.length > 0 && <Card title="What would make it better"><ul className="list-disc space-y-1 pl-4 text-sm">{d.missing.map((m: string) => <li key={m}>{m}</li>)}</ul></Card>}

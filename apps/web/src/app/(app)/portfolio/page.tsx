@@ -77,7 +77,7 @@ function EntryEditor({ item, onClose }: { item: any; onClose: () => void }) {
         <Field label="Links" hint="one per line: Label | https://… (this repository, its homepage, or links in your profile)"><Textarea rows={2} value={f.links} disabled={locked} onChange={(e) => setF({ ...f, links: e.target.value })} /></Field>
         {issues.length > 0 && (
           <ul className="space-y-1 text-sm" aria-label="Checks">
-            {issues.map((i, k) => <li key={k} className={i.level === 'error' ? 'text-accent' : 'text-amber-300'}>{i.level === 'error' ? 'Fix: ' : 'Note: '}{i.message}</li>)}
+            {issues.map((i, k) => <li key={k} className={i.level === 'error' ? 'text-accent' : 'text-warn'}>{i.level === 'error' ? 'Fix: ' : 'Note: '}{i.message}</li>)}
           </ul>
         )}
         {!locked && (
@@ -126,7 +126,7 @@ function PortfolioEntries() {
               <button className="min-w-0 flex-1 text-left" onClick={() => setOpen(it)}>
                 <div className="truncate font-medium">{it.title}</div>
                 <div className="truncate text-xs text-muted">{it.summary}</div>
-                {it.note && <div className="text-xs text-amber-300">{it.note}</div>}
+                {it.note && <div className="text-xs text-warn">{it.note}</div>}
               </button>
               {(it.issues ?? []).some((i: any) => i.level === 'error') && <Badge tone="red">needs fixes</Badge>}
               <Badge tone={STATUS_TONE[it.status]}>{STATUS_LABEL[it.status] ?? it.status}</Badge>

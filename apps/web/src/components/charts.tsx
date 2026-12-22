@@ -4,9 +4,9 @@ import { useState, type ReactNode } from 'react';
 import { Bar, BarChart, CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { Card, cn } from './ui';
 
-const AXIS = { stroke: '#8f88a6', fontSize: 11, tickLine: false, axisLine: false } as const;
-const GRID = '#2a2538';
-const HUE = '#8b5cf6';
+const AXIS = { stroke: '#5b6169', fontSize: 11, tickLine: false, axisLine: false } as const;
+const GRID = '#e4e6e1';
+const HUE = '#0e7c66';
 
 export interface Point { key: string; label: string; value: number }
 type Format = (n: number) => string;
@@ -22,7 +22,7 @@ export function ChartCard({ title, points, unit, first = 'Week', format = plain,
   const any = points.some((p) => p.value);
   const tip = (
     <Tooltip
-      cursor={line ? { stroke: '#8f88a6', strokeWidth: 1 } : { fill: 'rgba(139,92,246,0.10)', stroke: 'none' }}
+      cursor={line ? { stroke: '#5b6169', strokeWidth: 1 } : { fill: 'rgba(14,124,102,0.08)', stroke: 'none' }}
       content={({ active, payload }) => (active && payload?.[0] ? (
         <div className="rounded-lg border border-line bg-panel-2 px-2.5 py-1.5 text-xs shadow-xl"><div className="font-semibold text-text">{format(Number(payload[0].value))} {unit}</div><div className="text-muted">{first === 'Week' ? 'Week from ' : ''}{(payload[0].payload as Point).label}</div></div>
       ) : null)}
@@ -44,7 +44,7 @@ export function ChartCard({ title, points, unit, first = 'Week', format = plain,
             <div className="h-52" role="img" aria-label={`${title}: ${points.map((p) => `${p.label} ${format(p.value)}`).join(', ')}`}>
               <ResponsiveContainer width="100%" height="100%">
                 {line ? (
-                  <LineChart data={points} margin={{ top: 8, right: 12, bottom: 0, left: 0 }}><CartesianGrid stroke={GRID} vertical={false} /><XAxis dataKey="label" {...AXIS} minTickGap={24} /><YAxis allowDecimals={false} {...AXIS} width={34} domain={[0, max ?? 'auto']} />{tip}<Line dataKey="value" stroke={HUE} strokeWidth={2} dot={points.length <= 14 ? { r: 4, fill: HUE, stroke: '#13111b', strokeWidth: 2 } : false} activeDot={{ r: 5, stroke: '#13111b', strokeWidth: 2 }} isAnimationActive={false} /></LineChart>
+                  <LineChart data={points} margin={{ top: 8, right: 12, bottom: 0, left: 0 }}><CartesianGrid stroke={GRID} vertical={false} /><XAxis dataKey="label" {...AXIS} minTickGap={24} /><YAxis allowDecimals={false} {...AXIS} width={34} domain={[0, max ?? 'auto']} />{tip}<Line dataKey="value" stroke={HUE} strokeWidth={2} dot={points.length <= 14 ? { r: 4, fill: HUE, stroke: '#ffffff', strokeWidth: 2 } : false} activeDot={{ r: 5, stroke: '#ffffff', strokeWidth: 2 }} isAnimationActive={false} /></LineChart>
                 ) : (
                   <BarChart data={points} margin={{ top: 8, right: 4, bottom: 0, left: 0 }}><CartesianGrid stroke={GRID} vertical={false} /><XAxis dataKey="label" {...AXIS} minTickGap={24} /><YAxis allowDecimals={false} {...AXIS} width={34} />{tip}<Bar dataKey="value" fill={HUE} radius={[4, 4, 0, 0]} maxBarSize={24} isAnimationActive={false} /></BarChart>
                 )}

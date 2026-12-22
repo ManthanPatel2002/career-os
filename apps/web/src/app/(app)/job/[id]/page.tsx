@@ -7,7 +7,7 @@ import { useState } from 'react';
 import { EmployerWords, JobApproach, ListingQuality } from '@/components/job-insights';
 import { MatchExplanation } from '@/components/jobs';
 import { ProjectsForJob } from '@/components/portfolio-health';
-import { Badge, Button, Card, ErrorBox, Loading, Notice, PageHeader, Select } from '@/components/ui';
+import { Badge, Button, Card, ErrorBox, Loading, Notice, PageHeader, Select, LinkButton } from '@/components/ui';
 import { api } from '@/lib/api';
 import { APPLICATION_STATUS_LABELS, fmtDate } from '@/lib/constants';
 import { useAction, useApi, useLocationLabels } from '@/lib/hooks';
@@ -40,7 +40,7 @@ export default function JobDetail() {
                 <Button><ExternalLink className="size-4" /> Original listing</Button>
               </a>
             )}
-            <Link href={`/apply?jobId=${j._id}`}><Button variant="primary">Apply with assistant</Button></Link>
+            <LinkButton href={`/apply?jobId=${j._id}`} variant="primary">Apply with assistant</LinkButton>
             <Button loading={track.isPending} onClick={() => track.mutate(false, { onError: (e: any) => e.status === 409 && confirm(`${e.message}\n\nTrack it again anyway?`) && track.mutate(true) })}>
               Track application
             </Button>

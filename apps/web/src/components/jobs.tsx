@@ -6,7 +6,7 @@ import { useState } from 'react';
 import { api, qs } from '@/lib/api';
 import { ago, fmtDate, recommendationFor } from '@/lib/constants';
 import { useAction, useApi, useLocationLabels } from '@/lib/hooks';
-import { Badge, Button, Card, Empty, ErrorBox, Input, Loading, MatchRing, Pager, Select } from './ui';
+import { Badge, Button, Card, Empty, ErrorBox, Input, Loading, MatchRing, Pager, Select, LinkButton } from './ui';
 
 const STATUS_TONE: Record<string, 'green' | 'amber' | 'red' | 'default'> = { active: 'green', possibly_active: 'amber', unverified: 'amber', expired: 'red', closed: 'red' };
 const STATUS_LABEL: Record<string, string> = { active: 'Active', possibly_active: 'Possibly active', unverified: 'Unverified', expired: 'Expired', closed: 'Closed' };
@@ -72,8 +72,8 @@ export function JobCard({ job }: { job: any }) {
         </div>
         {job.match?.result && (
           <div className="mt-2 text-xs text-muted">
-            {job.match.result.matchedSkills?.length > 0 && <span className="text-green-300/90">✓ {job.match.result.matchedSkills.slice(0, 5).join(', ')}</span>}
-            {job.match.result.missingSkills?.length > 0 && <span className="ml-2 text-red-300/90">✗ {job.match.result.missingSkills.slice(0, 4).join(', ')}</span>}
+            {job.match.result.matchedSkills?.length > 0 && <span className="text-ok">✓ {job.match.result.matchedSkills.slice(0, 5).join(', ')}</span>}
+            {job.match.result.missingSkills?.length > 0 && <span className="ml-2 text-accent">✗ {job.match.result.missingSkills.slice(0, 4).join(', ')}</span>}
           </div>
         )}
         <div className="mt-1.5 text-[11px] text-muted">
@@ -146,7 +146,7 @@ export function JobList({ preset, title, emptyHint }: { preset: JobFilters; titl
           <Pager page={page} total={res.data.total} limit={20} onPage={setPage} />
         </div>
       ) : (
-        <Empty title="No listings here yet" body={emptyHint ?? 'Run a job search from Job Research, or import a listing manually.'} action={<Link href="/jobs"><Button variant="primary" size="sm"><Play className="size-3.5" /> Go to Job Research</Button></Link>} />
+        <Empty title="No listings here yet" body={emptyHint ?? 'Run a job search from Job Research, or import a listing manually.'} action={<LinkButton href="/jobs" variant="primary" size="sm"><Play className="size-3.5" /> Go to Job Research</LinkButton>} />
       )}
     </Card>
   );

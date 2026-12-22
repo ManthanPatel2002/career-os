@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { useState, type ReactNode } from 'react';
 import { JobCard } from '@/components/jobs';
 import { rateText, type Rate } from '@/components/rate-ranges';
-import { Badge, Button, Card, Empty, ErrorBox, Loading, Notice, PageHeader } from '@/components/ui';
+import { Badge, Button, Card, Empty, ErrorBox, Loading, Notice, PageHeader, LinkButton } from '@/components/ui';
 import { APPLICATION_STATUSES, APPLICATION_STATUS_LABELS, ago, fmtDay } from '@/lib/constants';
 import { useApi } from '@/lib/hooks';
 
@@ -76,7 +76,7 @@ export default function Dashboard() {
   const resume: Fact = { label: 'Newest resume', href: '/resume-studio', value: a.resume.days == null ? 'none' : a.resume.days === 0 ? 'today' : plural(a.resume.days, 'day') + ' old', note: a.resume.state === 'facts_missing' ? `${plural(a.resume.newerFacts, 'confirmed fact')} added since` : a.resume.state === 'old' ? 'More than half a year old' : a.resume.name ?? undefined };
   return (
     <>
-      <PageHeader title="Dashboard" subtitle={x.lastSearch ? `Last job search ${ago(x.lastSearch.createdAt)} · ${x.lastSearch.status}` : 'No job search has run yet.'} actions={<Link href="/jobs"><Button variant="primary">Run job research</Button></Link>} />
+      <PageHeader title="Dashboard" subtitle={x.lastSearch ? `Last job search ${ago(x.lastSearch.createdAt)} · ${x.lastSearch.status}` : 'No job search has run yet.'} actions={<LinkButton href="/jobs" variant="primary">Run job research</LinkButton>} />
       {x.profileCompleteness < 80 && (
         <div className="mb-4">
           <Notice tone="amber">
@@ -100,7 +100,7 @@ export default function Dashboard() {
                 ))}
               </div>
             ) : (
-              <Empty title="No scored jobs yet" body="Enable job sources in Job Sources, then run Job Research. Each listing is scored against your verified profile." action={<Link href="/integrations"><Button size="sm">Open Job Sources</Button></Link>} />
+              <Empty title="No scored jobs yet" body="Enable job sources in Job Sources, then run Job Research. Each listing is scored against your verified profile." action={<LinkButton href="/integrations" size="sm">Open Job Sources</LinkButton>} />
             )}
           </Card>
         </div>

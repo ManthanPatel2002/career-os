@@ -154,7 +154,7 @@ function Scope({ p }: { p: any }) {
             </>
           )}
         </div>
-        {p.scopeAgreed?.at && <p className="text-sm">The client agreed on {fmtDay(p.scopeAgreed.at)}. {dirty && <span className="text-amber-300">Saving a change means they have to agree again. The agreed text is kept.</span>}</p>}
+        {p.scopeAgreed?.at && <p className="text-sm">The client agreed on {fmtDay(p.scopeAgreed.at)}. {dirty && <span className="text-warn">Saving a change means they have to agree again. The agreed text is kept.</span>}</p>}
         {agreeOn !== null && <div className="flex flex-wrap items-end gap-2"><Field label="Agreed on"><Input type="date" className="w-40" max={localDay()} value={agreeOn} onChange={(e) => setAgreeOn(e.target.value)} /></Field><Button size="sm" variant="primary" disabled={!agreeOn} loading={agree.isPending} onClick={() => agree.mutate(undefined)}>Yes, they agreed in writing</Button><Button size="sm" variant="ghost" onClick={() => setAgreeOn(null)}>Back</Button></div>}
         {!dirty && p.scopeDoc.open.length > 0 && <div className="text-sm"><h4 className="mb-1 text-xs font-medium text-muted">Not settled yet</h4><ul className="list-disc space-y-1 pl-4">{p.scopeDoc.open.map((o: string) => <li key={o}>{o}</li>)}</ul></div>}
         {p.scopeVersions?.length > 0 && <details><summary className="cursor-pointer text-sm text-muted">Earlier agreed scopes ({p.scopeVersions.length})</summary>{p.scopeVersions.map((v: any, i: number) => <div key={i} className="mt-2 rounded-lg border border-line p-3 text-xs"><p className="mb-1 text-muted">Agreed on {fmtDay(v.agreedAt)}</p><p className="whitespace-pre-wrap break-words">{v.text}</p></div>)}</details>}
@@ -323,7 +323,7 @@ export function ClientProjects({ data, onOpen, onNew }: { data: any; onOpen: (id
               <span className="flex flex-wrap items-center justify-between gap-2"><span className="min-w-0 break-words font-medium">{p.title}</span><Badge tone={p.status === 'active' ? 'brand' : p.status === 'completed' ? 'green' : 'default'}>{CLIENT_PROJECT_STATUSES[p.status as keyof typeof CLIENT_PROJECT_STATUSES]}</Badge></span>
               <span className="mt-1 block text-xs text-muted">{[p.clientName ?? 'No client named', p.deadline && `finish ${fmtDay(p.deadline)}`, p.progress.of > 0 && `${p.progress.done} of ${p.progress.of} milestones`].filter(Boolean).join(' · ')}</span>
               <span className="mt-2 block text-sm">{formatAmount(p.money.received, p.currency)} received{p.money.outstanding > 0 && <> · {formatAmount(p.money.outstanding, p.currency)} open</>}{p.money.hours > 0 && <> · {p.money.hours} h</>}</span>
-              {p.risks.length > 0 && <span className="mt-1 block text-xs text-amber-300">{p.risks[0].label}{p.risks.length > 1 && ` and ${p.risks.length - 1} more`}</span>}
+              {p.risks.length > 0 && <span className="mt-1 block text-xs text-warn">{p.risks[0].label}{p.risks.length > 1 && ` and ${p.risks.length - 1} more`}</span>}
             </button>
           </li>
         ))}

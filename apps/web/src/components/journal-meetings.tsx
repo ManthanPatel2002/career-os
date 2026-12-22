@@ -104,7 +104,7 @@ function MeetingCard({ m, focus, onEdit }: { m: any; focus: boolean; onEdit: () 
         {m.actions.length > 0 && (
           <div>
             <h3 className="mb-1 font-medium">Actions</h3>
-            <ul className="space-y-1.5">{m.actions.map((a: any) => <li key={a._id}><label className="flex items-start gap-2"><input type="checkbox" className="mt-1 accent-brand" checked={!!a.done} disabled={tick.isPending} onChange={(e) => tick.mutate({ id: a._id, done: e.target.checked })} /><span className={cn('min-w-0', a.done && 'text-muted line-through')}>{a.owner && <span className="text-muted">{a.owner}: </span>}{a.text}{a.dueAt && !a.done && <span className={cn('ml-2 whitespace-nowrap text-xs', a.dueAt < localDay() ? 'text-amber-300' : 'text-muted')}>{a.dueAt < localDay() ? 'was due' : 'due'} {fmtDay(a.dueAt)}</span>}</span></label></li>)}</ul>
+            <ul className="space-y-1.5">{m.actions.map((a: any) => <li key={a._id}><label className="flex items-start gap-2"><input type="checkbox" className="mt-1 accent-brand" checked={!!a.done} disabled={tick.isPending} onChange={(e) => tick.mutate({ id: a._id, done: e.target.checked })} /><span className={cn('min-w-0', a.done && 'text-muted line-through')}>{a.owner && <span className="text-muted">{a.owner}: </span>}{a.text}{a.dueAt && !a.done && <span className={cn('ml-2 whitespace-nowrap text-xs', a.dueAt < localDay() ? 'text-warn' : 'text-muted')}>{a.dueAt < localDay() ? 'was due' : 'due'} {fmtDay(a.dueAt)}</span>}</span></label></li>)}</ul>
           </div>
         )}
         {m.notes && <details><summary className="cursor-pointer text-muted">Notes</summary><p className="mt-2 whitespace-pre-wrap break-words">{m.notes}</p></details>}
@@ -130,7 +130,7 @@ export function JournalMeetings({ focus }: { focus: string | null }) {
       </div>
       {!!mine.data?.length && (
         <Card title={`Your open actions (${mine.data.length})`}>
-          <ul className="space-y-1 text-sm">{mine.data.slice(0, 10).map((a) => <li key={a.id} className="flex flex-wrap justify-between gap-x-3"><span className="min-w-0">{a.text} <span className="text-xs text-muted">{a.meeting}</span></span>{a.dueAt && <span className={cn('whitespace-nowrap text-xs', a.dueAt < localDay() ? 'text-amber-300' : 'text-muted')}>{a.dueAt < localDay() ? 'was due' : 'due'} {fmtDay(a.dueAt)}</span>}</li>)}</ul>
+          <ul className="space-y-1 text-sm">{mine.data.slice(0, 10).map((a) => <li key={a.id} className="flex flex-wrap justify-between gap-x-3"><span className="min-w-0">{a.text} <span className="text-xs text-muted">{a.meeting}</span></span>{a.dueAt && <span className={cn('whitespace-nowrap text-xs', a.dueAt < localDay() ? 'text-warn' : 'text-muted')}>{a.dueAt < localDay() ? 'was due' : 'due'} {fmtDay(a.dueAt)}</span>}</li>)}</ul>
         </Card>
       )}
       {q.isLoading ? <Loading rows={4} /> : q.isError ? <ErrorBox error={q.error} retry={() => q.refetch()} /> : !meetings.length ? (
