@@ -6,7 +6,7 @@ _Last updated: 2026-12-22. Plan: [PLAN_V2.md](PLAN_V2.md); all milestones M1–M
 
 ## v3 progress (branch `feature/careeros-v3`, plan: [IMPROVEMENT_ROADMAP.md](IMPROVEMENT_ROADMAP.md))
 
-All ten milestones are done. The branch waits for the owner's review before it is merged into `main`.
+All ten milestones are done and were merged into `main` on 2026-12-22 with the owner's approval.
 
 | Milestone | State | What it delivered |
 | --- | --- | --- |
