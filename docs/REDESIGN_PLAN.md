@@ -1,6 +1,6 @@
 # CareerOS redesign plan
 
-Status: **waiting for the owner's approval.** No code has been changed.
+Status: **approved by the owner on 2026-12-22.** Progress is tracked in `IMPLEMENTATION_STATUS.md`.
 
 Goal: put the new design (5 sections, 37 screens) into the web app, with every screen connected to the backend, the database and the outside services, then test everything and write a report.
 
