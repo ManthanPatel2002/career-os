@@ -47,10 +47,13 @@ export class InterviewsService {
     return doc.toObject();
   }
 
-  list(userId: string, upcoming?: boolean) {
+  /** With what you already sent about each one (thank-you, follow-up, …), read from the saved messages. */
+  async list(userId: string, upcoming?: boolean) {
     const f: Record<string, unknown> = { userId };
     if (upcoming) f.scheduledAt = { $gte: new Date(Date.now() - 3600_000) };
-    return this.db.interviews.find(f).sort({ scheduledAt: upcoming ? 1 : -1 }).limit(200).lean();
+    const xs: any[] = await this.db.interviews.find(f).sort({ scheduledAt: upcoming ? 1 : -1 }).limit(200).lean();
+    const sent: any[] = await this.db.outreach.find({ userId, interviewId: { $in: xs.map((x) => x._id) }, status: { $in: ['sent', 'replied'] } }).select('interviewId messageType sentAt').lean();
+    return xs.map((x) => ({ ...x, sent: sent.filter((m) => String(m.interviewId) === String(x._id)).map((m) => ({ type: m.messageType, at: m.sentAt })) }));
   }
 
   async update(userId: string, id: string, input: Partial<InterviewInput>) {

@@ -14,8 +14,8 @@ export function PayloadView({ payload }: { payload: unknown }) {
     <dl className="space-y-2 text-sm">
       {Object.entries(payload as Record<string, unknown>).map(([k, v]) => (
         <div key={k} className="rounded-lg border border-line bg-bg/40 p-2">
-          <dt className="mb-1 text-[11px] uppercase tracking-wide text-muted">{k}</dt>
-          <dd className="whitespace-pre-wrap break-words font-mono text-xs">{typeof v === 'string' ? v : JSON.stringify(v, null, 2)}</dd>
+          <dt className="mb-1 text-[11px] uppercase tracking-wide text-muted">{k.replace(/([a-z])([A-Z])/g, '$1 $2')}</dt>
+          <dd className="whitespace-pre-wrap break-words font-mono text-xs">{typeof v === 'string' ? v : Array.isArray(v) && v.every((x) => typeof x === 'string') ? v.join('\n') || 'none' : JSON.stringify(v, null, 2)}</dd>
         </div>
       ))}
     </dl>

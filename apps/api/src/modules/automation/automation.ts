@@ -210,8 +210,30 @@ export class AutomationRunner {
     ]);
     for (const a of apps as any[]) await this.notifications.notify(userId, { type: 'follow_up', title: `Follow up: ${a.title} @ ${a.company}`, link: `/applications/${a._id}`, dedupeKey: `fu_app:${a._id}:${day}` });
     for (const r of recs as any[]) await this.notifications.notify(userId, { type: 'recruiter', title: `Follow up with ${r.name}${r.company ? ` (${r.company})` : ''}`, link: `/recruiters/${r._id}`, dedupeKey: `fu_rec:${r._id}:${day}` });
-    for (const i of interviews as any[]) await this.notifications.notify(userId, { type: 'interview', title: `Upcoming ${i.type} interview${i.company ? ` with ${i.company}` : ''}`, body: new Date(i.scheduledAt).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' }), link: '/interviews', dedupeKey: `iv:${i._id}:${day}` });
-    return { applications: apps.length, recruiters: recs.length, interviews: interviews.length };
+    for (const i of interviews as any[]) await this.notifications.notify(userId, { type: 'interview', title: `Upcoming ${i.type} interview${i.company ? ` with ${i.company}` : ''}`, body: new Date(i.scheduledAt).toLocaleString('en-GB', { timeZone: config().TZ_DEFAULT, weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }), link: '/interviews', dedupeKey: `iv:${i._id}:${day}` });
+    const after = await this.afterInterviews(userId, now);
+    return { applications: apps.length, recruiters: recs.length, interviews: interviews.length, ...after };
+  }
+
+  /** One reminder for a thank-you within three days of an interview, and one to ask for news after a week without an outcome. */
+  private async afterInterviews(userId: string, now: Date) {
+    const ago = (days: number) => new Date(now.getTime() - days * 86400_000);
+    const held: any[] = await this.db.interviews.find({ userId, scheduledAt: { $gte: ago(21), $lt: now }, outcome: { $in: ['pending', 'passed'] } }).select('company title type scheduledAt outcome').lean();
+    const sent: any[] = await this.db.outreach.find({ userId, interviewId: { $in: held.map((i) => i._id) }, status: { $in: ['sent', 'replied'] } }).select('interviewId messageType').lean();
+    const did = (i: any, type: string) => sent.some((m) => String(m.interviewId) === String(i._id) && m.messageType === type);
+    let thankYou = 0;
+    let news = 0;
+    for (const i of held) {
+      const who = i.company ? ` with ${i.company}` : '';
+      if (i.scheduledAt >= ago(3) && !did(i, 'thank_you')) {
+        thankYou++;
+        await this.notifications.notify(userId, { type: 'interview', title: `Send a thank-you for your interview${who}`, body: 'A short note works best within a day or two.', link: `/messages?type=thank_you&interviewId=${i._id}`, dedupeKey: `iv_thanks:${i._id}` });
+      } else if (i.outcome === 'pending' && i.scheduledAt < ago(7) && !did(i, 'interview_follow_up')) {
+        news++;
+        await this.notifications.notify(userId, { type: 'interview', title: `No outcome yet for your interview${who}`, body: 'Ask about the next step, or record the outcome if you have heard back.', link: `/messages?type=interview_follow_up&interviewId=${i._id}`, dedupeKey: `iv_news:${i._id}` });
+      }
+    }
+    return { thankYou, interviewNews: news };
   }
 }
 

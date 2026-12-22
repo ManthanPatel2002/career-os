@@ -360,7 +360,7 @@ describe('CareerOS UI', () => {
 
   test('an email is sent only after the approval dialog; rejecting it sends nothing', async () => {
     await page.goto(`${WEB}/email`);
-    await page.getByLabel('To').fill('recruiter@example.com');
+    await page.getByLabel('To', { exact: true }).fill('recruiter@example.com');
     await page.getByLabel('Subject').fill('FIXTURE hello');
     await page.getByLabel('Message').fill('FIXTURE body');
     await page.getByRole('button', { name: 'Preview' }).click();
@@ -387,13 +387,13 @@ describe('CareerOS UI', () => {
     await page.getByText('In progress').first().waitFor();
   });
 
-  test('message generator: three checked versions, saved draft, sent only when the user confirms', async () => {
+  test('message generator: four checked versions, saved draft, sent only when the user confirms', async () => {
     await page.goto(`${WEB}/jobs`);
     await page.getByRole('link', { name: 'Draft message' }).first().click();
     await page.waitForURL(/\/messages\?jobId=/);
     assert.equal(await page.getByRole('radio', { name: /LinkedIn recruiter message/ }).getAttribute('aria-checked'), 'true');
-    await page.getByRole('button', { name: 'Write 3 versions' }).click();
-    for (const v of ['recommended', 'formal', 'concise']) await page.getByLabel(`${v} message`).waitFor();
+    await page.getByRole('button', { name: 'Write it' }).click();
+    for (const v of ['recommended', 'formal', 'concise', 'detailed']) await page.getByLabel(`${v} message`).waitFor();
     await page.getByText(/CareerOS never sends LinkedIn messages/).first().waitFor();
     await page.getByText(/No problems found/).first().waitFor();
     // An invented number in an edit is flagged.
@@ -407,9 +407,53 @@ describe('CareerOS UI', () => {
     await toast(/Recorded as sent by you/).waitFor();
     // Email: no address on record and Gmail not connected, so it says to copy it.
     await page.getByRole('radio', { name: /Recruiter email/ }).click();
-    await page.getByRole('button', { name: 'Write 3 versions' }).click();
+    await page.getByRole('button', { name: 'Write it' }).click();
     await page.getByLabel('recommended subject').waitFor();
     await page.getByText('No email address on record for this recipient.').waitFor();
+  });
+
+  test('after an interview: thank-you note from the record, an edit keeps the old wording, one line in every history', async () => {
+    await page.goto(`${WEB}/login`);
+    const made = await page.evaluate(async () => {
+      const token = document.cookie.match(/cos_csrf=([^;]+)/)[1];
+      const post = (url, body) => fetch(`/api/v1${url}`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-csrf-token': decodeURIComponent(token) }, body: JSON.stringify(body) }).then((r) => r.json());
+      const contact = await post('/contacts', { name: 'Asha FIXTURE Rao', company: 'FIXTURE Interviews Ltd', email: 'asha@interviews.test', category: 'hiring_manager' });
+      const app = await post('/applications', { title: 'FIXTURE Site Lead', company: 'FIXTURE Interviews Ltd' });
+      await post('/interviews', { applicationId: app._id, type: 'managerial', scheduledAt: new Date(Date.now() - 86400000).toISOString(), interviewers: 'Asha FIXTURE Rao' });
+      return { contact: contact._id, app: app._id };
+    });
+    await page.goto(`${WEB}/interviews`);
+    await page.getByRole('button', { name: 'Scheduled interviews' }).or(page.getByRole('tab', { name: 'Scheduled interviews' })).first().click();
+    const row = page.getByRole('listitem').filter({ hasText: 'FIXTURE Site Lead' });
+    await row.getByRole('link', { name: 'Thank-you note' }).click();
+    await page.waitForURL(/type=thank_you&interviewId=/);
+    await page.getByLabel(/In your own words/).fill('I liked the walk through the site');
+    await page.getByRole('button', { name: 'Write it' }).click();
+    await page.getByRole('heading', { name: /Thank Asha FIXTURE Rao for the interview with the manager/ }).waitFor();
+    assert.match(await page.getByLabel('detailed message').inputValue(), /I liked the walk through the site\./);
+    await page.getByLabel('concise message').locator('xpath=ancestor::section[1]').getByRole('button', { name: 'Save draft' }).click();
+    await toast('Saved to drafts').waitFor();
+    const draft = page.getByRole('listitem').filter({ hasText: 'to Asha FIXTURE Rao' }).first();
+    await draft.getByRole('button', { name: 'Edit', exact: true }).click();
+    await page.getByLabel('Draft text').fill('Hi Asha, thank you for showing me the site.');
+    await page.getByRole('button', { name: 'Save changes' }).click();
+    await page.getByText('Earlier wording (1)').waitFor();
+    await draft.getByRole('button', { name: 'I sent it myself' }).click();
+    await page.getByRole('button', { name: 'Yes, I sent it' }).click();
+    await toast(/Recorded as sent by you/).waitFor();
+    for (const url of [`/contacts/${made.contact}`, `/applications/${made.app}`]) {
+      await page.goto(`${WEB}${url}`);
+      await page.getByText('Email · you sent it').waitFor();
+      assert.equal(await page.getByText('you sent it').count(), 1, url);
+    }
+    await page.goto(`${WEB}/interviews`);
+    await page.getByRole('button', { name: 'Scheduled interviews' }).or(page.getByRole('tab', { name: 'Scheduled interviews' })).first().click();
+    await row.getByText(/Thank-you sent/).waitFor();
+    assert.equal(await row.getByRole('link', { name: 'Thank-you note' }).count(), 0);
+    // The Email Center fills in the address of the chosen contact.
+    await page.goto(`${WEB}/email`);
+    await page.getByLabel(/^Contact/).selectOption(made.contact);
+    assert.equal(await page.getByLabel('To', { exact: true }).inputValue(), 'asha@interviews.test');
   });
 
   test('freelance pipeline: add, draft a proposal, and record it as sent only on confirmation', async () => {
@@ -424,7 +468,7 @@ describe('CareerOS UI', () => {
     await page.getByRole('button', { name: /FIXTURE Landing page with AI chat/ }).click();
     // Not ready yet: "submitted" is not offered until the proposal passes its checks.
     assert.equal(await page.getByRole('button', { name: 'I submitted this proposal' }).count(), 0);
-    await page.getByRole('button', { name: 'Write 3 versions' }).click();
+    await page.getByRole('button', { name: 'Write a proposal' }).click();
     await page.getByRole('button', { name: /^recommended/ }).click();
     assert.match(await page.getByLabel('Proposal text').inputValue(), /FIXTURE Landing page with AI chat/);
     await page.getByRole('button', { name: 'Proposal ready', exact: true }).click();

@@ -9,6 +9,7 @@ import { AnalyticsModule } from './modules/analytics/analytics';
 import { ApprovalsModule } from './modules/approvals/approvals';
 import { AccountsModule } from './modules/accounts/accounts';
 import { ApplyModule } from './modules/apply/apply';
+import { CommunicationsModule } from './modules/communications/communications';
 import { MessagesModule } from './modules/messages/messages';
 import { FreelanceModule } from './modules/freelance/freelance';
 import { PortfolioModule } from './modules/portfolio/portfolio';
@@ -61,6 +62,7 @@ export const DOMAIN_MODULES = [
   AccountsModule,
   ApplyModule,
   MessagesModule,
+  CommunicationsModule,
   FreelanceModule,
   PortfolioModule,
   McpModule,

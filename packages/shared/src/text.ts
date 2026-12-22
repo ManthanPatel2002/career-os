@@ -184,3 +184,14 @@ export function chunkText(text: string, maxChars = 1200, overlap = 150): string[
   if (cur.trim()) chunks.push(cur);
   return chunks;
 }
+
+/**
+ * Names out of a free-text "interviewers" field: "Priya Shah (CTO), Ravi Kumar" → two names. Entries that do not look like
+ * a person's name ("the hiring panel") are left out, so nobody is greeted as "Hi the".
+ */
+export function interviewerNames(text?: string | null): string[] {
+  return (text ?? '')
+    .split(/[,;\n]|\s+(?:and|&)\s+/i)
+    .map((x) => x.replace(/\(.*?\)|\s[-–|].*$/g, '').trim())
+    .filter((x) => /^\p{Lu}[\p{L}'’.-]*(?:\s\p{Lu}[\p{L}'’.-]*){0,3}$/u.test(x) && !/\b(?:Team|Panel|HR|Manager|Lead|Recruiter|Engineer|Interviewer|Department|CTO|CEO)\b/.test(x));
+}

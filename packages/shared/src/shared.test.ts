@@ -14,6 +14,7 @@ import {
   stripHtml,
   detectSeniority,
   extractSalary,
+  interviewerNames,
   type MatchProfileInput,
 } from './index';
 
@@ -194,5 +195,14 @@ describe('text helpers', () => {
     expect(stripHtml('<p>Hello&nbsp;<b>world</b></p><script>x</script>')).toBe('Hello world');
     const chunks = chunkText('a '.repeat(2000), 500, 50);
     expect(chunks.length).toBeGreaterThan(2);
+  });
+});
+
+describe('interviewer names', () => {
+  it('reads people out of free text and leaves groups and roles out', () => {
+    expect(interviewerNames('Priya Shah (CTO), Ravi Kumar and Ana-Maria O’Neil')).toEqual(['Priya Shah', 'Ravi Kumar', 'Ana-Maria O’Neil']);
+    expect(interviewerNames('Priya Shah - Engineering; the hiring panel')).toEqual(['Priya Shah']);
+    expect(interviewerNames('HR Team, Engineering Manager')).toEqual([]);
+    expect(interviewerNames(null)).toEqual([]);
   });
 });

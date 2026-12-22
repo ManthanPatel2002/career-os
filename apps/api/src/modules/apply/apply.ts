@@ -33,7 +33,7 @@ import { EmailModule, EmailService } from '../email/email';
 import { guardedFetch } from '../../common/public-fetch';
 import { MatchingModule, MatchingService } from '../matching/matching';
 import { ProfileModule, ProfileService } from '../profile/profile';
-import { RecruitersModule, OutreachService } from '../recruiters/recruiters';
+import { MessagesModule, OutreachService } from '../messages/messages';
 import { ResumeModule, ResumeService } from '../resume/resume';
 
 type Issue = { level: 'error' | 'warning' | 'info'; code: string; message: string };
@@ -483,7 +483,7 @@ export class JobStatusController {
 }
 
 @Module({
-  imports: [MatchingModule, DocumentsModule, ResumeModule, ProfileModule, ApplicationsModule, EmailModule, RecruitersModule],
+  imports: [MatchingModule, DocumentsModule, ResumeModule, ProfileModule, ApplicationsModule, EmailModule, MessagesModule],
   providers: [ApplyService],
   controllers: [ApplyController, JobStatusController],
 })

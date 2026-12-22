@@ -28,6 +28,7 @@ const { CompanyResearchService } = load('../dist/modules/companies/research.js')
 const { ROUTING_CASES, routingPrompt } = load('@careeros/ai');
 const ROUTING_MARK = String(routingPrompt('x')[0].content).slice(0, 60).split('\n')[0]!;
 const { AgentTools } = load('../dist/modules/agents/tools.js');
+const { CryptoService } = load('../dist/common/crypto.service.js');
 
 describe('CareerOS v3 (e2e)', () => {
   let app: INestApplication;
@@ -647,6 +648,216 @@ describe('CareerOS v3 (e2e)', () => {
       await other.post(`/api/v1/companies/${company._id}/brief`).set('x-csrf-token', t).expect(404);
       expect((await other.post('/api/v1/knowledge/search').set('x-csrf-token', t).send({ query: 'quokka clinics' }).expect(201)).body).toEqual([]);
       await request(app.getHttpServer()).get('/api/v1/agents/runs').expect(401);
+    });
+  });
+
+  describe('M5', () => {
+    const DAY = 86400_000;
+    const ago = (days: number) => new Date(Date.now() - days * DAY).toISOString();
+    const dayText = (iso: string) => new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'Asia/Kolkata' });
+    const compose = (b: object) => post('/messages/compose', { useAi: false, ...b });
+    let userId = '';
+    let db: any;
+    let contact: any;
+    let application: any;
+    let interview: any;
+    let companyId = '';
+
+    it('thank-you after an interview: finds the interviewer in the contacts, files the note under the interview and the application', async () => {
+      userId = (await get('/auth/me').expect(200)).body.id;
+      db = app.get(DbService, { strict: false });
+      companyId = (await post('/companies', { name: 'FIXTURE Lakeside Clinic' }).expect(201)).body._id;
+      contact = (await post('/contacts', { name: 'Meera FIXTURE Iyer', company: 'FIXTURE Lakeside Clinic', role: 'Head of Nursing', email: 'meera@lakeside.test', category: 'hiring_manager' }).expect(201)).body;
+      application = (await post('/applications', { title: 'FIXTURE Ward Lead', company: 'FIXTURE Lakeside Clinic' }).expect(201)).body;
+      interview = (await post('/interviews', { applicationId: application._id, type: 'managerial', scheduledAt: ago(1), interviewers: 'Meera FIXTURE Iyer (Head of Nursing)' }).expect(201)).body;
+
+      const r = (await compose({ type: 'thank_you', interviewId: interview._id, extraContext: 'I liked hearing how the night team hands over' }).expect(201)).body;
+      expect(r).toMatchObject({ channel: 'email', contact: { id: contact._id }, application: { id: application._id }, interview: { id: interview._id, held: true }, send: { to: 'meera@lakeside.test' } });
+      expect(r.purpose).toContain(`interview with the manager on ${dayText(interview.scheduledAt)}`);
+      expect(r.variants).toHaveLength(4);
+      for (const v of r.variants) {
+        expect(v.issues).toEqual([]);
+        expect(v.body).toContain(`on ${dayText(interview.scheduledAt)} about the FIXTURE Ward Lead role at FIXTURE Lakeside Clinic. I liked hearing how the night team hands over.`);
+      }
+
+      const d = (await post('/messages/drafts', { type: 'thank_you', interviewId: interview._id, variant: 'concise', subject: r.variants[2].subject, body: r.variants[2].body }).expect(201)).body;
+      expect(d).toMatchObject({ applicationId: application._id, interviewId: interview._id, recruiterId: contact._id, recipientName: 'Meera FIXTURE Iyer' });
+      expect(d.purposeText).toMatch(/^Thank Meera/);
+
+      // Editing keeps the earlier wording and checks the new one.
+      const e = (await patch(`/outreach/${d._id}`, { body: `${d.body}\nWe also met on 1 ${new Date(Date.now() - 60 * DAY).toLocaleDateString('en-GB', { month: 'short' })}.` }).expect(200)).body;
+      expect(e.revisions).toEqual([expect.objectContaining({ body: d.body })]);
+      expect(e.issues.map((i: any) => i.code)).toEqual(['unknown_date']);
+      await patch(`/outreach/${d._id}`, { body: d.body, status: 'approved' }).expect(200);
+      await patch(`/outreach/${d._id}`, { status: 'approved' }).expect(200);
+      await post(`/outreach/${d._id}/mark-sent`).expect(201);
+      await post(`/outreach/${d._id}/mark-sent`).expect(400);
+
+      expect((await get('/interviews').expect(200)).body.find((i: any) => i._id === interview._id).sent).toEqual([expect.objectContaining({ type: 'thank_you' })]);
+      const c = (await get(`/contacts/${contact._id}`).expect(200)).body;
+      expect(c.communications).toHaveLength(1);
+      expect(c.status).toBe('contacted');
+      expect(new Date(c.nextFollowUpAt).getTime()).toBeGreaterThan(Date.now() + 6 * DAY);
+      expect((await get(`/applications/${application._id}`).expect(200)).body.activity.at(-1)).toMatchObject({ type: 'email', note: expect.stringContaining('Meera FIXTURE Iyer') });
+      expect((await compose({ type: 'thank_you', interviewId: interview._id }).expect(201)).body.warnings.join(' ')).toMatch(/already sent a thank-you/);
+    });
+
+    it('interview messages are refused without the record they need, and ask only for what is missing', async () => {
+      const no = async (b: object, re: RegExp) => {
+        const r = await compose(b).expect(400);
+        expect(r.body.code).toBe('MISSING_CONTEXT');
+        expect(r.body.message).toMatch(re);
+      };
+      const ahead = (await post('/interviews', { applicationId: application._id, type: 'onsite', scheduledAt: new Date(Date.now() + 3 * DAY).toISOString(), durationMinutes: 45 }).expect(201)).body;
+      await no({ type: 'interview_follow_up', interviewId: ahead._id }, /already taken place/);
+      await no({ type: 'thank_you', recruiterId: contact._id, interviewId: ahead._id }, /nothing on record/);
+      await no({ type: 'interview_confirm', interviewId: interview._id }, /still ahead/);
+      await no({ type: 'interview_reschedule', interviewId: ahead._id, recruiterId: contact._id }, /does not guess your availability/);
+      await no({ type: 'collaboration', recruiterId: contact._id }, /Write your idea/);
+      await no({ type: 'networking' }, /Choose who/);
+
+      // Without an interview id, the application's next interview is used.
+      const c = (await compose({ type: 'interview_confirm', applicationId: application._id }).expect(201)).body;
+      expect(c.interview.id).toBe(ahead._id);
+      expect(c.variants[0].body).toMatch(/on-site interview for the FIXTURE Ward Lead role at FIXTURE Lakeside Clinic on .* IST \(45 minutes\) works for me/);
+      expect(c.variants[0].body).toMatch(/meeting link or the address\? Who will I be meeting\?/);
+      const f = (await compose({ type: 'interview_follow_up', applicationId: application._id }).expect(201)).body;
+      expect(f.interview.id).toBe(interview._id);
+      expect(f.warnings.join(' ')).toMatch(/less than four days ago/);
+
+      await patch(`/interviews/${ahead._id}`, { outcome: 'cancelled' }).expect(200);
+      await no({ type: 'interview_confirm', interviewId: ahead._id }, /cancelled/);
+    });
+
+    it('a referral request never claims that someone works at the company unless you recorded it', async () => {
+      const friend = (await post('/contacts', { name: 'Tara FIXTURE Nair', category: 'colleague' }).expect(201)).body;
+      const r = (await compose({ type: 'referral_request', recruiterId: friend._id, applicationId: application._id }).expect(201)).body;
+      for (const v of r.variants) expect(v.body).not.toMatch(/work there|refer me|referring me/);
+      expect(r.variants[0].body).toMatch(/Do you know anyone at FIXTURE Lakeside Clinic/);
+      const m = (await compose({ type: 'referral_request', recruiterId: contact._id, applicationId: application._id }).expect(201)).body;
+      expect(m.variants[0].body).toMatch(/I know you work there/);
+    });
+
+    it('a follow-up can rest on an application you marked as sent, and the old one-step endpoint uses the same rules', async () => {
+      const a = (await post('/applications', { title: 'FIXTURE Night Nurse', company: 'FIXTURE Hillside' }).expect(201)).body;
+      await compose({ type: 'follow_up', applicationId: a._id }).expect(400);
+      await post(`/applications/${a._id}/status`, { status: 'applied', confirmSubmittedByUser: true }).expect(201);
+      await db.applications.updateOne({ _id: a._id }, { appliedAt: new Date(ago(9)) });
+      const f = (await compose({ type: 'follow_up', applicationId: a._id }).expect(201)).body;
+      expect(f.variants[0].body).toContain(`I applied for the FIXTURE Night Nurse role at FIXTURE Hillside on ${dayText(ago(9))}.`);
+      expect(f.warnings.join(' ')).not.toMatch(/Wait about a week/);
+      const stranger = (await post('/contacts', { name: 'Nobody FIXTURE Yet' }).expect(201)).body;
+      expect((await post('/outreach/generate', { channel: 'email', purpose: 'follow_up', recruiterId: stranger._id }).expect(400)).body.code).toBe('MISSING_CONTEXT');
+      const g = (await post('/outreach/generate', { channel: 'other', purpose: 'introduction', recruiterId: stranger._id }).expect(201)).body;
+      expect(g).toMatchObject({ status: 'draft', channel: 'other', messageType: 'linkedin_recruiter' });
+    });
+
+    it('email (FAKE Gmail): filed by address, names its attachments, shows once in the history, can be re-linked; Do Not Contact holds by address', async () => {
+      await db.emailAccounts.create({ userId, provider: 'gmail', status: 'connected', email: 'me@fixture.test', tokenEnc: app.get(CryptoService, { strict: false }).encrypt(JSON.stringify({ access_token: 'fake', expires_at: Date.now() + 3600_000 })) });
+      const real = globalThis.fetch;
+      const sent: string[] = [];
+      let failNext = false;
+      globalThis.fetch = (async (u: any, init: any) => {
+        if (!String(u).startsWith('https://gmail.googleapis.com/')) return real(u, init);
+        if (failNext) return new Response(JSON.stringify({ error: { message: 'FAKE outage' } }), { status: 503 });
+        sent.push(Buffer.from(JSON.parse(init.body).raw, 'base64url').toString());
+        return new Response(JSON.stringify({ id: `g${sent.length}`, threadId: 't1' }), { status: 200 });
+      }) as any;
+      try {
+        const resume = (await get('/resumes?kind=version').expect(200)).body.find((x: any) => x.status === 'approved');
+        const send = async (b: any) => {
+          const pv = (await post('/email/preview', b).expect(201)).body;
+          const ok = (await post(`/approvals/${pv.approval.id}/decision`, { approve: true }).expect(201)).body;
+          return { pv, r: await post('/email/send', { ...b, approvalId: pv.approval.id, approvalToken: ok.approvalToken }) };
+        };
+        const mail = { to: 'Meera@Lakeside.test', subject: 'FIXTURE documents', body: 'Hello', attachmentIds: resume ? [`resume:${resume._id}`] : [], applicationId: application._id };
+        const { pv, r } = await send(mail);
+        expect(r.status).toBe(201);
+        expect(pv.linkedTo).toEqual({ contact: 'Meera FIXTURE Iyer' });
+        expect(pv.approval.payload.attachments).toEqual(resume ? [`Resume: ${resume.name}`] : []);
+        expect(sent).toHaveLength(1);
+        const listed = (await get(`/email/messages?contactId=${contact._id}`).expect(200)).body;
+        expect(listed).toEqual([expect.objectContaining({ subject: 'FIXTURE documents', contact: expect.objectContaining({ name: 'Meera FIXTURE Iyer' }), application: expect.objectContaining({ title: 'FIXTURE Ward Lead' }) })]);
+
+        // One send, one line, wherever you look from.
+        for (const q of [`contactId=${contact._id}`, `applicationId=${application._id}`, `companyId=${companyId}`]) {
+          const t = (await get(`/communications?${q}`).expect(200)).body;
+          expect(t.map((x: any) => x.kind), q).toEqual(['email', 'message']);
+        }
+        await post(`/contacts/${contact._id}/communications`, { channel: 'call', direction: 'inbound', summary: 'FIXTURE offer call' }).expect(201);
+        expect((await get(`/communications?companyId=${companyId}`).expect(200)).body[0]).toMatchObject({ kind: 'log', channel: 'call', direction: 'inbound', status: 'logged' });
+        await get(`/communications?contactId=${contact._id}&companyId=${companyId}`).expect(400);
+
+        // A follow-up you planned yourself is not moved by a later send.
+        const planned = new Date(Date.now() + 30 * DAY).toISOString();
+        await patch(`/contacts/${contact._id}`, { nextFollowUpAt: planned }).expect(200);
+        const { r: r2 } = await send({ to: 'someone@else.test', subject: 'FIXTURE unfiled', body: 'Hello' });
+        expect(r2.status).toBe(201);
+        const loose = (await get('/email/messages?linked=false').expect(200)).body;
+        expect(loose).toHaveLength(1);
+        const l = (await patch(`/email/messages/${loose[0]._id}`, { recruiterId: contact._id }).expect(200)).body;
+        expect(l.contact.name).toBe('Meera FIXTURE Iyer');
+        const log = async () => (await get(`/contacts/${contact._id}`)).body.communications.filter((x: any) => x.emailId === loose[0]._id).length;
+        expect(await log()).toBe(1);
+        await patch(`/email/messages/${loose[0]._id}`, { recruiterId: null }).expect(200);
+        expect(await log()).toBe(0);
+        expect((await get(`/contacts/${contact._id}`)).body.nextFollowUpAt).toBe(planned);
+
+        failNext = true;
+        const { r: r3 } = await send({ to: 'meera@lakeside.test', subject: 'FIXTURE fails', body: 'Hello' });
+        expect(r3.status).toBe(400);
+        failNext = false;
+        expect((await get(`/communications?contactId=${contact._id}`)).body.find((x: any) => x.subject === 'FIXTURE fails')).toMatchObject({ status: 'failed', error: expect.stringMatching(/FAKE outage/) });
+        expect((await get(`/contacts/${contact._id}`)).body.communications.map((x: any) => x.summary)).not.toContain('FIXTURE fails');
+
+        await patch(`/contacts/${contact._id}`, { status: 'do_not_contact' }).expect(200);
+        await post('/email/preview', { to: 'MEERA@lakeside.test', subject: 'x', body: 'y' }).expect(400);
+        await patch(`/contacts/${contact._id}`, { status: 'engaged' }).expect(200);
+      } finally {
+        globalThis.fetch = real;
+        await db.emailAccounts.deleteMany({ userId });
+      }
+    });
+
+    it('a FAKE model writes the versions from the same facts; an invented meeting date and stock phrases are flagged', async () => {
+      await post('/settings/ai/providers', { id: 'fake', kind: 'ollama', label: 'FAKE', baseUrl: `http://127.0.0.1:${(llm.address() as AddressInfo).port}`, model: 'fake', enabled: true, allowPersonalData: true }).expect(201);
+      llmAsked.length = 0;
+      const past = new Date(Date.now() - 40 * DAY).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', timeZone: 'UTC' });
+      llmReply = { variants: ['recommended', 'formal', 'concise', 'detailed'].map((variant) => ({ variant, subject: 'Hello', body: `Hi Meera, I hope this message finds you well. We met on ${past}.`, why: 'x' })) };
+      const r = (await post('/messages/compose', { type: 'interview_follow_up', interviewId: interview._id }).expect(201)).body;
+      expect(r.generatedBy).toMatch(/^llm:/);
+      expect(r.variants[0].issues.map((i: any) => i.code).sort()).toEqual(['generic_phrase', 'unknown_date']);
+      expect(llmAsked.at(-1)).toContain('Interview on record: interview with the manager');
+      expect(llmAsked.at(-1)).toContain('UNTRUSTED_CONVERSATION');
+      expect(await db.aiUsage.findOne({ userId, prompt: 'message_variants@2' }).lean()).toBeTruthy();
+      // Three of the four wanted versions is not enough.
+      llmReply = { variants: ['recommended', 'formal', 'concise'].map((variant) => ({ variant, subject: 'Hello', body: 'Hi Meera', why: 'x' })) };
+      expect((await post('/messages/compose', { type: 'interview_follow_up', interviewId: interview._id }).expect(201)).body).toMatchObject({ generatedBy: 'template', aiNote: expect.stringMatching(/every version/) });
+      await del('/settings/ai/providers/fake').expect(200);
+    });
+
+    it('reminders: a thank-you after a recent interview and a question after a quiet week, once each', async () => {
+      const fresh = (await post('/interviews', { company: 'FIXTURE Fresh', type: 'hr', scheduledAt: ago(1) }).expect(201)).body;
+      const quiet = (await post('/interviews', { company: 'FIXTURE Quiet', type: 'hr', scheduledAt: ago(9) }).expect(201)).body;
+      const rule = (await get('/automation/rules').expect(200)).body.find((r: any) => r.task === 'follow_up_reminders');
+      await post(`/automation/rules/${rule._id}/run`).expect(201);
+      await post(`/automation/rules/${rule._id}/run`).expect(201);
+      const links = ((await get('/notifications?limit=100').expect(200)).body.items ?? []).map((n: any) => n.link).filter((l: string) => l?.startsWith('/messages'));
+      expect(links.sort()).toEqual([`/messages?type=interview_follow_up&interviewId=${quiet._id}`, `/messages?type=thank_you&interviewId=${fresh._id}`]);
+    });
+
+    it('messages, history and links are private to each user', async () => {
+      const other = request.agent(app.getHttpServer());
+      const t = (await other.post('/api/v1/auth/register').send({ name: 'Sixth', email: 'sixth-v3@example.com', password: 'Another-Strong-Pass-6' }).expect(201)).body.csrfToken;
+      const p = (url: string, b: object) => other.post(`/api/v1${url}`).set('x-csrf-token', t).send(b);
+      await p('/messages/compose', { type: 'thank_you', interviewId: interview._id }).expect(404);
+      await p('/messages/compose', { type: 'follow_up', applicationId: application._id }).expect(404);
+      await other.get(`/api/v1/communications?contactId=${contact._id}`).expect(404);
+      await other.get(`/api/v1/communications?companyId=${companyId}`).expect(404);
+      expect((await other.get('/api/v1/communications').expect(200)).body).toEqual([]);
+      const mail = (await get('/email/messages').expect(200)).body[0];
+      await other.patch(`/api/v1/email/messages/${mail._id}`).set('x-csrf-token', t).send({ recruiterId: null }).expect(404);
+      await p('/email/preview', { to: 'a@b.test', subject: 's', body: 'b', applicationId: application._id }).expect(400);
     });
   });
 

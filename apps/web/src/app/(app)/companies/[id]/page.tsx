@@ -4,6 +4,7 @@ import { ExternalLink, Pencil, Plus, Trash2 } from 'lucide-react';
 import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
 import { useState } from 'react';
+import { CommHistory } from '@/components/comm-history';
 import { CompanyForm } from '@/components/company-form';
 import { CompanyBrief, CompanyFindings } from '@/components/company-research';
 import { ContactForm } from '@/components/contact-form';
@@ -115,6 +116,7 @@ export default function CompanyDetail() {
             {c.applications.length ? c.applications.map((a: any) => <Link key={a._id} href={`/applications/${a._id}`} className="flex items-center justify-between gap-2 py-1 text-sm hover:text-brand-2"><span className="truncate">{a.title}</span><Badge>{APPLICATION_STATUS_LABELS[a.status as 'applied']}</Badge></Link>) : <p className="text-sm text-muted">None.</p>}
             {c.interviews.map((i: any) => <div key={i._id} className="py-1 text-xs text-muted">{i.type} interview · {fmtDateTime(i.scheduledAt)}</div>)}
           </Card>
+          <Card title="Messages and talks"><CommHistory of={`companyId=${c._id}`} show={4} /></Card>
           <Card title="Stage history">
             <ol className="space-y-1 text-sm">{[...(c.stageHistory ?? [])].reverse().map((h: any, i: number) => <li key={i}><span className="text-xs text-muted">{fmtDate(h.at)}</span> {COMPANY_STAGE_LABELS[h.to as CompanyStage]}</li>)}</ol>
           </Card>

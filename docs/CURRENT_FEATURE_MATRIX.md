@@ -33,9 +33,9 @@ Legend:
 | 12 | Apply assistant with approval and verification | ✅ | 10 steps, modes A–D, never auto-submits |
 | 13 | Recruiter CRM | ✅ | dedup, follow-ups; now the recruiter view of Contacts |
 | 13 | General professional network (mentors, colleagues, clients) | ✅ | V3-M2: nine categories, tags, goals, calls/meetings/events, "gone quiet" filter |
-| 14 | Outreach drafts (12 types, concise/detailed) | 🟡 | A–H × 3 variants; no founder, thank-you, collaboration or mentor types |
+| 14 | Outreach drafts (12 types, concise/detailed) | ✅ | done in V3-M5: 15 types, four versions, stated purpose, saved history |
 | 15 | Gmail draft-first, approval before send | ✅ | send-only scope |
-| 15 | Email ↔ application/contact linking, history | 🟡 | sent messages linked; no inbox read (by design) |
+| 15 | Email ↔ application/contact linking, history | ✅ | done in V3-M5; no inbox read (by design) |
 | 16 | Interviews and prep packs | ✅ | |
 | 16 | Mock interview with rubric, difficulty, history | 🟡 | practice answers and feedback; no session or rubric |
 | 17 | Document vault with versions and tags | 🟡 | upload, index, categories; no versions or tags |

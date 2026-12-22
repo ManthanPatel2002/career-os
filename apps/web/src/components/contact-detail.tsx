@@ -5,10 +5,11 @@ import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { useState } from 'react';
 import { toast } from 'sonner';
+import { CommHistory } from '@/components/comm-history';
 import { ContactForm } from '@/components/contact-form';
 import { Badge, Button, Card, ErrorBox, Field, Input, Loading, Modal, Notice, PageHeader, Select, Textarea } from '@/components/ui';
 import { api } from '@/lib/api';
-import { CONTACT_CATEGORY_LABELS, INTERACTION_CHANNELS, OUTREACH_CHANNELS, RECRUITER_STATUSES, fmtDate, fmtDateTime } from '@/lib/constants';
+import { CONTACT_CATEGORY_LABELS, INTERACTION_CHANNELS, RECRUITER_STATUSES, fmtDate, fmtDateTime } from '@/lib/constants';
 import { useAction, useApi } from '@/lib/hooks';
 
 const LIMITS: Record<string, number> = { linkedin_connection: 300, linkedin_message: 1900, email: 20000, other: 5000 };
@@ -16,9 +17,9 @@ const LIMITS: Record<string, number> = { linkedin_connection: 300, linkedin_mess
 function OutreachDraft({ m, recruiterId }: { m: any; recruiterId: string }) {
   const [body, setBody] = useState(m.body);
   const [subject, setSubject] = useState(m.subject ?? '');
-  const inv = [['recruiter', recruiterId]];
+  const inv = [['recruiter', recruiterId], ['communications']];
   const update = useAction((b: any) => api(`/outreach/${m._id}`, { method: 'PATCH', body: b }), { invalidate: inv, success: 'Updated' });
-  const markSent = useAction(() => api(`/outreach/${m._id}/mark-sent`, { method: 'POST' }), { invalidate: inv, success: 'Recorded as sent; follow-up set for 7 days' });
+  const markSent = useAction(() => api(`/outreach/${m._id}/mark-sent`, { method: 'POST' }), { invalidate: inv, success: 'Recorded as sent by you' });
   const dirty = body !== m.body || subject !== (m.subject ?? '');
   const over = body.length > LIMITS[m.channel];
   const copy = async () => {
@@ -29,7 +30,7 @@ function OutreachDraft({ m, recruiterId }: { m: any; recruiterId: string }) {
     <div className="rounded-lg border border-line bg-panel-2 p-3">
       <div className="mb-2 flex flex-wrap items-center gap-2 text-xs">
         <Badge tone="brand">{m.channel.replace(/_/g, ' ')}</Badge>
-        <Badge>{m.purpose?.replace(/_/g, ' ')}</Badge>
+        <Badge>{(m.messageType ?? m.purpose)?.replace(/_/g, ' ')}</Badge>
         <Badge tone={m.status === 'sent' ? 'green' : m.status === 'approved' ? 'brand' : 'amber'}>{m.status}</Badge>
         <span className="text-muted">{m.generatedBy} · {fmtDateTime(m.createdAt)}</span>
         <span className={`ml-auto ${over ? 'text-accent' : 'text-muted'}`}>{body.length}/{LIMITS[m.channel]}</span>
@@ -53,17 +54,18 @@ function OutreachDraft({ m, recruiterId }: { m: any; recruiterId: string }) {
 export function ContactDetail() {
   const { id } = useParams<{ id: string }>();
   const r = useApi<any>(['recruiter', id], `/contacts/${id}`);
-  const jobs = useApi<any>(['jobs', 'for-outreach'], '/jobs?limit=50&sort=score');
+  const meta = useApi<any>(['messages', 'types'], '/messages/types');
   const [edit, setEdit] = useState(false);
-  const [gen, setGen] = useState({ channel: 'linkedin_connection', purpose: 'introduction', jobId: '', extraContext: '' });
   const [comm, setComm] = useState({ channel: 'linkedin_message', direction: 'inbound', summary: '', nextFollowUpAt: '' });
-  const inv = [['recruiter', id], ['recruiters']];
-  const generate = useAction(() => api('/outreach/generate', { body: { ...gen, recruiterId: id, jobId: gen.jobId || null, extraContext: gen.extraContext || null } }), { invalidate: inv, onSuccess: (m: any) => (m.warnings?.length ? m.warnings.forEach((w: string) => toast.warning(w)) : toast.success('Draft created')) });
+  const inv = [['recruiter', id], ['recruiters'], ['communications']];
   const addComm = useAction(() => api(`/contacts/${id}/communications`, { body: { ...comm, nextFollowUpAt: comm.nextFollowUpAt ? new Date(`${comm.nextFollowUpAt}T09:00:00`).toISOString() : undefined } }), { invalidate: inv, success: 'Logged', onSuccess: () => setComm({ ...comm, summary: '', nextFollowUpAt: '' }) });
   const setField = useAction((b: any) => api(`/contacts/${id}`, { method: 'PATCH', body: b }), { invalidate: inv, success: 'Updated' });
   if (r.isLoading) return <Loading rows={5} />;
   if (r.isError) return <ErrorBox error={r.error} />;
   const x = r.data;
+  // The types that usually fit this kind of contact; a follow-up needs something on record first.
+  const keys: string[] = meta.data?.forContact?.[x.category] ?? meta.data?.forContact?.professional ?? [];
+  const suggested = keys.filter((k) => !['follow_up', 'thank_you'].includes(k) || x.communications?.length).map((k) => meta.data.types.find((t: any) => t.key === k)).filter(Boolean);
   return (
     <>
       <PageHeader
@@ -81,27 +83,21 @@ export function ContactDetail() {
       {x.status === 'do_not_contact' && <div className="mb-4"><Notice tone="red">Marked Do Not Contact: outreach is blocked.</Notice></div>}
       <div className="grid gap-4 lg:grid-cols-3">
         <div className="space-y-4 lg:col-span-2">
-          <Card title="Draft outreach">
-            <div className="grid gap-3 sm:grid-cols-3">
-              <Field label="Channel">
-                <Select value={gen.channel} onChange={(e) => setGen({ ...gen, channel: e.target.value })}>
-                  {OUTREACH_CHANNELS.map((c) => <option key={c} value={c}>{c.replace(/_/g, ' ')}</option>)}
-                </Select>
-              </Field>
-              <Field label="Purpose">
-                <Select value={gen.purpose} onChange={(e) => setGen({ ...gen, purpose: e.target.value })}>
-                  {['introduction', 'application', 'follow_up', 'thank_you', 'freelance_pitch'].map((p) => <option key={p} value={p}>{p.replace(/_/g, ' ')}</option>)}
-                </Select>
-              </Field>
-              <Field label="About job">
-                <Select value={gen.jobId} onChange={(e) => setGen({ ...gen, jobId: e.target.value })}>
-                  <option value="">— none —</option>
-                  {jobs.data?.items?.map((j: any) => <option key={j._id} value={j._id}>{j.title} @ {j.company ?? '?'}</option>)}
-                </Select>
-              </Field>
-            </div>
-            <div className="mt-3"><Field label="Extra context" hint="optional"><Input value={gen.extraContext} onChange={(e) => setGen({ ...gen, extraContext: e.target.value })} placeholder="We met at a local meetup" /></Field></div>
-            <div className="mt-3"><Button variant="primary" onClick={() => generate.mutate(undefined)} loading={generate.isPending} disabled={x.status === 'do_not_contact'}>Generate draft</Button></div>
+          <Card title="Write to them">
+            {x.status === 'do_not_contact' ? <p className="text-sm text-muted">Outreach is blocked while this contact is marked Do Not Contact.</p> : (
+              <>
+                <p className="mb-3 text-sm text-muted">Opens the message generator with {x.name} filled in. You review and send every message yourself.</p>
+                <div className="grid gap-2 sm:grid-cols-2">
+                  {suggested.map((t: any) => (
+                    <Link key={t.key} href={`/messages?type=${t.key}&recruiterId=${id}`} className="rounded-lg border border-line p-3 hover:border-brand/50">
+                      <div className="text-sm font-medium">{t.label}</div>
+                      <div className="mt-0.5 text-xs text-muted">{t.description}</div>
+                    </Link>
+                  ))}
+                </div>
+                <Link href={`/messages?recruiterId=${id}`} className="mt-3 inline-block text-xs text-brand-2">All message types →</Link>
+              </>
+            )}
           </Card>
           <Card title="Messages">
             {x.outreach?.filter((m: any) => m.status !== 'discarded').length ? <div className="space-y-3">{x.outreach.filter((m: any) => m.status !== 'discarded').map((m: any) => <OutreachDraft key={m._id} m={m} recruiterId={id} />)}</div> : <p className="text-sm text-muted">No drafts yet.</p>}
@@ -130,9 +126,7 @@ export function ContactDetail() {
               <Field label="Next follow-up" hint="optional"><Input type="date" className="h-8" value={comm.nextFollowUpAt} onChange={(e) => setComm({ ...comm, nextFollowUpAt: e.target.value })} /></Field>
               <Button size="sm" onClick={() => addComm.mutate(undefined)} disabled={!comm.summary}>Log</Button>
             </div>
-            <ol className="space-y-2 border-l border-line pl-3 text-sm">
-              {[...(x.communications ?? [])].reverse().map((c: any, i: number) => <li key={i}><div className="text-xs text-muted">{fmtDate(c.occurredAt)} · {c.direction} · {c.channel.replace(/_/g, ' ')}</div>{c.summary}</li>)}
-            </ol>
+            <CommHistory of={`contactId=${id}`} hide="contact" />
           </Card>
           <Card title="Linked">
             {x.applications?.map((a: any) => <Link key={a._id} href={`/applications/${a._id}`} className="block text-sm hover:text-brand-2">{a.title} @ {a.company}</Link>)}

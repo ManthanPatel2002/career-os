@@ -1,10 +1,11 @@
-import { BadRequestException, Body, Controller, ForbiddenException, Get, Injectable, Logger, Module, NotFoundException, Post, Query, Res } from '@nestjs/common';
+import { BadRequestException, Body, Controller, ForbiddenException, Get, Injectable, Logger, Module, Post, Query, Res } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import type { Response } from 'express';
 import { emailSendSchema } from '@careeros/shared';
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import { AuthUser, CurrentUser, ZodPipe, TokenScope } from '../../common/common';
+import { recordSent } from '../../common/sent-log';
 import { CryptoService } from '../../common/crypto.service';
 import { DbService } from '../../database/database.module';
 import { AuditService } from '../../database/audit.service';
@@ -12,6 +13,7 @@ import { config } from '../../config';
 import { DocumentsModule, DocumentsService } from '../documents/documents';
 import { ResumeModule, ResumeService } from '../resume/resume';
 import { ApprovalsModule, ApprovalsService } from '../approvals/approvals';
+import { CommunicationsModule, CommunicationsService } from '../communications/communications';
 
 /** Minimum scopes: send only (no inbox read access) + the account's email address for display. */
 export const GMAIL_SCOPES = ['https://www.googleapis.com/auth/gmail.send', 'openid', 'email'];
@@ -55,6 +57,7 @@ export class EmailService {
     private readonly resumes: ResumeService,
     private readonly docs: DocumentsService,
     private readonly approvals: ApprovalsService,
+    private readonly comms: CommunicationsService,
   ) {}
 
   configured() {
@@ -157,29 +160,36 @@ export class EmailService {
     return { ok: true, revokedAtGoogle: revoked };
   }
 
-  private async validateRefs(userId: string, p: PreviewInput) {
+  /** Checks the records an email refers to and returns the attachment names the user will see. */
+  private async validateRefs(userId: string, p: PreviewInput): Promise<string[]> {
+    const names: string[] = [];
     for (const a of p.attachmentIds ?? []) {
       const [kind, id] = a.split(':');
       if (!/^[a-f0-9]{24}$/.test(id ?? '')) throw new BadRequestException(`Invalid attachment ${a}`);
-      if (kind === 'resume') await this.resumes.get(userId, id);
-      else if (kind === 'doc') await this.docs.get(userId, id);
+      if (kind === 'resume') names.push(`Resume: ${((await this.resumes.get(userId, id)) as any).name}`);
+      else if (kind === 'doc') names.push(((await this.docs.get(userId, id)) as any).title);
       else throw new BadRequestException(`Unknown attachment type ${kind}`);
     }
     const rec: any = p.recruiterId ? await this.db.recruiters.findOne({ _id: p.recruiterId, userId }).lean() : null;
     if (rec?.status === 'do_not_contact') throw new BadRequestException('This contact is marked Do Not Contact.');
+    if (p.applicationId && !(await this.db.applications.exists({ _id: p.applicationId, userId, deletedAt: null }))) throw new BadRequestException('Application not found');
+    return names;
   }
 
   /** Exactly what the user approves: recipient, subject, body and attachments of one stored email. */
-  private approvalPayload(emailId: string, p: { to: string; subject: string; body: string; attachmentIds?: string[] | null }) {
-    return { emailId, from: 'your connected Gmail account', to: p.to.trim().toLowerCase(), subject: p.subject, body: p.body, attachments: [...(p.attachmentIds ?? [])].sort() };
+  private approvalPayload(emailId: string, p: { to: string; subject: string; body: string; attachmentIds?: string[] | null }, attachments: string[]) {
+    return { emailId, from: 'your connected Gmail account', to: p.to.trim().toLowerCase(), subject: p.subject, body: p.body, attachments, attachmentIds: [...(p.attachmentIds ?? [])].sort() };
   }
 
   /**
    * Step 1: store the exact message and open a central approval request for it (tier: external).
    * No token is returned here: only the user's decision on the confirmation screen issues one.
    */
-  async preview(userId: string, p: PreviewInput, requestedBy: 'user' | 'ai' | 'automation' = 'user') {
-    await this.validateRefs(userId, p);
+  async preview(userId: string, input: PreviewInput, requestedBy: 'user' | 'ai' | 'automation' = 'user') {
+    // An address saved on a contact files the email under that person, and honours their Do Not Contact mark.
+    const byAddress: any = input.recruiterId ? null : await this.comms.contactByAddress(userId, input.to);
+    const p = { ...input, recruiterId: input.recruiterId ?? (byAddress ? String(byAddress._id) : undefined) };
+    const attachmentNames = await this.validateRefs(userId, p);
     const msg = await this.db.emails.create({
       userId,
       direction: 'outbound',
@@ -187,6 +197,7 @@ export class EmailService {
       subject: p.subject,
       body: p.body,
       attachmentIds: p.attachmentIds ?? [],
+      attachmentNames,
       status: 'pending_approval',
       payloadHash: payloadHash(p),
       approvalExpiresAt: new Date(Date.now() + APPROVAL_TTL_MS),
@@ -200,19 +211,19 @@ export class EmailService {
       platform: 'gmail',
       target: p.to,
       summary: `Send an email to ${p.to}: “${p.subject}”${p.attachmentIds?.length ? ` with ${p.attachmentIds.length} attachment(s)` : ''}`,
-      payload: this.approvalPayload(String(msg._id), p),
+      payload: this.approvalPayload(String(msg._id), p, attachmentNames),
       requestedBy,
     });
     await this.db.emails.updateOne({ _id: msg._id }, { $set: { approvalId: approval.id } });
     const st = await this.status(userId);
-    return { id: String(msg._id), approval, expiresAt: approval.expiresAt, preview: { from: st.account?.email ?? null, to: p.to, subject: p.subject, body: p.body, attachments: p.attachmentIds ?? [] }, canSend: st.connected };
+    return { id: String(msg._id), approval, expiresAt: approval.expiresAt, preview: { from: st.account?.email ?? null, to: p.to, subject: p.subject, body: p.body, attachments: p.attachmentIds ?? [], attachmentNames }, linkedTo: byAddress ? { contact: byAddress.name } : null, canSend: st.connected };
   }
 
   /** Step 2 (after the user approved): send exactly what was approved, once. */
   async send(userId: string, input: SendInput) {
     const msg: any = await this.db.emails.findOne({ userId, approvalId: input.approvalId, status: 'pending_approval' }).lean();
     if (!msg) throw new ForbiddenException({ message: 'No pending email for this approval. Preview the email again.', code: 'APPROVAL_INVALID' });
-    const payload = this.approvalPayload(String(msg._id), input);
+    const payload = this.approvalPayload(String(msg._id), input, msg.attachmentNames ?? []);
     try {
       await this.approvals.verify(userId, input.approvalId, input.approvalToken, payload, 'email.send');
     } catch (e) {
@@ -257,18 +268,7 @@ export class EmailService {
 
   private async afterSent(userId: string, msg: any, now: Date) {
     if (msg.outreachId) await this.db.outreach.updateOne({ _id: msg.outreachId, userId }, { status: 'sent', sentAt: now, sentVia: 'gmail', emailMessageId: msg._id });
-    if (msg.recruiterId) {
-      await this.db.recruiters.updateOne(
-        { _id: msg.recruiterId, userId },
-        { $set: { lastContactedAt: now, nextFollowUpAt: new Date(now.getTime() + 7 * 86400_000) }, $push: { communications: { channel: 'email', direction: 'outbound', summary: `${msg.subject}`.slice(0, 300), occurredAt: now } } },
-      );
-      await this.db.recruiters.updateOne({ _id: msg.recruiterId, userId, status: 'new' }, { status: 'contacted' });
-    }
-    if (msg.applicationId) await this.db.applications.updateOne({ _id: msg.applicationId, userId }, { $push: { activity: { at: now, type: 'email', note: `Email sent to ${msg.to}: ${msg.subject}` } } });
-  }
-
-  list(userId: string) {
-    return this.db.emails.find({ userId, status: { $ne: 'pending_approval' } }).sort({ createdAt: -1 }).limit(100).lean();
+    await recordSent(this.db, userId, { at: now, channel: 'email', summary: msg.subject, to: msg.to, recruiterId: msg.recruiterId, applicationId: msg.applicationId, emailId: msg._id, outreachId: msg.outreachId });
   }
 }
 
@@ -312,13 +312,7 @@ export class EmailController {
   send(@CurrentUser() u: AuthUser, @Body(new ZodPipe(emailSendSchema)) b: SendInput) {
     return this.svc.send(u.id, b);
   }
-  @Get('messages')
-  list(@CurrentUser() u: AuthUser) {
-    return this.svc.list(u.id);
-  }
 }
 
-@Module({ imports: [ResumeModule, DocumentsModule, ApprovalsModule], providers: [EmailService], controllers: [EmailController], exports: [EmailService] })
+@Module({ imports: [ResumeModule, DocumentsModule, ApprovalsModule, CommunicationsModule], providers: [EmailService], controllers: [EmailController], exports: [EmailService] })
 export class EmailModule {}
-
-export { NotFoundException };

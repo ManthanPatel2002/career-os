@@ -172,32 +172,6 @@ export function applicationAnswersPrompt(ctx: GenerationContext, prefs: string):
   ];
 }
 
-export function outreachPrompt(input: {
-  profileBlock: string;
-  channel: string;
-  purpose: string;
-  recipientName?: string | null;
-  recipientRole?: string | null;
-  company?: string | null;
-  jobTitle?: string | null;
-  jobSnippet?: string | null;
-  extra?: string | null;
-}): LlmMessage[] {
-  const limits: Record<string, string> = {
-    linkedin_connection: 'Maximum 280 characters. No subject.',
-    linkedin_message: 'Maximum 900 characters. No subject.',
-    email: 'Subject line on the first line prefixed with "Subject: ", then a blank line, then the body (max 180 words).',
-    other: 'Maximum 150 words.',
-  };
-  return [
-    { role: 'system', content: sys('a professional outreach writer') + '\nBe specific, polite and brief. Never pretend to know the recipient. Never invent facts.' },
-    {
-      role: 'user',
-      content: `Channel: ${input.channel}. Purpose: ${input.purpose}. ${limits[input.channel] ?? limits.other}\nRecipient: ${input.recipientName ?? 'Hiring team'}${input.recipientRole ? ` (${input.recipientRole})` : ''}${input.company ? ` at ${input.company}` : ''}.\nRole: ${input.jobTitle ?? 'n/a'}.\nExtra context from candidate: ${input.extra ?? 'none'}\n\n${profileWrap(input.profileBlock)}\n\n${input.jobSnippet ? wrapUntrusted('job', input.jobSnippet, 3000) : ''}`,
-    },
-  ];
-}
-
 export const interviewQuestionsSchema = z.object({
   questions: z.array(
     z.object({

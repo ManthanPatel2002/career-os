@@ -27,7 +27,7 @@ Browser ──HTTPS──> Next.js web (apps/web, :3000)
 
 ## API modules
 
-`auth` (argon2id, sessions, CSRF) · `profile` (+ `/experience`, `/skills`, `/projects` … resources) · `resume` (upload, parse, versions, export) · `github` · `knowledge` (RAG index) · `job-sources` (adapters, discovery runs) · `jobs` (import, URL preview, hiring-post parsing, expiry) · `matching` · `documents` (tailored resume, cover letter, answers) · `applications` · `recruiters` + `outreach` · `email` (Gmail) · `interviews` · `agents` (assistant) · `automation` · `notifications` · `analytics` + `reports` · `ai` (settings, providers) · `system` (health, career documents, export/delete, audit log).
+`auth` (argon2id, sessions, CSRF) · `profile` (+ `/experience`, `/skills`, `/projects` … resources) · `resume` (upload, parse, versions, export) · `github` · `knowledge` (RAG index) · `job-sources` (adapters, discovery runs) · `jobs` (import, URL preview, hiring-post parsing, expiry) · `matching` · `documents` (tailored resume, cover letter, answers) · `applications` · `recruiters` (contacts) · `messages` (generator, `outreach` drafts) · `communications` (one history, email filing) · `email` (Gmail) · `interviews` · `agents` (assistant) · `automation` · `notifications` · `analytics` + `reports` · `ai` (settings, providers) · `system` (health, career documents, export/delete, audit log).
 
 Cross-cutting: global `AuthGuard` (session cookie + CSRF on writes), `ThrottlerGuard` (300 req/min), zod validation pipe, `AllExceptionsFilter` (no stack traces to clients), `AuditService`, `CryptoService` (AES-256-GCM).
 

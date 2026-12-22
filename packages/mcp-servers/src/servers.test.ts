@@ -45,7 +45,7 @@ describe('CareerOS MCP servers', () => {
       profile: ['get_career_profile', 'get_verified_skills', 'get_experience', 'get_projects', 'get_github_projects', 'get_resume'],
       match: ['calculate_job_match', 'explain_job_match', 'identify_skill_gaps', 'recommend_resume_version'],
       apply: ['create_application', 'prepare_application', 'validate_application', 'check_application_capability', 'generate_tailored_resume', 'generate_cover_letter', 'generate_application_answers', 'open_external_application', 'get_application_status', 'update_application_status', 'submit_application_if_authorized'],
-      outreach: ['draft_recruiter_message', 'draft_connection_note', 'draft_follow_up', 'create_email_draft', 'send_approved_email'],
+      outreach: ['draft_recruiter_message', 'draft_connection_note', 'draft_follow_up', 'draft_message', 'create_email_draft', 'send_approved_email'],
       notify: ['create_notification', 'schedule_follow_up', 'generate_daily_report'],
     };
     expect(Object.keys(SERVERS)).toEqual(Object.keys(expected));
@@ -60,7 +60,7 @@ describe('CareerOS MCP servers', () => {
       }
     }
     const all = await connect('all');
-    expect((await all.listTools()).tools).toHaveLength(36);
+    expect((await all.listTools()).tools).toHaveLength(37);
   });
 
   it('sends the access token and never returns contact details or salary', async () => {

@@ -381,6 +381,7 @@ const apply: ToolDef[] = [
 // ---------------- careeros-outreach ----------------
 const composeOut = (r: any) => ({
   type: r.type?.label,
+  purpose: r.purpose ?? null,
   channel: r.channel,
   generatedBy: r.generatedBy,
   note: r.aiNote ?? null,
@@ -389,12 +390,13 @@ const composeOut = (r: any) => ({
   variants: (r.variants ?? []).map((v: any) => ({ variant: v.variant, subject: v.subject, body: v.body, why: v.why, issues: v.issues })),
   howToSend: r.send?.reason ?? (r.send?.via === 'gmail' ? 'Save it with create_email_draft; you approve the exact email in CareerOS before Gmail sends it.' : null),
 });
-const ctx = { recruiterId: id.optional(), jobId: id.optional(), extraContext: z.string().max(1000).optional() };
+const ctx = { recruiterId: id.optional(), jobId: id.optional(), extraContext: z.string().max(1000).optional().describe('The sender\'s own words. Placed unchanged.') };
+const VERSIONS = ['recommended', 'formal', 'concise', 'detailed'] as const;
 const outreach: ToolDef[] = [
   {
     name: 'draft_recruiter_message',
     title: 'Draft a LinkedIn recruiter message',
-    description: 'Three versions (recommended, formal, concise) from verified facts and the recruiter you saved. CareerOS never sends LinkedIn messages.',
+    description: 'Recommended, formal, concise and detailed versions from verified facts and the recruiter you saved. CareerOS never sends LinkedIn messages.',
     tier: 'prepare',
     input: ctx,
     run: async (c, a) => composeOut(await c.post('/messages/compose', { type: 'linkedin_recruiter', ...a })),
@@ -416,6 +418,19 @@ const outreach: ToolDef[] = [
     run: async (c, a) => composeOut(await c.post('/messages/compose', { type: 'follow_up', ...a })),
   },
   {
+    name: 'draft_message',
+    title: 'Draft any other message',
+    description: 'Drafts one of the other message types from records you own: hiring manager or founder note, freelance proposal, job-specific message, thank-you, interview follow-up, confirming or moving an interview, referral request, networking or collaboration. Interview types need an interviewId. Refused when the record it needs is missing. Nothing is sent.',
+    tier: 'prepare',
+    input: {
+      ...ctx,
+      type: z.enum(['hiring_manager', 'founder', 'freelance_proposal', 'recruiter_email', 'job_specific', 'thank_you', 'interview_follow_up', 'interview_confirm', 'interview_reschedule', 'referral_request', 'networking', 'collaboration']),
+      interviewId: id.optional(),
+      channel: z.enum(['email', 'linkedin_message', 'other']).optional(),
+    },
+    run: async (c, a) => composeOut(await c.post('/messages/compose', a)),
+  },
+  {
     name: 'create_email_draft',
     title: 'Create an email draft for approval',
     description: 'Saves an email (recruiter email by default, or your edited text) and opens an approval for exactly that email. You review and approve it in CareerOS; nothing is sent by this tool.',
@@ -423,8 +438,9 @@ const outreach: ToolDef[] = [
     input: {
       recruiterId: id,
       jobId: id.optional(),
-      type: z.enum(['recruiter_email', 'hiring_manager', 'founder', 'follow_up', 'job_specific']).default('recruiter_email'),
-      variant: z.enum(['recommended', 'formal', 'concise']).default('recommended'),
+      interviewId: id.optional(),
+      type: z.enum(['recruiter_email', 'hiring_manager', 'founder', 'follow_up', 'job_specific', 'thank_you', 'interview_follow_up', 'interview_confirm', 'referral_request', 'networking']).default('recruiter_email'),
+      variant: z.enum(VERSIONS).default('recommended'),
       subject: z.string().max(300).optional(),
       body: z.string().max(20000).optional(),
       attachResume: z.boolean().default(false),
@@ -433,12 +449,12 @@ const outreach: ToolDef[] = [
       let subject = a.subject;
       let body = a.body;
       if (!body) {
-        const r = await c.post('/messages/compose', { type: a.type, channel: 'email', recruiterId: a.recruiterId, jobId: a.jobId });
+        const r = await c.post('/messages/compose', { type: a.type, channel: 'email', recruiterId: a.recruiterId, jobId: a.jobId, interviewId: a.interviewId });
         const v = r.variants.find((x: any) => x.variant === a.variant) ?? r.variants[0];
         subject = subject ?? v.subject;
         body = v.body;
       }
-      const d = await c.post('/messages/drafts', { type: a.type, channel: 'email', recruiterId: a.recruiterId, jobId: a.jobId, variant: a.variant, subject, body, generatedBy: 'mcp' });
+      const d = await c.post('/messages/drafts', { type: a.type, channel: 'email', recruiterId: a.recruiterId, jobId: a.jobId, interviewId: a.interviewId, variant: a.variant, subject, body, generatedBy: 'mcp' });
       const errs = (d.issues ?? []).filter((i: any) => i.level === 'error');
       if (errs.length) return { draftId: d._id, approval: null, issues: d.issues, instruction: 'Fix these issues first; no approval was opened.' };
       const p = await c.post(`/messages/drafts/${d._id}/send-email`, { attachResume: a.attachResume });
@@ -456,7 +472,7 @@ const outreach: ToolDef[] = [
       if (ap.action !== 'email.send') return { sent: false, reason: 'That approval is not for an email.' };
       if (ap.status !== 'approved') return { sent: false, reason: `The approval is ${ap.status}; approve it in CareerOS first.` };
       const p = ap.payload ?? {};
-      const r = await c.post('/email/send', { to: p.to, subject: p.subject, body: p.body, attachmentIds: p.attachments ?? [], approvalId: a.approvalId, approvalToken: a.approvalCode });
+      const r = await c.post('/email/send', { to: p.to, subject: p.subject, body: p.body, attachmentIds: p.attachmentIds ?? [], approvalId: a.approvalId, approvalToken: a.approvalCode });
       return { sent: !!r.ok, gmailId: r.gmailId ?? null };
     },
   },

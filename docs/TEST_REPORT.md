@@ -7,17 +7,17 @@ _Run on 2026-12-21 in a Linux cloud container: Node 22.23.5, MongoDB 7 in Docker
 | Suite | Command | Result |
 | --- | --- | --- |
 | `@careeros/config` | `pnpm --filter @careeros/config test` | **1 / 1** |
-| `@careeros/shared` | `pnpm --filter @careeros/shared test` | **104 / 104** |
-| `@careeros/ai` (incl. messages, portfolio) | `pnpm --filter @careeros/ai test` | **47 / 47** |
+| `@careeros/shared` | `pnpm --filter @careeros/shared test` | **105 / 105** |
+| `@careeros/ai` (incl. messages, portfolio) | `pnpm --filter @careeros/ai test` | **56 / 56** |
 | `@careeros/document-engine` | `pnpm --filter @careeros/document-engine test` | **8 / 8** |
 | `@careeros/integrations` (adapters, apply, company research) | `pnpm --filter @careeros/integrations test` | **37 / 37** |
 | `@careeros/mcp-client` | `pnpm --filter @careeros/mcp-client test` | **4 / 4** |
 | `@careeros/mcp-servers` | `pnpm --filter @careeros/mcp-servers test` | **7 / 7** |
-| API unit + E2E (real MongoDB; the workflows file uses real Redis/BullMQ) | `cd apps/api && npx vitest run` | **86 / 86** (11 unit; E2E: 20 v1, 18 v2, 32 v3, 5 workflows) |
+| API unit + E2E (real MongoDB; the workflows file uses real Redis/BullMQ) | `cd apps/api && npx vitest run` | **94 / 94** (11 unit; E2E: 20 v1, 18 v2, 40 v3, 5 workflows) |
 | Web component tests (Vitest + Testing Library, jsdom) | `cd apps/web && npx vitest run` | **13 / 13** |
-| Web browser E2E (Playwright Chromium, isolated API + DB) | `pnpm --filter @careeros/web test:e2e` | **27 / 27** |
+| Web browser E2E (Playwright Chromium, isolated API + DB) | `pnpm --filter @careeros/web test:e2e` | **28 / 28** |
 | TypeScript / production builds | `tsc` (packages, API, web), `next build` | clean |
-| **Total automated tests** | | **334 / 334 passed** (re-run 2026-12-22 for V3-M4) |
+| **Total automated tests** | | **353 / 353 passed** (re-run 2026-12-22 for V3-M5) |
 
 Before the API E2E tests, rebuild with `pnpm -r --filter "./packages/*" run build && (cd apps/api && npx tsc -p tsconfig.build.json)`: those tests load `apps/api/dist`.
 
@@ -25,6 +25,7 @@ Before the API E2E tests, rebuild with `pnpm -r --filter "./packages/*" run buil
 
 - LLM provider HTTP calls (`ai` unit);
 - the LLM provider in the v3 E2E test (a fake local server that also returns an invented number, to prove it is refused);
+- Gmail in the V3-M5 send tests (an in-process fake; no email left the machine);
 - company websites, Wikidata, Wikipedia and GitHub in company research (saved examples and an in-process fake);
 - the GitHub API in the portfolio and GitHub-import E2E tests (an in-process fake);
 - the CareerOS API in `mcp-servers` unit tests and web component tests (fake fetch);
@@ -53,7 +54,7 @@ None of these is evidence of a live integration. The live checks are listed sepa
 | 15 | Create an application | `app.e2e`, `v2.e2e` assistant, browser tracker | real |
 | 16 | Update application status | same: "Applied" only after you confirm; tokens cannot set applied | real |
 | 17 | Create recruiter records | `app.e2e` recruiter CRM with duplicate detection | real |
-| 18 | Generate outreach messages | `v2.e2e` and browser message generator (A–H × 3) | real (templates) |
+| 18 | Generate outreach messages | `v2.e2e` and `v3.e2e` M5, browser message generator (15 types × 4) | real (templates) |
 | 19 | Connect Gmail when credentials are available | Approval flow tested; **no Google OAuth client available**, so no live connection | not run live |
 | 20 | Generate interview preparation | `app.e2e` interview prep offline and mock-answer scoring | real |
 | 21 | Execute background jobs | `workflows.e2e` 21–22: "run now" goes through **Redis + BullMQ** (`queued: true`) and finishes `succeeded`; `v2.e2e` scheduler | real |

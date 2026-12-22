@@ -511,7 +511,8 @@ export const RecruiterSchema = new Schema(
     nextFollowUpAt: Date,
     notes: String,
     jobIds: [{ type: ObjectId, ref: 'Job' }],
-    communications: [{ channel: String, direction: String, summary: String, occurredAt: Date }],
+    /** emailId / outreachId: set when the entry was written by a send, so one message is never listed twice. */
+    communications: [{ channel: String, direction: String, summary: String, occurredAt: Date, emailId: ObjectId, outreachId: ObjectId }],
     deletedAt: Date,
   },
   { ...opts, collection: 'recruiters' },
@@ -527,12 +528,16 @@ export const OutreachSchema = new Schema(
     userId: uid,
     channel: { type: String, enum: OUTREACH_CHANNELS, required: true },
     purpose: String,
-    /** v2 M8: message type A–H key and variant (recommended / formal / concise). */
+    /** Message type key (packages/ai messages.ts) and version (recommended / formal / concise / detailed). */
     messageType: String,
     variant: String,
+    /** What the message is for, in one sentence, as shown when it was written. */
+    purposeText: String,
     issues: [{ _id: false, level: String, code: String, message: String }],
     recruiterId: { type: ObjectId, ref: 'Recruiter' },
     jobId: { type: ObjectId, ref: 'Job' },
+    applicationId: { type: ObjectId, ref: 'Application' },
+    interviewId: { type: ObjectId, ref: 'Interview' },
     recipient: String,
     recipientName: String,
     subject: String,
@@ -543,10 +548,14 @@ export const OutreachSchema = new Schema(
     sentAt: Date,
     sentVia: String,
     emailMessageId: { type: ObjectId, ref: 'EmailMessage' },
+    /** Earlier wordings of an edited draft, newest last (20 kept). */
+    revisions: [new Schema({ at: Date, subject: String, body: String }, { _id: false })],
   },
   { ...opts, collection: 'outreach_messages' },
 );
 OutreachSchema.index({ userId: 1, recruiterId: 1, createdAt: -1 });
+OutreachSchema.index({ userId: 1, applicationId: 1 });
+OutreachSchema.index({ userId: 1, interviewId: 1 });
 
 export const EmailAccountSchema = new Schema(
   {
@@ -573,6 +582,8 @@ export const EmailMessageSchema = new Schema(
     subject: String,
     body: String,
     attachmentIds: [String],
+    /** Names of the attachments as shown in the approval. */
+    attachmentNames: [String],
     status: { type: String, enum: ['pending_approval', 'sending', 'sent', 'failed', 'draft_saved', 'received'], default: 'pending_approval' },
     approvalTokenHash: { type: String, select: false },
     /** v2: the central approval (integration_permissions) for this email. */
@@ -589,6 +600,9 @@ export const EmailMessageSchema = new Schema(
   },
   { ...opts, collection: 'email_messages' },
 );
+EmailMessageSchema.index({ userId: 1, createdAt: -1 });
+EmailMessageSchema.index({ userId: 1, applicationId: 1 });
+EmailMessageSchema.index({ userId: 1, recruiterId: 1 });
 
 export const InterviewSchema = new Schema(
   {

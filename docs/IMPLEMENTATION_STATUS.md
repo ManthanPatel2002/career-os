@@ -13,11 +13,18 @@ _Last updated: 2026-12-22. Plan: [PLAN_V2.md](PLAN_V2.md); all milestones M1–M
 | **V3-M2** companies, contacts, applications | ✅ | Target Companies (`/companies`): nine stages, sourced or own research notes, open roles, skills, stated pay and posting counts from the posts CareerOS has seen, comparison of up to four, one alert per company and scan. Contacts (`/contacts`) with nine categories; `/recruiters` is the recruiter view. Pay is its own match factor with a rewritten salary reader. Ten-point quality checklist, saved with each submission. Ten navigation workspaces |
 | **V3-M3** skill and job intelligence | ✅ | Skill Gap Analysis (`/skills`): what a role asks for, counted per employer from saved posts, next to your confirmed work; skill matrix with your own rating; rising skills. Job pages show listing quality (seven signals), a suggested approach, questions to ask, and what the post says about team, growth and stability, quoted. Analytics read each application's history and show rates only from 10 applications, with a 95% range. "Business development" and "Developer Relations" titles no longer count as software development (matching v6) |
 | **V3-M4** agents, knowledge base, company research | ✅ | 19 specialists with 32 listed tools at three levels (look up, draft, needs approval). Lookups have output schemas, time limits and one retry. Activity log without questions or answers. 14 versioned prompts. Model routing only when word rules cannot decide. Answers are checked for sources and figures that do not exist. Company research from public pages, kept only when you accept it, with a summary that rests on kept notes. Ten knowledge sources with switches and automatic refresh |
-| V3-M5 … V3-M9 | not started | |
+| **V3-M5** messages and email | ✅ | 15 message types in four versions, from records only: thank-you, interview follow-up, confirm and move, referral, networking and collaboration are new. Each states its purpose and refuses to guess what is missing. Drafts keep earlier wording. Emails are filed under contacts and applications, approvals name the attachments, and contact, application and company pages share one history. Reminders after interviews |
+| V3-M6 … V3-M9 | not started | |
+
+Known limits after V3-M5:
+- Sending was tested with a fake Gmail and AI versions with a fake model. Neither is set up in the sandbox.
+- CareerOS has send-only access to Gmail, so replies are not shown. Log them on the contact.
+- An email is filed by exact address only. The same person writing from another address has to be linked by hand.
+- Templates are in English.
 
 Known limits after V3-M4:
 - AI answers, routing and summaries were tested against a fake provider only. No real provider is set up in the sandbox.
-- Company research was run live for a Greenhouse job board and saved job posts. Reading a website, Wikidata, Wikipedia and GitHub was tested on saved examples, because the sandbox blocks those sites.
+- Company research was run live for a Greenhouse job board, saved job posts and one company website (about.gitlab.com). Wikidata refused this cloud address with "too many requests", so Wikidata, Wikipedia and GitHub were tested on saved examples only.
 - It reads the home page, an about page and structured data. Sites that render everything in the browser give little.
 - Without an embedding model the search matches words, not meaning.
 - `checkAnswer` recognises numbers and source marks. It cannot tell whether a sentence without figures is true.
@@ -75,9 +82,9 @@ Known limits after V3-M0:
 | Scheduler v2: 08:00 full, hourly incremental until 21:00, cursors, pacing, circuit breaker, daily report | ✅ | BullMQ path tested with real Redis; [AUTOMATION.md](AUTOMATION.md) |
 | Accounts & Integrations, three-tier approvals | ✅ | |
 | Application Assistant (10 steps, modes A–D, ATS questions, assisted fill on company ATS pages) | ✅ / 🟡 headed browser | [APPLICATION_ASSISTANT.md](APPLICATION_ASSISTANT.md) |
-| Message generator A–H × 3 variants | ✅ templates / 🟡 LLM | [MESSAGE_GENERATOR.md](MESSAGE_GENERATOR.md) |
+| Message generator: 15 types × 4 versions | ✅ templates / 🟡 LLM | [MESSAGE_GENERATOR.md](MESSAGE_GENERATOR.md) |
 | Freelance pipeline | ✅ | [FREELANCE.md](FREELANCE.md) |
-| CareerOS MCP servers (6 servers, 36 tools) | ✅ | Live STDIO check against your API |
+| CareerOS MCP servers (6 servers, 37 tools) | ✅ | Live STDIO check against your API |
 | Gmail send with approval | ✅ logic / 🟡 live | Needs a Google OAuth client |
 | Resume Studio, tracker, contacts and target companies, interview prep, analytics, reports | ✅ | |
 | Career AI assistant + RAG | ✅ offline / 🟡 LLM | Needs Ollama or a consented provider |

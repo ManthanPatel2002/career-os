@@ -136,6 +136,7 @@ export function publicReader(): (url: string, accept: 'html' | 'json') => Promis
     } catch (e) {
       throw new Error((e as Error).name === 'TimeoutError' ? `${u.hostname} did not answer in time.` : `${u.hostname} could not be read.`);
     }
+    if (res.status === 429) throw new Error(`${u.hostname} is limiting requests just now. Try again later.`);
     if (!res.ok) throw new Error(`${u.hostname} answered with HTTP ${res.status}.`);
     if (res.url && NO_FETCH_HOSTS.test(new URL(res.url).hostname)) throw new Error('It redirected to a site that does not allow automated reading.');
     if (Number(res.headers.get('content-length') ?? 0) > MAX_BYTES * 2) throw new Error(`${u.hostname} sent a page that is too large to read.`);

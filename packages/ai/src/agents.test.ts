@@ -93,7 +93,6 @@ describe('prompt versions', () => {
     resume_tailoring: P.tailoredResumePrompt(ctx),
     cover_letter: P.coverLetterPrompt(ctx),
     application_answers: P.applicationAnswersPrompt(ctx, 'PREFS'),
-    outreach: P.outreachPrompt({ profileBlock: 'PROFILE', channel: 'email', purpose: 'introduction' }),
     message_variants: messageVariantsPrompt(MESSAGE_TYPES[0], 'linkedin_message', facts, 'PROFILE', 'JOB'),
     interview_prep: P.interviewQuestionsPrompt('PROFILE', 'TITLE', 'JOB', 3),
     interview_feedback: P.answerFeedbackPrompt('Q', ['K'], 'ANSWER', 'PROFILE'),

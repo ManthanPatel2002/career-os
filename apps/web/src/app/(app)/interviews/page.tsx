@@ -1,6 +1,7 @@
 'use client';
 
 import { Plus } from 'lucide-react';
+import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { Suspense, useState } from 'react';
 import { Badge, Button, Card, Empty, Field, Input, Loading, Modal, PageHeader, Select, Tabs, Textarea } from '@/components/ui';
@@ -103,6 +104,22 @@ function Prep() {
   );
 }
 
+const SENT_LABEL: Record<string, string> = { thank_you: 'Thank-you', interview_follow_up: 'Follow-up', interview_confirm: 'Confirmation', interview_reschedule: 'Request to move' };
+
+/** What to write around this interview, and what you already sent. */
+function InterviewMessages({ i }: { i: any }) {
+  if (!i.scheduledAt || i.outcome === 'cancelled') return null;
+  const past = new Date(i.scheduledAt) < new Date();
+  const did = (t: string) => i.sent?.some((m: any) => m.type === t);
+  const actions = (past ? [['thank_you', 'Thank-you note'], ['interview_follow_up', 'Ask for news']] : [['interview_confirm', 'Confirm'], ['interview_reschedule', 'Ask to move']]).filter(([t]) => !did(t));
+  return (
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
+      {i.sent?.map((m: any, k: number) => <span key={k} className="text-muted">{SENT_LABEL[m.type] ?? 'Message'} sent {fmtDate(m.at)}</span>)}
+      {actions.map(([t, label]) => <Link key={t} href={`/messages?type=${t}&interviewId=${i._id}`} className="text-brand-2">{label}</Link>)}
+    </div>
+  );
+}
+
 function Schedule() {
   const params = useSearchParams();
   const list = useApi<any[]>(['interviews'], '/interviews');
@@ -116,10 +133,18 @@ function Schedule() {
     <>
       <Card title="Interviews" actions={<Button size="sm" variant="primary" onClick={() => setOpen(true)}><Plus className="size-3.5" /> Schedule</Button>}>
         {list.data?.length ? (
-          <table className="w-full text-sm">
-            <thead className="text-left text-xs text-muted"><tr className="border-b border-line"><th className="py-2">When</th><th>Company / role</th><th>Type</th><th>Outcome</th></tr></thead>
-            <tbody>{list.data.map((i) => <tr key={i._id} className="border-b border-line/50"><td className="py-2">{fmtDateTime(i.scheduledAt)}</td><td>{i.company} <span className="text-muted">{i.title}</span>{i.meetingUrl && <a className="ml-2 text-xs text-brand-2" href={i.meetingUrl} target="_blank" rel="noopener noreferrer">join ↗</a>}</td><td><Badge>{i.type}</Badge></td><td><Select className="h-8 w-32 text-xs" value={i.outcome} onChange={(e) => outcome.mutate({ id: i._id, outcome: e.target.value })}>{['pending', 'passed', 'failed', 'cancelled'].map((o) => <option key={o}>{o}</option>)}</Select></td></tr>)}</tbody>
-          </table>
+          <ul className="divide-y divide-line">
+            {list.data.map((i) => (
+              <li key={i._id} className="flex flex-wrap items-center gap-x-4 gap-y-2 py-3 text-sm">
+                <div className="min-w-0 flex-1 basis-64">
+                  <div className="font-medium">{[i.title, i.company].filter(Boolean).join(' at ') || 'Interview'}</div>
+                  <div className="text-xs text-muted">{fmtDateTime(i.scheduledAt)} · {i.type}{i.interviewers ? ` · with ${i.interviewers}` : ''}{i.meetingUrl && <a className="ml-2 text-brand-2" href={i.meetingUrl} target="_blank" rel="noopener noreferrer">join ↗</a>}</div>
+                </div>
+                <InterviewMessages i={i} />
+                <Select aria-label="Outcome" className="h-8 w-32 text-xs" value={i.outcome} onChange={(e) => outcome.mutate({ id: i._id, outcome: e.target.value })}>{['pending', 'passed', 'failed', 'cancelled'].map((o) => <option key={o}>{o}</option>)}</Select>
+              </li>
+            ))}
+          </ul>
         ) : <Empty title="No interviews scheduled" body="Schedule one from an application; it moves the application to Interview." />}
       </Card>
       <Modal open={open} onClose={() => setOpen(false)} title="Schedule interview">

@@ -4,6 +4,7 @@ import { CheckCircle2, Circle, ExternalLink, Trash2 } from 'lucide-react';
 import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
+import { CommHistory } from '@/components/comm-history';
 import { QualityCard, QualityList } from '@/components/quality-card';
 import { ConfirmAppliedModal, type SubmissionEvidence } from '@/components/status-modal';
 import { Badge, Button, Card, ErrorBox, Field, Input, Loading, Modal, Notice, PageHeader, Select, Textarea } from '@/components/ui';
@@ -126,14 +127,17 @@ export default function ApplicationDetail() {
             </Card>
           )}
           <Card title="Interviews" actions={<Link href={`/interviews?applicationId=${id}`} className="text-xs text-brand-2">Schedule →</Link>}>
-            {a.interviews?.length ? a.interviews.map((i: any) => <div key={i._id} className="text-sm">{i.type} · {fmtDateTime(i.scheduledAt)} <Badge>{i.outcome}</Badge></div>) : <p className="text-sm text-muted">None scheduled.</p>}
+            {a.interviews?.length ? a.interviews.map((i: any) => <div key={i._id} className="text-sm">{i.type} · {fmtDateTime(i.scheduledAt)} <Badge>{i.outcome}</Badge> {i.scheduledAt && i.outcome !== 'cancelled' && (new Date(i.scheduledAt) < new Date() ? <Link className="text-xs text-brand-2" href={`/messages?type=thank_you&interviewId=${i._id}`}>Thank-you note</Link> : <Link className="text-xs text-brand-2" href={`/messages?type=interview_confirm&interviewId=${i._id}`}>Confirm it</Link>)}</div>) : <p className="text-sm text-muted">None scheduled.</p>}
           </Card>
           <Card title="Documents">
             {a.documents?.length ? a.documents.map((d: any) => <Link key={d._id} href={`/resume-studio?doc=${d._id}`} className="block text-sm hover:text-brand-2">{d.type.replace('_', ' ')} · v{d.version} · {d.status}</Link>) : <p className="text-sm text-muted">No documents yet.</p>}
           </Card>
-          <Card title="Emails">
-            {a.emails?.length ? a.emails.map((m: any) => <div key={m._id} className="text-sm">{m.subject} <Badge tone={m.status === 'sent' ? 'green' : 'amber'}>{m.status}</Badge></div>) : <p className="text-sm text-muted">None.</p>}
-            <Link href={`/email?applicationId=${id}`} className="mt-2 block text-xs text-brand-2">Write an email →</Link>
+          <Card title="Messages and emails">
+            <CommHistory of={`applicationId=${id}`} show={5} hide="application" />
+            <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-xs">
+              <Link href={`/messages?type=${a.appliedAt ? 'follow_up' : 'job_specific'}&applicationId=${id}`} className="text-brand-2">{a.appliedAt ? 'Write a follow-up' : 'Write a message'} →</Link>
+              <Link href={`/email?applicationId=${id}`} className="text-brand-2">Write an email →</Link>
+            </div>
           </Card>
         </div>
       </div>

@@ -121,11 +121,11 @@ function Detail({ id, onClose }: { id: string; onClose: () => void }) {
             </Notice>
           )}
 
-          <Card title="Proposal" actions={!locked && <Button size="sm" loading={gen.isPending} onClick={() => gen.mutate(undefined)}><Sparkles className="size-3.5" /> Write 3 versions</Button>}>
+          <Card title="Proposal" actions={!locked && <Button size="sm" loading={gen.isPending} onClick={() => gen.mutate(undefined)}><Sparkles className="size-3.5" /> Write a proposal</Button>}>
             {variants && (
               <div className="mb-3 space-y-2">
                 {variants.aiNote && <p className="text-xs text-muted">{variants.aiNote}</p>}
-                <div className="grid gap-2 md:grid-cols-3">
+                <div className="grid gap-2 sm:grid-cols-2">
                   {variants.variants.map((v: any) => (
                     <button key={v.variant} onClick={() => { setProposal(v.body); setIssues(v.issues); }} className="rounded-lg border border-line p-2 text-left text-xs hover:border-brand/50">
                       <span className="font-medium capitalize text-text">{v.variant}</span>

@@ -254,7 +254,7 @@ export class AgentTools {
       { name: 'companies.brief', agent: 'company', level: 'prepare', label: 'Summarise the research you kept' },
       { name: 'portfolio.draft', agent: 'portfolio', level: 'prepare', label: 'Draft a portfolio entry' },
       { name: 'documents.draft', agent: 'application', level: 'prepare', label: 'Draft a cover letter or answers' },
-      { name: 'messages.compose', agent: 'outreach', level: 'prepare', label: 'Draft a message in three versions' },
+      { name: 'messages.compose', agent: 'outreach', level: 'prepare', label: 'Draft a message in several versions' },
       { name: 'interviews.prepare', agent: 'interview', level: 'prepare', label: 'Prepare questions and review answers' },
       { name: 'freelance.proposal', agent: 'freelance', level: 'prepare', label: 'Draft a proposal' },
       { name: 'email.send', agent: 'communication', level: 'external', label: 'Send an email' },
