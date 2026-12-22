@@ -16,6 +16,7 @@ const TASKS: Record<string, string> = {
   expiry_check: 'Mark stale listings as possibly expired',
   follow_up_reminders: 'Create follow-up reminders (applications, contacts and interviews)',
   growth_reminders: 'Remind me of goals, learning and certificates',
+  journal_weekly: 'Sum up the week in my work journal',
   weekly_report: 'Generate the weekly report',
 };
 const PRESETS = [

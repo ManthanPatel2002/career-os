@@ -475,7 +475,7 @@ describe('CareerOS v3 (e2e)', () => {
       llmReply = (body: string) => (isRouting(body) ? { agents: ['growth', 'orchestrator'] } : 'Learn something new.');
       const r = await ask(odd);
       expect(r).toMatchObject({ routedBy: 'model', agents: ['growth'], answer: 'Learn something new.' });
-      expect((await lastRun()).models.map((m: any) => m.prompt)).toEqual(['agent_routing@2', 'chat@2']);
+      expect((await lastRun()).models.map((m: any) => m.prompt)).toEqual(['agent_routing@3', 'chat@2']);
       // An agent that does not exist, or no JSON at all: the words decide.
       for (const bad of [{ agents: ['root'] }, 'no json here']) {
         llmReply = (body: string) => (isRouting(body) ? bad : 'Fine.');
@@ -1103,6 +1103,184 @@ describe('CareerOS v3 (e2e)', () => {
       await p(`/interviews/preps/${prep._id}/finish`).expect(404);
       const held = (await get('/interviews').expect(200)).body[0];
       await other.get(`/api/v1/interviews/${held._id}`).expect(404);
+    });
+  });
+
+  describe('M7', () => {
+    const DAY = 86400_000;
+    const iso = (days: number) => new Date(Date.now() + days * DAY).toISOString().slice(0, 10);
+    let userId = '';
+    let db: any;
+    let entry: any;
+    let meeting: any;
+    const fakeAi = async (on: boolean) => {
+      if (on) await post('/settings/ai/providers', { id: 'fake', kind: 'ollama', label: 'FAKE', baseUrl: `http://127.0.0.1:${(llm.address() as AddressInfo).port}`, model: 'fake', enabled: true, allowPersonalData: true }).expect(201);
+      else await del('/settings/ai/providers/fake').expect(200);
+    };
+
+    it('journal: entries keep the day and the words; links must be the user’s own; search and filters', async () => {
+      userId = (await get('/auth/me').expect(200)).body.id;
+      db = app.get(DbService);
+      await post('/journal', { text: 'x' }).expect(400);
+      await post('/journal', { text: 'FIXTURE stolen', goalId: '0123456789abcdef01234567' }).expect(400);
+      await post('/journal', { text: 'FIXTURE stolen', evidenceRefs: [{ kind: 'document', id: '0123456789abcdef01234567' }] }).expect(400);
+      entry = (await post('/journal', { text: 'FIXTURE Rewrote the handover sheet for the night shift.', result: 'Handover takes 10 minutes instead of 25 minutes', skills: ['people management'], people: ['Meera'], date: iso(-3) }).expect(201)).body;
+      expect(entry).toMatchObject({ kind: 'accomplishment', date: iso(-3), skills: ['People Management'], sensitive: false, achievement: null });
+      await post('/journal', { kind: 'accomplishment', text: 'FIXTURE Answered the audit letter', date: iso(-2) }).expect(201);
+      await post('/journal', { kind: 'collaboration', text: 'FIXTURE Planned the rota with the pharmacy team', date: iso(-5) }).expect(201);
+      await post('/journal', { kind: 'problem', text: 'FIXTURE SECRET-PATIENT-CASE handled', date: iso(-1), sensitive: true }).expect(201);
+      expect((await get('/journal').expect(200)).body).toMatchObject({ total: 4, ever: 4 });
+      expect((await get('/journal?q=pharmacy').expect(200)).body.items.map((x: any) => x.kind)).toEqual(['collaboration']);
+      expect((await get('/journal?q=.*').expect(200)).body.items).toEqual([]);
+      expect((await get(`/journal?kind=accomplishment&from=${iso(-2)}`).expect(200)).body.items).toHaveLength(1);
+      const e = (await patch(`/journal/${entry._id}`, { result: 'Handover takes 10 minutes' }).expect(200)).body;
+      expect(e).toMatchObject({ kind: 'accomplishment', people: ['Meera'], result: 'Handover takes 10 minutes' });
+      const w = (await get(`/journal/week?date=${iso(-3)}`).expect(200)).body;
+      expect(new Date(`${w.from}T00:00:00Z`).getUTCDay()).toBe(1);
+      expect(w.unproven).toContain('10 minutes');
+    });
+
+    it('an entry becomes a private vault draft once; a sensitive one cannot leave the journal', async () => {
+      const a = (await post(`/journal/${entry._id}/achievement`).expect(201)).body;
+      expect(a.created).toBe(true);
+      expect((await post(`/journal/${entry._id}/achievement`).expect(201)).body).toEqual({ achievementId: a.achievementId, created: false });
+      const v = (await get('/evidence/achievements').expect(200)).body.find((x: any) => x._id === a.achievementId);
+      expect(v).toMatchObject({ status: 'draft', visibility: 'private', result: 'Handover takes 10 minutes', metrics: [{ claim: '10 minutes' }] });
+      const secret = (await get('/journal?q=SECRET').expect(200)).body.items[0];
+      await post(`/journal/${secret._id}/achievement`).expect(400);
+      await del(`/evidence/achievements/${a.achievementId}`).expect(200);
+    });
+
+    it('meetings: pasted notes are sorted but not saved until asked; actions keep when they were done', async () => {
+      const parsed = (await post('/journal/meetings/parse', { text: `# FIXTURE Ward meeting\nDate: ${iso(-4)}\nAttendees: Meera, FIXTURE\n\nDecisions\n- Use the short handover sheet\n\nActions\n- Meera: print the sheets by ${iso(1)}\n- FIXTURE: tell the night shift by ${iso(0)}` }).expect(201)).body;
+      expect(parsed).toMatchObject({ title: 'FIXTURE Ward meeting', date: iso(-4), decisions: ['Use the short handover sheet'], actions: [{ owner: 'Meera', dueAt: iso(1) }, { text: 'Tell the night shift', owner: null }] }); // their own name means it is theirs
+      expect((await get('/journal/meetings').expect(200)).body).toEqual([]);
+      meeting = (await post('/journal/meetings', { ...parsed, followUpAt: iso(1) }).expect(201)).body;
+      expect(meeting.participants).toEqual([{ name: 'Meera', contactId: null }, { name: 'FIXTURE', contactId: null }]);
+      const open = (await get('/journal/actions').expect(200)).body;
+      expect(open.map((x: any) => x.text)).toEqual(['Tell the night shift']); // Meera's action is not the user's
+      const done = (await post(`/journal/meetings/${meeting._id}/actions/${meeting.actions[0]._id}`, { done: true }).expect(201)).body.actions[0];
+      expect(done.doneAt).toBeTruthy();
+      const edited = (await patch(`/journal/meetings/${meeting._id}`, { actions: meeting.actions.map((x: any) => ({ id: x._id, text: x.text, owner: x.owner ?? null, dueAt: x.dueAt })) }).expect(200)).body;
+      expect(edited.actions[0]).toMatchObject({ _id: meeting.actions[0]._id, done: true, doneAt: done.doneAt });
+      expect((await get('/journal/meetings?q=short%20handover').expect(200)).body).toHaveLength(1);
+    });
+
+    it('review draft: recorded work only, with sources; no sensitive entry and no sign of a job search', async () => {
+      await post('/growth/goals', { title: 'FIXTURE Faster handovers', kind: 'work', horizon: '90d', criteria: [{ kind: 'check', text: 'Both wards use the sheet' }], tasks: [{ text: 'Train the day shift' }] }).expect(201);
+      const r = (await post('/journal/reviews', { type: 'self_assessment', from: iso(-30), to: iso(0) }).expect(201)).body;
+      expect(r.generatedBy).toBe('rules');
+      expect(r.text).toMatch(/Rewrote the handover sheet for the night shift\. Handover takes 10 minutes\. \[1\]/);
+      expect(r.text).toMatch(/Objective: FIXTURE Faster handovers\. 0 of 1 key results reached/);
+      expect(r.text).toMatch(/## What comes next\n\n- Train the day shift\.\n- Tell the night shift\./);
+      expect(JSON.stringify(r)).not.toMatch(/SECRET-PATIENT-CASE|become clinic manager|Applications/);
+      expect(r.missing.join(' ')).toMatch(/No challenges are recorded.*1 entry says what you did but not what changed/s);
+      expect(r.issues).toEqual([]);
+      const edited = (await patch(`/journal/reviews/${r._id}`, { text: `${r.text}\n- Cut falls by 45%` }).expect(200)).body;
+      expect(edited.issues).toEqual(['Not in your records: 45%.']);
+      await post('/journal/reviews', { type: 'annual', from: iso(0), to: iso(-30) }).expect(400);
+      const q = (await post('/journal/reviews', { type: 'quarterly', from: iso(-30), to: iso(0) }).expect(201)).body;
+      expect(q.text).toMatch(/## Decisions\n\n- Decided in “FIXTURE Ward meeting”: Use the short handover sheet\./);
+      await del(`/journal/reviews/${q._id}`).expect(200);
+      const none = (await post('/journal/reviews', { type: 'quarterly', from: '2001-01-01', to: '2001-03-31' }).expect(201)).body;
+      expect(none).toMatchObject({ sources: [], text: expect.not.stringMatching(/delivered/i) });
+      expect((await get('/journal/reviews').expect(200)).body).toHaveLength(2);
+    });
+
+    it('AI wording (FAKE model): asked for each time; points with a new figure, skill or source are dropped; sensitive text is never sent', async () => {
+      await post('/journal/reviews', { type: 'achievements', from: iso(-30), to: iso(0), useAi: true }).expect(400);
+      await fakeAi(true);
+      llmAsked.length = 0;
+      llmReply = { sections: [{ key: 'delivered', points: [{ text: 'I rewrote the handover sheet, and handover now takes 10 minutes.', refs: [1] }, { text: 'I saved the ward 40% of its budget.', refs: [1] }, { text: 'I built it in Kubernetes.', refs: [1] }, { text: 'Everyone was happy.', refs: [99] }] }] };
+      const r = (await post('/journal/reviews', { type: 'achievements', from: iso(-30), to: iso(0), useAi: true }).expect(201)).body;
+      expect(r.generatedBy).toBe('llm:fake');
+      expect(r.text).toBe('## What I delivered\n\n- I rewrote the handover sheet, and handover now takes 10 minutes. [1]');
+      expect(r.notice).toMatch(/^3 AI points were dropped/);
+      expect(llmAsked.join()).toContain('Rewrote the handover sheet');
+      expect(llmAsked.join()).not.toMatch(/SECRET-PATIENT-CASE|v3@example\.com/);
+      const run = (await get('/agents/runs').expect(200)).body;
+      expect((run.items ?? run)[0]).toMatchObject({ agents: ['journal'], models: [{ prompt: 'work_review@1' }] });
+      await fakeAi(false);
+    });
+
+    it('promotion case: areas from records, expectations with chosen records, and no score', async () => {
+      const p = (await get('/journal/promotion').expect(200)).body;
+      expect(p.areas.find((x: any) => x.key === 'cross_team').records.map((x: any) => x.text)).toEqual(['FIXTURE Planned the rota with the pharmacy team.']);
+      expect(JSON.stringify(p)).not.toMatch(/SECRET-PATIENT-CASE|score|probab|likely/i);
+      expect(JSON.stringify(p.areas)).not.toMatch(/Decided in/); // a meeting's decision is not the user's own work
+      const put = (b: object) => agent.put('/api/v1/journal/promotion').set('x-csrf-token', csrf).send(b);
+      await put({ target: 'FIXTURE Senior', expectations: [{ text: 'Plans rotas with other teams', refs: [{ kind: 'journal', id: '0123456789abcdef01234567' }] }] }).expect(400);
+      let c = (await put({ target: 'FIXTURE Senior', expectations: [{ text: 'Plans rotas with other pharmacy staff' }] }).expect(200)).body;
+      const [s] = c.expectations[0].suggestions;
+      expect(s.text).toMatch(/Planned the rota/);
+      c = (await put({ target: 'FIXTURE Senior', expectations: [{ id: c.expectations[0]._id, text: c.expectations[0].text, refs: [{ kind: s.kind, id: s.id }] }] }).expect(200)).body;
+      expect(c.expectations[0].records[0]).toMatchObject({ found: true, id: s.id });
+      const d = (await post('/journal/reviews', { type: 'promotion', from: iso(-365), to: iso(0) }).expect(201)).body;
+      expect(d.text).toMatch(/## Next-level expectations\n\n- Plans rotas with other pharmacy staff: FIXTURE Planned the rota/);
+      expect(d.missing.join(' ')).toMatch(/Leadership: no example yet/);
+    });
+
+    it('the assistant sees counts only until the journal is turned on; sensitive entries stay out even then', async () => {
+      const ask = async () => (await post('/agents/chat', { message: 'What did I do at work last month?' }).expect(201)).body;
+      const before = await ask();
+      expect(before.agents).toEqual(['journal']);
+      expect(before.answer).toMatch(/Work journal, last 30 days/);
+      expect(JSON.stringify(before)).not.toMatch(/handover sheet/);
+      expect(await db.chunks.countDocuments({ userId, sourceType: 'journal' })).toBe(0);
+      await agent.put('/api/v1/knowledge/sources').set('x-csrf-token', csrf).send({ sources: { journal: true } }).expect(200);
+      const after = JSON.stringify(await ask());
+      expect(after).toMatch(/handover sheet/);
+      expect(after).not.toMatch(/SECRET-PATIENT-CASE/);
+      expect(await db.chunks.countDocuments({ userId, sourceType: 'journal', text: /SECRET/ })).toBe(0);
+      const n = await db.chunks.countDocuments({ userId, sourceType: 'journal', sourceId: entry._id });
+      expect(n).toBeGreaterThan(0);
+      await patch(`/journal/${entry._id}`, { sensitive: true }).expect(200);
+      expect(await db.chunks.countDocuments({ userId, sourceType: 'journal', sourceId: entry._id })).toBe(0);
+      await patch(`/journal/${entry._id}`, { sensitive: false }).expect(200);
+      await agent.put('/api/v1/knowledge/sources').set('x-csrf-token', csrf).send({ sources: { journal: false } }).expect(200);
+      expect(await db.chunks.countDocuments({ userId, sourceType: 'journal' })).toBe(0);
+    });
+
+    it('an access token can add to the journal but never read it', async () => {
+      const t = (await post('/mcp-tokens', { name: 'FIXTURE journal', scopes: ['read', 'prepare'], expiresInDays: 7 }).expect(201)).body;
+      const token = t.token;
+      expect(token).toMatch(/^cos_pat_/);
+      const call = (m: 'get' | 'post', url: string, b?: object) => { const r = request(app.getHttpServer())[m](`/api/v1${url}`).set('authorization', `Bearer ${token}`); return b ? r.send(b) : r; };
+      await call('post', '/journal', { text: 'FIXTURE from a connected tool' }).expect(201);
+      await call('post', '/journal/meetings', { title: 'FIXTURE imported meeting', decisions: ['Keep it short'] }).expect(201);
+      for (const url of ['/journal', '/journal/week', '/journal/meetings', '/journal/actions', '/journal/reviews', '/journal/promotion']) await call('get', url).expect(403);
+      await call('post', '/journal/reviews', { type: 'annual', from: iso(-30), to: iso(0) }).expect(403);
+    });
+
+    it('reminders: own actions and follow-ups once; a weekly note only for someone who keeps a journal', async () => {
+      const rules = (await get('/automation/rules').expect(200)).body;
+      const run = async (task: string) => post(`/automation/rules/${rules.find((r: any) => r.task === task)._id}/run`).expect(201);
+      const notes = async (re: RegExp) => ((await db.notifications.find({ userId }).lean()) as any[]).filter((x) => re.test(x.title));
+      await run('follow_up_reminders');
+      await run('follow_up_reminders');
+      expect((await notes(/^Action due: Tell the night shift/))).toHaveLength(1);
+      expect((await notes(/^Follow up on: FIXTURE Ward meeting/))).toHaveLength(1);
+      expect(await notes(/print the sheets/i)).toEqual([]);
+      await run('journal_weekly');
+      await run('journal_weekly');
+      expect(await notes(/work week|work journal this week/i)).toHaveLength(1);
+      expect(JSON.stringify(await notes(/work week|work journal this week/i))).not.toMatch(/handover|SECRET/);
+    });
+
+    it('is exported with the rest, private to each user, and gone for good when deleted', async () => {
+      const out = JSON.parse((await get('/data/export').buffer(true).parse((res: any, cb: any) => { let t = ''; res.on('data', (c: Buffer) => (t += c)); res.on('end', () => cb(null, t)); }).expect(200)).body);
+      expect([out.journal.length, out.meetings.length, out.promotions.length]).toEqual([5, 2, 1]);
+      const other = request.agent(app.getHttpServer());
+      const t = (await other.post('/api/v1/auth/register').send({ name: 'Eighth', email: 'eighth-v3@example.com', password: 'Another-Strong-Pass-9' }).expect(201)).body.csrfToken;
+      const review = (await get('/journal/reviews').expect(200)).body[0];
+      expect((await other.get('/api/v1/journal').expect(200)).body).toMatchObject({ items: [], ever: 0 });
+      await other.get(`/api/v1/journal/reviews/${review._id}`).expect(404);
+      await other.patch(`/api/v1/journal/${entry._id}`).set('x-csrf-token', t).send({ text: 'not mine' }).expect(404);
+      await other.post(`/api/v1/journal/${entry._id}/achievement`).set('x-csrf-token', t).send({}).expect(404);
+      await other.delete(`/api/v1/journal/meetings/${meeting._id}`).set('x-csrf-token', t).expect(404);
+      expect((await app.get(DbService).rules.find({ task: 'journal_weekly' }).lean()).length).toBeGreaterThan(1);
+      await del(`/journal/${entry._id}`).expect(200);
+      expect(await db.journal.countDocuments({ _id: entry._id })).toBe(0);
     });
   });
 

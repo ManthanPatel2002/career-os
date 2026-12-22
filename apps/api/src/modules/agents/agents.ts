@@ -21,6 +21,7 @@ import { ProfileModule, ProfileService } from '../profile/profile';
 import { RecruitersModule } from '../recruiters/recruiters';
 import { SkillIntelligenceModule } from '../skills/skills';
 import { GrowthModule } from '../growth/growth';
+import { JournalModule } from '../journal/journal';
 import { AgentTools, type AgentTool } from './tools';
 
 const FIGURES = 7000;
@@ -226,7 +227,7 @@ export class AgentsController {
 }
 
 @Module({
-  imports: [AiModule, KnowledgeModule, ProfileModule, EvidenceModule, MatchingModule, CompaniesModule, RecruitersModule, InterviewsModule, SkillIntelligenceModule, GrowthModule, AnalyticsModule],
+  imports: [AiModule, KnowledgeModule, ProfileModule, EvidenceModule, MatchingModule, CompaniesModule, RecruitersModule, InterviewsModule, SkillIntelligenceModule, GrowthModule, JournalModule, AnalyticsModule],
   providers: [AgentRuns, AgentTools, AgentsService],
   controllers: [AgentsController],
   exports: [AgentsService],

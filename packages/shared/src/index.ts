@@ -20,3 +20,4 @@ export * from './role-profile';
 export * from './competencies';
 export * from './growth';
 export * from './rubric';
+export * from './journal';

@@ -45,12 +45,12 @@ Legend:
 | 19 | Portfolio health score | ❌ | |
 | 20 | Freelance pipeline and proposals | 🟡 | no clients, projects, invoices, payments |
 | 21 | Learning plans, courses, certifications progress | ✅ | V3-M6; no course recommendations by design |
-| 22 | Work journal, performance review prep, OKRs, meetings, promotion readiness | ❌ | |
+| 22 | Work journal, performance review prep, OKRs, meetings, promotion readiness | ✅ | V3-M7; examples per expectation, no readiness score by design |
 | 23 | Dashboard and reports from real data | ✅ | no goal, learning or skill-growth metrics yet |
-| 24 | Orchestrator and agents | ✅ | done in V3-M4: 19 agents, tool levels, run audit, prompt versions |
+| 24 | Orchestrator and agents | ✅ | V3-M4, 20 agents since V3-M7, tool levels, run audit, prompt versions |
 | 25–26 | MCP manager and capability registry | ✅ | 6 own servers, external servers, permissions |
 | 27 | Permission tiers, approvals, encryption, redaction | ✅ | |
-| 28 | RAG with citations | ✅ | companies, contacts (opt-in), applications and interviews added in V3-M4, goals in V3-M6; the journal follows with its module |
-| 29 | Automation engine with runs, retries, idempotency | ✅ | 9 tasks; goals, learning and certificates since V3-M6; no journal task yet |
+| 28 | RAG with citations | ✅ | companies, contacts (opt-in), applications and interviews added in V3-M4, goals in V3-M6, work journal (opt-in) in V3-M7 |
+| 29 | Automation engine with runs, retries, idempotency | ✅ | 10 tasks; goals, learning and certificates since V3-M6, weekly journal summary since V3-M7 |
 | 30 | Workspace navigation | ✅ | V3-M2: ten workspaces that fold; every earlier address kept. Pages not built yet are not listed |
 | 36 | Local Docker deployment and backups | ✅ | running on the owner's PC; backup includes the uploads volume since V3-M0 |

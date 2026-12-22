@@ -11,7 +11,7 @@ import {
   PROFILE_ITEM_TYPES,
   RECRUITER_STATUSES,
   VERIFICATION_STATES,
-  WORK_MODES, DOCUMENT_CATEGORIES, EVIDENCE_KINDS, COMPANY_STAGES, CONTACT_CATEGORIES, RESEARCH_TOPICS, KNOWLEDGE_SOURCES, GOAL_HORIZONS, GOAL_KIND_LABELS, GOAL_STATUS_LABELS, LEARNING_STATUS_LABELS, LEARNING_TYPE_LABELS } from '@careeros/shared';
+  WORK_MODES, DOCUMENT_CATEGORIES, EVIDENCE_KINDS, COMPANY_STAGES, CONTACT_CATEGORIES, RESEARCH_TOPICS, KNOWLEDGE_SOURCES, JOURNAL_KIND_LABELS, REVIEW_TYPES, GOAL_HORIZONS, GOAL_KIND_LABELS, GOAL_STATUS_LABELS, LEARNING_STATUS_LABELS, LEARNING_TYPE_LABELS } from '@careeros/shared';
 
 const { ObjectId, Mixed } = Schema.Types;
 const opts = { timestamps: true, versionKey: false } as const;
@@ -1105,6 +1105,73 @@ export const LearningItemSchema = new Schema(
 LearningItemSchema.index({ userId: 1, deletedAt: 1, status: 1 });
 LearningItemSchema.index({ userId: 1, 'revision.dueAt': 1 });
 
+/**
+ * Work journal (v3 M7). Private: not indexed unless the user turns the source on, and `sensitive` entries never leave this
+ * collection. Dates are calendar days (YYYY-MM-DD). Deleting is final.
+ */
+export const JournalEntrySchema = new Schema(
+  {
+    userId: uid,
+    kind: { type: String, enum: Object.keys(JOURNAL_KIND_LABELS), default: 'accomplishment' },
+    date: { type: String, required: true },
+    text: { type: String, required: true },
+    result: String,
+    skills: [String],
+    people: [String],
+    projectId: { type: ObjectId, ref: 'ProfileItem' },
+    goalId: { type: ObjectId, ref: 'Goal' },
+    evidenceRefs: [{ _id: false, kind: { type: String, enum: EVIDENCE_KINDS }, id: String, url: String, label: String }],
+    sensitive: { type: Boolean, default: false },
+    /** The Evidence Vault record made from this entry. */
+    achievementId: { type: ObjectId, ref: 'Achievement' },
+  },
+  { ...opts, collection: 'journal_entries' },
+);
+JournalEntrySchema.index({ userId: 1, date: -1, _id: -1 });
+
+export const MeetingSchema = new Schema(
+  {
+    userId: uid,
+    title: { type: String, required: true },
+    date: { type: String, required: true },
+    participants: [String],
+    notes: String,
+    decisions: [String],
+    /** `owner` is empty for the user's own actions. */
+    actions: [{ text: String, owner: String, dueAt: String, done: { type: Boolean, default: false }, doneAt: Date }],
+    followUpAt: String,
+    projectId: { type: ObjectId, ref: 'ProfileItem' },
+    goalId: { type: ObjectId, ref: 'Goal' },
+    sensitive: { type: Boolean, default: false },
+  },
+  { ...opts, collection: 'meeting_notes' },
+);
+MeetingSchema.index({ userId: 1, date: -1 });
+
+/** A review draft with a copy of the records it was made from. */
+export const ReviewDraftSchema = new Schema(
+  {
+    userId: uid,
+    type: { type: String, enum: Object.keys(REVIEW_TYPES), required: true },
+    from: String,
+    to: String,
+    title: { type: String, required: true },
+    text: { type: String, default: '' },
+    sources: [{ n: Number, kind: { type: String }, id: String, date: String, text: String, _id: false }],
+    missing: [String],
+    generatedBy: String,
+    notice: String,
+  },
+  { ...opts, collection: 'review_drafts' },
+);
+ReviewDraftSchema.index({ userId: 1, updatedAt: -1 });
+
+/** What the user's employer expects at the next level, with the records the user chose for each. One per user. */
+export const PromotionCaseSchema = new Schema(
+  { userId: { ...uid, unique: true }, target: String, expectations: [{ text: String, refs: [{ kind: { type: String }, id: String, _id: false }] }] },
+  { ...opts, collection: 'promotion_cases' },
+);
+
 export const MODELS = [
   { name: 'User', schema: UserSchema },
   { name: 'Session', schema: SessionSchema },
@@ -1150,6 +1217,10 @@ export const MODELS = [
   { name: 'FreelanceProposal', schema: FreelanceProposalSchema },
   { name: 'Goal', schema: GoalSchema },
   { name: 'LearningItem', schema: LearningItemSchema },
+  { name: 'JournalEntry', schema: JournalEntrySchema },
+  { name: 'Meeting', schema: MeetingSchema },
+  { name: 'ReviewDraft', schema: ReviewDraftSchema },
+  { name: 'PromotionCase', schema: PromotionCaseSchema },
 ] as const;
 
 export type ModelName = (typeof MODELS)[number]['name'];

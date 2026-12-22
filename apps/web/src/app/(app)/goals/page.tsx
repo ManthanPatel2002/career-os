@@ -4,7 +4,7 @@ import { ExternalLink, Pencil, Plus, Trash2 } from 'lucide-react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { Suspense, useState } from 'react';
-import { GoalEditor, NEW_GOAL, toForm, type GoalForm } from '@/components/goal-form';
+import { GoalEditor, NEW_GOAL, criteriaTitle, toForm, type GoalForm } from '@/components/goal-form';
 import { Badge, Button, Card, Empty, ErrorBox, Field, Input, Loading, Modal, Notice, PageHeader, Progress, Select, Tabs, Textarea, cn } from '@/components/ui';
 import { api } from '@/lib/api';
 import { GOAL_HORIZONS, GOAL_KIND_LABELS, GOAL_STATUS_LABELS, MIN_SAMPLE, PACE_LABELS, dayInput, fmtDay, type GoalHorizon } from '@/lib/constants';
@@ -98,7 +98,7 @@ function GoalCard({ g, focus, onEdit }: { g: any; focus: boolean; onEdit: () => 
             <p className="mt-1 text-xs text-muted">{g.progress.basis === 'criteria' ? `${g.progress.met} of ${g.progress.total} reached` : `${g.progress.tasksDone} of ${g.tasks.length} steps done`}{g.status === 'active' && `. ${g.pace.elapsedPct}% of the time has passed.`}</p>
           </div>
         ) : open && <Notice>Add at least one thing that tells you when this is reached. Until then progress cannot be measured.</Notice>}
-        {g.criteria.length > 0 && <div><h3 className="mb-2 font-medium">How you will know</h3><ul className="space-y-2.5">{g.criteria.map((c: any) => <CriterionRow key={`${c._id}${c.current}`} goalId={g._id} c={c} />)}</ul></div>}
+        {g.criteria.length > 0 && <div><h3 className="mb-2 font-medium">{criteriaTitle(g.kind)}</h3><ul className="space-y-2.5">{g.criteria.map((c: any) => <CriterionRow key={`${c._id}${c.current}`} goalId={g._id} c={c} />)}</ul></div>}
         {g.tasks.length > 0 && (
           <div>
             <h3 className="mb-2 font-medium">Next steps</h3>

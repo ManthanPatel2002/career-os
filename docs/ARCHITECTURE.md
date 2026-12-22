@@ -51,6 +51,8 @@ Cross-cutting: global `AuthGuard` (session cookie + CSRF on writes), `ThrottlerG
 
 **Growth.** `growth.ts`, `competencies.ts` and `rubric.ts` in `@careeros/shared` hold the rules for progress, pace, plans, revision and answer scoring as pure functions. `modules/growth` reads and stores; progress and skill states are worked out on read, so a goal moves as soon as work is confirmed. See [GROWTH.md](GROWTH.md).
 
+**Work journal.** `journal.ts` in `@careeros/shared` sorts pasted notes, builds review drafts and promotion areas from records, and checks edited text, all as pure functions. `modules/journal` gathers the records and applies the privacy rules in one place (`records()`): sensitive entries are left out for every use. See [WORK_JOURNAL.md](WORK_JOURNAL.md).
+
 **Data upgrades.** `database/upgrades.ts` runs at start. It only fills fields that are missing, or replaces settings still equal to an old default, so it is safe to repeat.
 
 **Documents.** Generation uses only profile facts (`GenerationContext`). LLM output is checked by `checkGrounding` for organisations, numbers and years that are not in the profile; anything unsupported is flagged. Without an LLM, deterministic templates are used. Documents are drafts until approved; editing increments the version.

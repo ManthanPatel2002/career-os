@@ -25,6 +25,9 @@ export interface GoalForm {
 }
 export const NEW_GOAL: GoalForm = { title: '', kind: 'role', horizon: '90d', criteria: [], tasks: [], skills: [], projectIds: [] };
 
+/** For an objective at work the criteria are its key results. */
+export const criteriaTitle = (kind: string) => (kind === 'work' ? 'Key results' : 'How you will know');
+
 /** A saved goal as the form wants it: list entries keep their id, so an edit keeps their progress. */
 export const toForm = (g: any): GoalForm => ({
   _id: g._id, title: g.title, description: g.description, kind: g.kind, horizon: g.horizon, startDate: dayInput(g.startDate), targetDate: dayInput(g.targetDate), targetRole: g.targetRole, skills: g.skills ?? [], projectIds: (g.projects ?? []).map((p: any) => p.id),
@@ -43,6 +46,7 @@ export function GoalEditor({ goal, onClose }: { goal: GoalForm; onClose: (saved?
   const crit = (i: number, v: Partial<Criterion>) => set({ criteria: f.criteria.map((c, k) => (k === i ? { ...c, ...v } : c)) });
   const task = (i: number, v: Partial<Task>) => set({ tasks: f.tasks.map((c, k) => (k === i ? { ...c, ...v } : c)) });
   const custom = f.horizon === 'custom';
+  const known = criteriaTitle(f.kind);
   const save = useAction(
     () =>
       api(f._id ? `/growth/goals/${f._id}` : '/growth/goals', {
@@ -71,8 +75,8 @@ export function GoalEditor({ goal, onClose }: { goal: GoalForm; onClose: (saved?
         </div>
         <Field label="Why it matters" hint="optional"><Textarea rows={2} value={f.description ?? ''} onChange={(e) => set({ description: e.target.value })} /></Field>
 
-        <div role="group" aria-label="How you will know">
-          <div className="mb-1 flex items-center justify-between text-sm font-medium">How you will know<Button size="sm" onClick={() => set({ criteria: [...f.criteria, { kind: 'check', text: '' }] })}><Plus className="size-3.5" /> Add</Button></div>
+        <div role="group" aria-label={known}>
+          <div className="mb-1 flex items-center justify-between text-sm font-medium">{known}<Button size="sm" onClick={() => set({ criteria: [...f.criteria, { kind: 'check', text: '' }] })}><Plus className="size-3.5" /> Add</Button></div>
           <p className="mb-2 text-xs text-muted">Progress is counted from these. A skill counts only when confirmed work or a certificate shows it.</p>
           <ul className="space-y-2">
             {f.criteria.map((c, i) => (

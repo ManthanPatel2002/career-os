@@ -7,7 +7,7 @@
  */
 import { ForbiddenException, Injectable } from '@nestjs/common';
 import type { AgentKey, ToolLevel } from '@careeros/ai';
-import { COMPANY_STAGE_LABELS, GAP_LABELS, PACE_LABELS, type CompanyStage } from '@careeros/shared';
+import { COMPANY_STAGE_LABELS, GAP_LABELS, JOURNAL_KIND_LABELS, PACE_LABELS, type CompanyStage, type JournalKind } from '@careeros/shared';
 import { z } from 'zod';
 import type { OpenRun } from '../../common/agent-run';
 import { oid } from '../../common/common';
@@ -18,6 +18,7 @@ import { AnalyticsService } from '../analytics/analytics';
 import { CompaniesService } from '../companies/companies';
 import { EvidenceService } from '../evidence/evidence';
 import { GrowthService } from '../growth/growth';
+import { JournalService } from '../journal/journal';
 import { InterviewsService } from '../interviews/interviews';
 import { MatchingService } from '../matching/matching';
 import { ProfileService } from '../profile/profile';
@@ -58,6 +59,7 @@ export class AgentTools {
     skills: SkillIntelligenceService,
     analytics: AnalyticsService,
     growth: GrowthService,
+    journal: JournalService,
   ) {
     this.all = [
       {
@@ -225,6 +227,17 @@ export class AgentTools {
         ],
       },
       {
+        name: 'journal.recent', agent: 'journal', level: 'read', label: 'Read the last 30 days of the work journal',
+        output: z.object({ shared: z.boolean(), from: s, to: s, entries: n, byKind: z.record(s, n), openActions: n, recent: z.array(z.object({ date: s, kind: s, text: s })), actions: z.array(z.object({ text: s, meeting: s, dueAt: s.nullable() })) }),
+        run: (u) => journal.forAgent(u),
+        say: (d) => [
+          d.entries ? `**Work journal, last 30 days:** ${plural(d.entries, 'entry', 'entries')} (${Object.entries(d.byKind as Record<JournalKind, number>).map(([k, v]) => `${JOURNAL_KIND_LABELS[k as JournalKind].toLowerCase()} ${v}`).join(', ')}).` : 'Your work journal has no entries in the last 30 days.',
+          ...d.recent.map((e: any) => `- ${e.date}, ${e.kind.toLowerCase()}: ${e.text}`),
+          ...(d.openActions ? [`**Open actions from meetings:** ${d.openActions}`, ...d.actions.map((a: any) => `- ${a.text} (${a.meeting}${a.dueAt ? `, due ${a.dueAt}` : ''})`)] : []),
+          ...(d.shared ? [] : ['The journal is private, so only counts are shown here. To let the assistant read entries, turn it on under “What it can look up”.']),
+        ],
+      },
+      {
         name: 'freelance.pipeline', agent: 'freelance', level: 'read', label: 'Read the freelance pipeline',
         output: z.object({ byStatus: z.record(s, n), deadlines: z.array(z.object({ title: s, deadline: s })) }),
         run: async (u) => {
@@ -278,6 +291,7 @@ export class AgentTools {
       { name: 'messages.compose', agent: 'outreach', level: 'prepare', label: 'Draft a message in several versions' },
       { name: 'interviews.prepare', agent: 'interview', level: 'prepare', label: 'Prepare questions and review answers' },
       { name: 'growth.roadmap', agent: 'growth', level: 'prepare', label: 'Spread the development plan over weeks' },
+      { name: 'journal.review', agent: 'journal', level: 'prepare', label: 'Draft a review from recorded work' },
       { name: 'freelance.proposal', agent: 'freelance', level: 'prepare', label: 'Draft a proposal' },
       { name: 'email.send', agent: 'communication', level: 'external', label: 'Send an email' },
       { name: 'portfolio.publish', agent: 'portfolio', level: 'external', label: 'Open a pull request on GitHub' },

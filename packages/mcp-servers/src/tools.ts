@@ -199,12 +199,42 @@ const profile: ToolDef[] = [
       return { versions: list.filter((x) => x.kind === 'version').map((x) => ({ id: x._id, name: x.name, status: x.status, isDefault: !!x.isDefault, jobId: x.jobId ?? null, updatedAt: x.updatedAt })) };
     },
   },
+  {
+    name: 'add_journal_entry',
+    title: 'Add to the work journal',
+    description: 'Saves one entry the user gave you to their private work journal: what they did, and what changed if they know. Use their own words and add nothing. The journal can be added to from here, but not read.',
+    tier: 'prepare',
+    input: { text: z.string().trim().min(3).max(4000), result: z.string().trim().max(2000).optional(), kind: z.enum(['accomplishment', 'project', 'outcome', 'problem', 'decision', 'collaboration', 'learning', 'challenge']).default('accomplishment'), date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'YYYY-MM-DD').optional(), sensitive: z.boolean().default(false) },
+    run: async (c, a) => {
+      const e = await c.post('/journal', a);
+      return { id: e._id, date: e.date, kind: e.kind };
+    },
+  },
+  {
+    name: 'add_meeting_note',
+    title: 'Add a meeting note',
+    description: 'Saves notes of a meeting the user took part in, from text they gave you or a source they connected. CareerOS never records meetings. Notes can be added from here, but not read.',
+    tier: 'prepare',
+    input: {
+      title: z.string().trim().min(2).max(200),
+      date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'YYYY-MM-DD').optional(),
+      participants: z.array(z.string().trim().min(1).max(120)).max(40).default([]),
+      notes: z.string().trim().max(40000).optional(),
+      decisions: z.array(z.string().trim().min(2).max(1000)).max(50).default([]),
+      actions: z.array(z.object({ text: z.string().trim().min(2).max(500), owner: z.string().trim().max(120).optional().describe('Leave out when the action is the user’s own'), dueAt: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional() })).max(50).default([]),
+      sensitive: z.boolean().default(false),
+    },
+    run: async (c, a) => {
+      const m = await c.post('/journal/meetings', a);
+      return { id: m._id, date: m.date, title: m.title, actions: m.actions?.length ?? 0 };
+    },
+  },
 ];
 
 // ---------------- careeros-match ----------------
 const matchOut = (m: any) => {
   const r = m.result ?? {};
-  return { jobId: m.jobId, score: m.score, breakdown: r.breakdown ?? r.components ?? null, matchedSkills: r.matchedSkills ?? [], missingSkills: r.missingSkills ?? [], unverifiedSkillMatches: r.unverifiedSkillMatches ?? [], relevantProjects: (r.relevantProjects ?? []).map((p: any) => p.name), experienceGap: r.experienceGap ?? null, note: 'Deterministic weighted fit (skills 30, experience 20, projects 15, …); not a hiring probability.' };
+  return { jobId: m.jobId, score: m.score, breakdown: r.breakdown ?? r.components ?? null, matchedSkills: r.matchedSkills ?? [], missingSkills: r.missingSkills ?? [], unverifiedSkillMatches: r.unverifiedSkillMatches ?? [], relevantProjects: (r.relevantProjects ?? []).map((p: any) => p.name), experienceGap: r.experienceGap ?? null, note: 'Fixed rules with the weights from your settings; not a hiring probability.' };
 };
 const match: ToolDef[] = [
   {

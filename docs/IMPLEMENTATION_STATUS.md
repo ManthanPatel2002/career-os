@@ -15,7 +15,14 @@ _Last updated: 2026-12-22. Plan: [PLAN_V2.md](PLAN_V2.md); all milestones M1–M
 | **V3-M4** agents, knowledge base, company research | ✅ | 19 specialists with 32 listed tools at three levels (look up, draft, needs approval). Lookups have output schemas, time limits and one retry. Activity log without questions or answers. 14 versioned prompts. Model routing only when word rules cannot decide. Answers are checked for sources and figures that do not exist. Company research from public pages, kept only when you accept it, with a summary that rests on kept notes. Ten knowledge sources with switches and automatic refresh |
 | **V3-M5** messages and email | ✅ | 15 message types in four versions, from records only: thank-you, interview follow-up, confirm and move, referral, networking and collaboration are new. Each states its purpose and refuses to guess what is missing. Drafts keep earlier wording. Emails are filed under contacts and applications, approvals name the attachments, and contact, application and company pages share one history. Reminders after interviews |
 | **V3-M6** goals, learning, interviews | ✅ | [GROWTH.md](GROWTH.md). Goals with criteria; a skill counts only when confirmed work or a certificate shows it. Development plan per role from saved posts and your records, without course recommendations. Learning log with time, notes, proof and revision; certificates with end dates. Mock interviews with difficulty, a four-point rubric, every try kept, and no hiring prediction. A page per interview with what they asked and a follow-up date. Daily growth reminders. Questions no longer assume software work |
-| V3-M7 … V3-M9 | not started | |
+| **V3-M7** work journal | ✅ | [WORK_JOURNAL.md](WORK_JOURNAL.md). Journal with results, evidence and a sensitive mark; meeting notes typed or sorted from pasted text, with actions and reminders; objectives with key results; six kinds of review draft where every point names its record and AI wording is opt-in; promotion expectations with linked examples and no score. Private by default: tokens can add but not read |
+| V3-M8, V3-M9 | not started | |
+
+Known limits after V3-M7:
+- Pasted meeting notes are sorted by English headings. Notes without headings stay in the notes field.
+- Areas and suggestions under Promotion are found by wording, in English.
+- AI wording of reviews was tested with a fake provider only.
+- There is no import from calendar or meeting tools. An MCP client can add notes with your token.
 
 Known limits after V3-M6:
 - Competencies and answer structure are found by wording, in English. They show that the words are there, not how good someone is.
@@ -92,7 +99,7 @@ Known limits after V3-M0:
 | Application Assistant (10 steps, modes A–D, ATS questions, assisted fill on company ATS pages) | ✅ / 🟡 headed browser | [APPLICATION_ASSISTANT.md](APPLICATION_ASSISTANT.md) |
 | Message generator: 15 types × 4 versions | ✅ templates / 🟡 LLM | [MESSAGE_GENERATOR.md](MESSAGE_GENERATOR.md) |
 | Freelance pipeline | ✅ | [FREELANCE.md](FREELANCE.md) |
-| CareerOS MCP servers (6 servers, 39 tools) | ✅ | Live STDIO check against your API |
+| CareerOS MCP servers (6 servers, 41 tools) | ✅ | Live STDIO check against your API |
 | Gmail send with approval | ✅ logic / 🟡 live | Needs a Google OAuth client |
 | Resume Studio, tracker, contacts and target companies, interview prep, analytics, reports | ✅ | |
 | Career AI assistant + RAG | ✅ offline / 🟡 LLM | Needs Ollama or a consented provider |

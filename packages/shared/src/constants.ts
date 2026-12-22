@@ -223,6 +223,7 @@ export const KNOWLEDGE_SOURCES = {
   interview: { label: 'Interviews', note: 'Practice answers and your interview notes', on: true },
   goal: { label: 'Goals and learning', note: 'Goals with their reviews, and your learning notes', on: true },
   company: { label: 'Target companies', note: 'Research you saved and your notes', on: true },
+  journal: { label: 'Work journal', note: 'Journal entries and meeting notes, without the ones you marked sensitive. They may contain your employer’s information', on: false },
   contact: { label: 'Contacts', note: 'Names, roles and your notes about other people. Email addresses and phone numbers are never included', on: false },
 } as const;
 export type KnowledgeSource = keyof typeof KNOWLEDGE_SOURCES;
@@ -255,3 +256,41 @@ export type LearningStatus = keyof typeof LEARNING_STATUS_LABELS;
 export const INTERVIEW_STAGE_LABELS = { screening: 'Screening', first: 'First round', second: 'Second round', later: 'Later round', final: 'Final round', offer: 'Offer talk' } as const;
 export const MOCK_LEVELS = { easy: 'Warm-up', medium: 'Realistic', hard: 'Hard', mixed: 'Mixed' } as const;
 export type MockLevel = keyof typeof MOCK_LEVELS;
+
+// ---------- Work journal (v3 M7) ----------
+
+export const JOURNAL_KIND_LABELS = {
+  accomplishment: 'Accomplishment',
+  project: 'Project work',
+  outcome: 'Outcome',
+  problem: 'Problem solved',
+  decision: 'Decision',
+  collaboration: 'Working with others',
+  learning: 'Something learned',
+  challenge: 'Challenge',
+} as const;
+export type JournalKind = keyof typeof JOURNAL_KIND_LABELS;
+
+/** Drafts made from recorded work, and the period each usually covers. */
+export const REVIEW_TYPES = {
+  self_assessment: { label: 'Self-assessment', days: 182 },
+  quarterly: { label: 'Quarterly review', days: 91 },
+  annual: { label: 'Annual review', days: 365 },
+  achievements: { label: 'Achievement summary', days: 365 },
+  promotion: { label: 'Promotion packet', days: 365 },
+  growth_plan: { label: 'Growth plan', days: 182 },
+} as const;
+export type ReviewType = keyof typeof REVIEW_TYPES;
+/** A review draft without its source numbers, ready to paste. */
+export const withoutMarks = (text: string) => text.replace(/ ?\[\d+\]/g, '');
+
+/** What a case for promotion usually has to show. `ask` helps to find examples. */
+export const PROMOTION_AREAS = {
+  scope: { label: 'Scope of responsibility', ask: 'What are you responsible for today, and how has that grown?' },
+  impact: { label: 'Demonstrated impact', ask: 'What changed because of your work?' },
+  leadership: { label: 'Leadership', ask: 'Whom did you guide, train or lead?' },
+  depth: { label: 'Depth in your field', ask: 'Which hard decision or problem did you handle, and why that way?' },
+  cross_team: { label: 'Work across teams', ask: 'Who outside your team relied on you?' },
+  next_level: { label: 'Next-level expectations', ask: 'What does your employer expect at the next level, and where have you already done it?' },
+} as const;
+export type PromotionArea = keyof typeof PROMOTION_AREAS;

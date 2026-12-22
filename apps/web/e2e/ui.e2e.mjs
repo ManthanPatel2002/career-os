@@ -644,6 +644,68 @@ describe('CareerOS UI', () => {
     assert.equal(await page.getByLabel('Remind me to follow up on').inputValue(), '2030-01-04');
   });
 
+  test('work journal: add, finish with a result, keep one private, turn one into an achievement', async () => {
+    await page.goto(`${WEB}/journal`);
+    await page.getByText('Your journal is empty').waitFor();
+    await page.getByLabel('What did you do?').fill('FIXTURE Rewrote the shift plan');
+    await page.getByRole('button', { name: 'Add entry' }).click();
+    await toast('Added to your journal').waitFor();
+    await page.getByRole('button', { name: 'Add what changed because of it' }).click();
+    await page.getByRole('dialog').getByLabel(/^What changed because of it/).fill('Planning takes 20 minutes');
+    await page.getByRole('dialog').getByLabel(/^Skills used/).fill('Negotiation');
+    await page.getByRole('button', { name: 'Save entry' }).click();
+    await toast('Entry saved').waitFor();
+    await page.getByText('Figures with no evidence linked: 20 minutes.').waitFor();
+    await page.getByLabel('What did you do?').fill('FIXTURE PRIVATE-MATTER settled');
+    await page.getByLabel('Sensitive').check();
+    await page.getByRole('button', { name: 'Add entry' }).click();
+    await page.getByText('FIXTURE PRIVATE-MATTER settled').waitFor();
+    // Only the entry that is not sensitive can leave the journal.
+    assert.equal(await page.getByRole('button', { name: 'Turn into achievement' }).count(), 1);
+    await page.getByRole('button', { name: 'Turn into achievement' }).click();
+    await page.getByRole('link', { name: 'In your Evidence Vault (draft)' }).waitFor();
+    await page.getByLabel('Search the journal').fill('shift plan');
+    await page.getByText('FIXTURE PRIVATE-MATTER settled').waitFor({ state: 'detached' });
+  });
+
+  test('meetings: pasted notes are sorted, checked, saved, and an action is ticked off', async () => {
+    await page.goto(`${WEB}/journal?tab=meetings`);
+    await page.getByRole('button', { name: 'Paste or import' }).click();
+    await page.getByRole('dialog').getByRole('textbox').fill('FIXTURE Ward planning\nAttendees: Asha, Ben\n\nDecisions\n- Start the new rota on Monday\n\nActions\n- Ben: order the forms\n- Call the agency');
+    await page.getByRole('button', { name: 'Sort into fields' }).click();
+    await page.getByText('Nothing is stored until you do.').waitFor();
+    assert.equal(await page.getByLabel('Who was there').inputValue(), 'Asha, Ben');
+    assert.equal(await page.getByLabel('Person for action 1').inputValue(), 'Ben');
+    assert.equal(await page.getByLabel('Person for action 2').inputValue(), '');
+    await page.getByRole('button', { name: 'Save meeting' }).click();
+    await toast('Meeting saved').waitFor();
+    await page.getByText('Your open actions (1)').waitFor(); // Ben's action is not mine
+    await page.getByRole('checkbox', { name: 'Call the agency' }).click();
+    await page.getByText('Your open actions (1)').waitFor({ state: 'detached' });
+  });
+
+  test('review draft and promotion: sources, warnings for new figures, no score', async () => {
+    await page.goto(`${WEB}/journal?tab=reviews`);
+    await page.getByLabel('What for').selectOption('annual');
+    await page.getByRole('button', { name: 'Make draft' }).click();
+    await toast('Draft ready').waitFor();
+    const draft = page.getByLabel('Draft text');
+    const text = await draft.inputValue();
+    assert.match(text, /- FIXTURE Rewrote the shift plan\. Planning takes 20 minutes\. \[1\]/);
+    assert.match(text, /Decided in “FIXTURE Ward planning”: Start the new rota on Monday\./);
+    assert.doesNotMatch(text, /PRIVATE-MATTER/);
+    await draft.fill(`${text}\n- Saved 35% of the budget`);
+    await page.getByRole('button', { name: 'Save changes' }).click();
+    await page.getByText('Not in your records: 35%.').waitFor();
+    await page.getByRole('tab', { name: 'Promotion' }).click();
+    await page.getByText(/so there is no score here/).waitFor();
+    await page.getByLabel(/^Add an expectation/).fill('Improves how shifts are planned');
+    await page.getByRole('button', { name: 'Add', exact: true }).click();
+    await page.getByText('No example yet').waitFor();
+    await page.getByRole('button', { name: /^Link: FIXTURE Rewrote the shift plan/ }).click();
+    await page.getByText('1 example', { exact: true }).waitFor();
+  });
+
   test('portfolio: entry from a verified project, checks block invented numbers, nothing reaches GitHub without a token and an approval', async () => {
     await page.goto(`${WEB}/portfolio`);
     // A project the user entered themselves (verification "user").

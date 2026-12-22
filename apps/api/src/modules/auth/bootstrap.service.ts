@@ -13,6 +13,9 @@ export const V2_SCHEDULE_RULES = [
 /** v3 M6: goals to review, tasks and revisions due, certificates that run out. */
 export const GROWTH_RULE = { name: 'Goals, learning and certificates', cron: '15 9 * * *', task: 'growth_reminders', params: {} };
 
+/** v3 M7: Friday afternoon, a look at what the work journal holds for the week. Silent for people who do not keep one. */
+export const JOURNAL_RULE = { name: 'Work week summary', cron: '5 17 * * 5', task: 'journal_weekly', params: {} };
+
 /** Creates the per-user defaults: empty profile, settings, automation rules. No fake data. */
 @Injectable()
 export class BootstrapService {
@@ -29,7 +32,7 @@ export class BootstrapService {
       {
         $setOnInsert: {
           userId,
-          scheduleVersion: 3, // new users get the current rules directly
+          scheduleVersion: 4, // new users get the current rules directly
           ai: {
             providers: [
               {
@@ -63,6 +66,7 @@ export class BootstrapService {
       { name: 'Follow-up reminders', cron: '45 9 * * *', task: 'follow_up_reminders', params: {} },
       { name: 'Job expiry check', cron: '30 13 * * *', task: 'expiry_check', params: {} },
       GROWTH_RULE,
+      JOURNAL_RULE,
       { name: 'Weekly career report', cron: '20 18 * * 0', task: 'weekly_report', params: {} },
     ];
     for (const r of rules) {

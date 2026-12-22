@@ -28,6 +28,7 @@ import {
   MapPin,
   Menu,
   Mic,
+  NotebookPen,
   Plug,
   Search,
   Sparkles,
@@ -92,6 +93,7 @@ export const NAV = [
     { href: '/skills', label: 'Skill Gap Analysis', icon: Radar },
     { href: '/learning', label: 'Learning', icon: GraduationCap },
     { href: '/interviews', label: 'Interview Prep', icon: Mic },
+    { href: '/journal', label: 'Work Journal', icon: NotebookPen },
   ] },
   { group: 'Business', items: [
     { href: '/jobs/freelance', label: 'Freelance Projects', icon: Handshake },

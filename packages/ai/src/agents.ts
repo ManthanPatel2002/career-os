@@ -36,7 +36,8 @@ export const AGENTS = [
   { key: 'outreach', name: 'Outreach', role: 'Drafts messages from confirmed facts. You send them.', usesLlm: 'optional', page: { label: 'Open Message Generator', href: '/messages' }, words: /\b(outreach|messages?|introduc(?:e|tion)|connection request|cold (?:email|message)|reach out|thank[- ]you note|write to)\b/gi },
   { key: 'communication', name: 'Email', role: 'Shows your connected mailbox and what was sent. Sending needs your approval each time.', usesLlm: 'no', page: { label: 'Open Email Center', href: '/email' }, words: /\b(e-?mails?|gmail|inbox|mailbox)\b/gi },
   { key: 'interview', name: 'Interview Coach', role: 'Prepares questions and reviews your practice answers.', usesLlm: 'optional', page: { label: 'Open Interview Prep', href: '/interviews' }, words: /\b(interviews?|mock|practi[cs]e|system design|hr round|behaviou?ral|whiteboard|questions? (?:will|might|would) they ask)\b/gi },
-  { key: 'growth', name: 'Career Growth', role: 'Compares your skills with your target roles, and follows your goals, learning and certificates.', usesLlm: 'optional', page: { label: 'Open Goals', href: '/goals' }, words: /\b(goals?|objectives?|development plan|career plan|certificates? (?:expire|run)|learn(?:ing)?|skill gaps?|skills?|missing skills?|courses?|upskill|grow(?:th)?|improve|promotion|become an?|switch(?:ing)? (?:to|into))\b/gi },
+  { key: 'growth', name: 'Career Growth', role: 'Compares your skills with your target roles, and follows your goals, learning and certificates.', usesLlm: 'optional', page: { label: 'Open Goals', href: '/goals' }, words: /\b(goals?|objectives?|development plan|career plan|certificates? (?:expire|run)|learn(?:ing)?|skill gaps?|skills?|missing skills?|courses?|upskill|grow(?:th)?|improve|become an?|switch(?:ing)? (?:to|into))\b/gi },
+  { key: 'journal', name: 'Work Journal', role: 'Keeps your private work journal and meeting notes, and drafts reviews from them.', usesLlm: 'optional', page: { label: 'Open Work Journal', href: '/journal' }, words: /\b(journal|work log|meetings?(?: notes?)?|action items?|self[- ]?(?:assessment|review|evaluation)|(?:performance|annual|quarterly|year[- ]end) reviews?|apprais(?:al|e)|promotion (?:packet|case)|promot(?:ed|ion)|(?:did i|i) (?:do|did|done|work(?:ed)?) (?:on )?(?:at work|this week|last week|this month|last month))\b/gi },
   { key: 'freelance', name: 'Freelance Business', role: 'Tracks freelance leads and drafts proposals. You submit them.', usesLlm: 'optional', page: { label: 'Open Freelance Pipeline', href: '/freelance' }, words: /\b(freelanc(?:e|ing|er)|gigs?|proposals?|clients?|upwork|fiverr|side income)\b/gi },
   { key: 'analytics', name: 'Career Analytics', role: 'Counts applications, answers and interviews from your own records.', usesLlm: 'no', page: { label: 'Open Analytics', href: '/analytics' }, words: /\b(analytics|stat(?:s|istics)|response rate|reports?|how many|progress|last (?:\d+ days|week|month)|this (?:week|month)|summari[sz]e my)\b/gi },
   { key: 'mcp', name: 'MCP Integrations', role: 'Shows the MCP servers you connected and the tools you allowed.', usesLlm: 'no', page: { label: 'Open MCP Manager', href: '/mcp' }, words: /\b(mcp|integrations?|connected (?:servers?|tools?)|claude desktop)\b/gi },
@@ -55,12 +56,16 @@ export interface Route {
   sure: boolean;
 }
 
+const PERIOD = /^(?:last (?:\d+ days|week|month)|this (?:week|month))$/;
+
 /** Pick agents by the words in the question: the one with the most distinct words first. */
 export function routeByRules(message: string): Route {
   const text = message.slice(0, 4000);
-  const hits = AGENTS.map((a, i) => ({ key: a.key, i, n: 'words' in a ? new Set((text.match(a.words) ?? []).map((w) => w.toLowerCase())).size : 0 }))
-    .filter((h) => h.n)
-    .sort((a, b) => b.n - a.n || a.i - b.i);
+  const found = AGENTS.map((a, i) => ({ key: a.key, i, n: 'words' in a ? new Set((text.match(a.words) ?? []).map((w) => w.toLowerCase())) : new Set<string>() }))
+    .map(({ n, ...h }) => ({ ...h, n: n.size, periodOnly: h.key === 'analytics' && [...n].every((w) => PERIOD.test(w)) }))
+    .filter((h) => h.n);
+  // "last month" says when, not what: it calls for statistics only if nobody else was asked for.
+  const hits = (found.length > 1 ? found.filter((h) => !h.periodOnly) : found).sort((a, b) => b.n - a.n || a.i - b.i);
   if (!hits.length) return { agents: ['orchestrator'], sure: false };
   return { agents: hits.slice(0, MAX_AGENTS).map((h) => h.key), sure: hits.length <= MAX_AGENTS };
 }

@@ -42,7 +42,7 @@ describe('CareerOS MCP servers', () => {
   it('exposes the planned tools on six servers, with tiers as annotations', async () => {
     const expected: Record<string, string[]> = {
       jobs: ['search_jobs', 'search_jobs_by_location', 'search_remote_jobs', 'search_freelance_projects', 'get_job_details', 'import_job_url', 'verify_job_status'],
-      profile: ['get_career_profile', 'get_verified_skills', 'get_experience', 'get_projects', 'get_github_projects', 'get_resume'],
+      profile: ['get_career_profile', 'get_verified_skills', 'get_experience', 'get_projects', 'get_github_projects', 'get_resume', 'add_journal_entry', 'add_meeting_note'],
       match: ['calculate_job_match', 'explain_job_match', 'identify_skill_gaps', 'get_career_goals', 'get_development_plan', 'recommend_resume_version'],
       apply: ['create_application', 'prepare_application', 'validate_application', 'check_application_capability', 'generate_tailored_resume', 'generate_cover_letter', 'generate_application_answers', 'open_external_application', 'get_application_status', 'update_application_status', 'submit_application_if_authorized'],
       outreach: ['draft_recruiter_message', 'draft_connection_note', 'draft_follow_up', 'draft_message', 'create_email_draft', 'send_approved_email'],
@@ -60,7 +60,7 @@ describe('CareerOS MCP servers', () => {
       }
     }
     const all = await connect('all');
-    expect((await all.listTools()).tools).toHaveLength(39);
+    expect((await all.listTools()).tools).toHaveLength(41);
   });
 
   it('sends the access token and never returns contact details or salary', async () => {

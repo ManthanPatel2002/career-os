@@ -22,9 +22,11 @@ import {
   GOAL_KIND_LABELS,
   GOAL_STATUS_LABELS,
   INTERVIEW_STAGE_LABELS,
+  JOURNAL_KIND_LABELS,
   LEARNING_STATUS_LABELS,
   LEARNING_TYPE_LABELS,
   MOCK_LEVELS,
+  REVIEW_TYPES,
 } from './constants';
 
 const optStr = (max = 500) => z.string().trim().max(max).optional().nullable();
@@ -408,7 +410,7 @@ export const automationRuleSchema = z.object({
   /** cron in Asia/Kolkata */
   cron: z.string().trim().min(9).max(100),
   timezone: z.string().max(60).default('Asia/Kolkata'),
-  task: z.enum(['full_scan', 'incremental_scan', 'daily_report', 'daily_research', 'match_refresh', 'expiry_check', 'follow_up_reminders', 'growth_reminders', 'weekly_report']),
+  task: z.enum(['full_scan', 'incremental_scan', 'daily_report', 'daily_research', 'match_refresh', 'expiry_check', 'follow_up_reminders', 'growth_reminders', 'journal_weekly', 'weekly_report']),
   params: z
     .object({
       sources: z.array(z.string()).optional(),
@@ -544,3 +546,53 @@ export type LearningInput = z.infer<typeof learningSchema>;
 export const learningSessionSchema = z.object({ minutes: z.number().int().min(1).max(1440), done: z.number().int().min(0).max(100000).optional().nullable(), note: optStr(2000), at: isoDate });
 export const revisionSchema = z.object({ remembered: z.boolean() });
 export const learnedSkillSchema = z.object({ skill: z.string().trim().min(1).max(80), proficiency: z.number().int().min(1).max(5).optional().nullable() });
+
+// ---------- Work journal (v3 M7) ----------
+
+const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use YYYY-MM-DD');
+const names = z.array(z.string().trim().min(1).max(120)).max(40).default([]);
+
+export const journalEntrySchema = z.object({
+  kind: z.enum(keysOf(JOURNAL_KIND_LABELS)).default('accomplishment'),
+  /** Today when left out. */
+  date: day.optional(),
+  text: z.string().trim().min(3, 'Write a few words').max(4000),
+  /** What changed because of it. */
+  result: optStr(2000),
+  skills: z.array(z.string().trim().min(1).max(80)).max(20).default([]),
+  people: names,
+  projectId: objectId.optional().nullable(),
+  goalId: objectId.optional().nullable(),
+  evidenceRefs: z.array(evidenceRefSchema).max(10).default([]),
+  /** Never indexed, never sent to an AI provider, and left out of drafts. */
+  sensitive: z.boolean().default(false),
+});
+export const journalEntryUpdateSchema = updateOf(journalEntrySchema);
+export type JournalEntryInput = z.infer<typeof journalEntrySchema>;
+export const journalQuerySchema = z.object({ kind: z.enum(keysOf(JOURNAL_KIND_LABELS)).optional(), q: z.string().trim().max(100).optional(), from: day.optional(), to: day.optional(), limit: z.coerce.number().int().min(1).max(1000).default(60) });
+
+export const meetingSchema = z.object({
+  title: z.string().trim().min(2).max(200),
+  date: day.optional(),
+  participants: names,
+  notes: optStr(40000),
+  decisions: z.array(z.string().trim().min(2).max(1000)).max(50).default([]),
+  /** `owner` is empty for the user's own actions. */
+  actions: z.array(z.object({ id: objectId.optional(), text: z.string().trim().min(2).max(500), owner: optStr(120), dueAt: day.optional().nullable(), done: z.boolean().optional() })).max(50).default([]),
+  followUpAt: day.optional().nullable(),
+  projectId: objectId.optional().nullable(),
+  goalId: objectId.optional().nullable(),
+  sensitive: z.boolean().default(false),
+});
+export const meetingUpdateSchema = updateOf(meetingSchema);
+export type MeetingInput = z.infer<typeof meetingSchema>;
+export const meetingTextSchema = z.object({ text: z.string().trim().min(10, 'Paste the notes').max(60000) });
+
+export const reviewDraftSchema = z.object({ type: z.enum(keysOf(REVIEW_TYPES)), from: day, to: day, useAi: z.boolean().default(false) }).refine((r) => r.from < r.to, 'The period must end after it starts');
+export const reviewTextSchema = z.object({ title: z.string().trim().min(2).max(200).optional(), text: z.string().max(60000).optional() });
+
+export const promotionSchema = z.object({
+  target: optStr(200),
+  expectations: z.array(z.object({ id: objectId.optional(), text: z.string().trim().min(3).max(500), refs: z.array(z.object({ kind: z.string().max(20), id: objectId })).max(10).default([]) })).max(30).default([]),
+});
+export type PromotionInput = z.infer<typeof promotionSchema>;

@@ -77,6 +77,23 @@ curl -b jar http://127.0.0.1:4000/api/v1/job-matches/<jobId>
 
 The approval for an email lists its attachments by name.
 
+## Added in V3-M7
+
+| Method | Path | Notes |
+| --- | --- | --- |
+| GET, POST | `/journal` | `kind`, `q`, `from`, `to`, `limit`. A token with `prepare` can POST; no token can GET anything here |
+| PATCH, DELETE | `/journal/:id` | Deleting is final. Marking an entry sensitive removes it from the knowledge base at once |
+| POST | `/journal/:id/achievement` | A private Evidence Vault draft, once per entry. 400 for a sensitive entry |
+| GET | `/journal/week?date=` | Counts, entries without a result, figures without evidence |
+| GET | `/journal/actions` | Your own open actions from meetings |
+| GET, POST | `/journal/meetings` | `q` searches. A token with `prepare` can POST |
+| POST | `/journal/meetings/parse` | `{text}` to fields. Stores nothing |
+| PATCH, DELETE | `/journal/meetings/:id` | |
+| POST | `/journal/meetings/:id/actions/:actionId` | `{done}` |
+| GET, POST | `/journal/reviews` | `{type, from, to, useAi?}`. 400 when AI is asked for without a provider that may see personal data |
+| GET, PATCH, DELETE | `/journal/reviews/:id` | `issues` lists figures no source contains |
+| GET, PUT | `/journal/promotion` | Areas from records; `{target, expectations[{id?, text, refs[{kind, id}]}]}` |
+
 ## Added in V3-M6
 
 | Method | Path | Notes |
@@ -479,6 +496,34 @@ _modules/jobs/jobs.ts_
 | `GET` | `/jobs/:id` | session, or a token with `read` |
 | `PATCH` | `/jobs/:id` | session |
 | `DELETE` | `/jobs/:id` | session |
+
+### Journal
+
+_modules/journal/journal.ts_
+
+| Method | Path | Auth |
+| --- | --- | --- |
+| `ANY` | `/journal/journal` | session |
+| `GET` | `/journal/week` | session |
+| `GET` | `/journal/actions` | session |
+| `GET` | `/journal/meetings` | session |
+| `POST` | `/journal/meetings` | session, or a token with `prepare` |
+| `POST` | `/journal/meetings/parse` | session |
+| `PATCH` | `/journal/meetings/:id` | session |
+| `POST` | `/journal/meetings/:id/actions/:actionId` | session |
+| `DELETE` | `/journal/meetings/:id` | session |
+| `GET` | `/journal/reviews` | session |
+| `POST` | `/journal/reviews` | session |
+| `GET` | `/journal/reviews/:id` | session |
+| `PATCH` | `/journal/reviews/:id` | session |
+| `DELETE` | `/journal/reviews/:id` | session |
+| `GET` | `/journal/promotion` | session |
+| `PUT` | `/journal/promotion` | session |
+| `GET` | `/journal` | session |
+| `POST` | `/journal` | session, or a token with `prepare` |
+| `PATCH` | `/journal/:id` | session |
+| `POST` | `/journal/:id/achievement` | session |
+| `DELETE` | `/journal/:id` | session |
 
 ### Knowledge
 

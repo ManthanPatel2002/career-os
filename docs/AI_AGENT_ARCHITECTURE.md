@@ -6,7 +6,7 @@ CareerOS works fully without an AI provider. A provider improves parsing, wordin
 
 An agent is a named responsibility with a fixed list of tools. There is no autonomous loop: nothing decides on its own to act again, and nothing an agent does can send, submit, publish or delete.
 
-One catalogue (`packages/ai/src/agents.ts`) lists the 19 agents, what each is for, its page and whether it uses a model. One registry (`apps/api/src/modules/agents/tools.ts`) lists their tools. The page **Career AI Assistant → Specialists** shows both.
+One catalogue (`packages/ai/src/agents.ts`) lists the 20 agents, what each is for, its page and whether it uses a model. One registry (`apps/api/src/modules/agents/tools.ts`) lists their tools. The page **Career AI Assistant → Specialists** shows both.
 
 | Level | Meaning | Who can start it |
 | --- | --- | --- |
@@ -16,7 +16,7 @@ One catalogue (`packages/ai/src/agents.ts`) lists the 19 agents, what each is fo
 
 ## A question, step by step
 
-1. **Routing.** Word rules pick one to three agents (`routeByRules`). Only when no rule matches or too many do, and a provider is allowed to see personal data, a model is asked (`agent_routing`, 15 s limit, answer checked against the list). If that fails, the rules stand.
+1. **Routing.** Word rules pick one to three agents (`routeByRules`). Only when no rule matches or too many do, and a provider is allowed to see personal data, a model is asked (`agent_routing`, 15 s limit, answer checked against the list). If that fails, the rules stand. A time phrase such as "last month" does not call for statistics when another agent fits.
 2. **Lookups.** The chosen agents' `read` tools run in parallel. Each has an output schema, an 8 s limit and one retry. A tool outside the run's agents is refused. A failed lookup is named in a warning; the rest of the answer stands.
 3. **Records.** The knowledge base returns up to six passages (below).
 4. **Answer.** With a provider: `chatSystemPrompt` with the profile, the passages and the figures, each marked as data. Whole parts are dropped when the figures exceed 7,000 characters; nothing is cut in the middle. Without one, or if it fails: a plain summary written by each tool from the same data.
@@ -28,11 +28,11 @@ Every chat and every draft button marked `@AgentTask` writes one `agent_runs` en
 
 ## Prompt versions
 
-`packages/ai/src/prompt-registry.ts` lists the 14 prompts with a version and a fingerprint of the text. A test fails when a prompt changes without a new version. `ai_usage` and `agent_runs` store the version, such as `chat@2`.
+`packages/ai/src/prompt-registry.ts` lists the 15 prompts with a version and a fingerprint of the text. A test fails when a prompt changes without a new version. `ai_usage` and `agent_runs` store the version, such as `chat@2`.
 
 ## Evaluation
 
-`agent-cases.ts` holds 47 routing questions (41 plain, 6 ambiguous) and 7 answer checks. Unit tests require all plain ones to route correctly. **Test the routing** on the Specialists tab runs the same questions, and asks your provider about the ambiguous ones. These cases were written together with the rules, so they protect against regressions; they do not measure accuracy on questions nobody has thought of.
+`agent-cases.ts` holds 51 routing questions (45 plain, 6 ambiguous) and 7 answer checks. Unit tests require all plain ones to route correctly. **Test the routing** on the Specialists tab runs the same questions, and asks your provider about the ambiguous ones. These cases were written together with the rules, so they protect against regressions; they do not measure accuracy on questions nobody has thought of.
 
 ## Company research
 

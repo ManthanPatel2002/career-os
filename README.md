@@ -30,6 +30,8 @@ A private, self-hosted workspace for one person's job search: research jobs from
 | Approvals | Every external action (send, publish, external MCP tool) shows its exact content and runs once, only after you approve |
 | Skill Gap Analysis | What your target roles ask for, counted per employer from saved posts, next to what your confirmed work shows |
 | Job insights | Listing quality signals, questions to ask, a suggested approach, and what the post says about team and growth, quoted |
+| Goals and learning | Goals with measurable criteria, a development plan per role, a learning log and mock interviews — [docs/GROWTH.md](docs/GROWTH.md) |
+| Work Journal | A private record of your work and meetings, and review drafts where every point names its record — [docs/WORK_JOURNAL.md](docs/WORK_JOURNAL.md) |
 | Analytics | Funnel, answers by source, score and resume with sample sizes and ranges, skill gaps, AI usage: all counted from your records |
 
 ## Quick start (development)

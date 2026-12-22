@@ -226,6 +226,20 @@ export function roadmapPrompt(role: string, weeks: number, plan: string): LlmMes
   ];
 }
 
+// ---------- Work review ----------
+export const workReviewSchema = z.object({ sections: z.array(z.object({ key: z.string().max(40), points: z.array(z.object({ text: z.string().min(3).max(600), refs: z.array(z.number().int()).min(1).max(8) })).max(8) })).min(1).max(10) });
+
+/** The facts are the user's own entries. The model joins and shortens them; it may not add any. */
+export function workReviewPrompt(kind: string, sections: Array<{ key: string; title: string; refs: number[] }>, sources: Array<{ n: number; date: string | null; text: string }>): LlmMessage[] {
+  return [
+    {
+      role: 'system',
+      content: `${sys('an editor who helps an employee write a work review')}\nUse only the numbered records. Every point names the records it comes from in refs. Write in the first person, plainly, without praise words or adjectives that the records do not use. Join records that belong together. Keep figures exactly as written, and add none. Do not say that anyone was impressed, that a target was met, or that a promotion is deserved, unless a record says so. Output JSON only.`,
+    },
+    { role: 'user', content: `Document: ${kind}. Sections and the records that fit each:\n${sections.map((s) => `- ${s.key} (${s.title}): ${s.refs.join(', ')}`).join('\n')}\n\nJSON: {sections:[{key, points:[{text, refs:[1]}]}]}. Use the same keys, one to six points each.\n\n${wrapUntrusted('records', sources.map((s) => `[${s.n}] ${s.date ? `(${s.date}) ` : ''}${s.text}`).join('\n'), 16000)}` },
+  ];
+}
+
 export function chatSystemPrompt(profileBlock: string, retrieved: string, appState: string): string {
   return `${sys('the Career Researcher assistant')}
 You help the candidate with job search, applications, interviews and career planning.

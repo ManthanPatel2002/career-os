@@ -1,6 +1,6 @@
 import { Body, Controller, Get, Injectable, Logger, Module, Post, Put } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
-import { GOAL_KIND_LABELS, type GoalKind, KNOWLEDGE_SOURCES, chunkText, cosine, knowledgeSettingsSchema, type KnowledgeSource } from '@careeros/shared';
+import { GOAL_KIND_LABELS, JOURNAL_KIND_LABELS, type GoalKind, type JournalKind, KNOWLEDGE_SOURCES, chunkText, cosine, knowledgeSettingsSchema, type KnowledgeSource } from '@careeros/shared';
 import { hashText } from '@careeros/ai';
 import { z } from 'zod';
 import { AuthUser, CurrentUser, ZodPipe, oid } from '../../common/common';
@@ -34,7 +34,7 @@ interface IndexResult {
 }
 
 /** Collections (DbService names) behind each source. */
-const BEHIND: Record<KnowledgeSource, string[]> = { profile: ['profiles'], profile_item: ['items'], achievement: ['achievements', 'documents', 'repos', 'items'], github: ['repos'], document: ['documents'], application_document: ['appDocs'], interview: ['preps', 'interviews'], application: ['applications'], company: ['companies'], contact: ['recruiters'], goal: ['goals', 'learning'] };
+const BEHIND: Record<KnowledgeSource, string[]> = { profile: ['profiles'], profile_item: ['items'], achievement: ['achievements', 'documents', 'repos', 'items'], github: ['repos'], document: ['documents'], application_document: ['appDocs'], interview: ['preps', 'interviews'], application: ['applications'], company: ['companies'], contact: ['recruiters'], goal: ['goals', 'learning'], journal: ['journal', 'meetings'] };
 
 const MIN_SCORE = 0.15;
 const sentence = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
@@ -63,6 +63,8 @@ function hrefOf(c: any): string {
       return `/contacts/${c.sourceId}`;
     case 'goal':
       return c.metadata?.learning ? '/learning' : `/goals?open=${c.sourceId}`;
+    case 'journal':
+      return c.metadata?.meeting ? `/journal?tab=meetings&open=${c.sourceId}` : `/journal?open=${c.sourceId}`;
     default:
       return '/profile';
   }
@@ -220,6 +222,14 @@ export class KnowledgeService implements VectorStore {
       return [
         ...goals.map((g) => ({ id: String(g._id), title: `Goal: ${g.title}`, metadata: { status: g.status }, text: lines(g.title, `${GOAL_KIND_LABELS[g.kind as GoalKind] ?? g.kind}, ${g.status}, ${day(g.startDate)} to ${day(g.targetDate)}`, g.description, ...(g.criteria ?? []).map((c: any) => `Criterion: ${c.text}`), ...(g.reviews ?? []).filter((r: any) => r.note).map((r: any) => `Review ${day(r.at)}: ${r.note}`)) })),
         ...learning.map((l) => ({ id: String(l._id), title: `Learning: ${l.title}`, metadata: { learning: true, status: l.status }, text: lines(l.title, l.provider, `Status: ${l.status.replace('_', ' ')}`, l.skills?.length && `Skills: ${l.skills.join(', ')}`, l.notes, ...(l.sessions ?? []).filter((x: any) => x.note).map((x: any) => `${day(x.at)}: ${x.note}`)) })),
+      ];
+    },
+    // Off unless the user turns it on. Sensitive entries stay out even then.
+    journal: async (userId) => {
+      const [entries, meetings]: any[][] = await Promise.all([this.db.journal.find({ userId, sensitive: { $ne: true } }).lean(), this.db.meetings.find({ userId, sensitive: { $ne: true } }).lean()]);
+      return [
+        ...entries.map((e) => ({ id: String(e._id), title: `Journal, ${e.date}: ${JOURNAL_KIND_LABELS[e.kind as JournalKind] ?? e.kind}`, text: lines(e.text, e.result && `Result: ${e.result}`, e.people?.length && `With: ${e.people.join(', ')}`, e.skills?.length && `Skills: ${e.skills.join(', ')}`) })),
+        ...meetings.map((m) => ({ id: String(m._id), title: `Meeting, ${m.date}: ${m.title}`, metadata: { meeting: true }, text: lines(m.title, m.participants?.length && `With: ${m.participants.join(', ')}`, m.notes, ...(m.decisions ?? []).map((d: string) => `Decision: ${d}`), ...(m.actions ?? []).map((a: any) => `Action${a.owner ? ` (${a.owner})` : ''}: ${a.text}${a.done ? ' (done)' : a.dueAt ? `, due ${a.dueAt}` : ''}`)) })),
       ];
     },
     // Off unless the user turns it on. Email addresses, phone numbers and profile links are left out on purpose.

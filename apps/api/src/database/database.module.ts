@@ -55,6 +55,10 @@ export class DbService {
   get freelance() { return this.m('FreelanceProposal'); }
   get goals() { return this.m('Goal'); }
   get learning() { return this.m('LearningItem'); }
+  get journal() { return this.m('JournalEntry'); }
+  get meetings() { return this.m('Meeting'); }
+  get reviews() { return this.m('ReviewDraft'); }
+  get promotions() { return this.m('PromotionCase'); }
   get reports() { return this.m('Report'); }
   get audit() { return this.m('AuditLog'); }
   get settings() { return this.m('Settings'); }

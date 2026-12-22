@@ -19,6 +19,7 @@ Conventions:
 - **`jobs`** (v3) adds `wordingWarnings` (kinds of request worth checking) and `requirements.version`. Older jobs are read again when they are next scored; requirements refined by AI are kept. Skill gaps, listing quality and rates are worked out on read and not stored.
 
 - **`goals`** and **`learning_items`** (v3-M6) are new. **`interviews`** adds `stage`, `questions`, `feedback`, `nextSteps` and `followUpAt`; **`interview_preps`** adds `interviewId`, `mode`, `difficulty`, `finishedAt`, and `rubric`, `note` and `seconds` per answer. Progress and skill states are never stored. No data is moved.
+- **`journal_entries`**, **`meeting_notes`**, **`review_drafts`** and **`promotion_cases`** (v3-M7) are new. Dates are calendar days (`YYYY-MM-DD`). Deleting removes the document at once; there is no `deletedAt`. A review draft keeps a copy of the records it was made from.
 
 The part below lists each collection's fields and indexes, generated from `apps/api/src/database/schemas.ts` (the source of truth).
 
@@ -637,7 +638,7 @@ Indexes: `{"userId":1}`; `{"userId":1,"createdAt":-1}`; `{"createdAt":1}` expire
 | Field | Type |
 | --- | --- |
 | `userId` | ObjectId → User, required |
-| `sourceType` | String (resume \| profile \| profile_item \| achievement \| github \| document \| application_document \| application \| interview \| goal \| company \| contact), required |
+| `sourceType` | String (resume \| profile \| profile_item \| achievement \| github \| document \| application_document \| application \| interview \| goal \| company \| journal \| contact), required |
 | `sourceId` | String |
 | `sourceVersion` | String |
 | `title` | String |
@@ -1024,3 +1025,67 @@ Indexes: `{"userId":1}`; `{"userId":1,"deletedAt":1,"status":1,"targetDate":1}`
 | `deletedAt` | Date |
 
 Indexes: `{"userId":1}`; `{"userId":1,"deletedAt":1,"status":1}`; `{"userId":1,"revision.dueAt":1}`
+
+## `journal_entries` (JournalEntry)
+
+| Field | Type |
+| --- | --- |
+| `userId` | ObjectId → User, required |
+| `kind` | String (accomplishment \| project \| outcome \| problem \| decision \| collaboration \| learning \| challenge) |
+| `date` | String, required |
+| `text` | String, required |
+| `result` | String |
+| `skills` | [String] |
+| `people` | [String] |
+| `projectId` | ObjectId → ProfileItem |
+| `goalId` | ObjectId → Goal |
+| `evidenceRefs` | [kind, id, url, label] |
+| `sensitive` | Boolean |
+| `achievementId` | ObjectId → Achievement |
+
+Indexes: `{"userId":1}`; `{"userId":1,"date":-1,"_id":-1}`
+
+## `meeting_notes` (Meeting)
+
+| Field | Type |
+| --- | --- |
+| `userId` | ObjectId → User, required |
+| `title` | String, required |
+| `date` | String, required |
+| `participants` | [String] |
+| `notes` | String |
+| `decisions` | [String] |
+| `actions` | [text, owner, dueAt, done, doneAt] |
+| `followUpAt` | String |
+| `projectId` | ObjectId → ProfileItem |
+| `goalId` | ObjectId → Goal |
+| `sensitive` | Boolean |
+
+Indexes: `{"userId":1}`; `{"userId":1,"date":-1}`
+
+## `review_drafts` (ReviewDraft)
+
+| Field | Type |
+| --- | --- |
+| `userId` | ObjectId → User, required |
+| `type` | String (self_assessment \| quarterly \| annual \| achievements \| promotion \| growth_plan), required |
+| `from` | String |
+| `to` | String |
+| `title` | String, required |
+| `text` | String |
+| `sources` | [n, kind, id, date, text] |
+| `missing` | [String] |
+| `generatedBy` | String |
+| `notice` | String |
+
+Indexes: `{"userId":1}`; `{"userId":1,"updatedAt":-1}`
+
+## `promotion_cases` (PromotionCase)
+
+| Field | Type |
+| --- | --- |
+| `userId` | ObjectId → User, required |
+| `target` | String |
+| `expectations` | [text, refs] |
+
+Indexes: `{"userId":1}` unique

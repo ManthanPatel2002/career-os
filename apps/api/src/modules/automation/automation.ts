@@ -13,7 +13,8 @@ import { JobsModule, JobsService } from '../jobs/jobs';
 import { MatchingModule, MatchingService } from '../matching/matching';
 import { NotificationsModule, NotificationsService } from '../notifications/notifications';
 import { GrowthModule, GrowthService } from '../growth/growth';
-import { GROWTH_RULE, V2_SCHEDULE_RULES } from '../auth/bootstrap.service';
+import { JournalModule, JournalService } from '../journal/journal';
+import { GROWTH_RULE, JOURNAL_RULE, V2_SCHEDULE_RULES } from '../auth/bootstrap.service';
 import { SCHEDULE_DEFAULTS } from '@careeros/config';
 
 export const QUEUE = 'careeros-automation';
@@ -78,6 +79,7 @@ export class AutomationRunner {
     private readonly analytics: AnalyticsService,
     private readonly notifications: NotificationsService,
     private readonly growth: GrowthService,
+    private readonly journal: JournalService,
   ) {}
 
   async execute(data: RunData, attempt = 1): Promise<{ runId: string; result: unknown }> {
@@ -145,6 +147,8 @@ export class AutomationRunner {
         return this.followUps(userId);
       case 'growth_reminders':
         return this.growth.remind(userId);
+      case 'journal_weekly':
+        return this.journal.weekly(userId);
       case 'weekly_report': {
         const report = await this.analytics.report(userId, 'weekly');
         const overview = await this.analytics.overview(userId, 7);
@@ -218,7 +222,8 @@ export class AutomationRunner {
     const after = await this.afterInterviews(userId, now);
     const chosen: any[] = await this.db.interviews.find({ userId, outcome: { $in: ['pending', 'passed'] }, followUpAt: { $ne: null, $lte: soon } }).select('company title followUpAt').lean();
     for (const i of chosen) await this.notifications.notify(userId, { type: 'follow_up', title: `Follow up on your interview${i.company ? ` with ${i.company}` : ''}`, body: 'You chose this date.', link: `/interviews/${i._id}`, dedupeKey: `iv_fu:${i._id}:${i.followUpAt.toISOString().slice(0, 10)}` });
-    return { applications: apps.length, recruiters: recs.length, interviews: interviews.length, interviewFollowUps: chosen.length, ...after };
+    const journal = await this.journal.remind(userId);
+    return { applications: apps.length, recruiters: recs.length, interviews: interviews.length, interviewFollowUps: chosen.length, ...after, meetingActions: journal.actions, meetingFollowUps: journal.meetings };
   }
 
   /** One reminder for a thank-you within three days of an interview, and one to ask for news after a week without an outcome. */
@@ -305,11 +310,13 @@ export class AutomationScheduler implements OnApplicationShutdown {
       }
       await this.db.settings.updateOne({ userId }, { $set: { scheduleVersion: 2 } }, { upsert: true });
     }
-    // v3 M6: the daily check of goals, learning and certificates. Also once per user.
-    for (const userId of users) {
-      if (await this.db.settings.exists({ userId, scheduleVersion: { $gte: 3 } })) continue;
-      await this.db.rules.updateOne({ userId, task: GROWTH_RULE.task }, { $setOnInsert: { userId, enabled: true, timezone: config().TZ_DEFAULT, ...GROWTH_RULE } }, { upsert: true });
-      await this.db.settings.updateOne({ userId }, { $set: { scheduleVersion: 3 } });
+    // v3: the daily check of goals, learning and certificates (3), and the work week summary (4). Also once per user.
+    for (const [version, r] of [[3, GROWTH_RULE], [4, JOURNAL_RULE]] as const) {
+      for (const userId of users) {
+        if (await this.db.settings.exists({ userId, scheduleVersion: { $gte: version } })) continue;
+        await this.db.rules.updateOne({ userId, task: r.task }, { $setOnInsert: { userId, enabled: true, timezone: config().TZ_DEFAULT, ...r } }, { upsert: true });
+        await this.db.settings.updateOne({ userId }, { $set: { scheduleVersion: version } });
+      }
     }
   }
 
@@ -516,7 +523,7 @@ export class AutomationController {
 }
 
 @Module({
-  imports: [JobSourcesModule, JobsModule, MatchingModule, AnalyticsModule, NotificationsModule, GrowthModule],
+  imports: [JobSourcesModule, JobsModule, MatchingModule, AnalyticsModule, NotificationsModule, GrowthModule, JournalModule],
   providers: [AutomationRunner, AutomationScheduler, AutomationService],
   controllers: [AutomationController],
   exports: [AutomationRunner, AutomationScheduler],

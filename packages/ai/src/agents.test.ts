@@ -16,6 +16,9 @@ describe('agent routing', () => {
   });
   it('admits when the words do not say enough, so a model can be asked', () => {
     expect(routeByRules('Where should I focus today?')).toEqual({ agents: ['orchestrator'], sure: false });
+    // A time phrase does not call for statistics when someone else was asked for.
+    expect(routeByRules('What did I do at work last month?').agents).toEqual(['journal']);
+    expect(routeByRules('How was last month?').agents).toEqual(['analytics']);
     const crowded = routeByRules('Compare my resume, my GitHub portfolio, my interview practice, my freelance clients and my recruiters');
     expect(crowded.sure).toBe(false);
     expect(crowded.agents).toHaveLength(3);
@@ -98,6 +101,7 @@ describe('prompt versions', () => {
     interview_feedback: P.answerFeedbackPrompt('Q', ['K'], 'ANSWER', 'PROFILE', [{ key: 'own', label: 'L' }]),
     achievement_assist: P.achievementDraftPrompt('NOTE'),
     development_roadmap: P.roadmapPrompt('ROLE', 12, 'PLAN'),
+    work_review: P.workReviewPrompt('KIND', [{ key: 'delivered', title: 'TITLE', refs: [1] }], [{ n: 1, date: '2026-01-02', text: 'RECORD' }]),
   };
   it('changing a prompt needs a new version: update both numbers in prompt-registry.ts', () => {
     const now = Object.fromEntries(Object.entries(samples).map(([k, m]) => [k, hashText(JSON.stringify(m)).slice(0, 12)]));

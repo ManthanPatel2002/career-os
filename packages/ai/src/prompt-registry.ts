@@ -4,7 +4,7 @@
  * fails a test.
  */
 export const PROMPTS = {
-  agent_routing: { version: 2, fingerprint: 'dee154545d8f' },
+  agent_routing: { version: 3, fingerprint: 'ff8d085b93eb' },
   chat: { version: 2, fingerprint: 'ca2c0105a9cb' },
   company_brief: { version: 1, fingerprint: '07693867aef9' },
   resume_extraction: { version: 1, fingerprint: '8012605fd88b' },
@@ -17,6 +17,7 @@ export const PROMPTS = {
   interview_prep: { version: 2, fingerprint: 'ff5608131f51' },
   interview_feedback: { version: 2, fingerprint: '3ae8e1b12eae' },
   development_roadmap: { version: 1, fingerprint: 'd2dc3fac8829' },
+  work_review: { version: 1, fingerprint: '676ed406956c' },
   achievement_assist: { version: 1, fingerprint: 'f233400d970b' },
 } as const satisfies Record<string, { version: number; fingerprint: string }>;
 
