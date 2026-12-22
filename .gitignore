@@ -18,3 +18,4 @@ next-env.d.ts
 .e2e-storage/
 .e2e-storage-*/
 .ccr-ca.crt
+docker-compose.override.yml
