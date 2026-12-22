@@ -11,7 +11,7 @@ import {
   PROFILE_ITEM_TYPES,
   RECRUITER_STATUSES,
   VERIFICATION_STATES,
-  WORK_MODES, DOCUMENT_CATEGORIES, EVIDENCE_KINDS } from '@careeros/shared';
+  WORK_MODES, DOCUMENT_CATEGORIES, EVIDENCE_KINDS, COMPANY_STAGES, CONTACT_CATEGORIES, RESEARCH_TOPICS } from '@careeros/shared';
 
 const { ObjectId, Mixed } = Schema.Types;
 const opts = { timestamps: true, versionKey: false } as const;
@@ -340,6 +340,7 @@ export const JobSchema = new Schema(
 JobSchema.index({ userId: 1, source: 1, externalId: 1 }, { unique: true, partialFilterExpression: { externalId: { $type: 'string' } } });
 JobSchema.index({ userId: 1, canonicalUrl: 1 }, { unique: true, partialFilterExpression: { canonicalUrl: { $type: 'string' } } });
 JobSchema.index({ userId: 1, fingerprint: 1 });
+JobSchema.index({ userId: 1, companyNorm: 1 });
 JobSchema.index({ userId: 1, locationTier: 1, postedAt: -1 });
 JobSchema.index({ userId: 1, kind: 1, status: 1, firstSeenAt: -1 });
 JobSchema.index({ title: 'text', company: 'text', description: 'text', tags: 'text' }, { weights: { title: 10, company: 5, tags: 3, description: 1 }, name: 'job_text' });
@@ -360,6 +361,8 @@ export const JobMatchSchema = new Schema(
 );
 JobMatchSchema.index({ userId: 1, jobId: 1 }, { unique: true });
 JobMatchSchema.index({ userId: 1, score: -1 });
+/** Job lists join their match by job id alone. */
+JobMatchSchema.index({ jobId: 1 });
 
 const ActivitySchema = new Schema({ at: { type: Date, default: Date.now }, type: String, from: String, to: String, note: String }, { _id: false });
 
@@ -388,6 +391,8 @@ export const ApplicationSchema = new Schema(
     confirmation: { type: new Schema({ by: { type: String, enum: ['user', 'gmail_api'] }, method: String, reference: String, confirmedAt: Date }, { _id: false }) },
     /** Set when the application ends; `stage` is the status it ended from. */
     outcome: { type: new Schema({ result: { type: String, enum: ['rejected', 'offer', 'withdrawn'] }, stage: String, reason: String, at: Date }, { _id: false }) },
+    /** Checklist items the user ticked, with the text they saw. */
+    qualityChecks: [new Schema({ key: String, detail: String, at: Date }, { _id: false })],
     activity: [ActivitySchema],
     order: { type: Number, default: 0 },
     deletedAt: Date,
@@ -415,6 +420,8 @@ export const ApplicationVersionSchema = new Schema(
     coverLetter: Mixed,
     answers: Mixed,
     match: Mixed,
+    /** The quality checklist as it stood at submission. Not part of contentHash. */
+    quality: Mixed,
     contentHash: { type: String, required: true },
   },
   { ...opts, collection: 'application_versions' },
@@ -446,6 +453,33 @@ export const ApplicationDocumentSchema = new Schema(
 );
 ApplicationDocumentSchema.index({ userId: 1, jobId: 1, type: 1 });
 
+/** Target companies the user chose. Figures about them are counted from other collections on read. */
+export const CompanySchema = new Schema(
+  {
+    userId: uid,
+    name: { type: String, required: true },
+    companyNorm: { type: String, required: true },
+    aliases: [String],
+    aliasNorms: [String],
+    website: String,
+    careersUrl: String,
+    industry: String,
+    headquarters: String,
+    locations: [String],
+    size: String,
+    products: [String],
+    tags: [String],
+    notes: String,
+    stage: { type: String, enum: COMPANY_STAGES, default: 'interested' },
+    stageHistory: [new Schema({ from: String, to: String, at: Date }, { _id: false })],
+    research: [new Schema({ topic: { type: String, enum: RESEARCH_TOPICS, required: true }, text: { type: String, required: true }, sourceUrl: String, recordedAt: Date })],
+    researchedAt: Date,
+  },
+  { ...opts, collection: 'companies' },
+);
+CompanySchema.index({ userId: 1, companyNorm: 1 }, { unique: true });
+
+/** Professional contacts of every category. The collection keeps its first name, so older data and backups stay valid. */
 export const RecruiterSchema = new Schema(
   {
     userId: uid,
@@ -461,6 +495,9 @@ export const RecruiterSchema = new Schema(
     publicInfo: String,
     sourceUrl: String,
     status: { type: String, enum: RECRUITER_STATUSES, default: 'new' },
+    category: { type: String, enum: CONTACT_CATEGORIES, default: 'recruiter' },
+    tags: [String],
+    goal: String,
     lastContactedAt: Date,
     nextFollowUpAt: Date,
     notes: String,
@@ -474,6 +511,7 @@ RecruiterSchema.index({ userId: 1, nameNorm: 1, companyNorm: 1 });
 RecruiterSchema.index({ userId: 1, email: 1 });
 RecruiterSchema.index({ userId: 1, linkedinNorm: 1 });
 RecruiterSchema.index({ userId: 1, nextFollowUpAt: 1 });
+RecruiterSchema.index({ userId: 1, companyNorm: 1 });
 
 export const OutreachSchema = new Schema(
   {
@@ -964,6 +1002,7 @@ export const MODELS = [
   { name: 'Job', schema: JobSchema },
   { name: 'JobMatch', schema: JobMatchSchema },
   { name: 'Application', schema: ApplicationSchema },
+  { name: 'Company', schema: CompanySchema },
   { name: 'Achievement', schema: AchievementSchema },
   { name: 'ApplicationVersion', schema: ApplicationVersionSchema },
   { name: 'ApplicationDocument', schema: ApplicationDocumentSchema },

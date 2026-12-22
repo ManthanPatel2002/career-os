@@ -8,6 +8,7 @@ import { extractText, sniffDocument } from '@careeros/document-engine';
 import { DOCUMENT_CATEGORIES, paginationSchema } from '@careeros/shared';
 import { z } from 'zod';
 import { AuthUser, CurrentUser, ObjectIdPipe, Public, ZodPipe, paged } from '../../common/common';
+import { DataUpgrades } from '../../database/upgrades';
 import { DbService } from '../../database/database.module';
 import { AuditService } from '../../database/audit.service';
 import { config } from '../../config';
@@ -159,7 +160,7 @@ export class CareerDocumentsController {
 }
 
 /** Collections exported / deleted per user (data portability + "delete my data"). */
-const USER_COLLECTIONS = ['profiles', 'items', 'achievements', 'resumes', 'documents', 'repos', 'sources', 'searches', 'jobs', 'matches', 'applications', 'appVersions', 'appDocs', 'recruiters', 'outreach', 'emails', 'interviews', 'preps', 'conversations', 'aiUsage', 'chunks', 'rules', 'runs', 'notifications', 'reports', 'settings', 'cursors', 'mcpServers', 'mcpTools', 'mcpLogs', 'accounts', 'approvals', 'portfolio', 'freelance', 'applySessions', 'apiTokens'] as const;
+const USER_COLLECTIONS = ['profiles', 'items', 'achievements', 'companies', 'resumes', 'documents', 'repos', 'sources', 'searches', 'jobs', 'matches', 'applications', 'appVersions', 'appDocs', 'recruiters', 'outreach', 'emails', 'interviews', 'preps', 'conversations', 'aiUsage', 'chunks', 'rules', 'runs', 'notifications', 'reports', 'settings', 'cursors', 'mcpServers', 'mcpTools', 'mcpLogs', 'accounts', 'approvals', 'portfolio', 'freelance', 'applySessions', 'apiTokens'] as const;
 const SECRET_FIELDS = ['storagePath', 'tokenEnc', 'apiKeyEnc', 'credentialsEnc', 'approvalTokenHash', 'embedding', 'oauthState', 'authEnc', 'headersEnc', 'tokenHash', 'githubTokenEnc'];
 
 function scrub(v: any): any {
@@ -230,5 +231,5 @@ export class SystemController {
   }
 }
 
-@Module({ imports: [AutomationModule, KnowledgeModule], providers: [CareerDocumentsService, StorageService], controllers: [CareerDocumentsController, SystemController] })
+@Module({ imports: [AutomationModule, KnowledgeModule], providers: [CareerDocumentsService, StorageService, DataUpgrades], controllers: [CareerDocumentsController, SystemController] })
 export class SystemModule {}

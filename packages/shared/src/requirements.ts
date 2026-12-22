@@ -1,4 +1,5 @@
 import type { EmploymentType, Seniority } from './constants';
+import { extractSalary, type Salary } from './salary';
 import { extractSkills } from './skills';
 
 export interface ExtractedRequirements {
@@ -11,7 +12,7 @@ export interface ExtractedRequirements {
   employmentType: EmploymentType;
   degreeRequired: boolean;
   certifications: string[];
-  salary: { min: number | null; max: number | null; currency: string | null; period: 'year' | 'month' | 'hour' | null } | null;
+  salary: Salary | null;
   method: 'deterministic' | 'llm' | 'llm+deterministic';
 }
 
@@ -66,21 +67,6 @@ export function detectEmploymentType(text: string): EmploymentType {
   if (/\btemporary\b|\btemp\b/.test(t)) return 'temporary';
   if (/\bfull[\s-]?time\b|\bpermanent\b/.test(t)) return 'full_time';
   return 'unknown';
-}
-
-export function extractSalary(text: string): ExtractedRequirements['salary'] {
-  const t = text.replace(/,/g, '');
-  const lpa = t.match(/(?:₹|inr|rs\.?)?\s*(\d{1,3}(?:\.\d+)?)\s*(?:-|to|–)\s*(\d{1,3}(?:\.\d+)?)\s*(?:lpa|lakhs?|l\.p\.a)/i);
-  if (lpa) return { min: Number(lpa[1]) * 100000, max: Number(lpa[2]) * 100000, currency: 'INR', period: 'year' };
-  const usd = t.match(/\$\s?(\d{2,3})(k|,000)?\s*(?:-|to|–)\s*\$?\s?(\d{2,3})(k|,000)?/i);
-  if (usd) {
-    const mul = (s?: string) => (s ? 1000 : 1);
-    const min = Number(usd[1]) * mul(usd[2]);
-    const max = Number(usd[3]) * mul(usd[4] ?? usd[2]);
-    const period = max < 500 ? 'hour' : 'year';
-    return { min, max, currency: 'USD', period };
-  }
-  return null;
 }
 
 /**

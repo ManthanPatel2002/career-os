@@ -1,7 +1,7 @@
 import { Body, Controller, Get, Injectable, Logger, Module, NotFoundException, Param, Post, Query } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import { createHash } from 'node:crypto';
-import { MATCH_ALGORITHM_VERSION, computeMatch, cosine, extractRequirements, type MatchProfileInput, type MatchWeights } from '@careeros/shared';
+import { MATCH_ALGORITHM_VERSION, computeMatch, cosine, extractRequirements, extractSalary, type MatchProfileInput, type MatchWeights } from '@careeros/shared';
 import { jobExtractionPrompt, jobExtractionSchema } from '@careeros/ai';
 import { z } from 'zod';
 import { AuthUser, CurrentUser, ObjectIdPipe, ZodPipe, oid, paged, TokenScope } from '../../common/common';
@@ -23,9 +23,14 @@ export class MatchingService {
     return createHash('md5').update(JSON.stringify(w) + MATCH_ALGORITHM_VERSION).digest('hex').slice(0, 10);
   }
 
+  /** Stated pay, read again on scoring: the source's own field comes first, and stored values may predate the current parser. */
+  private pay(job: any) {
+    return extractSalary(`${job.salaryText ?? ''}\n${(job.description ?? '').slice(0, 6000)}`);
+  }
+
   /** Score one job. Deterministic; similarity uses local hashing embeddings (no network). */
   scoreJob(profile: MatchProfileInput, job: any, weights: MatchWeights) {
-    const requirements = job.requirements ?? extractRequirements(job.title, job.description ?? '');
+    const requirements = { ...(job.requirements ?? extractRequirements(job.title, job.description ?? '')), salary: this.pay(job) };
     const sim = (a: string, b: string) => Math.max(0, cosine(hashingEmbedding(a), hashingEmbedding(b)));
     return computeMatch(
       profile,
@@ -54,6 +59,8 @@ export class MatchingService {
         { $set: { score: result.score, result, profileVersion: profile.profileVersion, weightsHash: wh, computedAt: new Date() }, $unset: prev ? { narrative: 1 } : {} },
         { upsert: true },
       );
+      const pay = this.pay(job);
+      if ((['min', 'max', 'currency', 'period'] as const).some((k) => (pay?.[k] ?? null) !== (job.salary?.[k] ?? null))) await this.db.jobs.updateOne({ _id: job._id }, { $set: { salary: pay } });
       computed++;
       results.push({ jobId: String(job._id), score: result.score });
     }

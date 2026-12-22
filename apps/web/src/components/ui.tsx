@@ -44,16 +44,18 @@ export const Button = forwardRef<HTMLButtonElement, BtnProps>(function Button({ 
   );
 });
 
-const field = 'w-full rounded-lg border border-line bg-panel-2 px-3 py-2 text-sm text-text placeholder:text-muted/70 focus:border-brand focus:outline-none';
+const field = 'rounded-lg border border-line bg-panel-2 px-3 py-2 text-sm text-text placeholder:text-muted/70 focus:border-brand focus:outline-none';
+/** Full width unless the caller sets a width: two width classes on one element do not override each other reliably. */
+const width = (className?: string) => (/(^|\s)w-/.test(className ?? '') ? '' : 'w-full');
 export const Input = forwardRef<HTMLInputElement, InputHTMLAttributes<HTMLInputElement>>(function Input({ className, ...p }, ref) {
-  return <input ref={ref} className={cn(field, 'h-9', className)} {...p} />;
+  return <input ref={ref} className={cn(field, width(className), 'h-9', className)} {...p} />;
 });
 export const Textarea = forwardRef<HTMLTextAreaElement, TextareaHTMLAttributes<HTMLTextAreaElement>>(function Textarea({ className, ...p }, ref) {
-  return <textarea ref={ref} className={cn(field, 'min-h-24', className)} {...p} />;
+  return <textarea ref={ref} className={cn(field, width(className), 'min-h-24', className)} {...p} />;
 });
 export function Select({ className, children, ...p }: SelectHTMLAttributes<HTMLSelectElement>) {
   return (
-    <select className={cn(field, 'h-9 py-0', className)} {...p}>
+    <select className={cn(field, width(className), 'h-9 py-0', className)} {...p}>
       {children}
     </select>
   );

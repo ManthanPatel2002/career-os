@@ -1,5 +1,5 @@
 /**
- * CareerOS v3 (e2e): Evidence Vault, skill evidence, timeline, document versions.
+ * CareerOS v3 (e2e): Evidence Vault, skill evidence, timeline, document versions; contacts, target companies, pay, quality checklist.
  * Real MongoDB (database careeros_v3_e2e). The AI provider is a FAKE local server (mocked), all data are FIXTURES.
  */
 import type { INestApplication } from '@nestjs/common';
@@ -17,7 +17,11 @@ process.env.ENABLE_QUEUES = 'false';
 process.env.STORAGE_DIR = `${__dirname}/../.e2e-storage-v3`;
 process.env.OLLAMA_URL = 'http://127.0.0.1:9';
 
-const { createApp } = createRequire(__filename)('../dist/main.js');
+const load = createRequire(__filename);
+const { createApp } = load('../dist/main.js');
+const { DataUpgrades } = load('../dist/database/upgrades.js');
+const { JobSourcesService } = load('../dist/modules/job-sources/job-sources.js');
+const { DbService } = load('../dist/database/database.module.js');
 
 describe('CareerOS v3 (e2e)', () => {
   let app: INestApplication;
@@ -163,6 +167,142 @@ describe('CareerOS v3 (e2e)', () => {
     const letter = (await post('/application-documents/cover-letter', { jobId }).expect(201)).body.content as string;
     expect(letter).toMatch(/most recently as FIXTURE Ward Manager at FIXTURE Clinic/);
     expect(letter).not.toMatch(/software engineer|currently|undefined|Gujarat/i);
+  });
+
+  describe('M2', () => {
+    let userId = '';
+    const imp = async (title: string, company: string, extra: object = {}) => {
+      const r = (await post('/jobs/import', { title, company, location: 'Remote', description: `We need people management and negotiation skills for ${title}.`, url: `https://jobs.example.com/${encodeURIComponent(title)}`, ...extra }).expect(201)).body;
+      return (r._id ?? r.job?._id ?? r.id) as string;
+    };
+
+    it('upgrade: old contacts become recruiters and untouched old weights move to the new defaults; custom ones stay', async () => {
+      const db = app.get(DbService);
+      userId = (await get('/auth/me').expect(200)).body.id;
+      const old = { skills: 30, experience: 20, projects: 15, responsibilities: 15, seniority: 10, location: 5, other: 5 };
+      await db.settings.collection.updateOne({ userId: new mongoose.Types.ObjectId(userId) }, { $set: { matchWeights: old } });
+      const ins = await db.recruiters.collection.insertOne({ userId: new mongoose.Types.ObjectId(userId), name: 'FIXTURE Old Contact', status: 'engaged', communications: [{ channel: 'email', direction: 'inbound', summary: 'hello', occurredAt: new Date('2025-01-01') }], lastContactedAt: new Date('2025-01-01') });
+      await app.get(DataUpgrades).onApplicationBootstrap();
+      const c = (await get(`/recruiters/${ins.insertedId}`).expect(200)).body;
+      expect(c).toMatchObject({ category: 'recruiter', communications: [{ summary: 'hello' }] });
+      expect((await get('/settings').expect(200)).body.matchWeights).toMatchObject({ skills: 25, compensation: 5 });
+
+      await db.settings.collection.updateOne({ userId: new mongoose.Types.ObjectId(userId) }, { $set: { matchWeights: { ...old, skills: 40 } } });
+      await app.get(DataUpgrades).onApplicationBootstrap();
+      expect((await db.settings.findOne({ userId }).lean()).matchWeights).toEqual({ ...old, skills: 40 });
+      await db.settings.collection.updateOne({ userId: new mongoose.Types.ObjectId(userId) }, { $set: { matchWeights: { ...old, skills: 25, compensation: 5 } } });
+      // Quiet relationship: engaged, silent for months, nothing planned.
+      expect((await get('/contacts?quiet=true').expect(200)).body.items.map((x: any) => x.name)).toEqual(['FIXTURE Old Contact']);
+    });
+
+    it('contacts: categories, tags, goals; /recruiters is the same list; interactions set the follow-up', async () => {
+      const m = (await post('/contacts', { name: 'FIXTURE Mentor', company: 'FIXTURE Hospital Ltd', category: 'mentor', tags: ['alumni'], goal: 'Advice on moving into management' }).expect(201)).body;
+      await post('/contacts', { name: 'X', category: 'enemy' }).expect(400);
+      expect((await get('/contacts?category=mentor').expect(200)).body.items).toHaveLength(1);
+      expect((await get('/recruiters?category=recruiter').expect(200)).body.items.map((x: any) => x.name)).toEqual(['FIXTURE Old Contact']);
+      expect((await get('/contacts?tag=alumni').expect(200)).body.total).toBe(1);
+      const c = (await post(`/contacts/${m._id}/communications`, { channel: 'call', direction: 'outbound', summary: 'Talked about the role', occurredAt: '2026-01-10T10:00:00.000Z', nextFollowUpAt: '2026-02-10T10:00:00.000Z' }).expect(201)).body;
+      expect(c).toMatchObject({ status: 'contacted', category: 'mentor', lastContactedAt: '2026-01-10T10:00:00.000Z', nextFollowUpAt: '2026-02-10T10:00:00.000Z' });
+      // Logging an older talk does not move "last contacted" back, and an edit does not reset the category.
+      expect((await post(`/contacts/${m._id}/communications`, { channel: 'meeting', direction: 'outbound', summary: 'Earlier talk', occurredAt: '2025-06-01T10:00:00.000Z' }).expect(201)).body.lastContactedAt).toBe('2026-01-10T10:00:00.000Z');
+      expect((await patch(`/contacts/${m._id}`, { role: 'Director' }).expect(200)).body).toMatchObject({ category: 'mentor', status: 'contacted' });
+    });
+
+    it('pay: read from the posting and scored only in the same currency', async () => {
+      await agent.put('/api/v1/profile').set('x-csrf-token', csrf).send({ preferences: { expectedSalaryMin: 100000, salaryCurrency: 'USD' } }).expect(200);
+      const low = await imp('FIXTURE Night Lead', 'FIXTURE Hospital', { description: 'We need people management skills for nights.\nUSD 60,000.00 - 70,000.00 per year' });
+      const inr = await imp('FIXTURE Day Lead', 'FIXTURE Hospital Ltd', { description: 'We need people management skills for days.\nCTC 8 - 12 LPA' });
+      const pay = async (id: string) => (await get(`/job-matches/${id}`).expect(200)).body.result.factors.find((f: any) => f.key === 'compensation');
+      expect(await pay(low)).toMatchObject({ score: 0.1, detail: expect.stringMatching(/below your minimum of USD 100,000/) });
+      expect(await pay(inr)).toMatchObject({ score: 0.6, detail: expect.stringMatching(/Not compared/) });
+      // A value stored by an older parser is corrected when the job is scored again.
+      const db = app.get(DbService);
+      await db.jobs.updateOne({ _id: low }, { $set: { salary: { min: 600007000000, max: null, currency: 'USD', period: 'year' } } });
+      await post('/job-matches/recompute', { force: true }).expect(201);
+      expect((await db.jobs.findById(low).lean()).salary).toMatchObject({ min: 60000, max: 70000, currency: 'USD', period: 'year' });
+    });
+
+    it('target companies: counted from records, joined by name and alias; stages are suggested, never moved', async () => {
+      expect((await get('/companies/suggestions').expect(200)).body[0]).toMatchObject({ name: expect.stringMatching(/FIXTURE Hospital/), openRoles: 3 });
+      const c = (await post('/companies', { name: 'FIXTURE Hospital', website: 'https://hospital.example.com' }).expect(201)).body;
+      await post('/companies', { name: 'fixture hospital ltd.' }).expect(409);
+      await post('/companies', { name: 'FIXTURE Elsewhere', website: 'javascript:alert(1)' }).expect(400);
+      let d = (await get(`/companies/${c._id}`).expect(200)).body;
+      expect(d).toMatchObject({ stage: 'interested', openRoleCount: 3, postsSeen: 3, suggestion: { stage: expect.stringMatching(/job_found|networking/) } });
+      expect(d.contacts.map((x: any) => x.name)).toEqual(['FIXTURE Mentor']);
+      expect(d.tech.find((t: any) => t.skill === 'People Management')).toMatchObject({ posts: 3, mine: true });
+      expect(d.pay).toEqual(expect.arrayContaining(['USD 60,000–70,000 a year']));
+      expect(d.trend).toHaveLength(6);
+
+      await imp('FIXTURE Clinic Lead', 'FIXTURE Hospital Group North');
+      await patch(`/companies/${c._id}`, { aliases: ['FIXTURE Hospital Group North'] }).expect(200);
+      expect((await get(`/companies/${c._id}`)).body.openRoleCount).toBe(4);
+
+      await post(`/companies/${c._id}/research`, { topic: 'size', text: 'About 900 staff', sourceUrl: 'https://hospital.example.com/about' }).expect(201);
+      d = (await post(`/companies/${c._id}/research`, { topic: 'culture', text: 'My mentor says teams are small' }).expect(201)).body;
+      expect(d.research.map((r: any) => r.sourceUrl)).toEqual(['https://hospital.example.com/about', null]);
+      expect((await del(`/companies/${c._id}/research/${d.research[1]._id}`).expect(200)).body.research).toHaveLength(1);
+      expect((await get('/companies').expect(200)).body[0]).toMatchObject({ stage: 'interested', researchCount: 1, contacts: 1 });
+      expect((await post(`/companies/${c._id}/stage`, { stage: 'networking' }).expect(201)).body.stageHistory).toHaveLength(2);
+
+      const other = (await post('/companies', { name: 'FIXTURE Empty Co' }).expect(201)).body;
+      const cmp = (await get(`/companies/compare?ids=${c._id},${other._id}`).expect(200)).body;
+      expect(cmp.map((x: any) => x.openRoles)).toEqual([4, 0]);
+      expect(cmp[1]).toMatchObject({ bestMatch: null, lastPostAt: null, pay: [] });
+      await get(`/companies/compare?ids=${c._id}`).expect(400);
+    });
+
+    it('one alert per target company and scan; a company marked not interested stays silent', async () => {
+      const svc = app.get(JobSourcesService);
+      const ids = [await imp('FIXTURE New A', 'FIXTURE Hospital'), await imp('FIXTURE New B', 'FIXTURE Hospital'), await imp('FIXTURE New C', 'FIXTURE Empty Co')];
+      const empty = (await get('/companies')).body.find((x: any) => x.name === 'FIXTURE Empty Co');
+      await post(`/companies/${empty._id}/stage`, { stage: 'not_interested' }).expect(201);
+      expect(await svc.alertTargetCompanies(userId, ids, 'scan-1')).toBe(1);
+      expect(await svc.alertTargetCompanies(userId, ids, 'scan-1')).toBe(0);
+      const n = (await get('/notifications').expect(200)).body.items.filter((x: any) => x.type === 'target_company');
+      expect(n).toHaveLength(1);
+      expect(n[0].title).toBe('2 new roles at FIXTURE Hospital');
+    });
+
+    it('quality checklist: failures cannot be ticked away, ticks lapse when the fact changes, and the state is frozen on submission', async () => {
+      const jobId = await imp('FIXTURE Quality Lead', 'FIXTURE Hospital');
+      const appId = (await post(`/applications/from-job/${jobId}`).expect(201)).body._id;
+      const q = async () => (await get(`/applications/${appId}/quality`).expect(200)).body;
+      const item = (r: any, k: string) => r.items.find((x: any) => x.key === k);
+      let r = await q();
+      expect(r.items).toHaveLength(10);
+      expect(item(r, 'resume_correct').state).toBe('fail');
+      expect(item(r, 'destination')).toMatchObject({ state: 'pass' });
+      expect((await post(`/applications/${appId}/quality`, { key: 'resume_correct', confirmed: true }).expect(400)).body.message).toMatch(/Fix this first/);
+      await post(`/applications/${appId}/quality`, { key: 'nope', confirmed: true }).expect(400);
+      r = (await post(`/applications/${appId}/quality`, { key: 'consent', confirmed: true }).expect(201)).body;
+      expect(item(r, 'consent').confirmed).toBe(true);
+      await patch(`/applications/${appId}`, { url: 'https://elsewhere.example.org/apply' }).expect(200);
+      r = await q();
+      expect(item(r, 'consent').confirmed).toBe(false);
+      expect(item(r, 'destination').state).toBe('check');
+
+      const version = (await post('/resumes/versions/from-profile', {}).expect(201)).body;
+      // Saving other fields keeps the status (partial updates used to fill in defaults).
+      expect((await patch(`/applications/${appId}`, { resumeVersionId: version._id, notes: 'FIXTURE note' }).expect(200)).body.status).toBe('shortlisted');
+      expect(item(await q(), 'resume_correct').state).toBe('fail'); // a draft until approved
+      await post(`/resumes/versions/${version._id}/approve`).expect(201);
+      expect(item(await q(), 'resume_correct').state).not.toBe('fail');
+      await post(`/applications/${appId}/status`, { status: 'applied', confirmSubmittedByUser: true }).expect(201);
+      const v = (await get(`/applications/${appId}/versions/1`).expect(200)).body;
+      expect(v.quality.items).toHaveLength(10);
+      expect(item(v.quality, 'consent').confirmed).toBe(false);
+      expect((await get('/companies')).body.find((x: any) => x.name === 'FIXTURE Hospital').suggestion).toMatchObject({ stage: 'applied' });
+    });
+
+    it('companies belong to one user and are exported and deleted with the rest', async () => {
+      const c = (await get('/companies')).body[0];
+      const other = request.agent(app.getHttpServer());
+      const t = (await other.post('/api/v1/auth/register').send({ name: 'Third', email: 'third-v3@example.com', password: 'Another-Strong-Pass-8' }).expect(201)).body.csrfToken;
+      await other.get(`/api/v1/companies/${c._id}`).expect(404);
+      await other.post(`/api/v1/companies/${c._id}/stage`).set('x-csrf-token', t).send({ stage: 'offer' }).expect(404);
+      expect(JSON.stringify((await get('/data/export')).body)).toContain('FIXTURE Hospital Group North');
+    });
   });
 
   it('another user cannot read or link these records', async () => {

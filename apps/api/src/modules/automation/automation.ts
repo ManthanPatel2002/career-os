@@ -2,7 +2,7 @@ import { BadRequestException, Body, Controller, Delete, Get, Injectable, Logger,
 import { ApiTags } from '@nestjs/swagger';
 import { Queue, Worker, type Job } from 'bullmq';
 import { CronExpressionParser } from 'cron-parser';
-import { automationRuleSchema, paginationSchema } from '@careeros/shared';
+import { automationRuleSchema, paginationSchema, updateOf } from '@careeros/shared';
 import { z } from 'zod';
 import { AuthUser, CurrentUser, ObjectIdPipe, ZodPipe, paged } from '../../common/common';
 import { DbService } from '../../database/database.module';
@@ -442,7 +442,7 @@ export class AutomationService {
 }
 
 const runsQuery = paginationSchema.extend({ ruleId: z.string().regex(/^[a-f0-9]{24}$/).optional() });
-const ruleUpdate = automationRuleSchema.partial();
+const ruleUpdate = updateOf(automationRuleSchema);
 
 @ApiTags('automation')
 @Controller('automation')

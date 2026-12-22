@@ -28,7 +28,7 @@ export default function Dashboard() {
         <Stat label="High matches (75+)" value={x.highMatches} href="/matches" />
         <Stat label="Freelance leads" value={x.freelance} href="/jobs/freelance" />
         <Stat label="Active applications" value={active} href="/applications" />
-        <Stat label="Recruiters to follow up" value={x.recruitersDue} href="/recruiters" />
+        <Stat label="Contacts to follow up" value={x.recruitersDue} href="/contacts" />
       </div>
       <div className="mt-4 grid gap-4 lg:grid-cols-3">
         <div className="lg:col-span-2">

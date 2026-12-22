@@ -9,6 +9,12 @@ export {
   INTERVIEW_TYPES,
   OPPORTUNITY_KINDS,
   OUTREACH_CHANNELS,
+  INTERACTION_CHANNELS,
+  CONTACT_CATEGORIES,
+  CONTACT_CATEGORY_LABELS,
+  COMPANY_STAGES,
+  COMPANY_STAGE_LABELS,
+  RESEARCH_TOPICS,
   RECRUITER_STATUSES,
   WORK_MODES,
   DEFAULT_MATCH_WEIGHTS,
@@ -19,7 +25,7 @@ export { recommendationFor, RECOMMENDATION_BANDS } from '@careeros/config';
 
 /** Tiers shown as choices (8 = international onsite is opt-in). */
 export const TIER_CHOICES = [1, 2, 3, 4, 5, 6, 7, 8] as const;
-export type { ApplicationStatus } from '@careeros/shared/dist/constants';
+export type { ApplicationStatus, CompanyStage } from '@careeros/shared/dist/constants';
 
 export const fmtDate = (d?: string | Date | null) => (d ? new Date(d).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Asia/Kolkata' }) : '—');
 export const fmtDateTime = (d?: string | Date | null) => (d ? new Date(d).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Kolkata' }) : '—');

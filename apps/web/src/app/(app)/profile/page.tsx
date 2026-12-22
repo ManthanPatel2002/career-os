@@ -107,9 +107,10 @@ function Overview() {
                   ))}
                 </div>
               </Field>
-              <Field label="Expected CTC min (INR/yr)"><Input type="number" value={pref.expectedSalaryMin ?? ''} onChange={(e) => setPref('expectedSalaryMin', e.target.value ? Number(e.target.value) : null)} /></Field>
-              <Field label="Expected CTC max (INR/yr)"><Input type="number" value={pref.expectedSalaryMax ?? ''} onChange={(e) => setPref('expectedSalaryMax', e.target.value ? Number(e.target.value) : null)} /></Field>
-              <Field label="Current CTC (private)"><Input type="number" value={pref.currentSalary ?? ''} onChange={(e) => setPref('currentSalary', e.target.value ? Number(e.target.value) : null)} /></Field>
+              <Field label="Pay currency"><Select value={pref.salaryCurrency ?? 'INR'} onChange={(e) => setPref('salaryCurrency', e.target.value)}>{['INR', 'USD', 'EUR', 'GBP', 'CAD', 'AUD', 'SGD', 'AED', 'CHF', 'NZD'].map((c) => <option key={c}>{c}</option>)}</Select></Field>
+              <Field label="Expected pay, minimum per year" hint="compared with posts in the same currency"><Input type="number" value={pref.expectedSalaryMin ?? ''} onChange={(e) => setPref('expectedSalaryMin', e.target.value ? Number(e.target.value) : null)} /></Field>
+              <Field label="Expected pay, maximum per year"><Input type="number" value={pref.expectedSalaryMax ?? ''} onChange={(e) => setPref('expectedSalaryMax', e.target.value ? Number(e.target.value) : null)} /></Field>
+              <Field label="Current pay (private)"><Input type="number" value={pref.currentSalary ?? ''} onChange={(e) => setPref('currentSalary', e.target.value ? Number(e.target.value) : null)} /></Field>
               <Field label="Notice period (days)"><Input type="number" value={pref.noticePeriodDays ?? ''} onChange={(e) => setPref('noticePeriodDays', e.target.value ? Number(e.target.value) : null)} /></Field>
               <Field label="Minimum match score for alerts"><Input type="number" min={0} max={100} value={pref.minMatchScore ?? 60} onChange={(e) => setPref('minMatchScore', Number(e.target.value))} /></Field>
               <Field label="Open to relocation">

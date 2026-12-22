@@ -89,6 +89,8 @@ _modules/applications/applications.ts_
 | `POST` | `/applications/from-job/:jobId` | session |
 | `POST` | `/applications/reorder` | session |
 | `GET` | `/applications/:id` | session |
+| `GET` | `/applications/:id/quality` | session |
+| `POST` | `/applications/:id/quality` | session |
 | `GET` | `/applications/:id/apply-kit` | session |
 | `PATCH` | `/applications/:id` | session |
 | `POST` | `/applications/:id/status` | session |
@@ -259,19 +261,35 @@ _modules/profile/profile.ts_
 | `POST` | `/profile/items/verify` | session |
 | `POST` | `/profile/items/reorder` | session |
 
-### Recruiters  
-_modules/recruiters/recruiters.ts_
+### Companies  
+_modules/companies/companies.ts_
 
 | Method | Path | Auth |
 | --- | --- | --- |
-| `GET` | `/recruiters` | session |
-| `GET` | `/recruiters/follow-ups` | session |
-| `POST` | `/recruiters/check-duplicates` | session |
-| `POST` | `/recruiters` | session |
-| `GET` | `/recruiters/:id` | session |
-| `PATCH` | `/recruiters/:id` | session |
-| `POST` | `/recruiters/:id/communications` | session |
-| `DELETE` | `/recruiters/:id` | session |
+| `GET` | `/companies` | session |
+| `GET` | `/companies/suggestions` | session |
+| `GET` | `/companies/compare?ids=a,b` | session |
+| `POST` | `/companies` | session |
+| `GET` | `/companies/:id` | session |
+| `PATCH` | `/companies/:id` | session |
+| `POST` | `/companies/:id/stage` | session |
+| `POST` | `/companies/:id/research` | session |
+| `DELETE` | `/companies/:id/research/:noteId` | session |
+| `DELETE` | `/companies/:id` | session |
+
+### Contacts  
+_modules/recruiters/recruiters.ts_. Every path also works under `/recruiters`. List filters: `category`, `tag`, `status`, `quiet=true`, `followUpDue=true`.
+
+| Method | Path | Auth |
+| --- | --- | --- |
+| `GET` | `/contacts` | session |
+| `GET` | `/contacts/follow-ups` | session |
+| `POST` | `/contacts/check-duplicates` | session |
+| `POST` | `/contacts` | session |
+| `GET` | `/contacts/:id` | session |
+| `PATCH` | `/contacts/:id` | session |
+| `POST` | `/contacts/:id/communications` | session |
+| `DELETE` | `/contacts/:id` | session |
 
 ### Outreach  
 _modules/recruiters/recruiters.ts_

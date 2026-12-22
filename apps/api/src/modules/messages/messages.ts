@@ -56,8 +56,8 @@ export class MessagesService {
     const def = messageType(c.type)!;
     const channel: MessageChannel = c.channel && def.channels.includes(c.channel) ? c.channel : def.channels[0];
     const rec: any = c.recruiterId ? await this.db.recruiters.findOne({ _id: c.recruiterId, userId, deletedAt: null }).lean() : null;
-    if (c.recruiterId && !rec) throw new NotFoundException('Recruiter not found');
-    if (rec?.status === 'do_not_contact') throw new BadRequestException('This recruiter is marked Do Not Contact.');
+    if (c.recruiterId && !rec) throw new NotFoundException('Contact not found');
+    if (rec?.status === 'do_not_contact') throw new BadRequestException('This contact is marked Do Not Contact.');
     const job: any = c.jobId ? await this.db.jobs.findOne({ _id: c.jobId, userId }).lean() : null;
     if (c.jobId && !job) throw new NotFoundException('Job not found');
 

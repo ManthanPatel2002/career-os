@@ -16,6 +16,7 @@ import { McpModule } from './modules/mcp/mcp';
 import { ApplicationsModule } from './modules/applications/applications';
 import { AuthGuard, AuthModule } from './modules/auth/auth';
 import { AutomationModule } from './modules/automation/automation';
+import { CompaniesModule } from './modules/companies/companies';
 import { DocumentsModule } from './modules/documents/documents';
 import { EmailModule } from './modules/email/email';
 import { EvidenceModule } from './modules/evidence/evidence';
@@ -48,6 +49,7 @@ export const DOMAIN_MODULES = [
   DocumentsModule,
   ApplicationsModule,
   RecruitersModule,
+  CompaniesModule,
   EmailModule,
   InterviewsModule,
   AnalyticsModule,

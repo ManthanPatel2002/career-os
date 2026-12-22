@@ -2,7 +2,7 @@
 
 Legend: ✅ implemented and verified by tests or a live run · 🟡 implemented, needs your credentials, sign-in or machine to verify live · ⛔ intentionally not automated.
 
-_Last updated: 2026-12-21. Plan: [PLAN_V2.md](PLAN_V2.md); all milestones M1–M12 are done. Tests: [TEST_REPORT.md](TEST_REPORT.md)._
+_Last updated: 2026-12-22. Plan: [PLAN_V2.md](PLAN_V2.md); all milestones M1–M12 are done. Tests: [TEST_REPORT.md](TEST_REPORT.md)._
 
 ## v3 progress (branch `feature/careeros-v3`, plan: [IMPROVEMENT_ROADMAP.md](IMPROVEMENT_ROADMAP.md))
 
@@ -10,7 +10,17 @@ _Last updated: 2026-12-21. Plan: [PLAN_V2.md](PLAN_V2.md); all milestones M1–M
 | --- | --- | --- |
 | **V3-M0** foundation | ✅ | Configurable home country and priority areas; 13 career fields used by role fit, source filters and search keywords; 128-skill taxonomy with non-technical skills; frozen submission snapshots, confirmation evidence and outcomes; `researching` status; backup and restore of the Docker uploads volume |
 | **V3-M1** Evidence Vault | ✅ | `/evidence` page: achievements as STAR records, skill evidence, career timeline. A number needs a linked proof or a stated basis before a record can be marked ready. Records are private by default; only ready and shareable ones reach documents, AI prompts or the knowledge base. Skill rating 1–5, last used and covering work derived from confirmed items. Certification credential ID and expiry. Document versions, tags and nine categories |
-| V3-M2 … V3-M9 | not started | |
+| **V3-M2** companies, contacts, applications | ✅ | Target Companies (`/companies`): nine stages, sourced or own research notes, open roles, skills, stated pay and posting counts from the posts CareerOS has seen, comparison of up to four, one alert per company and scan. Contacts (`/contacts`) with nine categories; `/recruiters` is the recruiter view. Pay is its own match factor with a rewritten salary reader. Ten-point quality checklist, saved with each submission. Ten navigation workspaces |
+| V3-M3 … V3-M9 | not started | |
+
+Known limits after V3-M2:
+- Company facts and research are typed in by you. There is no automatic company research yet (planned with the agents, V3-M4).
+- Companies join to jobs, contacts and applications by name. If a company posts under another name, add it under "Other names".
+- A company followed only by board slug can appear in lower case ("gitlab"); rename it on its page.
+- Figures such as posts per month count what CareerOS has seen, not the company's full hiring.
+- Pay is compared only in the same currency and only when the post states it. CareerOS does not convert currencies. Hourly, daily, weekly and monthly pay is converted to a full-time year.
+- The checklist sees required questions only when the form was read from the job board; otherwise it asks you to check them.
+- Contacts stay in the `recruiters` collection, so no copy of personal data was made. The planned separate `interactions` collection was not needed: interactions stay inside each contact.
 
 Known limits after V3-M1:
 - Skill evidence matches skill names in confirmed text. It shows that the work mentions the skill, not how well you know it, and the period is the length of that work.
@@ -52,7 +62,7 @@ Known limits after V3-M0:
 | Freelance pipeline | ✅ | [FREELANCE.md](FREELANCE.md) |
 | CareerOS MCP servers (6 servers, 36 tools) | ✅ | Live STDIO check against your API |
 | Gmail send with approval | ✅ logic / 🟡 live | Needs a Google OAuth client |
-| Resume Studio, tracker, recruiter CRM, interview prep, analytics, reports | ✅ | |
+| Resume Studio, tracker, contacts and target companies, interview prep, analytics, reports | ✅ | |
 | Career AI assistant + RAG | ✅ offline / 🟡 LLM | Needs Ollama or a consented provider |
 | Frontend component tests (Vitest + Testing Library) | ✅ | 10 tests |
 

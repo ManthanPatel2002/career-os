@@ -1,14 +1,18 @@
 import { createHash } from 'node:crypto';
 import { ForbiddenException, BadRequestException, Body, ConflictException, Controller, Delete, Get, Injectable, Module, NotFoundException, Param, ParseIntPipe, Patch, Post, Query } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
-import { APPLICATION_STATUSES, applicationSchema, applicationStatusSchema, applicationUpdateSchema, normalizeCompany, normalizeTitle, paginationSchema } from '@careeros/shared';
+import { APPLICATION_STATUSES, applicationQuality, applicationSchema, applicationStatusSchema, applicationUpdateSchema, normalizeCompany, normalizeTitle, paginationSchema } from '@careeros/shared';
 import { z } from 'zod';
 import { AuthUser, CurrentUser, ObjectIdPipe, ZodPipe, escapeRegex, oid, paged, parseSort, toDate, TokenScope } from '../../common/common';
 import { DbService } from '../../database/database.module';
 import { AuditService } from '../../database/audit.service';
+import { ProfileModule, ProfileService, TRUSTED } from '../profile/profile';
+import { ResumeModule, ResumeService } from '../resume/resume';
 
 type AppInput = z.infer<typeof applicationSchema>;
 type StatusInput = z.infer<typeof applicationStatusSchema>;
+/** Every text value in a stored document, for searching. */
+const plain = (v: unknown): string => (v == null ? '' : typeof v === 'object' ? Object.values(v).map(plain).filter(Boolean).join('\n') : String(v));
 const OUTCOMES = ['rejected', 'offer', 'withdrawn'];
 /** Moving to "applied" from one of these is a correction of a later stage, not a new submission. */
 const AFTER_SUBMISSION = ['assessment', 'interview', 'offer'];
@@ -19,6 +23,8 @@ export class ApplicationsService {
   constructor(
     private readonly db: DbService,
     private readonly audit: AuditService,
+    private readonly profile: ProfileService,
+    private readonly resumes: ResumeService,
   ) {}
 
   async findDuplicate(userId: string, a: { jobId?: string | null; company: string; title: string }, excludeId?: string) {
@@ -153,19 +159,17 @@ export class ApplicationsService {
    */
   private async snapshot(userId: string, app: any, confirmation: unknown, capturedAt: Date) {
     const docFor = async (type: string, linkedId?: unknown) => {
-      const pick = (d: any, basis: string) => ({ id: d._id, title: d.title, version: d.version, status: d.status, content: d.content, basis });
-      const linked: any = await this.db.appDocs.findOne({ userId, type, deletedAt: null, ...(linkedId ? { _id: linkedId } : { applicationId: app._id }) }).sort({ updatedAt: -1 }).lean();
-      if (linked) return pick(linked, 'linked');
-      const latest: any = app.jobId ? await this.db.appDocs.findOne({ userId, type, jobId: app.jobId, status: 'approved', deletedAt: null }).sort({ updatedAt: -1 }).lean() : null;
-      return latest ? pick(latest, 'latest_approved_for_job') : null;
+      const found = await this.documentFor(userId, app, type, linkedId);
+      return found && { id: found.doc._id, title: found.doc.title, version: found.doc.version, status: found.doc.status, content: found.doc.content, basis: found.basis };
     };
-    const [job, resume, match, last, coverLetter, answers]: any[] = await Promise.all([
+    const [job, resume, match, last, coverLetter, answers, quality]: any[] = await Promise.all([
       app.jobId ? this.db.jobs.findOne({ _id: app.jobId, userId }).select('title company location url applyUrl salaryText description status source workMode').lean() : null,
       app.resumeVersionId ? this.db.resumes.findOne({ _id: app.resumeVersionId, userId }).select('name version status kind fileName sha256 content').lean() : null,
       app.jobId ? this.db.matches.findOne({ userId, jobId: app.jobId }).select('score result.algorithmVersion').lean() : null,
       this.db.appVersions.findOne({ applicationId: app._id }).sort({ version: -1 }).select('version').lean(),
       docFor('cover_letter', app.coverLetterId),
       docFor('application_answers'),
+      this.quality(userId, app),
     ]);
     const body = {
       job: job ?? { title: app.title, company: app.company, url: app.url ?? null, location: app.location ?? null },
@@ -176,12 +180,68 @@ export class ApplicationsService {
     };
     const contentHash = createHash('sha256').update(JSON.stringify(body)).digest('hex');
     try {
-      const v = await this.db.appVersions.create({ userId, applicationId: app._id, version: (last?.version ?? 0) + 1, capturedAt, confirmation, ...body, contentHash });
+      const v = await this.db.appVersions.create({ userId, applicationId: app._id, version: (last?.version ?? 0) + 1, capturedAt, confirmation, ...body, quality, contentHash });
       return v._id;
     } catch (e: any) {
       if (e?.code === 11000) throw new ConflictException('This submission is already being recorded.');
       throw e;
     }
+  }
+
+  /** The document sent with this application: a linked one, else the latest approved one for the job. */
+  private async documentFor(userId: string, app: any, type: string, linkedId?: unknown): Promise<{ doc: any; basis: 'linked' | 'latest_approved_for_job' } | null> {
+    const linked: any = await this.db.appDocs.findOne({ userId, type, deletedAt: null, ...(linkedId ? { _id: linkedId } : { applicationId: app._id }) }).sort({ updatedAt: -1 }).lean();
+    if (linked) return { doc: linked, basis: 'linked' };
+    const latest: any = app.jobId ? await this.db.appDocs.findOne({ userId, type, jobId: app.jobId, status: 'approved', deletedAt: null }).sort({ updatedAt: -1 }).lean() : null;
+    return latest ? { doc: latest, basis: 'latest_approved_for_job' } : null;
+  }
+
+  /** The ten-point checklist for this application, worked out from its current records. */
+  private async quality(userId: string, app: any) {
+    const [job, resume, cover, answers, session, duplicate, p, skills]: any[] = await Promise.all([
+      app.jobId ? this.db.jobs.findOne({ _id: app.jobId, userId }).select('title company requirements status lastVerifiedAt lastSeenAt url applyUrl').lean() : null,
+      app.resumeVersionId ? this.db.resumes.findOne({ _id: app.resumeVersionId, userId, deletedAt: null }).select('+extractedText name kind status content groundingIssues').lean() : null,
+      this.documentFor(userId, app, 'cover_letter', app.coverLetterId),
+      this.documentFor(userId, app, 'application_answers'),
+      app.jobId ? this.db.applySessions.findOne({ userId, jobId: app.jobId, status: { $ne: 'abandoned' } }).sort({ updatedAt: -1 }).select('questions answers questionsSource').lean() : null,
+      this.findDuplicate(userId, { jobId: app.jobId ? String(app.jobId) : null, company: app.company, title: app.title }, String(app._id)),
+      this.profile.get(userId),
+      this.db.items.find({ userId, type: 'skill', deletedAt: null, verification: { $in: TRUSTED } }).select('title').lean(),
+    ]);
+    const claims = (d: any): string[] => (d.groundingIssues ?? []).filter((g: any) => g.kind !== 'info').map((g: any) => g.message);
+    const doc = (f: any) => f && { approved: f.doc.status === 'approved', issues: claims(f.doc), text: plain(f.doc.content) };
+    const resumeText = resume ? (resume.kind === 'version' && resume.content ? plain(await this.resumes.buildDocument(userId, resume.content)) : (resume.extractedText ?? '')) : '';
+    // Standard question lists are a guess at the form, so only a published form counts as known.
+    const known = session?.questions && !/^standard/.test(session.questionsSource ?? 'standard') ? (session.questions as any[]) : null;
+    return applicationQuality({
+      job: job && { title: job.title, company: job.company ?? '', requiredSkills: job.requirements?.requiredSkills ?? [], status: job.status ?? null, lastVerifiedAt: [job.lastVerifiedAt, job.lastSeenAt].filter(Boolean).sort((a: Date, b: Date) => +b - +a)[0] ?? null, urls: [job.applyUrl, job.url].filter(Boolean) },
+      company: app.company,
+      destinationUrl: app.url ?? job?.applyUrl ?? job?.url ?? null,
+      resume: resume && { name: resume.name, approved: resume.kind === 'upload' ? ['reviewed', 'approved'].includes(resume.status) : resume.status === 'approved', issues: claims(resume), text: resumeText },
+      coverLetter: doc(cover),
+      answers: doc(answers),
+      unanswered: known && known.filter((q) => q.required && q.type !== 'file' && !session.answers?.[q.name]?.value).map((q) => q.label),
+      files: known && known.filter((q) => q.type === 'file').map((q) => q.label),
+      profile: { email: p?.email ?? null, phone: p?.phone ?? null, verifiedSkills: skills.map((s: any) => s.title) },
+      duplicate,
+      confirmations: app.qualityChecks ?? [],
+    });
+  }
+
+  async qualityOf(userId: string, id: string) {
+    const a: any = await this.db.applications.findOne({ _id: id, userId, deletedAt: null }).lean();
+    if (!a) throw new NotFoundException('Application not found');
+    return this.quality(userId, a);
+  }
+
+  /** Tick or untick an item the user looked at. A failed item has to be fixed; it cannot be ticked away. */
+  async confirmQuality(userId: string, id: string, key: string, confirmed: boolean) {
+    const item = (await this.qualityOf(userId, id)).items.find((x) => x.key === key);
+    if (!item) throw new BadRequestException('Unknown checklist item');
+    if (confirmed && item.state !== 'check') throw new BadRequestException(item.state === 'fail' ? `Fix this first: ${item.detail}` : 'This item needs no confirmation.');
+    await this.db.applications.updateOne({ _id: id, userId }, { $pull: { qualityChecks: { key } } });
+    if (confirmed) await this.db.applications.updateOne({ _id: id, userId }, { $push: { qualityChecks: { key, detail: item.detail, at: new Date() } } });
+    return this.qualityOf(userId, id);
   }
 
   async version(userId: string, id: string, version: number) {
@@ -257,6 +317,7 @@ const listQuery = paginationSchema.extend({ status: z.string().max(200).optional
 const forceQuery = z.object({ force: z.enum(['true', 'false']).optional() });
 const reorderSchema = z.object({ status: z.enum(APPLICATION_STATUSES), ids: z.array(z.string().max(40)).max(500) });
 const noteSchema = z.object({ note: z.string().trim().min(1).max(4000) });
+const qualitySchema = z.object({ key: z.string().max(40), confirmed: z.boolean() });
 const calQuery = z.object({ from: z.string().datetime(), to: z.string().datetime() });
 
 /** Statuses an MCP access token may set: preparation steps and withdrawing/archiving only. */
@@ -309,6 +370,14 @@ export class ApplicationsController {
   version(@CurrentUser() u: AuthUser, @Param('id', ObjectIdPipe) id: string, @Param('version', ParseIntPipe) version: number) {
     return this.svc.version(u.id, id, version);
   }
+  @Get(':id/quality')
+  quality(@CurrentUser() u: AuthUser, @Param('id', ObjectIdPipe) id: string) {
+    return this.svc.qualityOf(u.id, id);
+  }
+  @Post(':id/quality')
+  confirmQuality(@CurrentUser() u: AuthUser, @Param('id', ObjectIdPipe) id: string, @Body(new ZodPipe(qualitySchema)) b: z.infer<typeof qualitySchema>) {
+    return this.svc.confirmQuality(u.id, id, b.key, b.confirmed);
+  }
   @Get(':id/apply-kit')
   kit(@CurrentUser() u: AuthUser, @Param('id', ObjectIdPipe) id: string) {
     return this.svc.applyKit(u.id, id);
@@ -338,7 +407,7 @@ export class ApplicationsController {
   }
 }
 
-@Module({ providers: [ApplicationsService], controllers: [ApplicationsController], exports: [ApplicationsService] })
+@Module({ imports: [ProfileModule, ResumeModule], providers: [ApplicationsService], controllers: [ApplicationsController], exports: [ApplicationsService] })
 export class ApplicationsModule {}
 
 export { oid };

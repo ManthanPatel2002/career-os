@@ -317,6 +317,7 @@ export class JobSourcesService {
     // Score new and changed jobs; alert on high matches (once per job).
     if (toMatch.length) await this.matching.matchJobs(userId, [...new Set(toMatch)], { force: true });
     const highAlerts = await this.alertHighMatches(userId, createdIds);
+    await this.alertTargetCompanies(userId, createdIds, String(search._id));
     return { searchId: String(search._id), mode, status, totals, perSource, highMatchAlerts: highAlerts, noSourcesEnabled: !keys.length, attemptedSources: attempted.length, skippedSources: perSource.length - attempted.length };
   }
 
@@ -341,6 +342,22 @@ export class JobSourcesService {
         n++;
         await this.db.jobs.updateOne({ _id: job._id }, { notifiedAt: new Date(), notifiedScore: m.score });
       }
+    }
+    return n;
+  }
+
+  /** One alert per target company and scan, listing its new roles. Companies marked "not interested" stay silent. */
+  async alertTargetCompanies(userId: string, jobIds: string[], scanId: string) {
+    if (!jobIds.length) return 0;
+    const companies: any[] = await this.db.companies.find({ userId, stage: { $ne: 'not_interested' } }).select('name companyNorm aliasNorms').lean();
+    if (!companies.length) return 0;
+    const jobs: any[] = await this.db.jobs.find({ userId, _id: { $in: jobIds }, companyNorm: { $in: companies.flatMap((c) => [c.companyNorm, ...(c.aliasNorms ?? [])]) } }).select('title companyNorm').lean();
+    let n = 0;
+    for (const c of companies) {
+      const mine = jobs.filter((j) => j.companyNorm === c.companyNorm || c.aliasNorms?.includes(j.companyNorm));
+      if (!mine.length) continue;
+      const sent = await this.notifications.notify(userId, { type: 'target_company', title: `${mine.length} new role${mine.length > 1 ? 's' : ''} at ${c.name}`, body: mine.slice(0, 4).map((j) => j.title).join(' · ') + (mine.length > 4 ? ` and ${mine.length - 4} more` : ''), link: `/companies/${c._id}`, dedupeKey: `company:${c._id}:${scanId}` });
+      if (sent) n++;
     }
     return n;
   }

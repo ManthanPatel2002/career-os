@@ -9,7 +9,7 @@
 import { BadRequestException, Body, Controller, Delete, Get, Injectable, Module, NotFoundException, Param, Patch, Post } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import { achievementDraftPrompt, achievementDraftSchema } from '@careeros/ai';
-import { achievementQuestions, achievementSchema, buildTimeline, checkAchievement, claimsIn, draftAchievement, extractSkills, isExpired, normalizeSkill, skillEvidence, unsupportedClaims, type AchievementDraft, type AchievementInput, type EvidenceSource, type ResolvedRef } from '@careeros/shared';
+import { achievementQuestions, achievementSchema, buildTimeline, checkAchievement, claimsIn, draftAchievement, extractSkills, isExpired, normalizeSkill, skillEvidence, unsupportedClaims, updateOf, type AchievementDraft, type AchievementInput, type EvidenceSource, type ResolvedRef } from '@careeros/shared';
 import { z } from 'zod';
 import { AuthUser, CurrentUser, ObjectIdPipe, ZodPipe } from '../../common/common';
 import { AuditService } from '../../database/audit.service';
@@ -20,7 +20,7 @@ import { ProfileModule, ProfileService, TRUSTED, evidenceSource } from '../profi
 
 const assistSchema = z.object({ note: z.string().trim().min(15, 'Write at least a sentence').max(6000) });
 const readySchema = z.object({ ready: z.boolean() });
-const achievementUpdateSchema = achievementSchema.partial();
+const achievementUpdateSchema = updateOf(achievementSchema);
 
 @Injectable()
 export class EvidenceService {

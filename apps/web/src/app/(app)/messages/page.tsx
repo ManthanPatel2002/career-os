@@ -178,7 +178,7 @@ function DraftRow({ m, types, gmail }: { m: any; types: any[]; gmail: boolean })
 function MessagesPage() {
   const sp = useSearchParams();
   const meta = useApi<any>(['messages', 'types'], '/messages/types');
-  const recs = useApi<any>(['recruiters', 'for-messages'], '/recruiters?limit=100');
+  const recs = useApi<any>(['recruiters', 'for-messages'], '/contacts?limit=100');
   const jobs = useApi<any>(['jobs', 'for-messages'], '/jobs?limit=50&sort=score');
   const presetJob = sp.get('jobId');
   const extraJob = useApi<any>(['job', presetJob], presetJob ? `/jobs/${presetJob}` : null);
@@ -234,7 +234,7 @@ function MessagesPage() {
                 {def?.channels.map((c: string) => <option key={c} value={c}>{CHANNEL_LABEL[c]}</option>)}
               </Select>
             </Field>
-            <Field label="Recipient" hint="From your Recruiter CRM. No names or emails are guessed.">
+            <Field label="Recipient" hint="From your contacts. No names or emails are guessed.">
               <Select value={ctx.recruiterId} onChange={(e) => setCtx({ ...ctx, recruiterId: e.target.value })}>
                 <option value="">No specific person</option>
                 {recs.data?.items?.map((r: any) => <option key={r._id} value={r._id} disabled={r.status === 'do_not_contact'}>{r.name}{r.company ? ` · ${r.company}` : ''}{r.status === 'do_not_contact' ? ' (do not contact)' : ''}</option>)}

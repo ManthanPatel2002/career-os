@@ -120,7 +120,7 @@ function AiTab({ s }: { s: any }) {
   );
 }
 
-const WEIGHT_LABELS: Record<string, string> = { skills: 'Skills', experience: 'Experience', projects: 'Projects', responsibilities: 'Responsibilities', seniority: 'Seniority', location: 'Location', other: 'Other (type, salary, mode)' };
+const WEIGHT_LABELS: Record<string, string> = { skills: 'Skills', experience: 'Experience', projects: 'Projects', responsibilities: 'Responsibilities', seniority: 'Seniority', location: 'Location', compensation: 'Pay', other: 'Other (degree, certifications)' };
 
 function MatchingTab({ s }: { s: any }) {
   const [w, setW] = useState<Record<string, number>>(s.matchWeights);
@@ -141,14 +141,14 @@ function MatchingTab({ s }: { s: any }) {
       </div>
       <div className="mt-4 flex flex-wrap gap-2">
         <Button variant="primary" disabled={!total} loading={save.isPending} onClick={() => save.mutate(w)}>Save weights</Button>
-        <Button onClick={() => setW({ ...DEFAULT_MATCH_WEIGHTS })}>Reset to default (30/20/15/15/10/5/5)</Button>
+        <Button onClick={() => setW({ ...DEFAULT_MATCH_WEIGHTS })}>Reset to default ({Object.values(DEFAULT_MATCH_WEIGHTS).join('/')})</Button>
         <Button variant="ghost" loading={recompute.isPending} onClick={() => recompute.mutate(undefined)}>Recompute all matches</Button>
       </div>
     </Card>
   );
 }
 
-const NOTIF_LABELS: Record<string, string> = { high_match: 'High match found', freelance: 'New freelance project', daily_report: 'Daily / weekly report', follow_up: 'Follow-up due', interview: 'Interview reminder', recruiter: 'Recruiter follow-up', integration_failure: 'Integration failure', system: 'System' };
+const NOTIF_LABELS: Record<string, string> = { high_match: 'High match found', target_company: 'New role at a target company', freelance: 'New freelance project', daily_report: 'Daily / weekly report', follow_up: 'Follow-up due', interview: 'Interview reminder', recruiter: 'Contact follow-up', integration_failure: 'Integration failure', system: 'System' };
 
 function NotificationsTab({ s }: { s: any }) {
   const n = s.notifications ?? {};

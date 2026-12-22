@@ -154,7 +154,7 @@ export class JobsService {
       descriptionHash: createHash('sha1').update(description).digest('hex'),
       employmentType,
       salaryText: raw.salaryText ?? null,
-      salary: extractSalary(`${raw.salaryText ?? ''}\n${description.slice(0, 3000)}`),
+      salary: extractSalary(`${raw.salaryText ?? ''}\n${description.slice(0, 6000)}`),
       tags: (raw.tags ?? []).slice(0, 30),
       postedAt: raw.postedAt,
       expiresAt: raw.expiresAt ?? null,

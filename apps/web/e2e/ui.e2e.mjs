@@ -140,11 +140,71 @@ describe('CareerOS UI', () => {
     assert.equal(await page.getByRole('button', { name: 'I submitted it' }).count(), 0);
   });
 
+  test('target companies: add from job research, save sourced research, stage changes only on click', async () => {
+    await page.goto(`${WEB}/companies`);
+    await page.getByRole('button', { name: 'Add Example Labs' }).click();
+    await toast('Added to your companies').waitFor();
+    // Applied already, so "Applied" is offered, but the stage stays until the user agrees.
+    const row = page.getByRole('row', { name: /Example Labs/ });
+    await row.getByText('Interested', { exact: true }).waitFor();
+    await row.getByRole('link', { name: 'Example Labs' }).click();
+    await page.waitForURL(/\/companies\/[a-f0-9]{24}$/);
+    await page.getByRole('link', { name: 'Full Stack Developer' }).first().waitFor();
+    await page.getByRole('button', { name: 'Move to Applied' }).click();
+    await page.waitForFunction(() => document.querySelector('select[aria-label="Stage"]')?.value === 'applied');
+    await page.getByLabel('What you found').fill('Builds scheduling software for clinics.');
+    await page.getByLabel(/^Source link/).fill('https://labs.example.com/about');
+    await page.getByRole('button', { name: 'Save research' }).click();
+    await page.getByRole('link', { name: 'labs.example.com' }).waitFor();
+    await page.getByLabel('What you found').fill('A friend says the team is small.');
+    await page.getByRole('button', { name: 'Save research' }).click();
+    await page.getByText('Your note, no source').waitFor();
+    await page.getByRole('button', { name: 'Add contact' }).click();
+    await page.getByRole('dialog').getByLabel('Name', { exact: true }).fill('E2E Mentor');
+    await page.getByRole('dialog').getByLabel('How you know them').selectOption('mentor');
+    await page.getByRole('dialog').getByRole('button', { name: 'Save' }).click();
+    await page.getByRole('link', { name: /E2E Mentor/ }).waitFor();
+  });
+
+  test('contacts hold every category; the recruiter view shows recruiters only', async () => {
+    await page.goto(`${WEB}/contacts`);
+    await page.getByRole('row', { name: /E2E Mentor.*Example Labs.*Mentor/ }).waitFor();
+    await page.goto(`${WEB}/recruiters`);
+    await page.getByRole('heading', { name: 'Recruiter CRM' }).waitFor();
+    await page.getByText('No recruiters yet').waitFor();
+    assert.equal(await page.getByText('E2E Mentor').count(), 0);
+  });
+
+  test('quality checklist: the user ticks only what CareerOS cannot check', async () => {
+    const csrf = (await page.context().cookies()).find((c) => c.name === 'cos_csrf').value;
+    const r = await page.request.post(`${WEB}/api/v1/applications`, { data: { title: 'E2E Checklist role', company: 'Example Labs' }, headers: { 'x-csrf-token': csrf } });
+    assert.equal(r.status(), 201, await r.text());
+    await page.goto(`${WEB}/applications/${(await r.json())._id}`);
+    const card = page.locator('section', { has: page.getByRole('heading', { name: 'Before you submit' }) });
+    await card.getByText('No resume version is chosen.', { exact: true }).waitFor();
+    assert.equal(await card.getByLabel('I checked: Resume is correct').count(), 0, 'a failed item has no tick box');
+    const box = card.getByRole('checkbox').first();
+    await box.check();
+    await card.getByText('You checked this').waitFor();
+  });
+
+  test('workspaces fold away and stay folded', async () => {
+    const nav = page.getByRole('navigation', { name: 'Main' });
+    const btn = nav.getByRole('button', { name: 'Professional Presence' });
+    await btn.click();
+    await page.reload();
+    await nav.locator('button[aria-expanded="false"]', { hasText: 'Professional Presence' }).waitFor();
+    assert.equal(await nav.getByRole('link', { name: 'Portfolio' }).count(), 0);
+    await btn.click();
+    await nav.getByRole('link', { name: 'Portfolio' }).waitFor();
+  });
+
   test('a confirmed submission keeps a read-only copy of what was sent', async () => {
     await page.goto(`${WEB}/applications`);
-    await page.locator('a[href^="/applications/"]').first().click();
+    await page.locator('a[href^="/applications/"]', { hasText: 'Full Stack Developer' }).first().click();
     await page.getByRole('button', { name: /Submission 1/ }).click();
     await page.getByRole('dialog').getByText('Frozen when you confirmed the submission').waitFor();
+    await page.getByRole('dialog').getByText(/Checklist at submission/).waitFor();
     await page.keyboard.press('Escape');
   });
 
@@ -212,10 +272,10 @@ describe('CareerOS UI', () => {
     await page.getByText('Morning research').waitFor();
   });
 
-  test('match weights default to 30/20/15/15/10/5/5 and the score is not a hiring probability', async () => {
+  test('match weights default to 25/20/15/15/10/5/5/5 with pay on its own, and the score is not a hiring probability', async () => {
     await page.goto(`${WEB}/settings?tab=matching`);
     await page.getByText('not', { exact: true }).first().waitFor();
-    for (const [label, v] of [['Skills', '30'], ['Experience', '20'], ['Projects', '15'], ['Location', '5']]) assert.equal(await page.getByLabel(label, { exact: true }).inputValue(), v);
+    for (const [label, v] of [['Skills', '25'], ['Experience', '20'], ['Projects', '15'], ['Location', '5'], ['Pay', '5']]) assert.equal(await page.getByLabel(label, { exact: true }).inputValue(), v);
   });
 
   test('deleting all data needs the word DELETE', async () => {

@@ -4,6 +4,7 @@ import { CheckCircle2, Circle, ExternalLink, Trash2 } from 'lucide-react';
 import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
+import { QualityCard, QualityList } from '@/components/quality-card';
 import { ConfirmAppliedModal, type SubmissionEvidence } from '@/components/status-modal';
 import { Badge, Button, Card, ErrorBox, Field, Input, Loading, Modal, Notice, PageHeader, Select, Textarea } from '@/components/ui';
 import { api } from '@/lib/api';
@@ -66,6 +67,7 @@ export default function ApplicationDetail() {
               </div>
             ) : <Loading rows={2} />}
           </Card>
+          {APPLICATION_STATUSES.indexOf(a.status) < APPLICATION_STATUSES.indexOf('applied') && <QualityCard applicationId={id} />}
           <Card title="Details">
             <div className="grid gap-3 sm:grid-cols-2">
               <Field label="Resume version used">
@@ -158,6 +160,12 @@ function SnapshotModal({ id, version, onClose }: { id: string; version: number; 
       {q.isLoading ? <Loading rows={3} /> : q.isError ? <ErrorBox error={q.error} /> : (
         <div className="space-y-3">
           <Notice>Frozen when you confirmed the submission. Later edits to the job or your documents do not change it.</Notice>
+          {v.quality && (
+            <details className="rounded-lg border border-line p-3">
+              <summary className="cursor-pointer text-sm font-medium">Checklist at submission · {v.quality.done} of {v.quality.total} done</summary>
+              <div className="mt-3"><QualityList items={v.quality.items} /></div>
+            </details>
+          )}
           {v.match && <p className="text-sm text-muted">Match score at the time: {v.match.score}</p>}
           <details className="rounded-lg border border-line p-3">
             <summary className="cursor-pointer text-sm font-medium">Job: {v.job?.title} · {v.job?.company ?? 'Unknown company'}</summary>

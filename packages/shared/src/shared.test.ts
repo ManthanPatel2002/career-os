@@ -184,7 +184,7 @@ describe('matching engine', () => {
     expect(roleFit('Staff Nurse', ['Registered Nurse'], 0, []).fit).toBe(1);
   });
   it('normalizes custom weights to 100', () => {
-    const w = normalizeWeights({ skills: 60, experience: 0, projects: 0, responsibilities: 0, seniority: 0, location: 0, other: 0 });
+    const w = normalizeWeights({ skills: 60, experience: 0, projects: 0, responsibilities: 0, seniority: 0, location: 0, compensation: 0, other: 0 });
     expect(w.skills).toBe(100);
   });
 });

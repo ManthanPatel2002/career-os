@@ -102,14 +102,17 @@ export const SENIORITY_LEVELS = ['intern', 'junior', 'mid', 'senior', 'lead', 'p
 export type Seniority = (typeof SENIORITY_LEVELS)[number];
 
 export const DEFAULT_MATCH_WEIGHTS = {
-  skills: 30,
+  skills: 25,
   experience: 20,
   projects: 15,
   responsibilities: 15,
   seniority: 10,
   location: 5,
+  compensation: 5,
   other: 5,
 } as const;
+/** The defaults before v3 M2. Settings still holding exactly these were never customised. */
+export const LEGACY_MATCH_WEIGHTS = { skills: 30, experience: 20, projects: 15, responsibilities: 15, seniority: 10, location: 5, other: 5 } as const;
 export type MatchWeights = { -readonly [K in keyof typeof DEFAULT_MATCH_WEIGHTS]: number };
 
 export const DEFAULT_JOB_TITLES = [
@@ -136,10 +139,27 @@ export const DEFAULT_JOB_TITLES = [
 
 export const INTERVIEW_TYPES = ['phone', 'technical', 'hr', 'managerial', 'assignment', 'onsite', 'other'] as const;
 export const RECRUITER_STATUSES = ['new', 'contacted', 'replied', 'engaged', 'cold', 'do_not_contact'] as const;
+/** How you know a contact. */
+export const CONTACT_CATEGORIES = ['recruiter', 'hiring_manager', 'colleague', 'mentor', 'founder', 'client', 'professional', 'community', 'collaborator'] as const;
+export type ContactCategory = (typeof CONTACT_CATEGORIES)[number];
+export const CONTACT_CATEGORY_LABELS: Record<ContactCategory, string> = {
+  recruiter: 'Recruiter',
+  hiring_manager: 'Hiring manager',
+  colleague: 'Former colleague',
+  mentor: 'Mentor',
+  founder: 'Founder',
+  client: 'Client',
+  professional: 'Professional contact',
+  community: 'Community connection',
+  collaborator: 'Potential collaborator',
+};
 export const OUTREACH_CHANNELS = ['email', 'linkedin_message', 'linkedin_connection', 'other'] as const;
+/** Ways to log an interaction; only OUTREACH_CHANNELS can be drafted for. */
+export const INTERACTION_CHANNELS = [...OUTREACH_CHANNELS, 'call', 'meeting', 'event'] as const;
 export const OUTREACH_STATUSES = ['draft', 'approved', 'sent', 'replied', 'discarded'] as const;
 export const NOTIFICATION_TYPES = [
   'high_match',
+  'target_company',
   'freelance',
   'daily_report',
   'follow_up',
@@ -166,3 +186,20 @@ export const DOCUMENT_CATEGORY_LABELS: Record<(typeof DOCUMENT_CATEGORIES)[numbe
 
 /** A person's own rating of a skill. */
 export const PROFICIENCY_LABELS: Record<number, string> = { 1: 'Learning', 2: 'Basic', 3: 'Working', 4: 'Advanced', 5: 'Expert' };
+
+/** Pipeline for target companies. */
+export const COMPANY_STAGES = ['interested', 'researching', 'following', 'networking', 'job_found', 'applied', 'interviewing', 'offer', 'not_interested'] as const;
+export type CompanyStage = (typeof COMPANY_STAGES)[number];
+export const COMPANY_STAGE_LABELS: Record<CompanyStage, string> = {
+  interested: 'Interested',
+  researching: 'Researching',
+  following: 'Following',
+  networking: 'Networking',
+  job_found: 'Job found',
+  applied: 'Applied',
+  interviewing: 'Interviewing',
+  offer: 'Offer',
+  not_interested: 'Not interested',
+};
+export const RESEARCH_TOPICS = ['overview', 'product', 'technology', 'team', 'culture', 'size', 'funding', 'news', 'interview_process', 'other'] as const;
+export type ResearchTopic = (typeof RESEARCH_TOPICS)[number];

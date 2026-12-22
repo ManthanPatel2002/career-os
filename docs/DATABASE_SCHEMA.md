@@ -8,10 +8,12 @@ Conventions:
 - **Soft delete** with `deletedAt` on applications, recruiters and documents.
 - **Encrypted** fields end in `Enc` (AES-256-GCM, key derived from `CAREEROS_MASTER_KEY`).
 - **Location tiers**: 1–3 the user's priority areas, 4 remote in the home country, 5 elsewhere in the home country, 6 international remote, 7 freelance/contract, 8 international onsite, 0 unknown. Areas and home country are in `career_profiles.preferences.locations`; unset means the defaults (India; Ahmedabad, Gandhinagar, Gujarat).
-- **`application_versions`** (v3): what was sent, frozen when a submission is confirmed: job text, resume, cover letter, answers, match score, confirmation and a SHA-256 `contentHash`. Append-only (updates throw); unique on `applicationId + version`. A document you did not link is marked `latest_approved_for_job`.
+- **`application_versions`** (v3): what was sent, frozen when a submission is confirmed: job text, resume, cover letter, answers, match score, confirmation, the quality checklist (`quality`, outside the hash) and a SHA-256 `contentHash`. Append-only (updates throw); unique on `applicationId + version`. A document you did not link is marked `latest_approved_for_job`.
 - **`applications`** (v3) adds `confirmation {by, method, reference, confirmedAt}` and `outcome {result, stage, reason, at}`, and the status `researching`. All additive: no migration is needed.
 - **`achievements`** (v3): STAR text, `date`, `skills`, `evidenceRefs [{kind, id, url, label}]`, `metrics [{claim, evidenceIndex, basis}]`, `visibility` (`private` by default), `status` (`draft` or `ready`), `deletedAt`. Index `{userId, status, updatedAt}`.
 - **`profile_items`** (v3) adds `verifiedAt`, `proficiency` (1–5), `expiresAt` and `credentialId`; **`career_documents`** adds `version`, `previousVersions` (their file paths are never returned) and `tags`. All additive: no migration is needed.
+
+- **`companies`** (v3), and `category`, `tags`, `goal` on **`recruiters`**; `qualityChecks` on **`applications`**. On start, contacts without a category become `recruiter`, and match weights still equal to the old defaults move to the new ones; customised weights stay. Nothing is deleted.
 
 This file lists each collection's top-level fields and indexes, generated from `apps/api/src/database/schemas.ts` (the source of truth).
 
@@ -77,11 +79,11 @@ Indexes: `{ userId: 1, source: 1, externalId: 1 }, { unique: true, partialFilter
 
 Fields: `userId` uid; `jobId` { type: ObjectId, ref: 'Job', required: true }; `score` { type: Number, required: true }; `result` Mixed; `profileVersion` Number; `weightsHash` String; `narrative` String; `narrativeProviderId` String; `computedAt` Date
 
-Indexes: `{ userId: 1, jobId: 1 }, { unique: true }`; `{ userId: 1, score: -1 }`
+Indexes: `{ userId: 1, jobId: 1 }, { unique: true }`; `{ userId: 1, score: -1 }`; `{ jobId: 1 }`
 
 ## `applications` (Application)
 
-Fields: `userId` uid; `jobId` { type: ObjectId, ref: 'Job' }; `title` { type: String, required: true }; `company` { type: String, required: true }; `companyNorm` String; `titleNorm` String; `url` String; `source` String; `status` { type: String, enum: APPLICATION_STATUSES, default: 'discovered' }; `appliedAt` Date; `followUpAt` Date; `resumeVersionId` { type: ObjectId, ref: 'Resume' }; `coverLetterId` { type: ObjectId, ref: 'ApplicationDocument' }; `recruiterIds` [{ type: ObjectId, ref: 'Recruiter' }]; `notes` String; `salary` String; `location` String; `mode` { type: String, enum: ['assisted', 'api', 'external'], default: 'assis; `submittedConfirmedByUser` { type: Boolean, default: false }; `activity` [ActivitySchema]; `order` { type: Number, default: 0 }; `deletedAt` Date
+Fields: `userId` uid; `jobId` { type: ObjectId, ref: 'Job' }; `title` { type: String, required: true }; `company` { type: String, required: true }; `companyNorm` String; `titleNorm` String; `url` String; `source` String; `status` { type: String, enum: APPLICATION_STATUSES, default: 'discovered' }; `appliedAt` Date; `followUpAt` Date; `resumeVersionId` { type: ObjectId, ref: 'Resume' }; `coverLetterId` { type: ObjectId, ref: 'ApplicationDocument' }; `recruiterIds` [{ type: ObjectId, ref: 'Recruiter' }]; `notes` String; `salary` String; `location` String; `mode` { type: String, enum: ['assisted', 'api', 'external'], default: 'assis; `submittedConfirmedByUser` { type: Boolean, default: false }; `qualityChecks` [{ key, detail, at }]; `activity` [ActivitySchema]; `order` { type: Number, default: 0 }; `deletedAt` Date
 
 Indexes: `{ userId: 1, status: 1, order: 1 }`; `{ userId: 1, followUpAt: 1 }`; `{ userId: 1, companyNorm: 1, titleNorm: 1 }`; `{ userId: 1, jobId: 1 }`
 
@@ -91,11 +93,21 @@ Fields: `userId` uid; `type` { type: String, enum: ['cover_letter', 'application
 
 Indexes: `{ userId: 1, jobId: 1, type: 1 }`
 
+## `companies` (Company)
+
+Target companies you chose. Figures are counted from other collections on read.
+
+Fields: `userId` uid; `name` { type: String, required: true }; `companyNorm` { type: String, required: true }; `aliases` [String]; `aliasNorms` [String]; `website`, `careersUrl`, `industry`, `headquarters`, `size`, `notes` String; `locations`, `products`, `tags` [String]; `stage` { type: String, enum: COMPANY_STAGES, default: 'interested' }; `stageHistory` [{ from, to, at }]; `research` [{ topic, text, sourceUrl, recordedAt }]; `researchedAt` Date
+
+Indexes: `{ userId: 1, companyNorm: 1 }, { unique: true }`
+
 ## `recruiters` (Recruiter)
 
-Fields: `userId` uid; `name` { type: String, required: true }; `nameNorm` String; `company` String; `companyNorm` String; `role` String; `linkedinUrl` String; `linkedinNorm` String; `email` String; `phone` String; `publicInfo` String; `sourceUrl` String; `status` { type: String, enum: RECRUITER_STATUSES, default: 'new' }; `lastContactedAt` Date; `nextFollowUpAt` Date; `notes` String; `jobIds` [{ type: ObjectId, ref: 'Job' }]; `communications` [{ channel: String, direction: String, summary: String, occurredAt: Da; `deletedAt` Date
+All professional contacts. The collection keeps its first name.
 
-Indexes: `{ userId: 1, nameNorm: 1, companyNorm: 1 }`; `{ userId: 1, email: 1 }`; `{ userId: 1, linkedinNorm: 1 }`; `{ userId: 1, nextFollowUpAt: 1 }`
+Fields: `userId` uid; `name` { type: String, required: true }; `nameNorm` String; `company` String; `companyNorm` String; `role` String; `linkedinUrl` String; `linkedinNorm` String; `email` String; `phone` String; `publicInfo` String; `sourceUrl` String; `status` { type: String, enum: RECRUITER_STATUSES, default: 'new' }; `category` { type: String, enum: CONTACT_CATEGORIES, default: 'recruiter' }; `tags` [String]; `goal` String; `lastContactedAt` Date; `nextFollowUpAt` Date; `notes` String; `jobIds` [{ type: ObjectId, ref: 'Job' }]; `communications` [{ channel: String, direction: String, summary: String, occurredAt: Da; `deletedAt` Date
+
+Indexes: `{ userId: 1, nameNorm: 1, companyNorm: 1 }`; `{ userId: 1, email: 1 }`; `{ userId: 1, linkedinNorm: 1 }`; `{ userId: 1, nextFollowUpAt: 1 }`; `{ userId: 1, companyNorm: 1 }`
 
 ## `outreach_messages` (Outreach)
 

@@ -23,16 +23,16 @@ Legend:
 | 8 | Job discovery adapters with capabilities | ✅ | `packages/integrations` registry |
 | 8 | Configurable locations for any user | ❌ | tiers hard-coded to Gujarat |
 | 8 | Schedule 08:00 full / incremental / 21:00 final | ✅ | automation rules, user-editable |
-| 9 | Explainable score | ✅ | 7 factors; no compensation factor |
+| 9 | Explainable score | ✅ | V3-M2: 8 factors, pay on its own (v5); weights 25/20/15/15/10/5/5/5, editable |
 | 9 | Job quality indicators (completeness, salary transparency, suspicious) | 🟡 | freshness and expiry only |
-| 10 | Company intelligence / target-company pipeline | ❌ | company is a string |
-| 11 | Application lifecycle | 🟡 | 11 statuses; no "researching"; outcome not separate |
-| 11 | Quality checklist before submit | ✅ | Apply step 7 validate |
-| 11 | Frozen application version history | ❌ | references mutable documents |
+| 10 | Company intelligence / target-company pipeline | ✅ | V3-M2: `companies`, `/companies` with 9 stages, sourced research notes, comparison, alerts. Facts are entered by you; nothing is researched automatically yet |
+| 11 | Application lifecycle | ✅ | V3-M0: 12 statuses with `researching`; outcome stored separately |
+| 11 | Quality checklist before submit | ✅ | V3-M2: ten checks on the application page, saved with the submission; the assistant keeps its own validation step |
+| 11 | Frozen application version history | ✅ | V3-M0: `application_versions` |
 | 11 | Outcome analytics with sample sizes | 🟡 | funnel and source stats; no uncertainty shown |
 | 12 | Apply assistant with approval and verification | ✅ | 10 steps, modes A–D, never auto-submits |
-| 13 | Recruiter CRM | ✅ | dedup, follow-ups |
-| 13 | General professional network (mentors, colleagues, clients) | ❌ | |
+| 13 | Recruiter CRM | ✅ | dedup, follow-ups; now the recruiter view of Contacts |
+| 13 | General professional network (mentors, colleagues, clients) | ✅ | V3-M2: nine categories, tags, goals, calls/meetings/events, "gone quiet" filter |
 | 14 | Outreach drafts (12 types, concise/detailed) | 🟡 | A–H × 3 variants; no founder, thank-you, collaboration or mentor types |
 | 15 | Gmail draft-first, approval before send | ✅ | send-only scope |
 | 15 | Email ↔ application/contact linking, history | 🟡 | sent messages linked; no inbox read (by design) |
@@ -52,5 +52,5 @@ Legend:
 | 27 | Permission tiers, approvals, encryption, redaction | ✅ | |
 | 28 | RAG with citations | ✅ | new domains need indexing |
 | 29 | Automation engine with runs, retries, idempotency | ✅ | 8 tasks; no learning, goal, certificate or journal tasks |
-| 30 | Workspace navigation | 🟡 | 32 items in 5 groups |
+| 30 | Workspace navigation | ✅ | V3-M2: ten workspaces that fold; every earlier address kept. Pages not built yet are not listed |
 | 36 | Local Docker deployment and backups | ✅ | running on the owner's PC; backup includes the uploads volume since V3-M0 |

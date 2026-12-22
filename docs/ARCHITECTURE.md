@@ -35,11 +35,17 @@ Cross-cutting: global `AuthGuard` (session cookie + CSRF on writes), `ThrottlerG
 
 **Discovery.** `POST /job-search/run` (or the `daily_research` automation) calls each enabled adapter with your titles and tiers. Results are normalised, classified into a location tier, de-duplicated (canonical URL, then company+title+location key), stored with their source and terms, scored, and summarised per source (fetched / created / updated / duplicates / error). A failing source never fails the run; it is recorded.
 
-**Matching.** `computeMatch` in `@careeros/shared` is a pure function (algorithm `v2-deterministic`). Requirements extracted from the job text are compared with your profile. Seven weighted components (default 30/20/15/15/10/5/5: skills, experience, projects, responsibilities, seniority, location, other) produce a 0–100 score, matched and missing skills, concerns and reasons. Verified skills count fully, unverified (extracted) matches count at 60% and are listed so you can verify them. When few skills are detected, the skill component is blended toward a low prior, so one generic keyword cannot dominate. A **role-fit** check (job title against your target titles, headline and past roles) scales experience, seniority, projects and responsibilities, so an off-field job (e.g. customer service for an engineer) scores low even if its years match. An LLM may write a narrative explanation, but never changes the number. Changing weights or the algorithm version triggers recomputation.
+**Matching.** `computeMatch` in `@careeros/shared` is a pure function (algorithm `v5-deterministic`). Requirements extracted from the job text are compared with your profile. Eight weighted components (default 25/20/15/15/10/5/5/5: skills, experience, projects, responsibilities, seniority, location, pay, other) produce a 0–100 score, matched and missing skills, concerns and reasons. Verified skills count fully, unverified (extracted) matches count at 60% and are listed so you can verify them. When few skills are detected, the skill component is blended toward a low prior, so one generic keyword cannot dominate. A **role-fit** check (job title against your target titles, headline and past roles) scales experience, seniority, projects and responsibilities, so an off-field job (e.g. customer service for an engineer) scores low even if its years match. An LLM may write a narrative explanation, but never changes the number. Changing weights or the algorithm version triggers recomputation.
+
+**Pay.** `extractSalary` reads the source's own salary field first, then the description. `payFit` compares it with your expected minimum only in the same currency; unknown or not comparable pay scores a neutral 0.6, so silence is neither rewarded nor punished.
+
+**Companies and contacts.** `companies` holds the ones you chose. Open roles, contacts, applications, skills and pay are counted on read by normalised name plus your aliases; nothing is stored twice. A stage move is suggested from your records and made only when you click. Contacts of every category share one collection (`recruiters`), served at `/contacts` and `/recruiters`.
+
+**Data upgrades.** `database/upgrades.ts` runs at start. It only fills fields that are missing, or replaces settings still equal to an old default, so it is safe to repeat.
 
 **Documents.** Generation uses only profile facts (`GenerationContext`). LLM output is checked by `checkGrounding` for organisations, numbers and years that are not in the profile; anything unsupported is flagged. Without an LLM, deterministic templates are used. Documents are drafts until approved; editing increments the version.
 
-**Applications.** Tracking a job creates an application (duplicate → 409 unless forced). Moving to *Applied* requires `confirmSubmittedByUser: true`, which sets `appliedAt` and a 7-day follow-up.
+**Applications.** Tracking a job creates an application (duplicate → 409 unless forced). Moving to *Applied* requires `confirmSubmittedByUser: true`, which sets `appliedAt` and a 7-day follow-up. `applicationQuality` works out ten checks from the current records; you can tick only what CareerOS cannot check, a tick lapses when the fact behind it changes, and the result is saved with the submission.
 
 **Email.** `POST /email/preview` stores the exact payload and returns a single-use approval token (15 min). `POST /email/send` re-hashes the payload, checks the token and only then sends through Gmail; attachments are rendered at send time.
 
@@ -51,7 +57,7 @@ Cross-cutting: global `AuthGuard` (session cookie + CSRF on writes), `ThrottlerG
 
 - All API calls go to `/api/v1/*` on the web origin; `src/app/api/v1/[...path]/route.ts` forwards them to `API_INTERNAL_URL` at request time, so the session cookie stays first-party and one build works anywhere.
 - `src/lib/api.ts` adds the `x-csrf-token` header from the `cos_csrf` cookie and redirects to `/login` on 401.
-- 23 navigation pages plus job detail, application detail, recruiter detail, reports and login.
+- Ten navigation workspaces (`components/shell.tsx`), plus detail pages for jobs, applications, companies and contacts, reports and login.
 
 ## Data and files
 

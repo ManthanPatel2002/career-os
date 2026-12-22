@@ -166,7 +166,7 @@ export class EmailService {
       else throw new BadRequestException(`Unknown attachment type ${kind}`);
     }
     const rec: any = p.recruiterId ? await this.db.recruiters.findOne({ _id: p.recruiterId, userId }).lean() : null;
-    if (rec?.status === 'do_not_contact') throw new BadRequestException('This recruiter is marked Do Not Contact.');
+    if (rec?.status === 'do_not_contact') throw new BadRequestException('This contact is marked Do Not Contact.');
   }
 
   /** Exactly what the user approves: recipient, subject, body and attachments of one stored email. */

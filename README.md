@@ -12,10 +12,11 @@ A private, self-hosted workspace for one person's job search: research jobs from
 | Evidence Vault | Achievements as STAR records where every number needs a proof or a stated basis, what backs each skill, career timeline with gaps, versioned documents. Private until you allow a record in applications |
 | Job research | Worldwide sources with official APIs or feeds (Remotive, Arbeitnow, Remote OK, Himalayas, Jobicy, Working Nomads, We Work Remotely, Adzuna, Jooble, Findwork, Reed, USAJobs, ATS boards such as Greenhouse/Lever/Ashby/Workable/SmartRecruiters, RSS, custom pages) and official MCP servers (Dice; Indeed and Upwork after your sign-in). LinkedIn and Naukri are assisted only: deep links, import, hiring-post parser |
 | Location priority | Your own: up to three priority areas (default Ahmedabad → Gandhinagar → Gujarat) → remote in your home country → elsewhere in it → International remote → Freelance/contract (international onsite opt-in), each a separate section; a missing location is never treated as remote |
-| Matching | Weighted 30/20/15/15/10/5/5 (skills, experience, projects, responsibilities, seniority, location, other), with matched/missing skills and reasons |
+| Matching | Weighted 25/20/15/15/10/5/5/5 (skills, experience, projects, responsibilities, seniority, location, pay, other), with matched/missing skills and reasons |
 | Resume Studio | Versions, compare, ATS-safe DOCX/PDF export, tailored resumes, cover letters, application answers (draft → approve) |
-| Pipeline | Kanban tracker with duplicate detection; "Applied" requires you to confirm you submitted it yourself |
-| Recruiter CRM | Contacts, communications, follow-ups, outreach drafts with channel limits; never sent automatically |
+| Target companies | Nine-stage pipeline, sourced research notes, open roles, skills and pay from the posts seen, comparison, alerts for new roles |
+| Pipeline | Kanban tracker with duplicate detection and a ten-point quality checklist; "Applied" requires you to confirm you submitted it yourself |
+| Contacts and recruiter CRM | Recruiters, managers, mentors, clients and colleagues; calls, meetings and messages, follow-ups, outreach drafts with channel limits; never sent automatically |
 | Email | Gmail send-only OAuth; every message needs a preview and a single-use approval token |
 | Interviews | Question bank + profile-based questions, practice with key-point feedback, weak areas |
 | AI assistant | Orchestrator + 9 specialist agents, RAG over your own documents with sources and prompt-injection warnings |

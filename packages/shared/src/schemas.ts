@@ -12,9 +12,22 @@ import {
   RECRUITER_STATUSES,
   VERIFICATION_STATES,
   WORK_MODES,
+  COMPANY_STAGES,
+  CONTACT_CATEGORIES,
+  RESEARCH_TOPICS,
+  INTERACTION_CHANNELS,
 } from './constants';
 
 const optStr = (max = 500) => z.string().trim().max(max).optional().nullable();
+/**
+ * The schema for a partial update. Plain `.partial()` still fills in `.default()` values for missing fields, so an edit of
+ * one field would silently reset others. Here a missing field stays missing.
+ */
+export function updateOf<S extends z.ZodRawShape>(schema: z.ZodObject<S>) {
+  const shape = Object.fromEntries(Object.entries(schema.shape).map(([k, f]) => [k, (f instanceof z.ZodDefault ? (f.unwrap() as z.ZodType) : (f as unknown as z.ZodType)).optional()]));
+  return z.object(shape) as unknown as z.ZodType<Partial<z.infer<z.ZodObject<S>>>>;
+}
+
 const url = z
   .string()
   .trim()
@@ -132,7 +145,7 @@ export const profileItemSchema = z.object({
   order: z.number().int().optional(),
 });
 export type ProfileItemInput = z.infer<typeof profileItemSchema>;
-export const profileItemUpdateSchema = profileItemSchema.partial();
+export const profileItemUpdateSchema = updateOf(profileItemSchema);
 
 /** A pointer to something that backs a claim: a record in CareerOS, or an https page. */
 export const evidenceRefSchema = z
@@ -221,7 +234,7 @@ export const applicationSchema = z.object({
   location: optStr(200),
   mode: z.enum(['assisted', 'api', 'external']).optional(),
 });
-export const applicationUpdateSchema = applicationSchema.partial();
+export const applicationUpdateSchema = updateOf(applicationSchema);
 export const applicationStatusSchema = z.object({
   status: z.enum(APPLICATION_STATUSES),
   note: optStr(2000),
@@ -246,15 +259,42 @@ export const recruiterSchema = z.object({
   nextFollowUpAt: isoDate,
   notes: optStr(10000),
   jobIds: z.array(z.string().max(40)).max(50).optional(),
+  category: z.enum(CONTACT_CATEGORIES).default('recruiter'),
+  tags: z.array(z.string().trim().min(1).max(40)).max(20).optional(),
+  /** What you want from this relationship, in your words. */
+  goal: optStr(500),
 });
-export const recruiterUpdateSchema = recruiterSchema.partial();
+export const recruiterUpdateSchema = updateOf(recruiterSchema);
 
 export const communicationSchema = z.object({
-  channel: z.enum(OUTREACH_CHANNELS),
+  channel: z.enum(INTERACTION_CHANNELS),
   direction: z.enum(['outbound', 'inbound']),
   summary: z.string().trim().min(1).max(5000),
   occurredAt: isoDate,
+  /** Set the next follow-up in the same step. */
+  nextFollowUpAt: isoDate,
 });
+
+const shortList = z.array(z.string().trim().min(1).max(120)).max(50).optional();
+export const companySchema = z.object({
+  name: z.string().trim().min(1).max(200),
+  /** Other names the company posts jobs under. */
+  aliases: z.array(z.string().trim().min(1).max(200)).max(10).optional(),
+  website: url,
+  careersUrl: url,
+  industry: optStr(120),
+  headquarters: optStr(160),
+  locations: shortList,
+  size: optStr(80),
+  products: shortList,
+  tags: z.array(z.string().trim().min(1).max(40)).max(20).optional(),
+  notes: optStr(10000),
+});
+export type CompanyInput = z.infer<typeof companySchema>;
+export const companyUpdateSchema = updateOf(companySchema);
+export const companyStageSchema = z.object({ stage: z.enum(COMPANY_STAGES) });
+/** A research note. With a source link it counts as sourced; without one it is shown as the user's own note. */
+export const companyResearchSchema = z.object({ topic: z.enum(RESEARCH_TOPICS), text: z.string().trim().min(3).max(4000), sourceUrl: url });
 
 export const outreachGenerateSchema = z.object({
   channel: z.enum(OUTREACH_CHANNELS),
@@ -297,7 +337,7 @@ export const interviewSchema = z.object({
   notes: optStr(10000),
   outcome: z.enum(['pending', 'passed', 'failed', 'cancelled']).optional(),
 });
-export const interviewUpdateSchema = interviewSchema.partial();
+export const interviewUpdateSchema = updateOf(interviewSchema);
 
 export const llmProviderSchema = z.object({
   id: z.string().trim().min(1).max(40).regex(/^[a-z0-9-]+$/),
@@ -330,6 +370,7 @@ export const aiSettingsSchema = z.object({
       responsibilities: z.number().min(0).max(100),
       seniority: z.number().min(0).max(100),
       location: z.number().min(0).max(100),
+      compensation: z.number().min(0).max(100).default(5),
       other: z.number().min(0).max(100),
     })
     .optional(),

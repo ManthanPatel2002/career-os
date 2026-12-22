@@ -9,7 +9,9 @@ import {
   Briefcase,
   Building2,
   CalendarClock,
+  ChevronDown,
   Cog,
+  Contact,
   FileText,
   FolderGit2,
   Network,
@@ -45,49 +47,61 @@ import { ago } from '@/lib/constants';
 import { useApi, useLocationLabels } from '@/lib/hooks';
 import { Badge, cn, Input } from './ui';
 
-/** Every section of the v2 spec, plus Job Sources and Settings. */
+/** Workspaces. Only built pages are listed; each keeps the address it had before. */
 export const NAV = [
-  { group: 'Overview', items: [
+  { group: 'Home', items: [
     { href: '/dashboard', label: 'Dashboard', icon: LayoutDashboard },
-    { href: '/assistant', label: 'Career AI Assistant', icon: Bot },
-    { href: '/analytics', label: 'Analytics & Reports', icon: BarChart3 },
   ] },
-  { group: 'Discover', items: [
+  { group: 'Career', items: [
+    { href: '/profile', label: 'Career Profile', icon: User },
+    { href: '/evidence', label: 'Evidence Vault', icon: BadgeCheck },
+  ] },
+  { group: 'Opportunities', items: [
     { href: '/jobs', label: 'Job Research', icon: Search },
+    { href: '/matches', label: 'AI Job Matches', icon: Target },
+    { href: '/companies', label: 'Target Companies', icon: Building2 },
+    { href: '/hiring-posts', label: 'LinkedIn Hiring Posts', icon: Megaphone },
     // Location sections are named after the user's own priority areas and home country (Career Profile → Locations).
     { href: '/jobs/area-1', label: 'Priority area 1 Jobs', icon: MapPin, tier: 1 },
     { href: '/jobs/area-2', label: 'Priority area 2 Jobs', icon: MapPin, tier: 2 },
-    { href: '/jobs/area-3', label: 'Priority area 3 Jobs', icon: Building2, tier: 3 },
+    { href: '/jobs/area-3', label: 'Priority area 3 Jobs', icon: MapPin, tier: 3 },
     { href: '/jobs/remote-home', label: 'Remote home-country Jobs', icon: Globe2, tier: 4 },
     { href: '/jobs/other-home', label: 'Other home-country Jobs', icon: Globe2, tier: 5 },
     { href: '/jobs/international', label: 'International Remote', icon: Globe2 },
-    { href: '/jobs/freelance', label: 'Freelance Projects', icon: Handshake },
     { href: '/jobs/contract', label: 'Contract Jobs', icon: Briefcase },
     { href: '/jobs/startup', label: 'Startup Opportunities', icon: Rocket },
-    { href: '/hiring-posts', label: 'LinkedIn Hiring Posts', icon: Megaphone },
-    { href: '/matches', label: 'AI Job Matches', icon: Target },
   ] },
-  { group: 'Apply', items: [
-    { href: '/apply', label: 'Application Assistant', icon: ClipboardCheck },
-    { href: '/messages', label: 'Message Generator', icon: MessageSquareText },
-    { href: '/freelance', label: 'Freelance Pipeline', icon: KanbanSquare },
+  { group: 'Applications', items: [
     { href: '/applications', label: 'Applications', icon: CalendarClock },
-    { href: '/recruiters', label: 'Recruiter CRM', icon: Users },
-    { href: '/email', label: 'Email Center', icon: Mail },
-    { href: '/interviews', label: 'Interview Prep', icon: Mic },
-  ] },
-  { group: 'Me', items: [
-    { href: '/profile', label: 'Career Profile', icon: User },
-    { href: '/evidence', label: 'Evidence Vault', icon: BadgeCheck },
+    { href: '/apply', label: 'Application Assistant', icon: ClipboardCheck },
     { href: '/resume-studio', label: 'Resume Studio', icon: FileText },
+    { href: '/contacts', label: 'Contacts', icon: Contact },
+    { href: '/recruiters', label: 'Recruiter CRM', icon: Users },
+    { href: '/messages', label: 'Message Generator', icon: MessageSquareText },
+    { href: '/email', label: 'Email Center', icon: Mail },
+  ] },
+  { group: 'Professional Presence', items: [
     { href: '/github', label: 'GitHub', icon: GitBranch },
     { href: '/portfolio', label: 'Portfolio', icon: FolderGit2 },
   ] },
-  { group: 'System', items: [
+  { group: 'Growth', items: [
+    { href: '/interviews', label: 'Interview Prep', icon: Mic },
+  ] },
+  { group: 'Business', items: [
+    { href: '/jobs/freelance', label: 'Freelance Projects', icon: Handshake },
+    { href: '/freelance', label: 'Freelance Pipeline', icon: KanbanSquare },
+  ] },
+  { group: 'AI and Integrations', items: [
+    { href: '/assistant', label: 'Career AI Assistant', icon: Bot },
+    { href: '/approvals', label: 'Approvals', icon: ShieldCheck },
     { href: '/integrations', label: 'Job Sources', icon: Plug },
     { href: '/accounts', label: 'Accounts & Integrations', icon: KeyRound },
     { href: '/mcp', label: 'MCP Manager', icon: Network },
-    { href: '/approvals', label: 'Approvals', icon: ShieldCheck },
+  ] },
+  { group: 'Reports', items: [
+    { href: '/analytics', label: 'Analytics & Reports', icon: BarChart3 },
+  ] },
+  { group: 'Settings', items: [
     { href: '/automation', label: 'Automation', icon: Workflow },
     { href: '/settings', label: 'Settings', icon: Cog },
   ] },
@@ -218,6 +232,21 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const path = usePathname();
   const router = useRouter();
   const [mobile, setMobile] = useState(false);
+  // Closed workspaces are remembered in this browser; everything is open to start with.
+  const [closed, setClosed] = useState<string[]>([]);
+  useEffect(() => {
+    try {
+      const v = JSON.parse(localStorage.getItem('cos_nav_closed') ?? '[]');
+      if (Array.isArray(v)) setClosed(v);
+    } catch {
+      /* unreadable setting: keep all open */
+    }
+  }, []);
+  const toggleGroup = (g: string) => {
+    const next = closed.includes(g) ? closed.filter((x) => x !== g) : [...closed, g];
+    setClosed(next);
+    localStorage.setItem('cos_nav_closed', JSON.stringify(next));
+  };
   const me = useApi<{ name: string; email: string }>(['me'], '/auth/me');
   const health = useApi<any>(['health'], '/health', { refetchInterval: 120_000 });
   const labels = useLocationLabels();
@@ -243,16 +272,24 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </div>
         </Link>
         <nav aria-label="Main">
-          {NAV.map((g) => (
-            <div key={g.group} className="mt-3">
-              <div className="px-2 pb-1 text-[10px] font-semibold uppercase tracking-wider text-muted/70">{g.group}</div>
-              {g.items.map((i) => (
-                <Link key={i.href} href={i.href} aria-current={isActive(path, i.href) ? 'page' : undefined} className={cn('flex items-center gap-2.5 rounded-lg px-2 py-1.5 text-sm', isActive(path, i.href) ? 'bg-brand/15 text-brand-2' : 'text-muted hover:bg-panel-2 hover:text-text')}>
-                  <i.icon className="size-4" /> {navLabel(i, labels)}
-                </Link>
-              ))}
-            </div>
-          ))}
+          {NAV.map((g) => {
+            const open = !closed.includes(g.group);
+            const id = `nav-${g.group.toLowerCase().replace(/\s+/g, '-')}`;
+            return (
+              <div key={g.group} className="mt-2">
+                <button type="button" aria-expanded={open} aria-controls={id} onClick={() => toggleGroup(g.group)} className={cn('flex w-full items-center justify-between rounded px-2 py-1 text-[11px] font-semibold uppercase tracking-wider hover:text-text', !open && g.items.some((i) => isActive(path, i.href)) ? 'text-brand-2' : 'text-muted')}>
+                  {g.group} <ChevronDown className={cn('size-3.5 transition-transform', !open && '-rotate-90')} aria-hidden />
+                </button>
+                <div id={id} hidden={!open}>
+                  {g.items.map((i) => (
+                    <Link key={i.href} href={i.href} aria-current={isActive(path, i.href) ? 'page' : undefined} className={cn('flex items-center gap-2.5 rounded-lg px-2 py-1.5 text-sm', isActive(path, i.href) ? 'bg-brand/15 text-brand-2' : 'text-muted hover:bg-panel-2 hover:text-text')}>
+                      <i.icon className="size-4" /> {navLabel(i, labels)}
+                    </Link>
+                  ))}
+                </div>
+              </div>
+            );
+          })}
         </nav>
       </aside>
       {mobile && <div className="fixed inset-0 z-30 bg-black/50 lg:hidden" onClick={() => setMobile(false)} />}

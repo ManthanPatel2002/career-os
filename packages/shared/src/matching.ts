@@ -8,6 +8,7 @@ import {
 } from './constants';
 import type { ExtractedRequirements } from './requirements';
 import { skillKey } from './skills';
+import { payFit } from './salary';
 import { clamp, cosineBow } from './text';
 import { fieldOf, fieldsFor } from './fields';
 
@@ -72,7 +73,7 @@ export interface MatchResult {
 
 export type SimilarityFn = (a: string, b: string) => number;
 
-export const MATCH_ALGORITHM_VERSION = 'v4-deterministic';
+export const MATCH_ALGORITHM_VERSION = 'v5-deterministic';
 
 const TECH_ROLE = /\b(develop(er|ment)|engineer(ing)?|software|programmer|coder|full[- ]?stack|front[- ]?end|back[- ]?end|web|mobile|android|ios|devops|sre|cloud|data|machine learning|ml|ai|llm|architect|sde|qa|test automation|mern|mean|react|node|python|java|typescript|javascript|php|golang|\.net|technical lead|tech lead|cto)\b/i;
 const TITLE_STOP = new Set(['senior', 'junior', 'jr', 'sr', 'lead', 'principal', 'staff', 'associate', 'intern', 'remote', 'the', 'and', 'of', 'for', 'with', 'in', 'a', 'mid', 'level', 'i', 'ii', 'iii', 'f', 'm', 'd', 'w', 'x']);
@@ -139,6 +140,7 @@ const LABELS: Record<keyof MatchWeights, string> = {
   responsibilities: 'Responsibilities match',
   seniority: 'Seniority match',
   location: 'Location & work mode',
+  compensation: 'Pay',
   other: 'Other requirements',
 };
 
@@ -245,7 +247,7 @@ export function computeMatch(
   }
   if (job.workMode === 'remote' && !job.indiaEligible && job.locationTier === 6) {
     locScore = Math.min(locScore, 0.4);
-    locationCompatibility = 'Remote role, but the posting does not clearly accept candidates in India.';
+    locationCompatibility = 'Remote role, but the posting does not clearly accept candidates in your country.';
   }
   if (job.workMode !== 'unknown' && profile.preferredWorkModes.length && !profile.preferredWorkModes.includes(job.workMode)) {
     locScore *= 0.6;
@@ -261,11 +263,8 @@ export function computeMatch(
     otherParts.push(have.length / req.certifications.length);
     if (have.length < req.certifications.length) concerns.push(`Asks for certifications you have not listed: ${req.certifications.join(', ')}.`);
   }
-  if (req.salary && profile.expectedSalaryMin && req.salary.currency === (profile.salaryCurrency ?? 'INR') && req.salary.period === 'year') {
-    const max = req.salary.max ?? req.salary.min ?? 0;
-    otherParts.push(max >= profile.expectedSalaryMin ? 1 : 0.3);
-    if (max < profile.expectedSalaryMin) concerns.push('Posted salary is below your expected minimum.');
-  }
+  const pay = payFit(req.salary, profile.expectedSalaryMin, profile.salaryCurrency ?? 'INR');
+  if (pay.concern) concerns.push(pay.concern);
   const otherScore = otherParts.length ? otherParts.reduce((a, b) => a + b, 0) / otherParts.length : 0.8;
 
   const raw: Record<keyof MatchWeights, [number, string]> = {
@@ -275,7 +274,8 @@ export function computeMatch(
     responsibilities: [respScore, expScores[0] ? `Closest: ${expScores[0].label}` : 'No experience entries'],
     seniority: [senScore, `${req.seniority ? `Role level: ${req.seniority}, yours: ${profile.seniority}` : 'Level not stated'}${role.fit < 1 ? ` · ${role.detail}` : ''}`],
     location: [locScore, locationCompatibility],
-    other: [otherScore, otherParts.length ? 'Degree / certifications / salary checked' : 'No extra requirements detected'],
+    compensation: [pay.score, pay.detail],
+    other: [otherScore, otherParts.length ? 'Degree / certifications checked' : 'No extra requirements detected'],
   };
   const factors: FactorScore[] = (Object.keys(raw) as Array<keyof MatchWeights>).map((k) => ({
     key: k,
@@ -304,6 +304,7 @@ export function computeMatch(
   if (senScore <= 0.25) reasonsNotToApply.push('Role seniority is well above your current level.');
   if (locScore < 0.4) reasonsNotToApply.push('Location or work mode does not fit your preferences.');
   if (expScore < 0.5 && role.fit >= 0.75) reasonsNotToApply.push('Significant experience gap.');
+  if (pay.compared && pay.score <= 0.4) reasonsNotToApply.push('The stated pay is below your minimum.');
   if (role.fit < 0.5) reasonsNotToApply.push('The role appears to be outside your field.');
 
   const nextSteps: string[] = [];

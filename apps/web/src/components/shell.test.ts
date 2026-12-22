@@ -1,3 +1,5 @@
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { NAV, navLabel } from './shell';
 
@@ -11,7 +13,12 @@ describe('navigation', () => {
   });
   it('keeps GitHub separate from Portfolio and lists the v2 pages', () => {
     const labels = items.map((i) => i.label);
-    for (const l of ['GitHub', 'Portfolio', 'Application Assistant', 'Message Generator', 'Freelance Pipeline', 'MCP Manager', 'Accounts & Integrations', 'Approvals', 'Startup Opportunities']) expect(labels).toContain(l);
+    for (const l of ['GitHub', 'Portfolio', 'Application Assistant', 'Message Generator', 'Freelance Pipeline', 'MCP Manager', 'Accounts & Integrations', 'Approvals', 'Startup Opportunities', 'Target Companies', 'Contacts', 'Recruiter CRM', 'Evidence Vault']) expect(labels).toContain(l);
+  });
+  it('groups pages into the ten workspaces and links only to pages that exist', () => {
+    expect(NAV.map((g) => g.group)).toEqual(['Home', 'Career', 'Opportunities', 'Applications', 'Professional Presence', 'Growth', 'Business', 'AI and Integrations', 'Reports', 'Settings']);
+    const root = join(__dirname, '../app/(app)');
+    for (const { href } of items) expect([href, existsSync(join(root, href, 'page.tsx')) || (href.startsWith('/jobs/') && existsSync(join(root, 'jobs/[segment]/page.tsx')))]).toEqual([href, true]);
   });
   it('names location sections from the user’s settings, with no built-in places', () => {
     const labels = { 1: 'London', 4: 'Remote United Kingdom' };

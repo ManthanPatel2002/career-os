@@ -3,7 +3,7 @@ import { ApiTags } from '@nestjs/swagger';
 import { cpus, freemem, totalmem } from 'node:os';
 import { statfsSync } from 'node:fs';
 import { LlmRouter, createProvider, hashingEmbedding, type LlmRequest, type ProviderConfig } from '@careeros/ai';
-import { aiSettingsSchema, llmProviderSchema, normalizeWeights, notificationPrefsSchema, type LlmProviderInput } from '@careeros/shared';
+import { aiSettingsSchema, llmProviderSchema, normalizeWeights, updateOf, notificationPrefsSchema, type LlmProviderInput } from '@careeros/shared';
 import type { z } from 'zod';
 import { AuthUser, CurrentUser, ZodPipe } from '../../common/common';
 import { CryptoService } from '../../common/crypto.service';
@@ -103,7 +103,7 @@ function hardwareReport() {
   return { cpu: cpus()[0]?.model ?? 'unknown', cores: cpus().length, ramGb, freeGb, diskFreeGb, gpu: 'Not detected by the API (check `nvidia-smi` on the host).', recommendation };
 }
 
-const providerUpdateSchema = llmProviderSchema.partial().omit({ id: true });
+const providerUpdateSchema = updateOf(llmProviderSchema.omit({ id: true }));
 
 @ApiTags('settings')
 @Controller('settings')

@@ -1,7 +1,7 @@
 import { BadRequestException, Body, ConflictException, Controller, Delete, Get, Injectable, Module, NotFoundException, Param, Patch, Post, Query } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import { outreachPrompt } from '@careeros/ai';
-import { RECRUITER_STATUSES, communicationSchema, normalizeCompany, outreachGenerateSchema, outreachUpdateSchema, paginationSchema, recruiterSchema, recruiterUpdateSchema } from '@careeros/shared';
+import { CONTACT_CATEGORIES, RECRUITER_STATUSES, communicationSchema, normalizeCompany, outreachGenerateSchema, outreachUpdateSchema, paginationSchema, recruiterSchema, recruiterUpdateSchema } from '@careeros/shared';
 import { z } from 'zod';
 import { AuthUser, CurrentUser, ObjectIdPipe, ZodPipe, escapeRegex, paged, parseSort, toDate } from '../../common/common';
 import { DbService } from '../../database/database.module';
@@ -45,7 +45,7 @@ export class RecruitersService {
 
   async create(userId: string, input: RecruiterInput, force = false) {
     const dups = await this.findDuplicates(userId, input);
-    if (dups.length && !force) throw new ConflictException({ message: 'A matching recruiter already exists.', code: 'DUPLICATE_RECRUITER', duplicates: dups });
+    if (dups.length && !force) throw new ConflictException({ message: 'A matching contact already exists.', code: 'DUPLICATE_RECRUITER', duplicates: dups });
     const doc = await this.db.recruiters.create({ userId, ...input, ...this.derived(input) });
     await this.audit.log({ userId, action: 'recruiter.create', entity: 'recruiter', entityId: String(doc._id) });
     return doc.toObject();
@@ -54,9 +54,13 @@ export class RecruitersService {
   async list(userId: string, q: z.infer<typeof listQuery>) {
     const f: Record<string, unknown> = { userId, deletedAt: null };
     if (q.status) f.status = q.status;
+    if (q.category) f.category = { $in: q.category.split(',').filter((c) => (CONTACT_CATEGORIES as readonly string[]).includes(c)) };
+    if (q.tag) f.tags = q.tag;
+    // Relationships that went quiet: you were in touch, 60 days have passed, and nothing is planned.
+    if (q.quiet === 'true') Object.assign(f, { status: { $in: ['replied', 'engaged'] }, lastContactedAt: { $lt: new Date(Date.now() - 60 * 86400_000) }, nextFollowUpAt: null });
     if (q.q) {
       const rx = new RegExp(escapeRegex(q.q), 'i');
-      f.$or = [{ name: rx }, { company: rx }, { role: rx }, { email: rx }];
+      f.$or = [{ name: rx }, { company: rx }, { role: rx }, { email: rx }, { tags: rx }];
     }
     if (q.followUpDue === 'true') f.nextFollowUpAt = { $lte: new Date() };
     const sort = parseSort(q.sort, ['updatedAt', 'name', 'company', 'nextFollowUpAt', 'lastContactedAt'], { updatedAt: -1 });
@@ -66,7 +70,7 @@ export class RecruitersService {
 
   async get(userId: string, id: string) {
     const r: any = await this.db.recruiters.findOne({ _id: id, userId, deletedAt: null }).lean();
-    if (!r) throw new NotFoundException('Recruiter not found');
+    if (!r) throw new NotFoundException('Contact not found');
     const [jobs, outreach, applications] = await Promise.all([
       this.db.jobs.find({ userId, _id: { $in: r.jobIds ?? [] } }).select('title company status').lean(),
       this.db.outreach.find({ userId, recruiterId: r._id }).sort({ createdAt: -1 }).limit(50).lean(),
@@ -77,19 +81,19 @@ export class RecruitersService {
 
   async update(userId: string, id: string, input: Partial<RecruiterInput>) {
     const r = await this.db.recruiters.findOneAndUpdate({ _id: id, userId, deletedAt: null }, { $set: { ...input, ...this.derived(input) } }, { new: true }).lean();
-    if (!r) throw new NotFoundException('Recruiter not found');
+    if (!r) throw new NotFoundException('Contact not found');
     return r;
   }
 
   async addCommunication(userId: string, id: string, c: z.infer<typeof communicationSchema>) {
     const at = toDate(c.occurredAt) ?? new Date();
     const set: Record<string, unknown> = {};
-    if (c.direction === 'outbound') set.lastContactedAt = at;
+    if (c.nextFollowUpAt !== undefined) set.nextFollowUpAt = toDate(c.nextFollowUpAt);
     const r: any = await this.db.recruiters.findOne({ _id: id, userId, deletedAt: null }).lean();
-    if (!r) throw new NotFoundException('Recruiter not found');
+    if (!r) throw new NotFoundException('Contact not found');
     if (c.direction === 'inbound' && ['new', 'contacted'].includes(r.status)) set.status = 'replied';
     if (c.direction === 'outbound' && r.status === 'new') set.status = 'contacted';
-    return this.db.recruiters.findOneAndUpdate({ _id: id, userId }, { $set: set, $push: { communications: { channel: c.channel, direction: c.direction, summary: c.summary, occurredAt: at } } }, { new: true }).lean();
+    return this.db.recruiters.findOneAndUpdate({ _id: id, userId }, { $set: set, $max: { lastContactedAt: at }, $push: { communications: { channel: c.channel, direction: c.direction, summary: c.summary, occurredAt: at } } }, { new: true }).lean();
   }
 
   async remove(userId: string, id: string) {
@@ -117,8 +121,8 @@ export class OutreachService {
 
   async generate(userId: string, input: z.infer<typeof outreachGenerateSchema>) {
     const rec: any = input.recruiterId ? await this.db.recruiters.findOne({ _id: input.recruiterId, userId, deletedAt: null }).lean() : null;
-    if (input.recruiterId && !rec) throw new NotFoundException('Recruiter not found');
-    if (rec?.status === 'do_not_contact') throw new BadRequestException('This recruiter is marked Do Not Contact.');
+    if (input.recruiterId && !rec) throw new NotFoundException('Contact not found');
+    if (rec?.status === 'do_not_contact') throw new BadRequestException('This contact is marked Do Not Contact.');
     const job: any = input.jobId ? await this.db.jobs.findOne({ _id: input.jobId, userId }).lean() : null;
     let subject: string | null = null;
     let body: string;
@@ -216,12 +220,13 @@ export class OutreachService {
   }
 }
 
-const listQuery = paginationSchema.extend({ status: z.enum(RECRUITER_STATUSES).optional(), followUpDue: z.enum(['true', 'false']).optional() });
+const listQuery = paginationSchema.extend({ status: z.enum(RECRUITER_STATUSES).optional(), followUpDue: z.enum(['true', 'false']).optional(), category: z.string().max(200).optional(), tag: z.string().trim().max(40).optional(), quiet: z.enum(['true', 'false']).optional() });
 const forceQuery = z.object({ force: z.enum(['true', 'false']).optional() });
 const outreachListQuery = z.object({ status: z.string().max(20).optional(), recruiterId: z.string().regex(/^[a-f0-9]{24}$/).optional() });
 
-@ApiTags('recruiters')
-@Controller('recruiters')
+/** `/contacts` and `/recruiters` are the same list; `?category=` narrows it. */
+@ApiTags('contacts')
+@Controller(['contacts', 'recruiters'])
 export class RecruitersController {
   constructor(private readonly svc: RecruitersService) {}
   @Get()

@@ -17,6 +17,7 @@ export class DbService {
   get sessions() { return this.m('Session'); }
   get profiles() { return this.m('CareerProfile'); }
   get items() { return this.m('ProfileItem'); }
+  get companies() { return this.m('Company'); }
   get achievements() { return this.m('Achievement'); }
   get resumes() { return this.m('Resume'); }
   get documents() { return this.m('CareerDocument'); }
@@ -28,6 +29,7 @@ export class DbService {
   get applications() { return this.m('Application'); }
   get appVersions() { return this.m('ApplicationVersion'); }
   get appDocs() { return this.m('ApplicationDocument'); }
+  /** All professional contacts; the name is kept from when they were only recruiters. */
   get recruiters() { return this.m('Recruiter'); }
   get outreach() { return this.m('Outreach'); }
   get emailAccounts() { return this.m('EmailAccount'); }
