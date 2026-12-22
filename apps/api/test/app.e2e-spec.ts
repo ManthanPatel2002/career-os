@@ -108,6 +108,65 @@ describe('CareerOS API (e2e)', () => {
     expect(board.body.applied).toHaveLength(1);
   });
 
+  it('freezes what was sent: append-only snapshot, evidence, outcome; no submission date without confirmation', async () => {
+    const a = (await get(`/applications/${appId}`).expect(200)).body;
+    expect(a.versions).toHaveLength(1);
+    expect(a.confirmation).toMatchObject({ by: 'user' });
+    const before = (await get(`/applications/${appId}/versions/1`).expect(200)).body;
+    expect(before.job.title).toBe(a.title);
+    expect(before.contentHash).toMatch(/^[a-f0-9]{64}$/);
+    // The live job changes; the snapshot does not, and the model refuses updates.
+    const db = mongoose.connection.readyState === 1 ? mongoose.connection : await mongoose.createConnection(MONGO).asPromise();
+    await db.collection('jobs').updateOne({ _id: new mongoose.Types.ObjectId(jobId) }, { $set: { description: 'FIXTURE edited later' } });
+    expect((await get(`/applications/${appId}/versions/1`)).body.job.description).toBe(before.job.description);
+    await db.collection('jobs').updateOne({ _id: new mongoose.Types.ObjectId(jobId) }, { $set: { description: before.job.description } });
+    if (db !== mongoose.connection) await db.close();
+
+    const b = (await post('/applications', { title: 'FIXTURE Analyst', company: 'FIXTURE Snapshots Ltd', status: 'researching' }).expect(201)).body;
+    expect(b.status).toBe('researching');
+    await post('/applications', { title: 'FIXTURE Other', company: 'FIXTURE Backdate Ltd', appliedAt: new Date().toISOString() }).expect(400);
+    await patch(`/applications/${b._id}`, { appliedAt: new Date().toISOString() }).expect(400);
+    await post(`/applications/${b._id}/status`, { status: 'applied', confirmSubmittedByUser: true, submittedAt: new Date(Date.now() + 3 * 86400_000).toISOString() }).expect(400);
+    const two = await Promise.all([1, 2].map(() => post(`/applications/${b._id}/status`, { status: 'applied', confirmSubmittedByUser: true, method: 'company_site', reference: 'FIX-1', submittedAt: '2026-01-05T06:00:00.000Z' })));
+    expect(two.filter((r) => r.status === 201).length).toBeGreaterThanOrEqual(1);
+    const sent = (await get(`/applications/${b._id}`)).body;
+    expect(sent.versions).toHaveLength(1); // a double click records one submission
+    expect(sent).toMatchObject({ appliedAt: '2026-01-05T06:00:00.000Z', confirmation: { method: 'company_site', reference: 'FIX-1' } });
+    for (let i = 0; i < 15; i++) {
+      const c = (await post('/applications', { title: `FIXTURE Race ${i}`, company: 'FIXTURE Race Ltd' }).expect(201)).body;
+      const rs = await Promise.all([0, 5, 10, 15].map(async (ms) => {
+        await new Promise((r) => setTimeout(r, ms));
+        return (await post(`/applications/${c._id}/status`, { status: 'applied', confirmSubmittedByUser: true })).status;
+      }));
+      expect(rs.every((x) => x === 201 || x === 409)).toBe(true);
+      expect((await get(`/applications/${c._id}`)).body.versions).toHaveLength(1);
+      await agent.delete(`/api/v1/applications/${c._id}`).set('x-csrf-token', csrf).expect(200);
+    }
+    await post(`/applications/${b._id}/status`, { status: 'interview' }).expect(201);
+    const rej = await post(`/applications/${b._id}/status`, { status: 'rejected', note: 'Position filled' }).expect(201);
+    expect(rej.body.outcome).toMatchObject({ result: 'rejected', stage: 'interview', reason: 'Position filled' });
+    const back = await post(`/applications/${b._id}/status`, { status: 'interview' }).expect(201);
+    expect(back.body.outcome).toBeUndefined();
+    await agent.delete(`/api/v1/applications/${b._id}`).set('x-csrf-token', csrf).expect(200);
+  });
+
+  it('location settings: a UK user gets their own areas, stored jobs are re-classified, and it is reversible', async () => {
+    const d = (await get('/jobs/location-settings').expect(200)).body;
+    expect(d.saved).toBe(false);
+    const tier = async () => (await get(`/jobs/${jobId}`)).body.locationTier ?? (await get(`/jobs/${jobId}`)).body.job?.locationTier;
+    const original = await tier();
+    const gb = d.presets.find((p: any) => p.code === 'gb');
+    const saved = (await put('/jobs/location-settings', { locations: { homeCountry: gb, areas: [{ label: 'London', terms: [] }] }, careerFields: ['design', 'nonsense'] }).expect(200)).body;
+    expect(saved.labels['1']).toBe('London');
+    expect(saved.labels['4']).toBe('Remote United Kingdom');
+    expect(saved.careerFields).toEqual(['design']);
+    expect(saved.reclassified).toBeGreaterThanOrEqual(1);
+    expect(await tier()).not.toBe(original);
+    await put('/jobs/location-settings', { locations: { homeCountry: gb, areas: [1, 2, 3, 4].map((n) => ({ label: `Area ${n}`, terms: [] })) } }).expect(400);
+    await put('/jobs/location-settings', { locations: d.preferences, careerFields: [] }).expect(200);
+    expect(await tier()).toBe(original);
+  });
+
   it('generates a fact-only cover letter without AI and versions edits', async () => {
     const r = await post('/application-documents/cover-letter', { jobId }).expect(201);
     expect(r.body.generatedBy).toBe('template');

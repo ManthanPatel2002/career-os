@@ -53,4 +53,4 @@ Legend:
 | 28 | RAG with citations | ✅ | new domains need indexing |
 | 29 | Automation engine with runs, retries, idempotency | ✅ | 8 tasks; no learning, goal, certificate or journal tasks |
 | 30 | Workspace navigation | 🟡 | 32 items in 5 groups |
-| 36 | Local Docker deployment and backups | ✅ | running on the owner's PC; backup misses the uploads volume |
+| 36 | Local Docker deployment and backups | ✅ | running on the owner's PC; backup includes the uploads volume since V3-M0 |

@@ -39,11 +39,15 @@ const jobSummary = (j: any) => ({
 });
 const jobsOut = (r: any) => ({ total: r.total ?? r.items?.length ?? 0, jobs: (r.items ?? []).map(jobSummary), note: 'Match scores are a weighted fit between your verified profile and the job, not a hiring probability.' });
 
-const TIERS: Array<[RegExp, number]> = [
-  [/ahmedabad/i, 1],
-  [/gandhinagar/i, 2],
-  [/gujarat/i, 3],
-];
+/** Map a place to the user's own location tiers (their priority areas, then their home country). */
+async function tierForPlace(c: { get: (path: string) => Promise<any> }, place: string): Promise<number | undefined> {
+  const st = await c.get('/jobs/location-settings');
+  const p = place.toLowerCase();
+  const has = (terms: string[]) => terms.some((t) => p.includes(t.toLowerCase()));
+  const i = (st?.preferences?.areas ?? []).findIndex((a: any) => has([a.label, ...(a.terms ?? [])]));
+  if (i >= 0) return i + 1;
+  return undefined;
+}
 
 // ---------------- careeros-jobs ----------------
 const jobs: ToolDef[] = [
@@ -58,11 +62,11 @@ const jobs: ToolDef[] = [
   {
     name: 'search_jobs_by_location',
     title: 'Search jobs by location',
-    description: 'Jobs in a place. Ahmedabad, Gandhinagar and Gujarat use CareerOS location tiers; other places match the job location text.',
+    description: 'Jobs in a place. Your priority areas (set in Career Profile → Locations) use CareerOS location tiers; other places match the job location text.',
     tier: 'read',
     input: { location: z.string().min(2).max(100), query: z.string().max(200).optional(), limit },
     run: async (c, a) => {
-      const tier = TIERS.find(([rx]) => rx.test(a.location))?.[1];
+      const tier = await tierForPlace(c, a.location);
       return jobsOut(await c.get(`/jobs${qs(tier ? { tier, q: a.query, limit: a.limit } : { q: [a.location, a.query].filter(Boolean).join(' '), limit: a.limit })}`));
     },
   },
@@ -71,8 +75,8 @@ const jobs: ToolDef[] = [
     title: 'Search remote jobs',
     description: 'Remote jobs. A job counts as remote only when its posting says so; a missing location is not treated as remote.',
     tier: 'read',
-    input: { query: z.string().max(200).optional(), scope: z.enum(['any', 'india', 'international']).default('any'), limit },
-    run: async (c, a) => jobsOut(await c.get(`/jobs${qs({ workMode: 'remote', tier: a.scope === 'india' ? 4 : a.scope === 'international' ? 6 : undefined, q: a.query, limit: a.limit })}`)),
+    input: { query: z.string().max(200).optional(), scope: z.enum(['any', 'home', 'india', 'international']).default('any'), limit },
+    run: async (c, a) => jobsOut(await c.get(`/jobs${qs({ workMode: 'remote', tier: a.scope === 'india' || a.scope === 'home' ? 4 : a.scope === 'international' ? 6 : undefined, q: a.query, limit: a.limit })}`)),
   },
   {
     name: 'search_freelance_projects',
@@ -249,7 +253,7 @@ const match: ToolDef[] = [
 ];
 
 // ---------------- careeros-apply ----------------
-const TOKEN_STATUSES = ['discovered', 'shortlisted', 'preparing', 'ready_for_review', 'withdrawn', 'archived'] as const;
+const TOKEN_STATUSES = ['discovered', 'researching', 'shortlisted', 'preparing', 'ready_for_review', 'withdrawn', 'archived'] as const;
 const sessionOut = (s: any) => ({
   sessionId: s.id ?? s._id,
   jobId: s.jobId,

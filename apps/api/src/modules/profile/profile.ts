@@ -1,22 +1,6 @@
 import { Body, Controller, Delete, Get, Injectable, Module, NotFoundException, Param, Patch, Post, Put, Query } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
-import {
-  PROFILE_ITEM_TYPES,
-  normalizeSkill,
-  profileItemSchema,
-  profileItemUpdateSchema,
-  profileSchema,
-  seniorityFromYears,
-  skillCategory,
-  skillKey,
-  type LocationTier,
-  type MatchProfileInput,
-  type ProfileInput,
-  type ProfileItemInput,
-  type ProfileItemType,
-  type WorkMode,
-  DEFAULT_LOCATION_TIERS,
-} from '@careeros/shared';
+import { PROFILE_ITEM_TYPES, normalizeSkill, profileItemSchema, profileItemUpdateSchema, profileSchema, seniorityFromYears, skillCategory, skillKey, type LocationTier, type MatchProfileInput, type ProfileInput, type ProfileItemInput, type ProfileItemType, type WorkMode, DEFAULT_LOCATION_TIERS, cleanLocationPreferences, DEFAULT_LOCATION_PREFERENCES, type LocationPreferences } from '@careeros/shared';
 import { z } from 'zod';
 import { AuthUser, CurrentUser, ObjectIdPipe, ZodPipe, TokenScope } from '../../common/common';
 import { DbService } from '../../database/database.module';
@@ -56,6 +40,12 @@ export class ProfileService {
     const p = await this.db.profiles.findOneAndUpdate({ userId }, { $set: set, $inc: { profileVersion: 1 } }, { new: true, upsert: true }).lean();
     await this.audit.log({ userId, action: 'profile.update', meta: { fields: Object.keys(input) } });
     return p;
+  }
+
+  /** The user's location preferences, or the editable defaults when none are saved. */
+  async locationPrefs(userId: string): Promise<LocationPreferences> {
+    const p: any = await this.get(userId);
+    return p.preferences?.locations ? cleanLocationPreferences(p.preferences.locations) : DEFAULT_LOCATION_PREFERENCES;
   }
 
   async bumpVersion(userId: string) {
@@ -164,6 +154,7 @@ export class ProfileService {
       expectedSalaryMin: p.preferences?.expectedSalaryMin ?? null,
       salaryCurrency: p.preferences?.salaryCurrency ?? 'INR',
       targetTitles: [...(p.preferences?.jobTitles ?? []), p.headline ?? '', ...exps.map((e) => e.title)].filter(Boolean),
+      careerFields: p.preferences?.careerFields ?? [],
     };
   }
 

@@ -25,6 +25,7 @@ export class DbService {
   get jobs() { return this.m('Job'); }
   get matches() { return this.m('JobMatch'); }
   get applications() { return this.m('Application'); }
+  get appVersions() { return this.m('ApplicationVersion'); }
   get appDocs() { return this.m('ApplicationDocument'); }
   get recruiters() { return this.m('Recruiter'); }
   get outreach() { return this.m('Outreach'); }

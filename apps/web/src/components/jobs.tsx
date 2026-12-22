@@ -4,14 +4,15 @@ import { Bookmark, BookmarkCheck, ExternalLink, EyeOff, Play } from 'lucide-reac
 import Link from 'next/link';
 import { useState } from 'react';
 import { api, qs } from '@/lib/api';
-import { LOCATION_TIER_LABELS, ago, fmtDate, recommendationFor } from '@/lib/constants';
-import { useAction, useApi } from '@/lib/hooks';
+import { ago, fmtDate, recommendationFor } from '@/lib/constants';
+import { useAction, useApi, useLocationLabels } from '@/lib/hooks';
 import { Badge, Button, Card, Empty, ErrorBox, Input, Loading, MatchRing, Pager, Select } from './ui';
 
 const STATUS_TONE: Record<string, 'green' | 'amber' | 'red' | 'default'> = { active: 'green', possibly_active: 'amber', unverified: 'amber', expired: 'red', closed: 'red' };
 const STATUS_LABEL: Record<string, string> = { active: 'Active', possibly_active: 'Possibly active', unverified: 'Unverified', expired: 'Expired', closed: 'Closed' };
 
 export function JobCard({ job }: { job: any }) {
+  const tierLabel = useLocationLabels();
   const save = useAction((saved: boolean) => api(`/jobs/${job._id}`, { method: 'PATCH', body: { saved } }), { invalidate: [['jobs']] });
   const hide = useAction(() => api(`/jobs/${job._id}`, { method: 'PATCH', body: { hidden: true } }), { success: 'Hidden', invalidate: [['jobs']] });
   const track = useAction(() => api<any>('/freelance', { body: { jobId: job._id } }), { success: (r: any) => (r.duplicate ? 'Already in your freelance pipeline' : 'Added to your freelance pipeline'), invalidate: [['freelance']] });
@@ -56,7 +57,7 @@ export function JobCard({ job }: { job: any }) {
             const r = recommendationFor(job.match?.score);
             return r ? <Badge tone={r.key === 'excellent' || r.key === 'strong' ? 'green' : r.key === 'possible' ? 'amber' : 'default'} title="Recommendation from the deterministic match score">{r.label}</Badge> : null;
           })()}
-          <Badge tone="brand">{LOCATION_TIER_LABELS[job.locationTier as keyof typeof LOCATION_TIER_LABELS] ?? 'Unknown'}</Badge>
+          <Badge tone="brand">{tierLabel[job.locationTier as number] ?? 'Unknown'}</Badge>
           {job.startup && <Badge tone="amber">startup</Badge>}
           {job.locationTier === 8 && <Badge tone={job.relocation ? 'green' : 'default'}>{job.relocation ? 'relocation / visa mentioned' : 'no relocation mentioned'}</Badge>}
           {job.workMode && job.workMode !== 'unknown' && <Badge>{job.workMode}</Badge>}

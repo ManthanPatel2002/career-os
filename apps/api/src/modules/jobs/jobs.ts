@@ -1,6 +1,6 @@
 import { lookup } from 'node:dns/promises';
 import { isIP } from 'node:net';
-import { OnApplicationBootstrap, BadRequestException, Body, Controller, Delete, Get, Injectable, Logger, Module, NotFoundException, Param, Patch, Post, Query } from '@nestjs/common';
+import { OnApplicationBootstrap, BadRequestException, Body, Controller, Delete, Get, Injectable, Logger, Module, NotFoundException, Param, Patch, Post, Put, Query } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import { createHash } from 'node:crypto';
 import {
@@ -8,6 +8,12 @@ import {
   OPPORTUNITY_KINDS,
   canonicalizeUrl,
   classifyLocation,
+  cleanLocationPreferences,
+  locationPreferencesSchema,
+  tierLabels,
+  COUNTRY_PRESETS,
+  CAREER_FIELDS,
+  type LocationPreferences,
   looksLikeStartup,
   migrateTierV1,
   LOCATION_MODEL_VERSION,
@@ -27,6 +33,7 @@ import {
   type JobQuery,
 } from '@careeros/shared';
 import { detectInjection, hiringPostPrompt, hiringPostSchema } from '@careeros/ai';
+import { ProfileModule, ProfileService } from '../profile/profile';
 import { z } from 'zod';
 import { AuthUser, CurrentUser, ObjectIdPipe, ZodPipe, escapeRegex, oid, paged, toDate, TokenScope } from '../../common/common';
 import { config } from '../../config';
@@ -110,10 +117,11 @@ export class JobsService {
     private readonly ai: AiService,
     private readonly matching: MatchingService,
     private readonly audit: AuditService,
+    private readonly profile: ProfileService,
   ) {}
 
-  /** Normalise one raw job into the common schema. */
-  normalize(raw: RawJob, source: string, sourceLabel: string, now = new Date()) {
+  /** Normalise one raw job into the common schema, classified with the user's location preferences. */
+  normalize(raw: RawJob, source: string, sourceLabel: string, now = new Date(), prefs?: LocationPreferences) {
     const description = stripHtml(raw.description ?? '').slice(0, 50000);
     const title = stripHtml(raw.title).slice(0, 300);
     const requirements = extractRequirements(title, description);
@@ -121,7 +129,7 @@ export class JobsService {
     const kind = raw.kind ?? (employmentType === 'freelance' ? 'freelance' : employmentType === 'contract' ? 'contract' : 'job');
     // Some feeds put markup in location/company (seen: "Remote (HQ </strong> Remote - India)").
     const rawLocation = raw.location ? stripHtml(raw.location).slice(0, 300) || null : null;
-    const loc = classifyLocation({ location: rawLocation, remote: raw.remote, country: raw.country, description, kind });
+    const loc = classifyLocation({ location: rawLocation, remote: raw.remote, country: raw.country, description, kind }, prefs);
     const ageDays = raw.postedAt ? (now.getTime() - raw.postedAt.getTime()) / 86400_000 : null;
     return {
       kind,
@@ -164,12 +172,13 @@ export class JobsService {
     const now = new Date();
     const res: IngestResult = { fetched: raws.length, created: 0, updated: 0, duplicates: 0, skipped: 0, createdIds: [] };
     const seenBatch = new Set<string>();
+    const prefs = await this.profile.locationPrefs(userId);
     for (const raw of raws) {
       if (!raw.title || (!raw.url && !raw.description)) {
         res.skipped++;
         continue;
       }
-      const n = this.normalize(raw, source, sourceLabel, now);
+      const n = this.normalize(raw, source, sourceLabel, now, prefs);
       const batchKey = n.externalId ? `${source}:${n.externalId}` : (n.canonicalUrl ?? n.fingerprint);
       if (seenBatch.has(batchKey)) {
         res.duplicates++;
@@ -376,7 +385,7 @@ export class JobsService {
     const email = text.match(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/i)?.[0] ?? null;
     const budget = text.match(/((?:₹|rs\.?|inr|\$|usd)\s?[\d,.]+\s?(?:k|lpa|\/hr|per hour|\/month)?(?:\s?-\s?(?:₹|rs\.?|inr|\$)?\s?[\d,.]+\s?(?:k|lpa|\/hr|per hour|\/month)?)?)/i)?.[1] ?? null;
     const freelance = /(freelanc|contract|project basis|part[\s-]time|gig|one[\s-]time)/i.test(text);
-    const loc = classifyLocation({ location: text.slice(0, 500), description: text });
+    const loc = classifyLocation({ location: text.slice(0, 500), description: text }, await this.profile.locationPrefs(userId));
     return {
       method: 'heuristic',
       warnings,
@@ -401,6 +410,45 @@ export class JobsService {
   }
 
   /** Mark stale listings. Never deletes: application history is preserved. */
+  /** Location settings for the UI: the saved (or default) preferences, tier labels, presets and career fields. */
+  async locationSettings(userId: string) {
+    const prefs = await this.profile.locationPrefs(userId);
+    const p: any = await this.profile.get(userId);
+    return {
+      preferences: prefs,
+      saved: !!p.preferences?.locations,
+      labels: tierLabels(prefs),
+      presets: COUNTRY_PRESETS,
+      careerFields: p.preferences?.careerFields ?? [],
+      fieldChoices: CAREER_FIELDS.map((f) => ({ key: f.key, label: f.label })),
+    };
+  }
+
+  /** Save location preferences (and optional career fields), then re-classify every stored job of this user. */
+  async saveLocationSettings(userId: string, input: { locations: LocationPreferences; careerFields?: string[] }) {
+    const prefs = cleanLocationPreferences(input.locations);
+    if (!prefs.homeCountry.terms.length) throw new BadRequestException('Add at least the country name to your home country.');
+    const set: Record<string, unknown> = { 'preferences.locations': prefs };
+    if (input.careerFields) set['preferences.careerFields'] = input.careerFields.filter((k) => CAREER_FIELDS.some((f) => f.key === k));
+    await this.db.profiles.updateOne({ userId }, { $set: set, $inc: { profileVersion: 1 } }, { upsert: true });
+    const reclassified = await this.reclassifyAll(userId, prefs);
+    await this.db.matches.updateMany({ userId }, { $set: { weightsHash: 'stale-location-prefs' } });
+    await this.audit.log({ userId, action: 'profile.locations', meta: { areas: prefs.areas.map((a) => a.label), home: prefs.homeCountry.code, reclassified } });
+    return { ...(await this.locationSettings(userId)), reclassified };
+  }
+
+  /** Re-classify stored jobs with the given preferences. Keeps an explicit remote flag from the source. */
+  async reclassifyAll(userId: string, prefs: LocationPreferences) {
+    let n = 0;
+    const cursor = this.db.jobs.find({ userId }).select('location country description kind source title workMode').lean().cursor();
+    for await (const j of cursor as AsyncIterable<any>) {
+      const loc = classifyLocation({ location: j.location, country: j.country, description: j.description, kind: j.kind, remote: j.workMode === 'remote' ? true : null }, prefs);
+      await this.db.jobs.updateOne({ _id: j._id }, { $set: { locationTier: loc.tier, workMode: loc.workMode, indiaEligible: loc.indiaEligible, city: loc.city, relocation: loc.relocation } });
+      n++;
+    }
+    return n;
+  }
+
   async expiryCheck(userId: string) {
     const now = Date.now();
     const r1 = await this.db.jobs.updateMany({ userId, status: { $in: ['active', 'possibly_active', 'unverified'] }, expiresAt: { $lt: new Date(now) } }, { $set: { status: 'expired' } });
@@ -462,6 +510,7 @@ export function extractJobPosting(html: string): { title: string; company: strin
 
 const updateSchema = z.object({ saved: z.boolean().optional(), hidden: z.boolean().optional(), status: z.enum(JOB_STATUSES).optional() });
 const urlSchema = z.object({ url: z.string().url().max(2000) });
+const locationSettingsSchema = z.object({ locations: locationPreferencesSchema, careerFields: z.array(z.string().max(40)).max(5).optional() });
 
 @ApiTags('jobs')
 @Controller('jobs')
@@ -490,6 +539,15 @@ export class JobsController {
   @Post('hiring-post/parse')
   parsePost(@CurrentUser() u: AuthUser, @Body(new ZodPipe(hiringPostInputSchema)) body: z.infer<typeof hiringPostInputSchema>) {
     return this.svc.parseHiringPost(u.id, body.text, body.url);
+  }
+  @TokenScope('read')
+  @Get('location-settings')
+  locationSettings(@CurrentUser() u: AuthUser) {
+    return this.svc.locationSettings(u.id);
+  }
+  @Put('location-settings')
+  saveLocationSettings(@CurrentUser() u: AuthUser, @Body(new ZodPipe(locationSettingsSchema)) body: z.infer<typeof locationSettingsSchema>) {
+    return this.svc.saveLocationSettings(u.id, body);
   }
   @Post('expiry-check')
   expiry(@CurrentUser() u: AuthUser) {
@@ -530,7 +588,7 @@ export class LocationMigration implements OnApplicationBootstrap {
         const cursor = this.db.jobs.find({ userId: p.userId }).select('location country description kind source title workMode').lean().cursor();
         for await (const j of cursor as AsyncIterable<any>) {
           // Keep an explicit remote flag from the source; otherwise derive only from the text.
-          const loc = classifyLocation({ location: j.location, country: j.country, description: j.description, kind: j.kind, remote: j.workMode === 'remote' ? true : null });
+          const loc = classifyLocation({ location: j.location, country: j.country, description: j.description, kind: j.kind, remote: j.workMode === 'remote' ? true : null }, p.preferences?.locations ? cleanLocationPreferences(p.preferences.locations) : undefined);
           await this.db.jobs.updateOne({ _id: j._id }, { $set: { locationTier: loc.tier, workMode: loc.workMode, indiaEligible: loc.indiaEligible, city: loc.city, relocation: loc.relocation, startup: looksLikeStartup(`${j.title}\n${j.description ?? ''}`, j.source) } });
           n++;
         }
@@ -544,5 +602,5 @@ export class LocationMigration implements OnApplicationBootstrap {
   }
 }
 
-@Module({ imports: [AiModule, MatchingModule], providers: [JobsService, LocationMigration], controllers: [JobsController], exports: [JobsService] })
+@Module({ imports: [AiModule, MatchingModule, ProfileModule], providers: [JobsService, LocationMigration], controllers: [JobsController], exports: [JobsService] })
 export class JobsModule {}

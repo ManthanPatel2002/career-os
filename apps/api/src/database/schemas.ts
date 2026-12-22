@@ -82,6 +82,9 @@ export const CareerProfileSchema = new Schema(
     totalYearsExperience: Number,
     preferences: {
       locationTiers: { type: [Number], default: [1, 2, 3, 4, 5, 6, 7] },
+      /** Home country and priority areas; unset means the editable defaults. */
+      locations: Mixed,
+      careerFields: { type: [String], default: undefined },
       locationModelVersion: Number,
       includeInternationalOnsite: { type: Boolean, default: false },
       countries: [String],
@@ -354,6 +357,10 @@ export const ApplicationSchema = new Schema(
     location: String,
     mode: { type: String, enum: ['assisted', 'api', 'external'], default: 'assisted' },
     submittedConfirmedByUser: { type: Boolean, default: false },
+    /** Who confirmed the submission and the evidence given. */
+    confirmation: { type: new Schema({ by: { type: String, enum: ['user', 'gmail_api'] }, method: String, reference: String, confirmedAt: Date }, { _id: false }) },
+    /** Set when the application ends; `stage` is the status it ended from. */
+    outcome: { type: new Schema({ result: { type: String, enum: ['rejected', 'offer', 'withdrawn'] }, stage: String, reason: String, at: Date }, { _id: false }) },
     activity: [ActivitySchema],
     order: { type: Number, default: 0 },
     deletedAt: Date,
@@ -364,6 +371,34 @@ ApplicationSchema.index({ userId: 1, status: 1, order: 1 });
 ApplicationSchema.index({ userId: 1, followUpAt: 1 });
 ApplicationSchema.index({ userId: 1, companyNorm: 1, titleNorm: 1 });
 ApplicationSchema.index({ userId: 1, jobId: 1 });
+
+/**
+ * What was sent, frozen at the moment the submission was confirmed: job text, resume, cover letter, answers and score.
+ * Append-only: later edits to the resume or the job never change it.
+ */
+export const ApplicationVersionSchema = new Schema(
+  {
+    userId: uid,
+    applicationId: { type: ObjectId, ref: 'Application', required: true },
+    version: { type: Number, required: true },
+    capturedAt: { type: Date, required: true },
+    confirmation: Mixed,
+    job: Mixed,
+    resume: Mixed,
+    coverLetter: Mixed,
+    answers: Mixed,
+    match: Mixed,
+    contentHash: { type: String, required: true },
+  },
+  { ...opts, collection: 'application_versions' },
+);
+ApplicationVersionSchema.index({ applicationId: 1, version: 1 }, { unique: true });
+ApplicationVersionSchema.index({ userId: 1, capturedAt: -1 });
+for (const op of ['updateOne', 'updateMany', 'findOneAndUpdate', 'replaceOne', 'findOneAndReplace'] as const) {
+  ApplicationVersionSchema.pre(op, function () {
+    throw new Error('application_versions is append-only');
+  });
+}
 
 export const ApplicationDocumentSchema = new Schema(
   {
@@ -902,6 +937,7 @@ export const MODELS = [
   { name: 'Job', schema: JobSchema },
   { name: 'JobMatch', schema: JobMatchSchema },
   { name: 'Application', schema: ApplicationSchema },
+  { name: 'ApplicationVersion', schema: ApplicationVersionSchema },
   { name: 'ApplicationDocument', schema: ApplicationDocumentSchema },
   { name: 'Recruiter', schema: RecruiterSchema },
   { name: 'Outreach', schema: OutreachSchema },

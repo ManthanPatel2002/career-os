@@ -140,6 +140,32 @@ describe('CareerOS UI', () => {
     assert.equal(await page.getByRole('button', { name: 'I submitted it' }).count(), 0);
   });
 
+  test('a confirmed submission keeps a read-only copy of what was sent', async () => {
+    await page.goto(`${WEB}/applications`);
+    await page.locator('a[href^="/applications/"]').first().click();
+    await page.getByRole('button', { name: /Submission 1/ }).click();
+    await page.getByRole('dialog').getByText('Frozen when you confirmed the submission').waitFor();
+    await page.keyboard.press('Escape');
+  });
+
+  test('locations are the user’s own: changing them renames the navigation', async () => {
+    await page.goto(`${WEB}/profile`);
+    const card = page.getByTestId('locations-card');
+    const save = card.getByRole('button', { name: 'Save locations' });
+    await card.getByLabel('Home country').selectOption('gb');
+    await card.getByLabel('Area 1 name').fill('London');
+    await card.getByLabel('Area 1 places').fill('london');
+    await card.getByLabel('Area 2 name').fill('');
+    await card.getByLabel('Area 3 name').fill('');
+    await save.click();
+    await toast('Locations saved').waitFor();
+    const nav = page.getByRole('navigation', { name: 'Main' });
+    await nav.getByRole('link', { name: 'London Jobs' }).click();
+    await page.getByRole('heading', { name: 'London Jobs' }).waitFor();
+    await nav.getByRole('link', { name: 'Remote United Kingdom Jobs' }).waitFor();
+    assert.equal(await nav.getByText('Ahmedabad').count(), 0);
+  });
+
   test('the assistant answers offline with the agents it used', async () => {
     await page.goto(`${WEB}/assistant`);
     await page.getByPlaceholder(/Ask anything/).fill('Which applications need a follow-up?');

@@ -19,7 +19,7 @@ Browser ──HTTPS──> Next.js web (apps/web, :3000)
 
 | Package | Responsibility |
 | --- | --- |
-| `@careeros/shared` | Browser-safe constants (`dist/constants`), zod schemas, location-tier classifier (Ahmedabad → … → international remote), skill normalisation and aliases, requirement extraction, deterministic matching, job de-duplication keys, interview question bank, text chunking and cosine similarity |
+| `@careeros/shared` | Browser-safe constants (`dist/constants`), zod schemas, location-tier classifier driven by each user's home country and priority areas, career fields, skill normalisation and aliases, requirement extraction, deterministic matching, job de-duplication keys, interview question bank, text chunking and cosine similarity |
 | `@careeros/ai` | Provider adapters (`OllamaProvider`, `OpenAICompatibleProvider`, `AnthropicProvider`), `LlmRouter` (default + fallbacks + per-task routing, personal-data gate, structured JSON output with zod validation), safety (`wrapUntrusted`, `detectInjection`, `checkGrounding`), prompt templates |
 | `@careeros/document-engine` | Type sniffing, PDF (unpdf) and DOCX (mammoth) text extraction, heuristic resume parser, ATS-safe DOCX (docx) and PDF (pdfkit) rendering of resumes and letters |
 | `apps/api` | NestJS modules (below), Mongoose models, guards, audit log, BullMQ scheduler and worker |

@@ -29,7 +29,7 @@ export const AGENTS = [
 ] as const;
 
 const INTENT_KEYWORDS: Record<Exclude<Intent, 'general'>, RegExp> = {
-  jobs: /\b(jobs?|openings?|vacanc|listing|roles?|hiring|freelance|gig|search|find|ahmedabad|gandhinagar|remote)\b/i,
+  jobs: /\b(jobs?|openings?|vacanc|listing|roles?|hiring|freelance|gig|search|find|remote|near me|location)\b/i,
   matching: /\b(match|score|fit|suitable|gap|missing skills?|best)\b/i,
   resume: /\b(resume|cv|tailor|bullet|ats)\b/i,
   applications: /\b(appl(y|ied|ication)s?|cover letter|follow[- ]?ups?|status|tracker|pipeline)\b/i,

@@ -4,6 +4,20 @@ Legend: ✅ implemented and verified by tests or a live run · 🟡 implemented,
 
 _Last updated: 2026-12-21. Plan: [PLAN_V2.md](PLAN_V2.md); all milestones M1–M12 are done. Tests: [TEST_REPORT.md](TEST_REPORT.md)._
 
+## v3 progress (branch `feature/careeros-v3`, plan: [IMPROVEMENT_ROADMAP.md](IMPROVEMENT_ROADMAP.md))
+
+| Milestone | State | What it delivered |
+| --- | --- | --- |
+| **V3-M0** foundation | ✅ | Configurable home country and priority areas; 13 career fields used by role fit, source filters and search keywords; 128-skill taxonomy with non-technical skills; frozen submission snapshots, confirmation evidence and outcomes; `researching` status; backup and restore of the Docker uploads volume |
+| V3-M1 … V3-M9 | not started | |
+
+Known limits after V3-M0:
+- Matching reads the new fields, but the interview question bank and several templates are still software-oriented.
+- Applications marked applied before V3-M0 have no snapshot: what was sent then cannot be reconstructed.
+- "Developer Relations" titles still count as software roles (planned for V3-M3).
+- Date groupings use Asia/Kolkata, not the user's timezone.
+- The Locations editor and the backup scripts were tested in the cloud sandbox, not on the owner's PC.
+
 ## Feature matrix
 
 | Area | Status | Notes / doc |

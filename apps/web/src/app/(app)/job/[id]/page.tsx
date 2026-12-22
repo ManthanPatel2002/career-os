@@ -7,10 +7,11 @@ import { useState } from 'react';
 import { MatchExplanation } from '@/components/jobs';
 import { Badge, Button, Card, ErrorBox, Loading, Notice, PageHeader, Select } from '@/components/ui';
 import { api } from '@/lib/api';
-import { APPLICATION_STATUS_LABELS, LOCATION_TIER_LABELS, fmtDate } from '@/lib/constants';
-import { useAction, useApi } from '@/lib/hooks';
+import { APPLICATION_STATUS_LABELS, fmtDate } from '@/lib/constants';
+import { useAction, useApi, useLocationLabels } from '@/lib/hooks';
 
 export default function JobDetail() {
+  const tierLabel = useLocationLabels();
   const { id } = useParams<{ id: string }>();
   const router = useRouter();
   const job = useApi<any>(['job', id], `/jobs/${id}`);
@@ -45,7 +46,7 @@ export default function JobDetail() {
         }
       />
       <div className="mb-4 flex flex-wrap gap-1.5">
-        <Badge tone="brand">{LOCATION_TIER_LABELS[j.locationTier as 1] ?? 'Unknown'}</Badge>
+        <Badge tone="brand">{tierLabel[j.locationTier as number] ?? 'Unknown'}</Badge>
         <Badge>{j.sourceLabel ?? j.source}</Badge>
         {(j.sources ?? []).slice(1).map((s: any) => <Badge key={s.source}>also on {s.source}</Badge>)}
         <Badge>{j.kind}</Badge>

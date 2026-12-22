@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { NAV } from './shell';
+import { NAV, navLabel } from './shell';
 
 describe('navigation', () => {
   const items = NAV.flatMap((g) => g.items);
@@ -11,6 +11,12 @@ describe('navigation', () => {
   });
   it('keeps GitHub separate from Portfolio and lists the v2 pages', () => {
     const labels = items.map((i) => i.label);
-    for (const l of ['GitHub', 'Portfolio', 'Application Assistant', 'Message Generator', 'Freelance Pipeline', 'MCP Manager', 'Accounts & Integrations', 'Approvals', 'Remote India Jobs', 'Other India Jobs', 'Startup Opportunities']) expect(labels).toContain(l);
+    for (const l of ['GitHub', 'Portfolio', 'Application Assistant', 'Message Generator', 'Freelance Pipeline', 'MCP Manager', 'Accounts & Integrations', 'Approvals', 'Startup Opportunities']) expect(labels).toContain(l);
+  });
+  it('names location sections from the user’s settings, with no built-in places', () => {
+    const labels = { 1: 'London', 4: 'Remote United Kingdom' };
+    const named = items.map((i) => navLabel(i, labels));
+    expect(named).toEqual(expect.arrayContaining(['London Jobs', 'Remote United Kingdom Jobs', 'GitHub']));
+    expect(items.map((i) => i.label).join()).not.toMatch(/Ahmedabad|Gandhinagar|Gujarat|India/);
   });
 });

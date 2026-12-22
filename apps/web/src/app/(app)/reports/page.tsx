@@ -3,8 +3,8 @@
 import Link from 'next/link';
 import { useState } from 'react';
 import { Badge, Card, Empty, Loading, MatchRing, Notice, PageHeader, Stat, Tabs } from '@/components/ui';
-import { LOCATION_TIER_LABELS, fmtDate, fmtDateTime } from '@/lib/constants';
-import { useApi } from '@/lib/hooks';
+import { fmtDate, fmtDateTime } from '@/lib/constants';
+import { useApi, useLocationLabels } from '@/lib/hooks';
 
 const SCAN_TONE: Record<string, 'green' | 'amber' | 'red' | 'default'> = { completed: 'green', partial: 'amber', failed: 'red', skipped: 'default', no_scans: 'default' };
 
@@ -36,6 +36,7 @@ function ScanSummary({ s }: { s: any }) {
 }
 
 function ReportView({ r }: { r: any }) {
+  const tierLabel = useLocationLabels();
   return (
     <div className="space-y-4">
       <div className="text-xs text-muted">{fmtDateTime(r.periodStart)} → {fmtDateTime(r.periodEnd)}</div>
@@ -60,7 +61,7 @@ function ReportView({ r }: { r: any }) {
                     <Link href={`/job/${m.job._id}`} className="text-sm font-medium hover:text-brand-2">{m.job.title}</Link>
                     <div className="text-xs text-muted">{m.job.company} · {m.job.location}</div>
                   </div>
-                  <Badge>{LOCATION_TIER_LABELS[m.job.locationTier as keyof typeof LOCATION_TIER_LABELS] ?? 'Other'}</Badge>
+                  <Badge>{tierLabel[m.job.locationTier as number] ?? 'Other'}</Badge>
                 </li>
               ))}
             </ul>

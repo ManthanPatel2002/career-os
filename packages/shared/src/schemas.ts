@@ -57,6 +57,18 @@ export const paginationSchema = z.object({
 });
 export type Pagination = z.infer<typeof paginationSchema>;
 
+const locTerm = z.string().trim().min(2).max(60);
+/** Location preferences: a home country and up to three priority areas (tiers 1-3). */
+export const locationPreferencesSchema = z.object({
+  homeCountry: z.object({
+    name: z.string().trim().min(2).max(60),
+    code: z.string().trim().regex(/^[a-zA-Z]{2}$/, 'Use a two-letter country code'),
+    terms: z.array(locTerm).max(80),
+    regionTerms: z.array(locTerm).max(20).default([]),
+  }),
+  areas: z.array(z.object({ label: z.string().trim().min(2).max(60), terms: z.array(locTerm).max(40) })).max(3),
+});
+
 export const profileSchema = z.object({
   fullName: optStr(120),
   headline: optStr(200),
@@ -73,6 +85,8 @@ export const profileSchema = z.object({
   preferences: z
     .object({
       locationTiers: z.array(z.number().int().min(0).max(8)).max(9),
+      locations: locationPreferencesSchema,
+      careerFields: z.array(z.string().trim().max(40)).max(5),
       includeInternationalOnsite: z.boolean().optional(),
       countries: z.array(z.string().trim().max(60)).max(30).optional(),
       radiusKm: z.number().int().min(0).max(500).nullable().optional(),
@@ -183,6 +197,10 @@ export const applicationStatusSchema = z.object({
   note: optStr(2000),
   /** Required when moving to "applied": the user confirms THEY submitted it. */
   confirmSubmittedByUser: z.boolean().optional(),
+  /** Optional evidence for "applied": where you submitted it, the site's reference, and when. */
+  method: z.enum(['company_site', 'job_board', 'email', 'referral', 'in_person', 'other']).optional(),
+  reference: optStr(120),
+  submittedAt: z.string().datetime({ offset: true }).optional(),
 });
 
 export const recruiterSchema = z.object({

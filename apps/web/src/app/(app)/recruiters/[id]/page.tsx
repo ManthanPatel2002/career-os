@@ -100,7 +100,7 @@ export default function RecruiterDetail() {
                 </Select>
               </Field>
             </div>
-            <div className="mt-3"><Field label="Extra context" hint="optional"><Input value={gen.extraContext} onChange={(e) => setGen({ ...gen, extraContext: e.target.value })} placeholder="We met at the Ahmedabad React meetup" /></Field></div>
+            <div className="mt-3"><Field label="Extra context" hint="optional"><Input value={gen.extraContext} onChange={(e) => setGen({ ...gen, extraContext: e.target.value })} placeholder="We met at a local meetup" /></Field></div>
             <div className="mt-3"><Button variant="primary" onClick={() => generate.mutate(undefined)} loading={generate.isPending} disabled={x.status === 'do_not_contact'}>Generate draft</Button></div>
           </Card>
           <Card title="Messages">

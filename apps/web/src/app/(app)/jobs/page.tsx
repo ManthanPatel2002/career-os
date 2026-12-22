@@ -7,10 +7,11 @@ import { useState } from 'react';
 import { JobList } from '@/components/jobs';
 import { Badge, Button, Card, PageHeader, Select } from '@/components/ui';
 import { api } from '@/lib/api';
-import { LOCATION_TIER_LABELS, TIER_CHOICES, DEFAULT_LOCATION_TIERS, ago } from '@/lib/constants';
-import { useAction, useApi } from '@/lib/hooks';
+import { TIER_CHOICES, DEFAULT_LOCATION_TIERS, ago } from '@/lib/constants';
+import { useAction, useApi, useLocationLabels } from '@/lib/hooks';
 
 export default function JobResearch() {
+  const tierLabel = useLocationLabels();
   const sources = useApi<any[]>(['job-sources'], '/job-sources');
   const history = useApi<any>(['search-history'], '/job-search/history?limit=5');
   const links = useApi<any[]>(['search-links'], '/job-sources/search-links');
@@ -47,7 +48,7 @@ export default function JobResearch() {
           <div className="flex flex-wrap gap-1.5">
             {TIER_CHOICES.map((t) => (
               <button key={t} onClick={() => setTiers(tiers.includes(t) ? tiers.filter((x) => x !== t) : [...tiers, t].sort((a, b) => a - b))} className={`rounded-md border px-2 py-1 text-xs ${tiers.includes(t) ? 'border-brand/50 bg-brand/15 text-brand-2' : 'border-line text-muted'}`}>
-                {t}. {LOCATION_TIER_LABELS[t as 1]}
+                {t}. {tierLabel[t as number]}
               </button>
             ))}
           </div>

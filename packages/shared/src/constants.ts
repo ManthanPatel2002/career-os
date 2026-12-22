@@ -1,5 +1,6 @@
 export const APPLICATION_STATUSES = [
   'discovered',
+  'researching',
   'shortlisted',
   'preparing',
   'ready_for_review',
@@ -15,6 +16,7 @@ export type ApplicationStatus = (typeof APPLICATION_STATUSES)[number];
 
 export const APPLICATION_STATUS_LABELS: Record<ApplicationStatus, string> = {
   discovered: 'Discovered',
+  researching: 'Researching',
   shortlisted: 'Shortlisted',
   preparing: 'Preparing',
   ready_for_review: 'Ready for Review',
@@ -48,8 +50,8 @@ export const WORK_MODES = ['onsite', 'hybrid', 'remote', 'unknown'] as const;
 export type WorkMode = (typeof WORK_MODES)[number];
 
 /**
- * Location priority (v2): 1 Ahmedabad, 2 Gandhinagar, 3 other Gujarat, 4 Remote India,
- * 5 other India, 6 international remote, 7 freelance/contract (no local tier),
+ * Location priority: 1-3 the user's priority areas (Career Profile → Locations), 4 remote in the home country,
+ * 5 elsewhere in the home country, 6 international remote, 7 freelance/contract (no local tier),
  * 8 international onsite (opt-in, off by default), 0 unknown.
  * A job is remote only when the source flags it or the text says so; a missing location is 0.
  */
@@ -59,6 +61,7 @@ export type LocationTier = (typeof LOCATION_TIERS)[number];
 export const LOCATION_MODEL_VERSION = 3;
 export const DEFAULT_LOCATION_TIERS: LocationTier[] = [1, 2, 3, 4, 5, 6, 7];
 
+/** Labels for the default location preferences only; per-user labels come from tierLabels(prefs). */
 export const LOCATION_TIER_LABELS: Record<LocationTier, string> = {
   1: 'Ahmedabad',
   2: 'Gandhinagar',

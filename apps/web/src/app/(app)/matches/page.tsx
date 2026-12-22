@@ -5,10 +5,11 @@ import { Bar, BarChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recha
 import { JobCard } from '@/components/jobs';
 import { Badge, Button, Card, Empty, ErrorBox, Loading, PageHeader, Pager, Select } from '@/components/ui';
 import { api, qs } from '@/lib/api';
-import { LOCATION_TIER_LABELS, TIER_CHOICES } from '@/lib/constants';
-import { useAction, useApi } from '@/lib/hooks';
+import { TIER_CHOICES } from '@/lib/constants';
+import { useAction, useApi, useLocationLabels } from '@/lib/hooks';
 
 export default function Matches() {
+  const tierLabel = useLocationLabels();
   const [page, setPage] = useState(1);
   const [minScore, setMinScore] = useState('50');
   const [tier, setTier] = useState('');
@@ -60,7 +61,7 @@ export default function Matches() {
             <Select value={tier} onChange={(e) => { setTier(e.target.value); setPage(1); }} aria-label="Location" className="w-44">
               <option value="">All locations</option>
               {TIER_CHOICES.map((t) => (
-                <option key={t} value={t}>{LOCATION_TIER_LABELS[t as 1]}</option>
+                <option key={t} value={t}>{tierLabel[t as number]}</option>
               ))}
             </Select>
           </div>

@@ -38,7 +38,7 @@ export class InterviewsService {
       const a: any = await this.db.applications.findOne({ _id: input.applicationId, userId, deletedAt: null }).lean();
       if (!a) throw new BadRequestException('Application not found');
       extra = { company: input.company ?? a.company, title: input.title ?? a.title, jobId: input.jobId ?? a.jobId };
-      if (!['interview', 'offer'].includes(a.status) && ['applied', 'assessment', 'ready_for_review', 'preparing', 'shortlisted'].includes(a.status)) {
+      if (!['interview', 'offer'].includes(a.status) && ['applied', 'assessment', 'ready_for_review', 'preparing', 'shortlisted', 'researching', 'discovered'].includes(a.status)) {
         await this.db.applications.updateOne({ _id: a._id }, { status: 'interview', $push: { activity: { at: new Date(), type: 'status', from: a.status, to: 'interview', note: 'Interview scheduled' } } });
       }
     }

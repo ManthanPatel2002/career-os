@@ -1,4 +1,5 @@
-import { ForbiddenException, BadRequestException, Body, ConflictException, Controller, Delete, Get, Injectable, Module, NotFoundException, Param, Patch, Post, Query } from '@nestjs/common';
+import { createHash } from 'node:crypto';
+import { ForbiddenException, BadRequestException, Body, ConflictException, Controller, Delete, Get, Injectable, Module, NotFoundException, Param, ParseIntPipe, Patch, Post, Query } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import { APPLICATION_STATUSES, applicationSchema, applicationStatusSchema, applicationUpdateSchema, normalizeCompany, normalizeTitle, paginationSchema } from '@careeros/shared';
 import { z } from 'zod';
@@ -7,6 +8,11 @@ import { DbService } from '../../database/database.module';
 import { AuditService } from '../../database/audit.service';
 
 type AppInput = z.infer<typeof applicationSchema>;
+type StatusInput = z.infer<typeof applicationStatusSchema>;
+const OUTCOMES = ['rejected', 'offer', 'withdrawn'];
+/** Moving to "applied" from one of these is a correction of a later stage, not a new submission. */
+const AFTER_SUBMISSION = ['assessment', 'interview', 'offer'];
+const APPLIED_NEEDS_CONFIRMATION = { message: 'Confirm that you submitted this application yourself before recording a submission date.', code: 'CONFIRM_SUBMISSION_REQUIRED' };
 
 @Injectable()
 export class ApplicationsService {
@@ -26,6 +32,7 @@ export class ApplicationsService {
     const dup: any = await this.findDuplicate(userId, input);
     if (dup && !force) throw new ConflictException({ message: `You already track an application for ${dup.title} at ${dup.company} (${dup.status}).`, code: 'DUPLICATE_APPLICATION', existingId: String(dup._id) });
     if (input.status === 'applied') throw new BadRequestException('Create the application first, then confirm submission with the status action.');
+    if (input.appliedAt) throw new BadRequestException(APPLIED_NEEDS_CONFIRMATION);
     const doc = await this.db.applications.create({
       userId,
       ...input,
@@ -68,21 +75,23 @@ export class ApplicationsService {
   async get(userId: string, id: string) {
     const a: any = await this.db.applications.findOne({ _id: id, userId, deletedAt: null }).lean();
     if (!a) throw new NotFoundException('Application not found');
-    const [job, docs, interviews, recruiters, resume, emails] = await Promise.all([
+    const [job, docs, interviews, recruiters, resume, emails, versions] = await Promise.all([
       a.jobId ? this.db.jobs.findOne({ _id: a.jobId, userId }).lean() : null,
       this.db.appDocs.find({ userId, deletedAt: null, $or: [{ applicationId: a._id }, ...(a.jobId ? [{ jobId: a.jobId }] : [])] }).sort({ updatedAt: -1 }).lean(),
       this.db.interviews.find({ userId, applicationId: a._id }).sort({ scheduledAt: 1 }).lean(),
       this.db.recruiters.find({ userId, _id: { $in: a.recruiterIds ?? [] } }).select('name company role email linkedinUrl').lean(),
       a.resumeVersionId ? this.db.resumes.findOne({ _id: a.resumeVersionId, userId }).select('name status version').lean() : null,
       this.db.emails.find({ userId, applicationId: a._id }).sort({ createdAt: -1 }).limit(20).lean(),
+      this.db.appVersions.find({ userId, applicationId: a._id }).select('version capturedAt confirmation contentHash resume.name coverLetter.version match.score').sort({ version: -1 }).lean(),
     ]);
-    return { ...a, job, documents: docs, interviews, recruiters, resume, emails };
+    return { ...a, job, documents: docs, interviews, recruiters, resume, emails, versions };
   }
 
   async update(userId: string, id: string, input: Partial<AppInput>) {
     const cur: any = await this.db.applications.findOne({ _id: id, userId, deletedAt: null }).lean();
     if (!cur) throw new NotFoundException('Application not found');
     if (input.status && input.status !== cur.status) throw new BadRequestException('Use the status endpoint to change status');
+    if (input.appliedAt && !cur.submittedConfirmedByUser) throw new BadRequestException(APPLIED_NEEDS_CONFIRMATION);
     const set: Record<string, unknown> = { ...input };
     delete set.status;
     if (input.appliedAt !== undefined) set.appliedAt = toDate(input.appliedAt);
@@ -97,21 +106,88 @@ export class ApplicationsService {
    * Status transitions. "applied" is only recorded when the user confirms THEY submitted it;
    * CareerOS never submits applications itself.
    */
-  async setStatus(userId: string, id: string, input: z.infer<typeof applicationStatusSchema>) {
+  async setStatus(userId: string, id: string, input: StatusInput, confirmedBy: 'user' | 'gmail_api' = 'user') {
     const cur: any = await this.db.applications.findOne({ _id: id, userId, deletedAt: null }).lean();
     if (!cur) throw new NotFoundException('Application not found');
     if (input.status === 'applied' && cur.status !== 'applied' && !input.confirmSubmittedByUser) {
       throw new BadRequestException({ message: 'Confirm that you submitted this application yourself before marking it Applied.', code: 'CONFIRM_SUBMISSION_REQUIRED' });
     }
+    const now = new Date();
     const set: Record<string, unknown> = { status: input.status };
-    if (input.status === 'applied' && !cur.appliedAt) {
-      set.appliedAt = new Date();
+    const unset: Record<string, unknown> = {};
+    let snapshotId: unknown = null;
+    const newSubmission = input.status === 'applied' && cur.status !== 'applied' && !(AFTER_SUBMISSION.includes(cur.status) && cur.submittedConfirmedByUser);
+    if (newSubmission) {
+      const submittedAt = input.submittedAt ? new Date(input.submittedAt) : now;
+      if (+submittedAt > +now + 60_000) throw new BadRequestException('The submission date cannot be in the future.');
+      const confirmation = { by: confirmedBy, method: input.method ?? null, reference: input.reference || null, confirmedAt: now };
+      set.appliedAt = submittedAt;
       set.submittedConfirmedByUser = true;
-      if (!cur.followUpAt) set.followUpAt = new Date(Date.now() + 7 * 86400_000);
+      set.confirmation = confirmation;
+      if (!cur.followUpAt) set.followUpAt = new Date(+submittedAt + 7 * 86400_000);
+      // The snapshot is written first: an application is never "applied" without the record of what was sent.
+      snapshotId = await this.snapshot(userId, cur, confirmation, submittedAt);
     }
-    const a = await this.db.applications.findOneAndUpdate({ _id: id, userId }, { $set: set, $push: { activity: { at: new Date(), type: 'status', from: cur.status, to: input.status, note: input.note ?? undefined } } }, { new: true }).lean();
-    await this.audit.log({ userId, action: 'application.status', entity: 'application', entityId: id, meta: { from: cur.status, to: input.status, userConfirmed: !!input.confirmSubmittedByUser } });
+    if (OUTCOMES.includes(input.status)) {
+      if (cur.status !== input.status) set.outcome = { result: input.status, stage: cur.status, reason: input.note || null, at: now };
+    } else if (cur.outcome && input.status !== 'archived') unset.outcome = 1;
+    const a = await this.db.applications
+      .findOneAndUpdate(
+        { _id: id, userId, status: cur.status },
+        { $set: set, ...(Object.keys(unset).length ? { $unset: unset } : {}), $push: { activity: { at: now, type: 'status', from: cur.status, to: input.status, note: input.note ?? undefined } } },
+        { new: true },
+      )
+      .lean();
+    if (!a) {
+      // Another request won: withdraw this request's snapshot so no submission is recorded twice.
+      if (snapshotId) await this.db.appVersions.deleteOne({ _id: snapshotId, userId });
+      throw new ConflictException('This application was changed at the same time. Reload and try again.');
+    }
+    await this.audit.log({ userId, action: 'application.status', entity: 'application', entityId: id, meta: { from: cur.status, to: input.status, userConfirmed: !!input.confirmSubmittedByUser && confirmedBy === 'user' } });
     return a;
+  }
+
+  /**
+   * Freeze what was sent. A document linked to the application is marked "linked"; otherwise the latest approved one
+   * for the job is kept and marked "latest_approved_for_job", because CareerOS cannot know you sent it.
+   */
+  private async snapshot(userId: string, app: any, confirmation: unknown, capturedAt: Date) {
+    const docFor = async (type: string, linkedId?: unknown) => {
+      const pick = (d: any, basis: string) => ({ id: d._id, title: d.title, version: d.version, status: d.status, content: d.content, basis });
+      const linked: any = await this.db.appDocs.findOne({ userId, type, deletedAt: null, ...(linkedId ? { _id: linkedId } : { applicationId: app._id }) }).sort({ updatedAt: -1 }).lean();
+      if (linked) return pick(linked, 'linked');
+      const latest: any = app.jobId ? await this.db.appDocs.findOne({ userId, type, jobId: app.jobId, status: 'approved', deletedAt: null }).sort({ updatedAt: -1 }).lean() : null;
+      return latest ? pick(latest, 'latest_approved_for_job') : null;
+    };
+    const [job, resume, match, last, coverLetter, answers]: any[] = await Promise.all([
+      app.jobId ? this.db.jobs.findOne({ _id: app.jobId, userId }).select('title company location url applyUrl salaryText description status source workMode').lean() : null,
+      app.resumeVersionId ? this.db.resumes.findOne({ _id: app.resumeVersionId, userId }).select('name version status kind fileName sha256 content').lean() : null,
+      app.jobId ? this.db.matches.findOne({ userId, jobId: app.jobId }).select('score result.algorithmVersion').lean() : null,
+      this.db.appVersions.findOne({ applicationId: app._id }).sort({ version: -1 }).select('version').lean(),
+      docFor('cover_letter', app.coverLetterId),
+      docFor('application_answers'),
+    ]);
+    const body = {
+      job: job ?? { title: app.title, company: app.company, url: app.url ?? null, location: app.location ?? null },
+      resume,
+      coverLetter,
+      answers,
+      match: match ? { score: match.score, algorithmVersion: match.result?.algorithmVersion ?? null } : null,
+    };
+    const contentHash = createHash('sha256').update(JSON.stringify(body)).digest('hex');
+    try {
+      const v = await this.db.appVersions.create({ userId, applicationId: app._id, version: (last?.version ?? 0) + 1, capturedAt, confirmation, ...body, contentHash });
+      return v._id;
+    } catch (e: any) {
+      if (e?.code === 11000) throw new ConflictException('This submission is already being recorded.');
+      throw e;
+    }
+  }
+
+  async version(userId: string, id: string, version: number) {
+    const v = await this.db.appVersions.findOne({ userId, applicationId: id, version }).lean();
+    if (!v) throw new NotFoundException('Snapshot not found');
+    return v;
   }
 
   async reorder(userId: string, status: string, ids: string[]) {
@@ -184,7 +260,7 @@ const noteSchema = z.object({ note: z.string().trim().min(1).max(4000) });
 const calQuery = z.object({ from: z.string().datetime(), to: z.string().datetime() });
 
 /** Statuses an MCP access token may set: preparation steps and withdrawing/archiving only. */
-export const TOKEN_SETTABLE_STATUSES: string[] = ['discovered', 'shortlisted', 'preparing', 'ready_for_review', 'withdrawn', 'archived'];
+export const TOKEN_SETTABLE_STATUSES: string[] = ['discovered', 'researching', 'shortlisted', 'preparing', 'ready_for_review', 'withdrawn', 'archived'];
 
 @ApiTags('applications')
 @Controller('applications')
@@ -228,6 +304,10 @@ export class ApplicationsController {
   @Get(':id')
   get(@CurrentUser() u: AuthUser, @Param('id', ObjectIdPipe) id: string) {
     return this.svc.get(u.id, id);
+  }
+  @Get(':id/versions/:version')
+  version(@CurrentUser() u: AuthUser, @Param('id', ObjectIdPipe) id: string, @Param('version', ParseIntPipe) version: number) {
+    return this.svc.version(u.id, id, version);
   }
   @Get(':id/apply-kit')
   kit(@CurrentUser() u: AuthUser, @Param('id', ObjectIdPipe) id: string) {

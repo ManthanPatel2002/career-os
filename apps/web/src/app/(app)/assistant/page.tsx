@@ -8,7 +8,7 @@ import { api } from '@/lib/api';
 import { ago } from '@/lib/constants';
 import { useAction, useApi } from '@/lib/hooks';
 
-const SUGGESTIONS = ['What are my best job matches in Ahmedabad?', 'Which skills should I learn next based on the jobs I match?', 'Which applications need a follow-up?', 'How should I prepare for a NestJS interview?', 'Summarise my last 30 days of job search.'];
+const SUGGESTIONS = ['What are my best job matches in my priority area?', 'Which skills should I learn next based on the jobs I match?', 'Which applications need a follow-up?', 'How should I prepare for a NestJS interview?', 'Summarise my last 30 days of job search.'];
 
 /** Minimal, safe markdown: bold, bullets, line breaks. Text is never injected as HTML. */
 function Inline({ text }: { text: string }) {

@@ -4,8 +4,8 @@ import { CheckCircle2, Circle, ExternalLink, Trash2 } from 'lucide-react';
 import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
-import { ConfirmAppliedModal } from '@/components/status-modal';
-import { Badge, Button, Card, ErrorBox, Field, Input, Loading, Notice, PageHeader, Select, Textarea } from '@/components/ui';
+import { ConfirmAppliedModal, type SubmissionEvidence } from '@/components/status-modal';
+import { Badge, Button, Card, ErrorBox, Field, Input, Loading, Modal, Notice, PageHeader, Select, Textarea } from '@/components/ui';
 import { api } from '@/lib/api';
 import { APPLICATION_STATUSES, APPLICATION_STATUS_LABELS, fmtDate, fmtDateTime } from '@/lib/constants';
 import { useAction, useApi } from '@/lib/hooks';
@@ -18,12 +18,13 @@ export default function ApplicationDetail() {
   const versions = useApi<any[]>(['resume-versions'], '/resumes?kind=version');
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [note, setNote] = useState('');
+  const [snapshot, setSnapshot] = useState<number | null>(null);
   const [f, setF] = useState<any>(null);
   useEffect(() => {
     if (app.data) setF({ followUpAt: app.data.followUpAt?.slice(0, 10) ?? '', notes: app.data.notes ?? '', salary: app.data.salary ?? '', resumeVersionId: app.data.resumeVersionId ?? '', mode: app.data.mode ?? 'assisted' });
   }, [app.data]);
   const inv = [['application', id], ['apply-kit', id], ['app-board'], ['apps'], ['dashboard']];
-  const setStatus = useAction(({ status, confirm, note }: { status: string; confirm?: boolean; note?: string }) => api(`/applications/${id}/status`, { body: { status, confirmSubmittedByUser: confirm, note: note || undefined } }), { success: 'Status updated', invalidate: inv });
+  const setStatus = useAction(({ status, confirm, evidence }: { status: string; confirm?: boolean; evidence?: SubmissionEvidence }) => api(`/applications/${id}/status`, { body: { status, confirmSubmittedByUser: confirm, ...evidence } }), { success: 'Status updated', invalidate: inv });
   const save = useAction(() => api(`/applications/${id}`, { method: 'PATCH', body: { followUpAt: f.followUpAt ? new Date(`${f.followUpAt}T09:00:00+05:30`).toISOString() : null, notes: f.notes || null, salary: f.salary || null, resumeVersionId: f.resumeVersionId || null, mode: f.mode } }), { success: 'Saved', invalidate: inv });
   const addNote = useAction(() => api(`/applications/${id}/notes`, { body: { note } }), { success: 'Note added', invalidate: inv, onSuccess: () => setNote('') });
   const remove = useAction(() => api(`/applications/${id}`, { method: 'DELETE' }), { success: 'Deleted', onSuccess: () => router.push('/applications') });
@@ -107,8 +108,21 @@ export default function ApplicationDetail() {
               <div className="flex justify-between"><dt className="text-muted">Applied</dt><dd>{fmtDate(a.appliedAt)}{a.submittedConfirmedByUser ? ' ✓' : ''}</dd></div>
               <div className="flex justify-between"><dt className="text-muted">Follow-up</dt><dd>{fmtDate(a.followUpAt)}</dd></div>
               <div className="flex justify-between"><dt className="text-muted">Source</dt><dd>{a.source ?? '—'}</dd></div>
+              {a.confirmation?.reference && <div className="flex justify-between"><dt className="text-muted">Reference</dt><dd>{a.confirmation.reference}</dd></div>}
+              {a.confirmation && <div className="flex justify-between"><dt className="text-muted">Confirmed by</dt><dd>{a.confirmation.by === 'gmail_api' ? 'Gmail (sent)' : 'You'}</dd></div>}
+              {a.outcome && <div className="flex justify-between"><dt className="text-muted">Outcome</dt><dd>{APPLICATION_STATUS_LABELS[a.outcome.result as 'offer']} after {APPLICATION_STATUS_LABELS[a.outcome.stage as 'applied']}</dd></div>}
             </dl>
           </Card>
+          {a.versions?.length > 0 && (
+            <Card title="What you sent">
+              {a.versions.map((v: any) => (
+                <button key={v._id} type="button" onClick={() => setSnapshot(v.version)} className="block w-full text-left text-sm hover:text-brand-2">
+                  Submission {v.version} · {fmtDate(v.capturedAt)}
+                  <div className="text-xs text-muted">{v.resume?.name ?? 'No resume linked'}{v.coverLetter ? ` · cover letter v${v.coverLetter.version}` : ''}</div>
+                </button>
+              ))}
+            </Card>
+          )}
           <Card title="Interviews" actions={<Link href={`/interviews?applicationId=${id}`} className="text-xs text-brand-2">Schedule →</Link>}>
             {a.interviews?.length ? a.interviews.map((i: any) => <div key={i._id} className="text-sm">{i.type} · {fmtDateTime(i.scheduledAt)} <Badge>{i.outcome}</Badge></div>) : <p className="text-sm text-muted">None scheduled.</p>}
           </Card>
@@ -121,7 +135,39 @@ export default function ApplicationDetail() {
           </Card>
         </div>
       </div>
-      <ConfirmAppliedModal open={confirmOpen} title={a.title} onClose={() => setConfirmOpen(false)} onConfirm={(n) => { setStatus.mutate({ status: 'applied', confirm: true, note: n }); setConfirmOpen(false); }} />
+      {snapshot != null && <SnapshotModal id={id} version={snapshot} onClose={() => setSnapshot(null)} />}
+      <ConfirmAppliedModal open={confirmOpen} title={a.title} onClose={() => setConfirmOpen(false)} onConfirm={(evidence) => { setStatus.mutate({ status: 'applied', confirm: true, evidence }); setConfirmOpen(false); }} />
     </>
+  );
+}
+
+const text = (v: unknown): string => (v == null ? '' : typeof v === 'string' ? v : Array.isArray(v) ? v.map(text).filter(Boolean).join('\n') : typeof v === 'object' ? Object.entries(v).map(([k, x]) => `${k}: ${text(x)}`).join('\n') : String(v));
+
+/** Read-only view of a frozen submission. */
+function SnapshotModal({ id, version, onClose }: { id: string; version: number; onClose: () => void }) {
+  const q = useApi<any>(['application', id, 'version', version], `/applications/${id}/versions/${version}`);
+  const v = q.data;
+  const doc = (label: string, d: any) => d && (
+    <details className="rounded-lg border border-line p-3">
+      <summary className="cursor-pointer text-sm font-medium">{label} · v{d.version}{d.basis === 'latest_approved_for_job' ? ' (latest approved for this job; you did not link it)' : ''}</summary>
+      <pre className="mt-2 whitespace-pre-wrap font-sans text-sm text-muted">{text(d.content)}</pre>
+    </details>
+  );
+  return (
+    <Modal open onClose={onClose} title={`Submission ${version}`} wide>
+      {q.isLoading ? <Loading rows={3} /> : q.isError ? <ErrorBox error={q.error} /> : (
+        <div className="space-y-3">
+          <Notice>Frozen when you confirmed the submission. Later edits to the job or your documents do not change it.</Notice>
+          {v.match && <p className="text-sm text-muted">Match score at the time: {v.match.score}</p>}
+          <details className="rounded-lg border border-line p-3">
+            <summary className="cursor-pointer text-sm font-medium">Job: {v.job?.title} · {v.job?.company ?? 'Unknown company'}</summary>
+            <pre className="mt-2 whitespace-pre-wrap font-sans text-sm text-muted">{v.job?.description || 'No job description was stored.'}</pre>
+          </details>
+          {v.resume ? doc(`Resume: ${v.resume.name}`, v.resume) : <p className="text-sm text-muted">No resume version was linked to this application.</p>}
+          {doc('Cover letter', v.coverLetter)}
+          {doc('Application answers', v.answers)}
+        </div>
+      )}
+    </Modal>
   );
 }

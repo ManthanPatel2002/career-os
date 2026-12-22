@@ -324,3 +324,14 @@ _modules/system/system.ts_
 | `GET` | `/audit-logs` | session |
 | `GET` | `/data/export` | session |
 | `POST` | `/data/delete` | session |
+
+## Added in V3-M0
+
+| Method | Path | Notes |
+| --- | --- | --- |
+| GET | `/jobs/location-settings` | Saved or default preferences, tier labels, country presets, career-field choices |
+| PUT | `/jobs/location-settings` | `{locations: {homeCountry, areas[≤3]}, careerFields?}`. Re-classifies stored jobs and marks matches for re-scoring. Browser session only |
+| GET | `/applications/:id/versions/:version` | One frozen submission; `GET /applications/:id` lists them under `versions` |
+| POST | `/applications/:id/status` | For `applied`, also accepts `method`, `reference`, `submittedAt` (not in the future). Simultaneous confirmations: one wins, the rest get 409 |
+
+`appliedAt` can no longer be set on create or PATCH before a submission is confirmed (400 `CONFIRM_SUBMISSION_REQUIRED`).

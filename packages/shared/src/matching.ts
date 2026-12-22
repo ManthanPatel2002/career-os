@@ -9,6 +9,7 @@ import {
 import type { ExtractedRequirements } from './requirements';
 import { skillKey } from './skills';
 import { clamp, cosineBow } from './text';
+import { fieldOf, fieldsFor } from './fields';
 
 export interface MatchProfileInput {
   /** Verified (or user-entered) skills with evidence counts. */
@@ -25,6 +26,8 @@ export interface MatchProfileInput {
   salaryCurrency?: string | null;
   /** Titles you target (preferences, headline, past roles). Used for the role-fit check. */
   targetTitles?: string[];
+  /** Career field keys the user chose (see CAREER_FIELDS); target titles also imply fields. */
+  careerFields?: string[];
 }
 
 export interface MatchJobInput {
@@ -69,7 +72,7 @@ export interface MatchResult {
 
 export type SimilarityFn = (a: string, b: string) => number;
 
-export const MATCH_ALGORITHM_VERSION = 'v3-deterministic';
+export const MATCH_ALGORITHM_VERSION = 'v4-deterministic';
 
 const TECH_ROLE = /\b(develop(er|ment)|engineer(ing)?|software|programmer|coder|full[- ]?stack|front[- ]?end|back[- ]?end|web|mobile|android|ios|devops|sre|cloud|data|machine learning|ml|ai|llm|architect|sde|qa|test automation|mern|mean|react|node|python|java|typescript|javascript|php|golang|\.net|technical lead|tech lead|cto)\b/i;
 const TITLE_STOP = new Set(['senior', 'junior', 'jr', 'sr', 'lead', 'principal', 'staff', 'associate', 'intern', 'remote', 'the', 'and', 'of', 'for', 'with', 'in', 'a', 'mid', 'level', 'i', 'ii', 'iii', 'f', 'm', 'd', 'w', 'x']);
@@ -97,20 +100,24 @@ const SPECIALISATIONS: Array<{ label: string; title: RegExp; mine: RegExp }> = [
  * Role fit (0.3–1): is this job in the same field as the roles you target? Deterministic:
  * shared title words with your target titles, a recognised technical role in your specialisation, or strong skill overlap.
  */
-export function roleFit(jobTitle: string, targetTitles: string[], matchedSkillCount: number, mySkills: string[] = []): { fit: number; detail: string } {
+export function roleFit(jobTitle: string, targetTitles: string[], matchedSkillCount: number, mySkills: string[] = [], careerFields: string[] = []): { fit: number; detail: string } {
   const jt = new Set(titleTokens(jobTitle));
   const targets = targetTitles.filter(Boolean);
   const best = targets.reduce((m, t) => Math.max(m, titleTokens(t).filter((w) => jt.has(w)).length), 0);
-  const targetsAreTech = !targets.length || targets.some((t) => TECH_ROLE.test(t));
+  // "Your field" is the field of your target titles (or the fields you chose); software only when that is what you target.
+  const fields = fieldsFor(targets, careerFields);
+  const inField = fields.length ? fields.some((f) => f.roles.test(jobTitle)) : !targets.length && TECH_ROLE.test(jobTitle);
   const myText = [...targets, ...mySkills].join(' | ');
-  const other = SPECIALISATIONS.find((s) => s.title.test(jobTitle) && !s.mine.test(myText));
+  // Specialisations narrow a broad field (mostly software); a job in another field you target is never penalised by them.
+  const inOtherOwnField = fields.some((f) => f.key !== 'software' && f.key === fieldOf(jobTitle)?.key);
+  const other = !inOtherOwnField ? SPECIALISATIONS.find((s) => s.title.test(jobTitle) && !s.mine.test(myText)) : undefined;
   if (other) {
     return matchedSkillCount >= 4
       ? { fit: 0.6, detail: `Specialised in ${other.label}, which your target roles and skills do not show, though some skills overlap` }
       : { fit: 0.45, detail: `Specialised in ${other.label}, which your target roles and skills do not show` };
   }
   if (best >= 2) return { fit: 1, detail: 'Title matches your target roles' };
-  if (targetsAreTech && TECH_ROLE.test(jobTitle)) return { fit: best >= 1 ? 1 : 0.9, detail: 'Technical role in your field' };
+  if (inField) return { fit: best >= 1 ? 1 : 0.9, detail: 'Role in your field' };
   if (best === 1) return { fit: 0.75, detail: 'Title partly matches your target roles' };
   if (matchedSkillCount >= 3) return { fit: 0.7, detail: 'Title is outside your target roles, but the skills overlap' };
   return { fit: 0.3, detail: 'Role appears to be outside your field' };
@@ -173,7 +180,7 @@ export function computeMatch(
     const evidence = Math.min(1, (req.requiredSkills.length + req.preferredSkills.length) / 4);
     skillScore = rawSkill * evidence + 0.3 * (1 - evidence);
   }
-  const role = roleFit(job.title, profile.targetTitles ?? [], matchedSkills.length + matchedPreferred.length, profile.skills.map((s) => s.name));
+  const role = roleFit(job.title, profile.targetTitles ?? [], matchedSkills.length + matchedPreferred.length, profile.skills.map((s) => s.name), profile.careerFields ?? []);
   // Skills that also appear in an off-field posting (SQL in a sales role) say less about fit.
   if (role.fit < 0.75) skillScore *= 0.5 + role.fit / 2;
 

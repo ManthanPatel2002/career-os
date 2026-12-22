@@ -10,7 +10,7 @@ A private, self-hosted workspace for one person's job search: research jobs from
 | --- | --- |
 | Career profile | Resume upload (PDF/DOCX), heuristic or LLM parsing, every fact labelled *verified / extracted / user / missing*, GitHub import |
 | Job research | Worldwide sources with official APIs or feeds (Remotive, Arbeitnow, Remote OK, Himalayas, Jobicy, Working Nomads, We Work Remotely, Adzuna, Jooble, Findwork, Reed, USAJobs, ATS boards such as Greenhouse/Lever/Ashby/Workable/SmartRecruiters, RSS, custom pages) and official MCP servers (Dice; Indeed and Upwork after your sign-in). LinkedIn and Naukri are assisted only: deep links, import, hiring-post parser |
-| Location priority | Ahmedabad → Gandhinagar → Gujarat → Remote India → Other India → International remote → Freelance/contract (international onsite opt-in), each a separate section; a missing location is never treated as remote |
+| Location priority | Your own: up to three priority areas (default Ahmedabad → Gandhinagar → Gujarat) → remote in your home country → elsewhere in it → International remote → Freelance/contract (international onsite opt-in), each a separate section; a missing location is never treated as remote |
 | Matching | Weighted 30/20/15/15/10/5/5 (skills, experience, projects, responsibilities, seniority, location, other), with matched/missing skills and reasons |
 | Resume Studio | Versions, compare, ATS-safe DOCX/PDF export, tailored resumes, cover letters, application answers (draft → approve) |
 | Pipeline | Kanban tracker with duplicate detection; "Applied" requires you to confirm you submitted it yourself |

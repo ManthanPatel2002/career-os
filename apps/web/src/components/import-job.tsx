@@ -46,7 +46,7 @@ export function ImportJobModal({ open, onClose, initial }: { open: boolean; onCl
             <Input value={f.company} onChange={(e) => setF({ ...f, company: e.target.value })} />
           </Field>
           <Field label="Location">
-            <Input value={f.location} onChange={(e) => setF({ ...f, location: e.target.value })} placeholder="Ahmedabad, Gujarat / Remote (India)" />
+            <Input value={f.location} onChange={(e) => setF({ ...f, location: e.target.value })} placeholder="City, region / Remote (India)" />
           </Field>
           <Field label="Type">
             <Select value={f.kind} onChange={(e) => setF({ ...f, kind: e.target.value })}>

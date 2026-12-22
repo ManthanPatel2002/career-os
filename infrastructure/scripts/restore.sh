@@ -13,5 +13,12 @@ if command -v mongorestore >/dev/null; then
 else
   docker exec -i careeros-mongo-1 mongorestore --drop --archive --gzip < "$DIR/mongo.archive.gz"
 fi
-[ -f "$DIR/files.tar.gz" ] && tar -xzf "$DIR/files.tar.gz" -C "$ROOT/storage"
-echo "Restored from $DIR"
+if [ -f "$DIR/files.tar.gz" ]; then
+  if docker ps --format '{{.Names}}' 2>/dev/null | grep -qx careeros-api-1; then
+    docker exec -i careeros-api-1 tar -xzf - -C /data/storage < "$DIR/files.tar.gz"
+  else
+    mkdir -p "$ROOT/storage"
+    tar -xzf "$DIR/files.tar.gz" -C "$ROOT/storage"
+  fi
+fi
+echo "Restored from $DIR. Stored credentials need the same master key as when the backup was made."

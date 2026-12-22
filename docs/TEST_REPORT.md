@@ -7,17 +7,17 @@ _Run on 2026-12-21 in a Linux cloud container: Node 22.23.5, MongoDB 7 in Docker
 | Suite | Command | Result |
 | --- | --- | --- |
 | `@careeros/config` | `pnpm --filter @careeros/config test` | **1 / 1** |
-| `@careeros/shared` | `pnpm --filter @careeros/shared test` | **17 / 17** |
+| `@careeros/shared` | `pnpm --filter @careeros/shared test` | **22 / 22** |
 | `@careeros/ai` (incl. messages, portfolio) | `pnpm --filter @careeros/ai test` | **30 / 30** |
 | `@careeros/document-engine` | `pnpm --filter @careeros/document-engine test` | **8 / 8** |
-| `@careeros/integrations` (adapters, apply) | `pnpm --filter @careeros/integrations test` | **27 / 27** |
+| `@careeros/integrations` (adapters, apply) | `pnpm --filter @careeros/integrations test` | **30 / 30** |
 | `@careeros/mcp-client` | `pnpm --filter @careeros/mcp-client test` | **4 / 4** |
 | `@careeros/mcp-servers` | `pnpm --filter @careeros/mcp-servers test` | **7 / 7** |
-| API unit + E2E (real MongoDB; the workflows file uses real Redis/BullMQ) | `cd apps/api && npx vitest run` | **49 / 49** (8 unit; E2E: 18 v1, 18 v2, 5 workflows) |
-| Web component tests (Vitest + Testing Library, jsdom) | `cd apps/web && npx vitest run` | **10 / 10** |
-| Web browser E2E (Playwright Chromium, isolated API + DB) | `pnpm --filter @careeros/web test:e2e` | **17 / 17** |
+| API unit + E2E (real MongoDB; the workflows file uses real Redis/BullMQ) | `cd apps/api && npx vitest run` | **51 / 51** (8 unit; E2E: 20 v1, 18 v2, 5 workflows) |
+| Web component tests (Vitest + Testing Library, jsdom) | `cd apps/web && npx vitest run` | **11 / 11** |
+| Web browser E2E (Playwright Chromium, isolated API + DB) | `pnpm --filter @careeros/web test:e2e` | **19 / 19** |
 | TypeScript / production builds | `tsc` (packages, API, web), `next build` | clean |
-| **Total automated tests** | | **170 / 170 passed** (re-run 2026-12-22 after the portfolio-shape and role-fit changes) |
+| **Total automated tests** | | **183 / 183 passed** (re-run 2026-12-22 for V3-M0) |
 
 Before the API E2E tests, rebuild with `pnpm -r --filter "./packages/*" run build && (cd apps/api && npx tsc -p tsconfig.build.json)`: those tests load `apps/api/dist`.
 
@@ -92,4 +92,4 @@ v1 defects are listed in git history (commit messages) and in the v1 report.
 - **GitHub:** a live sync and a real portfolio pull request. The cloud sandbox can reach only its attached repositories; you need a fine-grained token for your portfolio repository.
 - **Any LLM-backed feature:** no Ollama or API key was available, and no hosted provider has your consent for personal data.
 - **Assisted form filling in a real (headed) browser** on your machine.
-- **`docker compose up`** of the full stack, and backup/restore against real data.
+- **`docker compose up`** of the full stack, and backup/restore against real data (V3-M0: the scripts passed a round trip with throwaway containers and fixture data).

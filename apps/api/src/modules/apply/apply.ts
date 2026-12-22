@@ -330,7 +330,7 @@ export class ApplyService {
     }
     await this.db.applications.updateOne({ _id: appId, userId }, { $set: { resumeVersionId: s.resumeVersionId, ...(s.coverLetterId ? { coverLetterId: s.coverLetterId } : {}), mode: s.method?.letter === 'A' ? 'api' : s.method?.letter === 'C' ? 'assisted' : 'external' } });
     await this.db.appDocs.updateMany({ userId, _id: { $in: [s.coverLetterId, s.answersDocId].filter(Boolean) } }, { $set: { applicationId: appId } });
-    const app = await this.apps.setStatus(userId, appId, { status: 'applied', confirmSubmittedByUser: true, note: `${via === 'user' ? 'You confirmed you submitted it' : 'Gmail confirmed the email was sent'} (method ${s.method?.letter ?? '?'}${input.reference ? `, reference ${input.reference}` : ''})` });
+    const app = await this.apps.setStatus(userId, appId, { status: 'applied', confirmSubmittedByUser: true, reference: input.reference ?? null, method: via === 'user' ? undefined : 'email', note: `${via === 'user' ? 'You confirmed you submitted it' : 'Gmail confirmed the email was sent'} (method ${s.method?.letter ?? '?'}${input.reference ? `, reference ${input.reference}` : ''})` }, via === 'user' ? 'user' : 'gmail_api');
     await this.set(id, { applicationId: appId, status: 'submitted', record: { confirmedAt: new Date(), via, reference: input.reference ?? null, confirmedBy: via === 'user' ? 'user' : 'gmail_api' } });
     await this.audit.log({ userId, action: 'apply.recorded', entity: 'application', entityId: appId, meta: { via, method: s.method?.letter } });
     return { application: app, session: await this.get(userId, id) };

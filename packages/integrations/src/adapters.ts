@@ -1,4 +1,4 @@
-import { stripHtml } from '@careeros/shared';
+import { fieldsFor, stripHtml } from '@careeros/shared';
 
 /** Normalised result every adapter returns. Missing data stays null; nothing is invented. */
 export interface RawJob {
@@ -24,6 +24,8 @@ export interface RawJob {
 export interface SearchQuery {
   titles: string[];
   locations: string[];
+  /** The user's home country (from location preferences); sources with country endpoints search it by city. */
+  homeCountry?: { name: string; code: string };
   remote: boolean;
   limit: number;
   includeFreelance: boolean;
@@ -107,11 +109,31 @@ export const dateOrNull = (v: unknown): Date | null => {
 };
 
 const RELEVANT = /(full[\s-]?stack|front[\s-]?end|back[\s-]?end|react|node|javascript|typescript|software|developer|engineer|mern|nest|api|web|ai|ml|llm|saas)/i;
-export const titleRelevant = (t: string) => RELEVANT.test(t);
+const TITLE_STOP = new Set(['senior', 'junior', 'jr', 'sr', 'lead', 'principal', 'staff', 'associate', 'intern', 'head', 'remote', 'the', 'and', 'of', 'for', 'with', 'in', 'mid', 'level', 'ii', 'iii', 'i']);
+const titleWords = (t: string) => t.toLowerCase().split(/[^a-z0-9.+#]+/).filter((w) => w.length > 1 && !TITLE_STOP.has(w));
+const isSoftware = (titles: string[]) => !titles.length || fieldsFor(titles).some((f) => f.key === 'software');
+
+/**
+ * Is a listing worth keeping for these target titles? Software targets (or none) use the long-standing developer filter;
+ * other professions keep listings in the same field as their targets, or sharing a title word with them.
+ */
+export const titleRelevant = (t: string, titles: string[] = []) => {
+  if (isSoftware(titles) && RELEVANT.test(t)) return true;
+  const fields = fieldsFor(titles).filter((f) => f.key !== 'software');
+  if (fields.some((f) => f.roles.test(t))) return true;
+  const words = new Set(titles.flatMap(titleWords));
+  return titles.length > 0 && !isSoftware(titles) && titleWords(t).some((w) => words.has(w));
+};
+
+/** Software keywords that sources search better with " developer" appended. */
+export const SOFTWARE_KEYWORDS = new Set(['react', 'node', 'full stack', 'backend', 'nestjs', 'typescript', 'javascript', 'ai', 'developer']);
+
+/** Search keywords from target titles: software titles map to stack words; any other title is searched as written. */
 export const keywords = (titles: string[]) => {
   const words = new Set<string>();
   for (const t of titles) {
     const l = t.toLowerCase();
+    const before = words.size;
     if (/react/.test(l)) words.add('react');
     if (/node/.test(l)) words.add('node');
     if (/full\s?stack|mern/.test(l)) words.add('full stack');
@@ -120,8 +142,9 @@ export const keywords = (titles: string[]) => {
     if (/typescript/.test(l)) words.add('typescript');
     if (/javascript/.test(l)) words.add('javascript');
     if (/\bai\b|rag|agent/.test(l)) words.add('ai');
+    if (words.size === before && !isSoftware([t])) words.add(titleWords(t).join(' ') || l.trim());
   }
-  return words.size ? [...words] : ['developer'];
+  return words.size ? [...words] : isSoftware(titles) ? ['developer'] : titles.slice(0, 3).map((t) => t.toLowerCase());
 };
 
 // ---------------------------------------------------------------------------------------------
@@ -189,7 +212,7 @@ export const arbeitnow: JobSourceAdapter = {
     for (let page = 1; page <= 3; page++) {
       const data = await getJson(ctx, `https://www.arbeitnow.com/api/job-board-api?page=${page}`);
       for (const j of data.data ?? []) {
-        if (!j.remote || !titleRelevant(j.title)) continue;
+        if (!j.remote || !titleRelevant(j.title, q.titles)) continue;
         out.push({ externalId: j.slug, url: j.url, title: j.title, company: j.company_name, location: j.location || 'Remote', remote: !!j.remote, description: stripHtml(j.description), employmentType: (j.job_types ?? [])[0] ?? null, tags: j.tags ?? [], postedAt: dateOrNull(j.created_at) });
       }
       if (!data.links?.next) break;
@@ -219,7 +242,7 @@ export const remoteok: JobSourceAdapter = {
   async search(q, ctx) {
     const data: any[] = await getJson(ctx, 'https://remoteok.com/api');
     return data
-      .filter((j) => j && j.id && j.position && titleRelevant(`${j.position} ${(j.tags ?? []).join(' ')}`))
+      .filter((j) => j && j.id && j.position && titleRelevant(`${j.position} ${(j.tags ?? []).join(' ')}`, q.titles))
       .slice(0, q.limit * 2)
       .map((j) => ({
         externalId: String(j.id),
@@ -336,7 +359,7 @@ export const adzuna: JobSourceAdapter = {
     label: 'Adzuna (India + worldwide)',
     access: 'api_key',
     website: 'https://developer.adzuna.com',
-    description: 'Job search aggregator with an India endpoint and location search (Ahmedabad, Gandhinagar, Gujarat).',
+    description: 'Job search aggregator with country endpoints and location search (your priority areas in your home country).',
     authentication: 'app_id + app_key query parameters',
     credentials: [
       { key: 'appId', label: 'App ID', secret: false },
@@ -345,24 +368,25 @@ export const adzuna: JobSourceAdapter = {
     rateLimit: 'Free developer tier: limited calls per day/month (see your Adzuna dashboard).',
     freeTier: 'Free registration at developer.adzuna.com.',
     terms: 'Adzuna terms require attribution ("Jobs by Adzuna") and linking to Adzuna redirect URLs.',
-    coverage: 'India by city (tiers 1-5) plus up to 8 other countries you choose.',
+    coverage: 'Your home country by city (tiers 1-5) plus up to 8 other countries you choose.',
     options: [{ key: 'countries', label: 'Countries', help: `Comma-separated Adzuna country codes (default "in"). Available: ${'in, gb, us, ca, au, nz, sg, de, nl, fr, at, ch, be, es, it, pl, br, mx, za'}` }],
   },
   async search(q, ctx) {
     const { appId, appKey } = ctx.credentials;
     if (!appId || !appKey) throw new HttpError(401, 'Adzuna credentials missing');
     const out: RawJob[] = [];
-    const countries = String(ctx.options.countries || 'in')
+    const home = q.homeCountry?.code ?? 'in';
+    const countries = String(ctx.options.countries || home)
       .toLowerCase()
       .split(/[\s,]+/)
       .filter((c) => ADZUNA_COUNTRIES.includes(c))
       .slice(0, 8);
     for (const country of countries) {
       // India: one query per priority location. Elsewhere: remote-friendly keyword search only.
-      const locs: Array<string | null> = country === 'in' ? (q.locations.length ? q.locations : ['Ahmedabad']).slice(0, 4) : [null];
+      const locs: Array<string | null> = country === home ? (q.locations.length ? q.locations : [q.homeCountry?.name ?? 'India']).slice(0, 4) : [null];
       for (const where of locs) {
-        for (const what of keywords(q.titles).slice(0, country === 'in' ? 3 : 2)) {
-          const url = `https://api.adzuna.com/v1/api/jobs/${country}/search/1?app_id=${encodeURIComponent(appId)}&app_key=${encodeURIComponent(appKey)}&results_per_page=${Math.min(q.limit, 50)}&what=${encodeURIComponent(what + (country === 'in' ? ' developer' : ' developer remote'))}${where ? `&where=${encodeURIComponent(where)}` : ''}&content-type=application/json&max_days_old=30`;
+        for (const what of keywords(q.titles).slice(0, country === home ? 3 : 2)) {
+          const url = `https://api.adzuna.com/v1/api/jobs/${country}/search/1?app_id=${encodeURIComponent(appId)}&app_key=${encodeURIComponent(appKey)}&results_per_page=${Math.min(q.limit, 50)}&what=${encodeURIComponent(what + (SOFTWARE_KEYWORDS.has(what) ? ' developer' : '') + (country === home ? '' : ' remote'))}${where ? `&where=${encodeURIComponent(where)}` : ''}&content-type=application/json&max_days_old=30`;
           const data = await getJson(ctx, url);
           for (const j of data.results ?? []) {
             const cur = ADZUNA_CURRENCY[country] ?? '';
@@ -411,14 +435,14 @@ export const jooble: JobSourceAdapter = {
     const key = ctx.credentials.apiKey;
     if (!key) throw new HttpError(401, 'Jooble API key missing');
     const out: RawJob[] = [];
-    for (const location of (q.locations.length ? q.locations : ['Ahmedabad']).slice(0, 4)) {
+    for (const location of (q.locations.length ? q.locations : [q.homeCountry?.name ?? 'India']).slice(0, 4)) {
       const data = await getJson(ctx, `https://jooble.org/api/${encodeURIComponent(key)}`, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ keywords: keywords(q.titles).slice(0, 3).join(' '), location, page: '1' }),
       });
       for (const j of data.jobs ?? []) {
-        out.push({ externalId: String(j.id), url: j.link, title: stripHtml(j.title), company: j.company || null, location: j.location || location, remote: /remote/i.test(`${j.title} ${j.location}`) || null, country: 'in', description: stripHtml(j.snippet ?? ''), employmentType: j.type || null, salaryText: j.salary || null, postedAt: dateOrNull(j.updated) });
+        out.push({ externalId: String(j.id), url: j.link, title: stripHtml(j.title), company: j.company || null, location: j.location || location, remote: /remote/i.test(`${j.title} ${j.location}`) || null, country: q.homeCountry?.code ?? 'in', description: stripHtml(j.snippet ?? ''), employmentType: j.type || null, salaryText: j.salary || null, postedAt: dateOrNull(j.updated) });
       }
     }
     return out;
@@ -445,14 +469,14 @@ export const googleCse: JobSourceAdapter = {
     rateLimit: '100 queries/day free; CareerOS uses at most 10 per run.',
     freeTier: '100 queries/day free.',
     terms: 'Google API terms. Results only include title/snippet/link; CareerOS stores the link and snippet and marks the job "unverified".',
-    coverage: 'Any location; best for Ahmedabad/Gandhinagar company career pages.',
+    coverage: 'Any location; best for company career pages in your priority areas.',
   },
   async search(q, ctx) {
     const { apiKey, cx } = ctx.credentials;
     if (!apiKey || !cx) throw new HttpError(401, 'Google API key / cx missing');
     const out: RawJob[] = [];
     const sites = '(site:boards.greenhouse.io OR site:jobs.lever.co OR site:jobs.ashbyhq.com OR site:apply.workable.com OR inurl:careers)';
-    for (const loc of (q.locations.length ? q.locations : ['Ahmedabad']).slice(0, 3)) {
+    for (const loc of (q.locations.length ? q.locations : [q.homeCountry?.name ?? 'India']).slice(0, 3)) {
       for (const t of q.titles.slice(0, 3)) {
         const data = await getJson(ctx, `https://www.googleapis.com/customsearch/v1?key=${encodeURIComponent(apiKey)}&cx=${encodeURIComponent(cx)}&num=10&dateRestrict=m1&q=${encodeURIComponent(`"${t}" "${loc}" ${sites}`)}`);
         for (const it of data.items ?? []) {
@@ -500,7 +524,7 @@ export const greenhouse: JobSourceAdapter = {
     for (const c of companyList(ctx)) {
       const data = await getJson(ctx, `https://boards-api.greenhouse.io/v1/boards/${encodeURIComponent(c)}/jobs?content=true`);
       for (const j of data.jobs ?? []) {
-        if (!titleRelevant(j.title)) continue;
+        if (!titleRelevant(j.title, q.titles)) continue;
         out.push({ externalId: `${c}:${j.id}`, url: j.absolute_url, title: j.title, company: j.company_name ?? c, location: j.location?.name ?? null, remote: /remote/i.test(j.location?.name ?? '') || null, description: stripHtml(stripHtml(j.content ?? '')), postedAt: dateOrNull(j.first_published ?? j.updated_at) });
       }
     }
@@ -534,7 +558,7 @@ export const lever: JobSourceAdapter = {
     for (const c of companyList(ctx)) {
       const data: any[] = await getJson(ctx, `https://api.lever.co/v0/postings/${encodeURIComponent(c)}?mode=json`);
       for (const j of data ?? []) {
-        if (!titleRelevant(j.text)) continue;
+        if (!titleRelevant(j.text, q.titles)) continue;
         const lists = (j.lists ?? []).map((l: any) => `${l.text}\n${stripHtml(l.content)}`).join('\n\n');
         out.push({ externalId: `${c}:${j.id}`, url: j.hostedUrl, applyUrl: j.applyUrl, title: j.text, company: c, location: j.categories?.location ?? null, remote: j.workplaceType === 'remote' || /remote/i.test(j.categories?.location ?? '') || null, description: `${j.descriptionPlain ?? ''}\n\n${lists}\n\n${j.additionalPlain ?? ''}`.trim(), employmentType: j.categories?.commitment ?? null, postedAt: dateOrNull(j.createdAt) });
       }
@@ -569,7 +593,7 @@ export const ashby: JobSourceAdapter = {
     for (const c of companyList(ctx)) {
       const data = await getJson(ctx, `https://api.ashbyhq.com/posting-api/job-board/${encodeURIComponent(c)}?includeCompensation=true`);
       for (const j of data.jobs ?? []) {
-        if (!titleRelevant(j.title)) continue;
+        if (!titleRelevant(j.title, q.titles)) continue;
         out.push({ externalId: `${c}:${j.id}`, url: j.jobUrl, applyUrl: j.applyUrl, title: j.title, company: c, location: j.location ?? null, remote: !!j.isRemote, description: j.descriptionPlain ?? stripHtml(j.descriptionHtml ?? ''), employmentType: j.employmentType ?? null, salaryText: j.compensation?.compensationTierSummary ?? null, postedAt: dateOrNull(j.publishedAt) });
       }
     }
@@ -638,7 +662,7 @@ export const rss: JobSourceAdapter = {
         out.push({ externalId: it.guid ?? it.link, url: it.link, title: (hasCompany ? rest.join(':') : it.title).trim(), company: hasCompany ? maybeCompany.trim() : null, location: /weworkremotely/.test(f) ? 'Remote' : null, remote: /weworkremotely|remote/i.test(f + it.title) || null, description: it.description, postedAt: dateOrNull(it.pubDate) });
       }
     }
-    return out.filter((j) => titleRelevant(j.title)).slice(0, q.limit * 3);
+    return out.filter((j) => titleRelevant(j.title, q.titles)).slice(0, q.limit * 3);
   },
   async healthCheck(ctx) {
     const f = String(ctx.options.feeds || 'https://weworkremotely.com/categories/remote-full-stack-programming-jobs.rss').split(/\s+/)[0];
@@ -683,7 +707,7 @@ export const hackerNews: JobSourceAdapter = {
       for (const c of comments.hits ?? []) {
         if (c.parent_id !== Number(story.objectID)) continue; // top-level only
         const text = stripHtml(c.comment_text ?? '');
-        if (!titleRelevant(text) || !/(react|node|typescript|javascript|full[\s-]?stack|backend|nest)/i.test(text)) continue;
+        if (!titleRelevant(text, q.titles) || (isSoftware(q.titles) && !/(react|node|typescript|javascript|full[\s-]?stack|backend|nest)/i.test(text))) continue;
         if (t.kind === 'freelance' && !/SEEKING FREELANCER/i.test(text)) continue;
         const p = parseHnComment(c.comment_text ?? '');
         out.push({ externalId: String(c.objectID), url: `https://news.ycombinator.com/item?id=${c.objectID}`, title: p.title, company: p.company, location: p.location ?? (p.remote ? 'Remote' : null), remote: p.remote || null, description: text, postedAt: dateOrNull(c.created_at), kind: t.kind, authorName: c.author ?? null });

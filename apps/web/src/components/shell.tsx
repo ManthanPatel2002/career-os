@@ -41,7 +41,7 @@ import { usePathname, useRouter } from 'next/navigation';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '@/lib/api';
 import { ago } from '@/lib/constants';
-import { useApi } from '@/lib/hooks';
+import { useApi, useLocationLabels } from '@/lib/hooks';
 import { Badge, cn, Input } from './ui';
 
 /** Every section of the v2 spec, plus Job Sources and Settings. */
@@ -53,11 +53,12 @@ export const NAV = [
   ] },
   { group: 'Discover', items: [
     { href: '/jobs', label: 'Job Research', icon: Search },
-    { href: '/jobs/ahmedabad', label: 'Ahmedabad Jobs', icon: MapPin },
-    { href: '/jobs/gandhinagar', label: 'Gandhinagar Jobs', icon: MapPin },
-    { href: '/jobs/gujarat', label: 'Gujarat Jobs', icon: Building2 },
-    { href: '/jobs/remote-india', label: 'Remote India Jobs', icon: Globe2 },
-    { href: '/jobs/other-india', label: 'Other India Jobs', icon: Globe2 },
+    // Location sections are named after the user's own priority areas and home country (Career Profile → Locations).
+    { href: '/jobs/area-1', label: 'Priority area 1 Jobs', icon: MapPin, tier: 1 },
+    { href: '/jobs/area-2', label: 'Priority area 2 Jobs', icon: MapPin, tier: 2 },
+    { href: '/jobs/area-3', label: 'Priority area 3 Jobs', icon: Building2, tier: 3 },
+    { href: '/jobs/remote-home', label: 'Remote home-country Jobs', icon: Globe2, tier: 4 },
+    { href: '/jobs/other-home', label: 'Other home-country Jobs', icon: Globe2, tier: 5 },
     { href: '/jobs/international', label: 'International Remote', icon: Globe2 },
     { href: '/jobs/freelance', label: 'Freelance Projects', icon: Handshake },
     { href: '/jobs/contract', label: 'Contract Jobs', icon: Briefcase },
@@ -90,6 +91,12 @@ export const NAV = [
   ] },
 ];
 const ALL = NAV.flatMap((g) => g.items);
+
+type NavItem = (typeof ALL)[number] & { tier?: number };
+/** A nav label with the user's location names filled in. */
+export function navLabel(i: NavItem, labels: Record<number, string>) {
+  return i.tier && labels[i.tier] ? `${labels[i.tier]} Jobs` : i.label;
+}
 
 function isActive(path: string, href: string) {
   if (href === '/jobs') return path === '/jobs';
@@ -166,7 +173,8 @@ function CommandPalette() {
     window.addEventListener('keydown', h);
     return () => window.removeEventListener('keydown', h);
   }, []);
-  const results = useMemo(() => ALL.filter((i) => i.label.toLowerCase().includes(q.toLowerCase())), [q]);
+  const labels = useLocationLabels();
+  const results = useMemo(() => ALL.map((i) => ({ ...i, label: navLabel(i, labels) })).filter((i) => i.label.toLowerCase().includes(q.toLowerCase())), [q, labels]);
   return (
     <>
       <button onClick={() => setOpen(true)} className="hidden h-9 w-64 items-center gap-2 rounded-lg border border-line bg-panel-2 px-3 text-sm text-muted hover:border-brand/40 md:flex">
@@ -210,6 +218,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const [mobile, setMobile] = useState(false);
   const me = useApi<{ name: string; email: string }>(['me'], '/auth/me');
   const health = useApi<any>(['health'], '/health', { refetchInterval: 120_000 });
+  const labels = useLocationLabels();
   useEffect(() => {
     setMobile(false);
   }, [path]);
@@ -237,7 +246,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               <div className="px-2 pb-1 text-[10px] font-semibold uppercase tracking-wider text-muted/70">{g.group}</div>
               {g.items.map((i) => (
                 <Link key={i.href} href={i.href} aria-current={isActive(path, i.href) ? 'page' : undefined} className={cn('flex items-center gap-2.5 rounded-lg px-2 py-1.5 text-sm', isActive(path, i.href) ? 'bg-brand/15 text-brand-2' : 'text-muted hover:bg-panel-2 hover:text-text')}>
-                  <i.icon className="size-4" /> {i.label}
+                  <i.icon className="size-4" /> {navLabel(i, labels)}
                 </Link>
               ))}
             </div>

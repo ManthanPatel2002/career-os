@@ -4,7 +4,7 @@ import { DndContext, type DragEndEvent, PointerSensor, useDraggable, useDroppabl
 import { ChevronLeft, ChevronRight, Plus } from 'lucide-react';
 import Link from 'next/link';
 import { useMemo, useState } from 'react';
-import { ConfirmAppliedModal } from '@/components/status-modal';
+import { ConfirmAppliedModal, type SubmissionEvidence } from '@/components/status-modal';
 import { Badge, Button, Card, Empty, Field, Input, Loading, MatchRing, Modal, PageHeader, Pager, Select, Tabs } from '@/components/ui';
 import { api, qs } from '@/lib/api';
 import { APPLICATION_STATUSES, APPLICATION_STATUS_LABELS, fmtDate } from '@/lib/constants';
@@ -45,7 +45,7 @@ function Board() {
   const board = useApi<Record<string, any[]>>(['app-board'], '/applications/board');
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 6 } }));
   const [pending, setPending] = useState<{ id: string; title: string } | null>(null);
-  const move = useAction(({ id, status, confirm, note }: { id: string; status: string; confirm?: boolean; note?: string }) => api(`/applications/${id}/status`, { body: { status, confirmSubmittedByUser: confirm, note: note || undefined } }), { invalidate: [['app-board'], ['apps'], ['dashboard']] });
+  const move = useAction(({ id, status, confirm, evidence }: { id: string; status: string; confirm?: boolean; evidence?: SubmissionEvidence }) => api(`/applications/${id}/status`, { body: { status, confirmSubmittedByUser: confirm, ...evidence } }), { invalidate: [['app-board'], ['apps'], ['dashboard']] });
   const onDragEnd = (e: DragEndEvent) => {
     const to = e.over?.id as string | undefined;
     const a = e.active.data.current as any;
@@ -61,7 +61,7 @@ function Board() {
       <DndContext sensors={sensors} onDragEnd={onDragEnd}>
         <div className="flex gap-3 overflow-x-auto pb-3">{COLUMNS.map((s) => <Column key={s} status={s} items={board.data?.[s] ?? []} />)}</div>
       </DndContext>
-      <ConfirmAppliedModal open={!!pending} title={pending?.title ?? ''} onClose={() => setPending(null)} onConfirm={(note) => { move.mutate({ id: pending!.id, status: 'applied', confirm: true, note }); setPending(null); }} />
+      <ConfirmAppliedModal open={!!pending} title={pending?.title ?? ''} onClose={() => setPending(null)} onConfirm={(evidence) => { move.mutate({ id: pending!.id, status: 'applied', confirm: true, evidence }); setPending(null); }} />
     </>
   );
 }

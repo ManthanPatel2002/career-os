@@ -1,6 +1,6 @@
 import { BadRequestException, Body, Controller, Delete, Get, Injectable, Logger, Module, NotFoundException, Param, Post, Put, Query } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
-import { DEFAULT_JOB_TITLES, DEFAULT_LOCATION_TIERS, LOCATION_TIER_LABELS, jobSourceConfigSchema, searchRunSchema } from '@careeros/shared';
+import { DEFAULT_JOB_TITLES, DEFAULT_LOCATION_TIERS, jobSourceConfigSchema, searchRunSchema, tierLabels, tierSearchLocations } from '@careeros/shared';
 import { z } from 'zod';
 import { AuthUser, CurrentUser, ZodPipe, paged } from '../../common/common';
 import { CryptoService } from '../../common/crypto.service';
@@ -21,7 +21,7 @@ export interface McpToolCaller {
 }
 export const MCP_CALLER: { current: McpToolCaller | null } = { current: null };
 
-const TIER_LOCATIONS: Record<number, string[]> = { 1: ['Ahmedabad'], 2: ['Gandhinagar'], 3: ['Gujarat', 'Vadodara', 'Surat', 'Rajkot'], 4: ['Remote India'], 5: ['India', 'Bengaluru', 'Pune', 'Hyderabad', 'Mumbai'], 6: [], 7: [], 8: [] };
+// Search phrases per tier come from the user's location preferences (tierSearchLocations).
 
 @Injectable()
 export class JobSourcesService {
@@ -200,7 +200,8 @@ export class JobSourcesService {
   async searchLinks(userId: string) {
     const p: any = await this.profile.get(userId);
     const titles: string[] = (p.preferences?.jobTitles?.length ? p.preferences.jobTitles : DEFAULT_JOB_TITLES).slice(0, 6);
-    const locations = ['Ahmedabad', 'Gandhinagar', 'Gujarat', 'India', 'Remote'];
+    const prefs = await this.profile.locationPrefs(userId);
+    const locations = [...prefs.areas.map((a) => a.label), prefs.homeCountry.name, 'Remote'];
     return ADAPTERS.filter((a) => a.info.searchUrl).map((a) => ({
       key: a.info.key,
       label: a.info.label,
@@ -221,7 +222,9 @@ export class JobSourcesService {
     const p: any = await this.profile.get(userId);
     const titles = params.titles?.length ? params.titles : (p.preferences?.jobTitles?.length ? p.preferences.jobTitles : DEFAULT_JOB_TITLES);
     const tiers: number[] = params.tiers?.length ? params.tiers : (p.preferences?.locationTiers ?? DEFAULT_LOCATION_TIERS);
-    const locations = [...new Set(tiers.flatMap((t) => TIER_LOCATIONS[t] ?? []))];
+    const prefs = await this.profile.locationPrefs(userId);
+    const tierLocs = tierSearchLocations(prefs);
+    const locations = [...new Set(tiers.flatMap((t) => tierLocs[t] ?? []))];
     const enabled: any[] = await this.db.sources.find({ userId, enabled: true }).lean();
     const enabledDocs = new Map(enabled.map((d) => [d.key, d]));
     const keys = (params.sources?.length ? params.sources : enabled.map((s) => s.key)).filter((k) => {
@@ -256,7 +259,7 @@ export class JobSourcesService {
         for (;;) {
           attempts++;
           try {
-            raws = await a.search({ titles, locations, remote: tiers.includes(4) || tiers.includes(6) || tiers.includes(7), limit: 50, includeFreelance: params.includeFreelance ?? true }, ctx);
+            raws = await a.search({ titles, locations, homeCountry: { name: prefs.homeCountry.name, code: prefs.homeCountry.code }, remote: tiers.includes(4) || tiers.includes(6) || tiers.includes(7), limit: 50, includeFreelance: params.includeFreelance ?? true }, ctx);
             break;
           } catch (e) {
             const transient = !(e instanceof HttpError) || e.status === 429 || e.status >= 500;
@@ -323,13 +326,14 @@ export class JobSourcesService {
     const threshold = s?.notifications?.highMatchThreshold ?? 75;
     const matches: any[] = await this.db.matches.find({ userId, jobId: { $in: jobIds }, score: { $gte: threshold } }).lean();
     let n = 0;
+    const labels = tierLabels(await this.profile.locationPrefs(userId));
     for (const m of matches) {
       const job: any = await this.db.jobs.findOne({ _id: m.jobId }).select('title company kind locationTier notifiedScore').lean();
       if (!job || (job.notifiedScore != null && Math.abs(job.notifiedScore - m.score) < 5)) continue;
       const created = await this.notifications.notify(userId, {
         type: job.kind === 'freelance' || job.kind === 'hiring_post' ? 'freelance' : 'high_match',
         title: `${m.score}% match: ${job.title}`,
-        body: `${job.company ?? 'Unknown company'} · ${LOCATION_TIER_LABELS[job.locationTier as 0] ?? ''}`,
+        body: `${job.company ?? 'Unknown company'} · ${labels[job.locationTier as 0] ?? ''}`,
         link: `/jobs/${job._id}`,
         dedupeKey: `match:${job._id}`,
       });

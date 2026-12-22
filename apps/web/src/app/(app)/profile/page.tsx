@@ -4,15 +4,23 @@ import { CheckCheck, Pencil, Plus, Trash2, Upload } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { Badge, Button, Card, Empty, ErrorBox, Field, Input, Loading, Modal, Notice, PageHeader, Select, Tabs, Textarea, VerificationBadge } from '@/components/ui';
 import { api } from '@/lib/api';
-import { EMPLOYMENT_TYPES, LOCATION_TIER_LABELS, TIER_CHOICES, WORK_MODES } from '@/lib/constants';
-import { useAction, useApi } from '@/lib/hooks';
+import { LocationsCard } from '@/components/locations';
+import { EMPLOYMENT_TYPES, TIER_CHOICES, WORK_MODES } from '@/lib/constants';
+import { useAction, useApi, useLocationLabels } from '@/lib/hooks';
 
 type Tab = 'overview' | 'experience' | 'skill' | 'project' | 'education' | 'certification' | 'achievement' | 'import';
 const TYPE_LABEL: Record<string, string> = { experience: 'Experience', skill: 'Skills', project: 'Projects', education: 'Education', certification: 'Certifications', achievement: 'Achievements' };
 const csv = (a?: string[]) => (a ?? []).join(', ');
 const fromCsv = (s: string) => s.split(',').map((x) => x.trim()).filter(Boolean);
 
+/** Locations and career fields are saved by their own card (which re-classifies jobs); the profile form leaves them alone. */
+function withoutLocations(p: any) {
+  const { locations: _l, careerFields: _c, ...rest } = p ?? {};
+  return rest;
+}
+
 function Overview() {
+  const tierLabel = useLocationLabels();
   const p = useApi<any>(['profile'], '/profile');
   const c = useApi<any>(['completeness'], '/profile/completeness');
   const [f, setF] = useState<any>(null);
@@ -26,7 +34,7 @@ function Overview() {
         body: {
           fullName: f.fullName, headline: f.headline, summary: f.summary, email: f.email, phone: f.phone, location: f.location,
           links: f.links ?? {}, totalYearsExperience: f.totalYearsExperience === '' || f.totalYearsExperience == null ? null : Number(f.totalYearsExperience),
-          softSkills: f.softSkills ?? [], preferences: f.preferences ?? {},
+          softSkills: f.softSkills ?? [], preferences: withoutLocations(f.preferences),
         },
       }),
     { success: 'Profile saved', invalidate: [['profile'], ['completeness'], ['dashboard']] },
@@ -76,7 +84,7 @@ function Overview() {
               <div className="flex flex-wrap gap-1.5">
                 {TIER_CHOICES.map((t) => (
                   <button key={t} type="button" onClick={() => toggle('locationTiers', t)} className={`rounded-md border px-2 py-1 text-xs ${(pref.locationTiers ?? []).includes(t) ? 'border-brand/50 bg-brand/15 text-brand-2' : 'border-line text-muted'}`}>
-                    {t}. {LOCATION_TIER_LABELS[t as 1]}
+                    {t}. {tierLabel[t as number]}
                   </button>
                 ))}
               </div>
@@ -116,6 +124,7 @@ function Overview() {
         <div className="flex justify-end">
           <Button variant="primary" onClick={() => save.mutate(undefined)} loading={save.isPending}>Save profile</Button>
         </div>
+        <LocationsCard />
       </div>
       <Card title={`Completeness · ${c.data?.percent ?? 0}%`}>
         <div className="mb-3 h-2 rounded bg-panel-2"><div className="h-2 rounded bg-gradient-to-r from-brand to-accent" style={{ width: `${c.data?.percent ?? 0}%` }} /></div>

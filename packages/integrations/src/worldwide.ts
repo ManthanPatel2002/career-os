@@ -39,7 +39,7 @@ export const theMuse: JobSourceAdapter = {
       }
       if (page + 1 >= (data.page_count ?? 0)) break;
     }
-    return out.filter((j) => titleRelevant(j.title)).slice(0, q.limit * 3);
+    return out.filter((j) => titleRelevant(j.title, q.titles)).slice(0, q.limit * 3);
   },
   async healthCheck(ctx) {
     const d = await getJson(ctx, `https://www.themuse.com/api/public/jobs?category=${enc('Software Engineering')}&page=0`);
@@ -68,7 +68,7 @@ export const workingNomads: JobSourceAdapter = {
       if (!/develop|engineer|program/i.test(`${j.category_name} ${j.title}`)) continue;
       out.push({ externalId: j.url, url: j.url, title: j.title, company: j.company_name ?? null, location: j.location ? `Remote - ${j.location}` : 'Remote', remote: true, description: clip(stripHtml(j.description ?? '')), tags: String(j.tags ?? '').split(',').map((t) => t.trim()).filter(Boolean), postedAt: dateOrNull(j.pub_date) });
     }
-    return out.filter((j) => titleRelevant(j.title)).slice(0, q.limit * 3);
+    return out.filter((j) => titleRelevant(j.title, q.titles)).slice(0, q.limit * 3);
   },
   async healthCheck(ctx) {
     const d = await getJson(ctx, 'https://www.workingnomads.com/api/exposed_jobs/');
@@ -101,7 +101,7 @@ export const weWorkRemotely: JobSourceAdapter = {
         out.push({ externalId: it.guid ?? it.link, url: it.link, title: (rest.length ? rest.join(':') : it.title).trim(), company: rest.length ? company.trim() : null, location: region ? `Remote (HQ ${region.trim().slice(0, 80)})` : 'Remote', remote: true, description: it.description, postedAt: dateOrNull(it.pubDate) });
       }
     }
-    return out.filter((j) => titleRelevant(j.title)).slice(0, q.limit * 3);
+    return out.filter((j) => titleRelevant(j.title, q.titles)).slice(0, q.limit * 3);
   },
   async healthCheck(ctx) {
     const n = parseRss(await getText(ctx, WWR_FEEDS[0])).length;
@@ -260,7 +260,7 @@ function board(info: Omit<JobSourceAdapter['info'], 'access' | 'credentials' | '
     async search(q, ctx) {
       const out: RawJob[] = [];
       for (const c of companyList(ctx)) out.push(...(await fetchBoard(c, ctx)));
-      return out.filter((j) => titleRelevant(j.title));
+      return out.filter((j) => titleRelevant(j.title, q.titles));
     },
     async healthCheck(ctx) {
       const list = companyList(ctx);

@@ -21,3 +21,19 @@ export function useAction<V = any, R = any>(fn: (v: V) => Promise<R>, opts: { su
     onError: (e) => toast.error(e.message),
   });
 }
+
+export interface LocationSettings {
+  preferences: { homeCountry: { name: string; code: string; terms: string[]; regionTerms: string[] }; areas: Array<{ label: string; terms: string[] }> };
+  saved: boolean;
+  labels: Record<number, string>;
+  presets: Array<{ name: string; code: string; terms: string[]; regionTerms: string[] }>;
+  careerFields: string[];
+  fieldChoices: Array<{ key: string; label: string }>;
+}
+
+/** The user's own location tier labels (their priority areas and home country), from Career Profile → Locations. */
+export function useLocationLabels(): Record<number, string> {
+  const q = useApi<LocationSettings>(['location-settings'], '/jobs/location-settings');
+  return q.data?.labels ?? FALLBACK_LABELS;
+}
+const FALLBACK_LABELS: Record<number, string> = { 0: 'Unclassified', 1: 'Priority area 1', 2: 'Priority area 2', 3: 'Priority area 3', 4: 'Remote (home country)', 5: 'Other home-country', 6: 'International remote', 7: 'Freelance', 8: 'International onsite' };

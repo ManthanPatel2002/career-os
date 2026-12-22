@@ -30,7 +30,7 @@ export default function HiringPosts() {
               <Input value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://www.linkedin.com/posts/…" />
             </Field>
             <Field label="Post text">
-              <Textarea rows={10} value={text} onChange={(e) => setText(e.target.value)} placeholder="We're hiring a Full Stack Developer (React/Node) in Ahmedabad…" />
+              <Textarea rows={10} value={text} onChange={(e) => setText(e.target.value)} placeholder="We're hiring a Full Stack Developer (React/Node) in your city…" />
             </Field>
             <Button variant="primary" onClick={() => parse.mutate(undefined)} disabled={text.trim().length < 20} loading={parse.isPending}>
               Extract details

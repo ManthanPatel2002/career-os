@@ -171,6 +171,17 @@ describe('matching engine', () => {
     expect(roleFit('Forward Deployed Engineer', ['Full Stack Engineer'], 0, mine).fit).toBeGreaterThanOrEqual(0.9);
     expect(roleFit('React Native Engineer', ['Full Stack Engineer'], 0, [...mine, 'React Native']).fit).toBeGreaterThanOrEqual(0.9); // a skill shows the specialisation
     expect(roleFit('DevOps Engineer', ['DevOps Engineer'], 0, mine).fit).toBe(1);
+    // Sharing generic words with a target ("react", "engineer", "ai") does not make another specialisation yours.
+    expect(roleFit('Freelance React Native Developer', ['React Developer'], 5, mine).fit).toBeLessThan(0.75);
+    expect(roleFit('Partner Solutions Engineer, AI Builder', ['Full Stack AI Engineer'], 5, mine).fit).toBeLessThan(0.75);
+    // Other professions: the field comes from the user's targets, not from a software assumption.
+    expect(roleFit('Senior Account Executive', ['Account Executive'], 0, ['Negotiation']).fit).toBe(1);
+    expect(roleFit('Enterprise Sales Manager', ['Account Executive'], 0, []).fit).toBeGreaterThanOrEqual(0.9);
+    expect(roleFit('Senior Product Designer', ['UX Designer'], 0, ['Figma']).fit).toBeGreaterThanOrEqual(0.9);
+    expect(roleFit('Backend Engineer', ['UX Designer'], 0, ['Figma']).fit).toBeLessThan(0.75);
+    expect(roleFit('Financial Analyst', ['Accountant'], 0, []).fit).toBeGreaterThanOrEqual(0.9);
+    expect(roleFit('Data Analyst', ['Full Stack AI Engineer'], 0, mine).fit).toBeLessThan(0.75); // a software target does not make data roles "yours"
+    expect(roleFit('Staff Nurse', ['Registered Nurse'], 0, []).fit).toBe(1);
   });
   it('normalizes custom weights to 100', () => {
     const w = normalizeWeights({ skills: 60, experience: 0, projects: 0, responsibilities: 0, seniority: 0, location: 0, other: 0 });

@@ -7,3 +7,4 @@ export * from './matching';
 export * from './dedup';
 export * from './schemas';
 export * from './interview-bank';
+export * from './fields';
