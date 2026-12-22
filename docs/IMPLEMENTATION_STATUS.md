@@ -34,10 +34,21 @@ _Last updated: 2026-12-21. Plan: [PLAN_V2.md](PLAN_V2.md); all milestones M1–M
 | Career AI assistant + RAG | ✅ offline / 🟡 LLM | Needs Ollama or a consented provider |
 | Frontend component tests (Vitest + Testing Library) | ✅ | 10 tests |
 
-## Your data in this instance (cloud build database)
+## Your data in this instance (cloud build database, 2026-12-22)
 
-- **339 jobs:** 30 Remote India, 273 international remote, 32 freelance/contract, and 4 international onsite (that section is hidden by default). **None in Ahmedabad, Gandhinagar or Gujarat yet:** the free sources are remote boards.
-- **Profile:** 4 skills you entered, plus 51 skills, 6 projects, 1 experience and 1 education entry **extracted from your CV and not yet verified**. Unverified items are never used as facts in messages, proposals or portfolio entries.
+- **740 jobs:** 47 Remote India, 90 other India (Bangalore, Hyderabad, Gurugram, Pune…), 442 international remote, 32 freelance/contract, and 129 international onsite (that section is hidden by default). **None in Ahmedabad, Gandhinagar or Gujarat yet:** that needs Adzuna/Jooble keys or local company boards.
+- **Company boards followed** (all verified live to return open jobs):
+  - Greenhouse: Twilio, GitLab, HackerRank, Druva, MongoDB, Razorpay;
+  - Lever: Zeta, Hevo Data;
+  - Ashby: Supabase, PostHog.
+
+  The first scan of these boards fetched 393 listings: 383 new, 10 duplicates.
+- **Profile:**
+  - **55 CV items verified at your instruction** (51 skills, 2 projects, 1 experience, 1 education), each checked against the text of your uploaded CV;
+  - 4 skills you entered;
+  - 4 GitHub-derived projects (Retcom ×3, Users CRUD) left *extracted*, because they are not in your CV and the repositories could not be re-checked from the sandbox.
+
+  Matches were recomputed afterwards.
 - **Automation:**
   - full scan at 08:00;
   - incremental scans hourly 09:00–20:00;
@@ -47,6 +58,7 @@ _Last updated: 2026-12-21. Plan: [PLAN_V2.md](PLAN_V2.md); all milestones M1–M
   - weekly report on Sundays at 18:20 (Asia/Kolkata).
 - **MCP:** Dice connected; Indeed and Upwork registered and waiting for your sign-in.
 - No applications, recruiters or MCP tokens yet.
+- **Known matching weakness:** some off-field roles still score in the mid-70s, for example Android, SecOps or sales-compensation engineering. Role fit needs tightening for engineering sub-fields.
 
 ## Known limitations
 
