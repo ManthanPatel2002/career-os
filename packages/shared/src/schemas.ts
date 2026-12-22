@@ -1,3 +1,4 @@
+import { EVIDENCE_KINDS } from './evidence';
 import { z } from 'zod';
 import {
   APPLICATION_STATUSES,
@@ -123,10 +124,39 @@ export const profileItemSchema = z.object({
   category: optStr(80),
   verification: z.enum(VERIFICATION_STATES).optional(),
   evidence: z.array(z.string().trim().max(500)).max(30).optional(),
+  /** Skills: your own rating, 1 Learning to 5 Expert. */
+  proficiency: z.number().int().min(1).max(5).optional().nullable(),
+  /** Certifications: the start date is the issue date. */
+  expiresAt: isoDate,
+  credentialId: optStr(120),
   order: z.number().int().optional(),
 });
 export type ProfileItemInput = z.infer<typeof profileItemSchema>;
 export const profileItemUpdateSchema = profileItemSchema.partial();
+
+/** A pointer to something that backs a claim: a record in CareerOS, or an https page. */
+export const evidenceRefSchema = z
+  .object({
+    kind: z.enum(EVIDENCE_KINDS),
+    id: z.string().regex(/^[a-f0-9]{24}$/).optional().nullable(),
+    url: z.string().trim().url().max(500).regex(/^https:\/\//i, 'Use an https link').optional().nullable(),
+    label: optStr(200),
+  })
+  .refine((r) => (r.kind === 'link' ? !!r.url : !!r.id), { message: 'A link needs a url; other evidence needs an id' });
+
+export const achievementSchema = z.object({
+  title: z.string().trim().min(3).max(200),
+  situation: optStr(2000),
+  task: optStr(2000),
+  action: optStr(3000),
+  result: optStr(2000),
+  date: isoDate,
+  skills: z.array(z.string().trim().min(1).max(80)).max(30).optional(),
+  evidenceRefs: z.array(evidenceRefSchema).max(20).optional(),
+  metrics: z.array(z.object({ claim: z.string().trim().min(1).max(200), evidenceIndex: z.number().int().min(0).max(19).optional().nullable(), basis: optStr(500) })).max(20).optional(),
+  visibility: z.enum(['private', 'shareable']).optional(),
+});
+export type AchievementInput = z.infer<typeof achievementSchema>;
 
 export const jobImportSchema = z.object({
   url: url,

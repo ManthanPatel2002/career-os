@@ -11,12 +11,12 @@ Legend:
 | --- | --- | --- | --- |
 | 4 | Professional identity (contact, headline, links) | ✅ | `career_profiles`, Career Profile page |
 | 4 | Career history, education | ✅ | `profile_items` experience/education with verification |
-| 4 | Certifications with issuer/expiry/credential ID | 🟡 | type exists; no dedicated fields, no expiry reminders |
-| 4 | Skills with category, proficiency, last used, evidence links | 🟡 | name, category, level and verification only |
-| 4 | Provenance on every fact | 🟡 | `source`, `sourceRef`, timestamps; no verifiedAt or typed evidence references |
+| 4 | Certifications with issuer/expiry/credential ID | ✅ | V3-M1: `expiresAt`, `credentialId`; expired ones are not used for matching. No reminders yet |
+| 4 | Skills with category, proficiency, last used, evidence links | ✅ | V3-M1: rating 1–5; evidence, last used and covering work derived in `shared/evidence.ts` |
+| 4 | Provenance on every fact | ✅ | `source`, `sourceRef`, `verifiedAt` (V3-M1), timestamps |
 | 4 | Profile import / export | ✅ | resume import, GitHub import, `system/data/export` |
-| 5 | Career Evidence Vault (STAR, evidence, privacy) | ❌ | `achievement` type only |
-| 5 | Achievement assistant (raw note → statement, asks for evidence) | ❌ | number-claim guard exists in `ai/messages.ts` METRIC_RE and can be reused |
+| 5 | Career Evidence Vault (STAR, evidence, privacy) | ✅ | V3-M1: `achievements`, `/evidence` page |
+| 5 | Achievement assistant (raw note → statement, asks for evidence) | ✅ | V3-M1: `POST /evidence/assist`; drops AI drafts that add numbers or skills |
 | 6 | Career goals and development plans | ❌ | |
 | 7 | Skill taxonomy, normalisation, synonyms | 🟡 | 86 tech-centric skills with aliases |
 | 7 | Skill gap per target role, skill matrix | 🟡 | per-job missing skills only; no role-level gap dashboard |

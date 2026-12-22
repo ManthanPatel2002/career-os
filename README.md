@@ -9,6 +9,7 @@ A private, self-hosted workspace for one person's job search: research jobs from
 | Area | Highlights |
 | --- | --- |
 | Career profile | Resume upload (PDF/DOCX), heuristic or LLM parsing, every fact labelled *verified / extracted / user / missing*, GitHub import |
+| Evidence Vault | Achievements as STAR records where every number needs a proof or a stated basis, what backs each skill, career timeline with gaps, versioned documents. Private until you allow a record in applications |
 | Job research | Worldwide sources with official APIs or feeds (Remotive, Arbeitnow, Remote OK, Himalayas, Jobicy, Working Nomads, We Work Remotely, Adzuna, Jooble, Findwork, Reed, USAJobs, ATS boards such as Greenhouse/Lever/Ashby/Workable/SmartRecruiters, RSS, custom pages) and official MCP servers (Dice; Indeed and Upwork after your sign-in). LinkedIn and Naukri are assisted only: deep links, import, hiring-post parser |
 | Location priority | Your own: up to three priority areas (default Ahmedabad → Gandhinagar → Gujarat) → remote in your home country → elsewhere in it → International remote → Freelance/contract (international onsite opt-in), each a separate section; a missing location is never treated as remote |
 | Matching | Weighted 30/20/15/15/10/5/5 (skills, experience, projects, responsibilities, seniority, location, other), with matched/missing skills and reasons |

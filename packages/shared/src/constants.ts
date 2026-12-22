@@ -149,3 +149,20 @@ export const NOTIFICATION_TYPES = [
   'system',
 ] as const;
 export type NotificationType = (typeof NOTIFICATION_TYPES)[number];
+
+/** Categories for uploaded career documents. */
+export const DOCUMENT_CATEGORIES = ['certificate', 'portfolio', 'reference', 'performance_review', 'case_study', 'proposal', 'biography', 'interview_material', 'other'] as const;
+export const DOCUMENT_CATEGORY_LABELS: Record<(typeof DOCUMENT_CATEGORIES)[number], string> = {
+  certificate: 'Certificate',
+  portfolio: 'Portfolio',
+  reference: 'Reference',
+  performance_review: 'Performance review',
+  case_study: 'Case study',
+  proposal: 'Proposal',
+  biography: 'Biography',
+  interview_material: 'Interview material',
+  other: 'Other',
+};
+
+/** A person's own rating of a skill. */
+export const PROFICIENCY_LABELS: Record<number, string> = { 1: 'Learning', 2: 'Basic', 3: 'Working', 4: 'Advanced', 5: 'Expert' };

@@ -147,6 +147,18 @@ aliasIndex.sort((a, b) => b.alias.length - a.alias.length);
 // Ambiguous short aliases that only count when context makes them clearly technical.
 const AMBIGUOUS = new Set(['go', 'ts', 'js', 'ml', 'sip', 'zoom', 'rest', 'git', 'cdc', 'gpt', 'llm']);
 
+/** Aliases that are ordinary words, so prose containing them is not a mention of the skill. */
+const WORDS = new Set(['go', 'ml', 'zoom']);
+
+/** Does the text mention this skill, by any known alias, as a whole word ("Java" is not in "JavaScript")? */
+export function mentionsSkill(text: string, skill: string): boolean {
+  const hay = ` ${text} `;
+  const canonical = canonicalSkill(skill);
+  if (canonical) return aliasIndex.some((a) => a.canonical === canonical && !WORDS.has(a.alias) && a.re.test(hay));
+  const k = skill.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return k.length > 1 && new RegExp(`(^|[^a-z0-9+#])${k}(?![a-z0-9+#])`, 'i').test(hay);
+}
+
 /** Return a canonical skill name for any alias, or null if unknown. */
 export function canonicalSkill(name: string): string | null {
   const n = name.trim().toLowerCase();

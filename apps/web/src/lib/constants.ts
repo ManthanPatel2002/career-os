@@ -1,6 +1,9 @@
 // Import only the browser-safe constants module from the shared package.
 export {
   APPLICATION_STATUSES,
+  DOCUMENT_CATEGORIES,
+  DOCUMENT_CATEGORY_LABELS,
+  PROFICIENCY_LABELS,
   APPLICATION_STATUS_LABELS,
   EMPLOYMENT_TYPES,
   INTERVIEW_TYPES,

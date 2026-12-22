@@ -166,6 +166,29 @@ describe('CareerOS UI', () => {
     assert.equal(await nav.getByText('Ahmedabad').count(), 0);
   });
 
+  test('evidence vault: a rough note becomes a STAR record; a number needs a source before it is ready', async () => {
+    await page.goto(`${WEB}/evidence`);
+    await page.getByLabel('What did you do?').fill('Reports took two days. I was asked to speed them up. I built a shared React template. Preparation time fell by 80%.');
+    await page.getByRole('button', { name: 'Draft from note' }).click();
+    const dlg = page.getByRole('dialog');
+    await dlg.getByText('Still to answer').waitFor();
+    assert.equal(await dlg.getByLabel('Situation').inputValue(), 'Reports took two days.');
+    await dlg.getByRole('button', { name: 'Save achievement' }).click();
+    await toast('Achievement saved').waitFor();
+    assert.equal(await page.getByRole('button', { name: 'Mark ready' }).isDisabled(), true);
+    await page.getByRole('button', { name: /^Edit / }).first().click();
+    for (const box of await dlg.getByLabel(/^How you know number/).all()) await box.fill('Shared drive timestamps');
+    await dlg.getByRole('button', { name: 'Save achievement' }).click();
+    await dlg.waitFor({ state: 'detached' });
+    await page.getByRole('button', { name: 'Mark ready' }).click();
+    await page.getByRole('button', { name: 'Back to draft' }).waitFor();
+    await page.getByText('Private', { exact: true }).waitFor();
+    await page.getByRole('button', { name: 'Skill evidence' }).or(page.getByRole('tab', { name: 'Skill evidence' })).first().click();
+    await page.getByRole('row', { name: /React.*Shown in your work/ }).first().waitFor();
+    await page.getByRole('button', { name: 'Career timeline' }).or(page.getByRole('tab', { name: 'Career timeline' })).first().click();
+    await page.getByText('Without dates').waitFor();
+  });
+
   test('the assistant answers offline with the agents it used', async () => {
     await page.goto(`${WEB}/assistant`);
     await page.getByPlaceholder(/Ask anything/).fill('Which applications need a follow-up?');

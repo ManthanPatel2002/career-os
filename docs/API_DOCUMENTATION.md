@@ -335,3 +335,19 @@ _modules/system/system.ts_
 | POST | `/applications/:id/status` | For `applied`, also accepts `method`, `reference`, `submittedAt` (not in the future). Simultaneous confirmations: one wins, the rest get 409 |
 
 `appliedAt` can no longer be set on create or PATCH before a submission is confirmed (400 `CONFIRM_SUBMISSION_REQUIRED`).
+
+## Added in V3-M1
+
+| Method | Path | Notes |
+| --- | --- | --- |
+| GET, POST | `/evidence/achievements` | STAR records. New ones are private drafts. Each comes back with `issues`, `strength`, `usable` and `questions` |
+| PATCH, DELETE | `/evidence/achievements/:id` | An edit that leaves a number without evidence returns the record to draft |
+| POST | `/evidence/achievements/:id/ready` | `{ready}`. 400 `ACHIEVEMENT_NOT_READY` while a check fails |
+| POST | `/evidence/assist` | `{note}` → STAR draft and questions. Saves nothing. An AI draft that adds a number or skill is dropped |
+| GET | `/evidence/skills` | Each skill as `demonstrated`, `supported` or `self_reported`, with its sources and unconfirmed items that mention it |
+| GET | `/evidence/timeline` | Dated entries, undated entries, gaps of four months or more |
+| GET | `/evidence/options` | Records that can be linked as evidence |
+| POST | `/career-documents/:id/versions` | Upload a newer file; the earlier one is kept. 409 if the file is identical |
+| GET | `/career-documents/:id/file?version=n` | Download an earlier version |
+
+`evidenceRefs` is `[{kind, id | url, label?}]`. Links must be https and are never fetched. Records of other users are refused.

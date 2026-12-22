@@ -6,6 +6,7 @@ import { z } from 'zod';
 import { AuthUser, CurrentUser, ZodPipe, oid } from '../../common/common';
 import { DbService } from '../../database/database.module';
 import { AiModule, AiService } from '../ai/ai';
+import { ProfileModule, ProfileService } from '../profile/profile';
 
 export interface RetrievedChunk {
   id: string;
@@ -32,6 +33,7 @@ export class KnowledgeService implements VectorStore {
   constructor(
     private readonly db: DbService,
     private readonly ai: AiService,
+    private readonly profiles: ProfileService,
   ) {}
 
   async upsert(userId: string, sourceType: string, sourceId: string, title: string, text: string, metadata: Record<string, unknown> = {}): Promise<number> {
@@ -73,16 +75,28 @@ export class KnowledgeService implements VectorStore {
     });
     // include keyword-only hits embedded with a different model
     for (const d of kw) if (!docs.some((x: any) => String(x._id) === String(d._id))) scored.push({ d, score: 0.3 / ((kwRank.get(String(d._id)) ?? 10) + 1) });
+    // An achievement is retrievable only while it is ready, shareable and still backed by its evidence.
+    const usable = scored.some((x) => x.d.sourceType === 'achievement') ? new Set((await this.profiles.usableAchievements(userId)).map((a) => String(a._id))) : null;
     const perSource = new Map<string, number>();
     const out: RetrievedChunk[] = [];
     for (const { d, score } of scored.sort((a, b) => b.score - a.score)) {
       const key = `${d.sourceType}:${d.sourceId}`;
-      if ((perSource.get(key) ?? 0) >= 2) continue;
+      if ((perSource.get(key) ?? 0) >= 2 || (d.sourceType === 'achievement' && !usable?.has(String(d.sourceId)))) continue;
       perSource.set(key, (perSource.get(key) ?? 0) + 1);
       out.push({ id: String(d._id), sourceType: d.sourceType, sourceId: d.sourceId, title: d.title, text: d.text, score: Math.round(score * 1000) / 1000 });
       if (out.length >= k) break;
     }
     return out;
+  }
+
+  /** Index usable achievements only, so private ones never reach an AI provider through retrieval. */
+  async syncAchievements(userId: string): Promise<{ chunks: number; ids: string[] }> {
+    const xs = await this.profiles.usableAchievements(userId);
+    const ids = xs.map((a) => String(a._id));
+    await this.db.chunks.deleteMany({ userId, sourceType: 'achievement', sourceId: { $nin: ids } });
+    let chunks = 0;
+    for (const a of xs) chunks += await this.upsert(userId, 'achievement', String(a._id), `Achievement: ${a.title}`, [a.title, a.situation, a.task, a.action, a.result].filter(Boolean).join('\n'));
+    return { chunks, ids };
   }
 
   /** Rebuild the index from verified profile data, GitHub summaries, approved documents and uploads. */
@@ -102,6 +116,9 @@ export class KnowledgeService implements VectorStore {
       chunks += await this.upsert(userId, 'profile_item', String(i._id), `${i.type}: ${i.title}`, text, { type: i.type });
       seen.add(`profile_item:${i._id}`);
     }
+    const vault = await this.syncAchievements(userId);
+    chunks += vault.chunks;
+    for (const id of vault.ids) seen.add(`achievement:${id}`);
     const skills = items.filter((x) => x.type === 'skill');
     if (skills.length) {
       chunks += await this.upsert(userId, 'profile_item', 'skills', 'Verified skills', skills.map((s) => `${s.title} (${s.category ?? 'Other'})${s.evidence?.length ? ` — evidence: ${s.evidence.join('; ')}` : ''}`).join('\n'));
@@ -166,5 +183,5 @@ export class KnowledgeController {
   }
 }
 
-@Module({ imports: [AiModule], providers: [KnowledgeService], controllers: [KnowledgeController], exports: [KnowledgeService] })
+@Module({ imports: [AiModule, ProfileModule], providers: [KnowledgeService], controllers: [KnowledgeController], exports: [KnowledgeService] })
 export class KnowledgeModule {}

@@ -17,6 +17,7 @@ export class DbService {
   get sessions() { return this.m('Session'); }
   get profiles() { return this.m('CareerProfile'); }
   get items() { return this.m('ProfileItem'); }
+  get achievements() { return this.m('Achievement'); }
   get resumes() { return this.m('Resume'); }
   get documents() { return this.m('CareerDocument'); }
   get repos() { return this.m('GithubRepo'); }

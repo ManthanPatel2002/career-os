@@ -111,7 +111,7 @@ export class DocumentsService {
     const skills = match.result.matchedSkills.slice(0, 6);
     const paras = [
       `Dear Hiring Team${job.company ? ` at ${job.company}` : ''},`,
-      `I am writing to apply for the ${job.title} position. I am a ${p.headline ?? 'software engineer'} with ${years} years of professional experience${exps[0] ? `, currently working as ${exps[0].title} at ${exps[0].organization}` : ''}.`,
+      `I am writing to apply for the ${job.title} position. ${p.headline ? `I am a ${p.headline} with` : 'I have'} ${years} years of professional experience${exps[0] ? `, ${exps[0].current ? 'currently' : 'most recently'} as ${exps[0].title}${exps[0].organization ? ` at ${exps[0].organization}` : ''}` : ''}.`,
       skills.length ? `My experience covers ${skills.join(', ')}, which are listed in your requirements.` : '',
       projs.length ? `Relevant work includes ${projs.map((x) => `${x.title}${x.bullets?.[0] ? ` (${x.bullets[0].replace(/\.$/, '')})` : ''}`).join('; and ')}.` : '',
       match.result.missingSkills.length ? `I have not yet worked professionally with ${match.result.missingSkills.slice(0, 3).join(', ')}, and I am keen to learn ${match.result.missingSkills.length > 1 ? 'them' : 'it'} quickly.` : '',
@@ -124,7 +124,7 @@ export class DocumentsService {
   async answers(userId: string, input: z.infer<typeof generateDocSchema>) {
     const { job, block, ctx } = await this.context(userId, input.jobId, input.tone);
     const p: any = await this.profile.get(userId);
-    const prefs = `Expected CTC: ${p.preferences?.expectedSalaryMin ? `${p.preferences.salaryCurrency ?? 'INR'} ${p.preferences.expectedSalaryMin}${p.preferences.expectedSalaryMax ? `-${p.preferences.expectedSalaryMax}` : ''}` : 'not set'}; Notice period: ${p.preferences?.noticePeriodDays != null ? `${p.preferences.noticePeriodDays} days` : 'not set'}; Relocation: ${p.preferences?.openToRelocation ? 'open' : 'prefers Gujarat / remote'}.`;
+    const prefs = `Expected CTC: ${p.preferences?.expectedSalaryMin ? `${p.preferences.salaryCurrency ?? 'INR'} ${p.preferences.expectedSalaryMin}${p.preferences.expectedSalaryMax ? `-${p.preferences.expectedSalaryMax}` : ''}` : 'not set'}; Notice period: ${p.preferences?.noticePeriodDays != null ? `${p.preferences.noticePeriodDays} days` : 'not set'}; Relocation: ${p.preferences?.openToRelocation ? 'open' : 'not stated'}.`;
     let content: Record<string, string>;
     let generatedBy = 'template';
     let issues: any[] = [];
@@ -136,7 +136,7 @@ export class DocumentsService {
     } else {
       const years = await this.profile.totalYears(userId, p);
       content = {
-        introduction: `${p.fullName ?? ''} — ${p.headline ?? ''} with ${years} years of experience${p.location ? `, based in ${p.location}` : ''}.`,
+        introduction: `${[p.fullName, p.headline].filter(Boolean).join(' — ')} with ${years} years of experience${p.location ? `, based in ${p.location}` : ''}.`,
         whyInterested: `[Write 2-3 sentences on why ${job.company ?? 'this company'} and this ${job.title} role interest you.]`,
         whySuitable: `My verified skills matching this role: ${ctx.matchedSkills.join(', ') || '(none detected)'}.`,
         relevantProjects: '(See the relevant projects listed in the match explanation.)',

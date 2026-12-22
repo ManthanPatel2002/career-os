@@ -1,18 +1,16 @@
 import { Body, Controller, Delete, Get, Injectable, Module, NotFoundException, Param, Patch, Post, Put, Query } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
-import { PROFILE_ITEM_TYPES, normalizeSkill, profileItemSchema, profileItemUpdateSchema, profileSchema, seniorityFromYears, skillCategory, skillKey, type LocationTier, type MatchProfileInput, type ProfileInput, type ProfileItemInput, type ProfileItemType, type WorkMode, DEFAULT_LOCATION_TIERS, cleanLocationPreferences, DEFAULT_LOCATION_PREFERENCES, type LocationPreferences } from '@careeros/shared';
+import { PROFILE_ITEM_TYPES, normalizeSkill, profileItemSchema, profileItemUpdateSchema, profileSchema, seniorityFromYears, skillCategory, skillKey, type LocationTier, type MatchProfileInput, type ProfileInput, type ProfileItemInput, type ProfileItemType, type WorkMode, DEFAULT_LOCATION_TIERS, cleanLocationPreferences, DEFAULT_LOCATION_PREFERENCES, type LocationPreferences, checkAchievement, coveredMonths, isExpired, skillEvidence, type EvidenceRef, type EvidenceSource, type ResolvedRef } from '@careeros/shared';
 import { z } from 'zod';
 import { AuthUser, CurrentUser, ObjectIdPipe, ZodPipe, TokenScope } from '../../common/common';
 import { DbService } from '../../database/database.module';
 import { AuditService } from '../../database/audit.service';
 
-const TRUSTED = ['verified', 'user'];
+export const TRUSTED = ['verified', 'user'];
 
-function monthsBetween(start?: string | null, end?: string | null): number {
-  if (!start) return 0;
-  const s = new Date(start.length === 4 ? `${start}-01-01` : `${start.slice(0, 7)}-01`);
-  const e = end ? new Date(end.length === 4 ? `${end}-12-01` : `${end.slice(0, 7)}-01`) : new Date();
-  return Math.max(0, (e.getFullYear() - s.getFullYear()) * 12 + (e.getMonth() - s.getMonth()));
+/** A profile item as evidence for skills. */
+export function evidenceSource(i: any): EvidenceSource {
+  return { kind: i.type, id: String(i._id), label: `${i.title}${i.organization ? ` @ ${i.organization}` : ''}`, text: [i.title, i.description, ...(i.bullets ?? [])].filter(Boolean).join('\n'), skills: i.skills ?? [], startDate: i.startDate, endDate: i.endDate, current: i.current };
 }
 
 @Injectable()
@@ -65,21 +63,22 @@ export class ProfileService {
       const existing = await this.db.items.findOne({ userId, type: 'skill', deletedAt: null, title: new RegExp(`^${input.title.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i') });
       if (existing) return existing.toObject();
     }
-    const item = await this.db.items.create({ ...input, userId, source, verification: input.verification ?? (source === 'manual' ? 'user' : 'extracted') });
+    const item = await this.db.items.create({ ...input, userId, source, verification: input.verification ?? (source === 'manual' ? 'user' : 'extracted'), ...(input.verification === 'verified' ? { verifiedAt: new Date() } : {}) });
     await this.bumpVersion(userId);
     return item.toObject();
   }
 
   async updateItem(userId: string, id: string, input: Partial<ProfileItemInput>) {
     if (input.type === 'skill' && input.title) input.title = normalizeSkill(input.title);
-    const item = await this.db.items.findOneAndUpdate({ _id: id, userId, deletedAt: null }, { $set: input }, { new: true }).lean();
+    const set = { ...input, ...(input.verification ? { verifiedAt: input.verification === 'verified' ? new Date() : null } : {}) };
+    const item = await this.db.items.findOneAndUpdate({ _id: id, userId, deletedAt: null }, { $set: set }, { new: true }).lean();
     if (!item) throw new NotFoundException('Item not found');
     await this.bumpVersion(userId);
     return item;
   }
 
   async verify(userId: string, ids: string[], state: 'verified' | 'extracted' | 'user') {
-    const r = await this.db.items.updateMany({ _id: { $in: ids }, userId, deletedAt: null }, { $set: { verification: state } });
+    const r = await this.db.items.updateMany({ _id: { $in: ids }, userId, deletedAt: null }, { $set: { verification: state, verifiedAt: state === 'verified' ? new Date() : null } });
     await this.bumpVersion(userId);
     await this.audit.log({ userId, action: 'profile.verify', meta: { count: r.modifiedCount, state } });
     return { updated: r.modifiedCount };
@@ -97,13 +96,12 @@ export class ProfileService {
     return { ok: true };
   }
 
-  /** Years of professional experience: user override, else sum of non-overlapping verified experience. */
+  /** Years of professional experience: user override, else confirmed roles, with overlapping ones counted once. */
   async totalYears(userId: string, profile?: any): Promise<number> {
     const p = profile ?? (await this.get(userId));
     if (typeof p.totalYearsExperience === 'number') return p.totalYearsExperience;
     const exps = await this.db.items.find({ userId, type: 'experience', deletedAt: null, verification: { $in: TRUSTED } }).lean();
-    const months = exps.reduce((a: number, e: any) => a + monthsBetween(e.startDate, e.current ? null : e.endDate), 0);
-    return Math.round((months / 12) * 10) / 10;
+    return Math.round((coveredMonths(exps as any[]) / 12) * 10) / 10;
   }
 
   async completeness(userId: string) {
@@ -133,14 +131,14 @@ export class ProfileService {
     const items: any[] = await this.listItems(userId);
     const exps = items.filter((i) => i.type === 'experience');
     const projects = items.filter((i) => i.type === 'project');
-    const evidenceText = [...exps, ...projects].map((i) => [i.title, i.description, ...(i.bullets ?? []), ...(i.skills ?? [])].join(' ')).join('\n').toLowerCase();
+    const work = [...exps, ...projects].map(evidenceSource);
     const skillItems = items.filter((i) => i.type === 'skill');
     const years = await this.totalYears(userId, p);
     return {
       profileVersion: p.profileVersion ?? 1,
       skills: skillItems.map((s) => ({
         name: s.title,
-        evidenceCount: evidenceText.split(s.title.toLowerCase()).length - 1,
+        evidenceCount: skillEvidence(s.title, work).refs.length,
         verified: TRUSTED.includes(s.verification) && s.verification !== 'extracted',
       })),
       totalYears: years,
@@ -150,7 +148,7 @@ export class ProfileService {
       preferredTiers: (p.preferences?.locationTiers ?? DEFAULT_LOCATION_TIERS) as LocationTier[],
       preferredWorkModes: (p.preferences?.workModes ?? []) as WorkMode[],
       hasDegree: items.some((i) => i.type === 'education' && /bachelor|master|b\.?e|b\.?tech|m\.?tech|degree|mca|bca/i.test(i.title)),
-      certifications: items.filter((i) => i.type === 'certification').map((c) => c.title),
+      certifications: items.filter((i) => i.type === 'certification' && !isExpired(i.expiresAt)).map((c) => c.title),
       expectedSalaryMin: p.preferences?.expectedSalaryMin ?? null,
       salaryCurrency: p.preferences?.salaryCurrency ?? 'INR',
       targetTitles: [...(p.preferences?.jobTitles ?? []), p.headline ?? '', ...exps.map((e) => e.title)].filter(Boolean),
@@ -181,11 +179,42 @@ export class ProfileService {
     sec('project', 'Projects', (pr) => `[proj:${pr._id}] ${pr.title}${pr.organization ? ` (${pr.organization})` : ''}${pr.url ? ` ${pr.url}` : ''}\n  Tech: ${(pr.skills ?? []).join(', ')}\n${(pr.bullets ?? []).map((b: string) => `  - ${b}`).join('\n')}${pr.description ? `\n  ${pr.description}` : ''}`);
     sec('skill', 'Skills', (s) => `- ${s.title}${s.category ? ` (${s.category})` : ''}`);
     sec('education', 'Education', (e) => `- ${e.title}${e.organization ? `, ${e.organization}` : ''} (${e.startDate ?? ''}–${e.endDate ?? ''})${e.level ? ` ${e.level}` : ''}${e.description ? ` ${e.description}` : ''}`);
-    sec('certification', 'Certifications', (c) => `- ${c.title}${c.organization ? `, ${c.organization}` : ''}`);
+    sec('certification', 'Certifications', (c) => `- ${c.title}${c.organization ? `, ${c.organization}` : ''}${isExpired(c.expiresAt) ? ` (expired ${c.expiresAt})` : ''}`);
     sec('achievement', 'Achievements', (a) => `- ${a.title}${a.description ? `: ${a.description}` : ''}`);
+    const vault = await this.usableAchievements(userId);
+    if (vault.length) lines.push(`\n## Achievements with evidence\n${vault.map((a) => `[ach:${a._id}] ${a.title}: ${[a.situation, a.task, a.action, a.result].filter(Boolean).join(' ')}`).join('\n')}`);
     if (p.softSkills?.length) lines.push(`\nSoft skills: ${p.softSkills.join(', ')}`);
     const text = lines.join('\n');
     return { text, allowedSkills: items.filter((i) => i.type === 'skill').map((s) => s.title), evidenceText: text };
+  }
+
+  /** Look up evidence links. A deleted, foreign or unconfirmed record comes back as found: false. */
+  async resolveRefs(userId: string, refs: EvidenceRef[]): Promise<ResolvedRef[]> {
+    const ids = (...kinds: string[]) => refs.filter((r) => kinds.includes(r.kind) && r.id).map((r) => r.id as string);
+    const [items, docs, repos, achievements]: any[][] = await Promise.all([
+      this.db.items.find({ userId, deletedAt: null, verification: { $in: TRUSTED }, _id: { $in: ids('experience', 'project', 'certification') } }).select('type title organization').lean(),
+      this.db.documents.find({ userId, deletedAt: null, _id: { $in: ids('document') } }).select('title').lean(),
+      this.db.repos.find({ userId, _id: { $in: ids('github') } }).select('fullName').lean(),
+      this.db.achievements.find({ userId, deletedAt: null, _id: { $in: ids('achievement') } }).select('title').lean(),
+    ]);
+    const label = new Map<string, string>([
+      ...items.map((i): [string, string] => [`${i.type}:${i._id}`, `${i.title}${i.organization ? ` @ ${i.organization}` : ''}`]),
+      ...docs.map((d): [string, string] => [`document:${d._id}`, d.title]),
+      ...repos.map((r): [string, string] => [`github:${r._id}`, r.fullName]),
+      ...achievements.map((a): [string, string] => [`achievement:${a._id}`, a.title]),
+    ]);
+    return refs.map((r) => {
+      if (r.kind === 'link') return { ...r, label: r.label || r.url, found: !!r.url };
+      const l = label.get(`${r.kind}:${r.id}`);
+      return { ...r, label: l ?? r.label ?? null, found: l !== undefined };
+    });
+  }
+
+  /** Vault achievements that may appear in applications: ready, shareable, and still passing every check. */
+  async usableAchievements(userId: string): Promise<any[]> {
+    const xs: any[] = await this.db.achievements.find({ userId, deletedAt: null, status: 'ready', visibility: 'shareable' }).sort({ date: -1, updatedAt: -1 }).limit(50).lean();
+    const ok = await Promise.all(xs.map(async (a) => !checkAchievement(a, await this.resolveRefs(userId, a.evidenceRefs ?? [])).issues.some((i) => i.level === 'error')));
+    return xs.filter((_, i) => ok[i]);
   }
 
   /** Merge a list of skill names into the profile (used by resume import and GitHub). */

@@ -11,8 +11,7 @@ import {
   PROFILE_ITEM_TYPES,
   RECRUITER_STATUSES,
   VERIFICATION_STATES,
-  WORK_MODES,
-} from '@careeros/shared';
+  WORK_MODES, DOCUMENT_CATEGORIES, EVIDENCE_KINDS } from '@careeros/shared';
 
 const { ObjectId, Mixed } = Schema.Types;
 const opts = { timestamps: true, versionKey: false } as const;
@@ -131,6 +130,10 @@ export const ProfileItemSchema = new Schema(
     category: String,
     verification: { type: String, enum: VERIFICATION_STATES, default: 'user' },
     evidence: [String],
+    verifiedAt: Date,
+    proficiency: Number,
+    expiresAt: String,
+    credentialId: String,
     source: { type: String, enum: ['resume', 'github', 'manual', 'seed', 'ai'], default: 'manual' },
     sourceRef: String,
     order: { type: Number, default: 0 },
@@ -140,6 +143,27 @@ export const ProfileItemSchema = new Schema(
 );
 ProfileItemSchema.index({ userId: 1, type: 1, order: 1 });
 ProfileItemSchema.index({ userId: 1, type: 1, title: 1 });
+
+/** Evidence Vault: STAR records. Only "ready" and "shareable" ones may be used in applications. */
+export const AchievementSchema = new Schema(
+  {
+    userId: uid,
+    title: { type: String, required: true },
+    situation: String,
+    task: String,
+    action: String,
+    result: String,
+    date: String,
+    skills: [String],
+    evidenceRefs: [new Schema({ kind: { type: String, enum: EVIDENCE_KINDS, required: true }, id: String, url: String, label: String }, { _id: false, id: false })],
+    metrics: [new Schema({ claim: { type: String, required: true }, evidenceIndex: Number, basis: String }, { _id: false })],
+    visibility: { type: String, enum: ['private', 'shareable'], default: 'private' },
+    status: { type: String, enum: ['draft', 'ready'], default: 'draft' },
+    deletedAt: Date,
+  },
+  { ...opts, collection: 'achievements' },
+);
+AchievementSchema.index({ userId: 1, status: 1, updatedAt: -1 });
 
 export const ResumeSchema = new Schema(
   {
@@ -174,7 +198,10 @@ export const CareerDocumentSchema = new Schema(
   {
     userId: uid,
     title: { type: String, required: true },
-    category: { type: String, enum: ['certificate', 'portfolio', 'reference', 'interview_material', 'other'], default: 'other' },
+    category: { type: String, enum: DOCUMENT_CATEGORIES, default: 'other' },
+    tags: [String],
+    version: { type: Number, default: 1 },
+    previousVersions: [new Schema({ version: Number, fileName: String, mime: String, size: Number, sha256: String, storagePath: { type: String, select: false }, at: Date }, { _id: false })],
     fileName: String,
     mime: String,
     size: Number,
@@ -579,7 +606,7 @@ AiUsageSchema.index({ userId: 1, createdAt: -1 });
 export const KnowledgeChunkSchema = new Schema(
   {
     userId: uid,
-    sourceType: { type: String, enum: ['profile', 'profile_item', 'resume', 'github', 'document', 'application_document', 'interview'], required: true },
+    sourceType: { type: String, enum: ['profile', 'profile_item', 'resume', 'github', 'document', 'application_document', 'interview', 'achievement'], required: true },
     sourceId: String,
     sourceVersion: String,
     title: String,
@@ -937,6 +964,7 @@ export const MODELS = [
   { name: 'Job', schema: JobSchema },
   { name: 'JobMatch', schema: JobMatchSchema },
   { name: 'Application', schema: ApplicationSchema },
+  { name: 'Achievement', schema: AchievementSchema },
   { name: 'ApplicationVersion', schema: ApplicationVersionSchema },
   { name: 'ApplicationDocument', schema: ApplicationDocumentSchema },
   { name: 'Recruiter', schema: RecruiterSchema },

@@ -257,3 +257,16 @@ ${appState}
 export const intentSchema = z.object({
   intents: z.array(z.enum(['jobs', 'matching', 'resume', 'applications', 'interview', 'outreach', 'analytics', 'profile', 'general'])).min(1),
 });
+
+// ---------- Achievement Assistant ----------
+export const achievementDraftSchema = z.object({ title: z.string().min(1).max(200), situation: z.string().max(2000).default(''), task: z.string().max(2000).default(''), action: z.string().max(3000).default(''), result: z.string().max(2000).default('') });
+
+export function achievementDraftPrompt(note: string): LlmMessage[] {
+  return [
+    {
+      role: 'system',
+      content: `${sys('an editor who sorts a person\'s own note into a STAR record')}\nUse only what the note says. Never add numbers, outcomes, skills, names or causes that are not in it. Leave a part as an empty string when the note does not cover it. Keep first person. Output JSON only.`,
+    },
+    { role: 'user', content: `Return JSON {title (max 12 words), situation, task, action, result} for this note.\n\n${wrapUntrusted('note', note, 6000)}` },
+  ];
+}

@@ -18,6 +18,7 @@ import { AuthGuard, AuthModule } from './modules/auth/auth';
 import { AutomationModule } from './modules/automation/automation';
 import { DocumentsModule } from './modules/documents/documents';
 import { EmailModule } from './modules/email/email';
+import { EvidenceModule } from './modules/evidence/evidence';
 import { GithubModule } from './modules/github/github';
 import { InterviewsModule } from './modules/interviews/interviews';
 import { JobSourcesModule } from './modules/job-sources/job-sources';
@@ -36,6 +37,7 @@ export const DOMAIN_MODULES = [
   AuthModule,
   AiModule,
   ProfileModule,
+  EvidenceModule,
   ResumeModule,
   GithubModule,
   KnowledgeModule,

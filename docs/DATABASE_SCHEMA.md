@@ -10,6 +10,8 @@ Conventions:
 - **Location tiers**: 1–3 the user's priority areas, 4 remote in the home country, 5 elsewhere in the home country, 6 international remote, 7 freelance/contract, 8 international onsite, 0 unknown. Areas and home country are in `career_profiles.preferences.locations`; unset means the defaults (India; Ahmedabad, Gandhinagar, Gujarat).
 - **`application_versions`** (v3): what was sent, frozen when a submission is confirmed: job text, resume, cover letter, answers, match score, confirmation and a SHA-256 `contentHash`. Append-only (updates throw); unique on `applicationId + version`. A document you did not link is marked `latest_approved_for_job`.
 - **`applications`** (v3) adds `confirmation {by, method, reference, confirmedAt}` and `outcome {result, stage, reason, at}`, and the status `researching`. All additive: no migration is needed.
+- **`achievements`** (v3): STAR text, `date`, `skills`, `evidenceRefs [{kind, id, url, label}]`, `metrics [{claim, evidenceIndex, basis}]`, `visibility` (`private` by default), `status` (`draft` or `ready`), `deletedAt`. Index `{userId, status, updatedAt}`.
+- **`profile_items`** (v3) adds `verifiedAt`, `proficiency` (1–5), `expiresAt` and `credentialId`; **`career_documents`** adds `version`, `previousVersions` (their file paths are never returned) and `tags`. All additive: no migration is needed.
 
 This file lists each collection's top-level fields and indexes, generated from `apps/api/src/database/schemas.ts` (the source of truth).
 

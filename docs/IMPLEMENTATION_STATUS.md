@@ -9,7 +9,15 @@ _Last updated: 2026-12-21. Plan: [PLAN_V2.md](PLAN_V2.md); all milestones M1–M
 | Milestone | State | What it delivered |
 | --- | --- | --- |
 | **V3-M0** foundation | ✅ | Configurable home country and priority areas; 13 career fields used by role fit, source filters and search keywords; 128-skill taxonomy with non-technical skills; frozen submission snapshots, confirmation evidence and outcomes; `researching` status; backup and restore of the Docker uploads volume |
-| V3-M1 … V3-M9 | not started | |
+| **V3-M1** Evidence Vault | ✅ | `/evidence` page: achievements as STAR records, skill evidence, career timeline. A number needs a linked proof or a stated basis before a record can be marked ready. Records are private by default; only ready and shareable ones reach documents, AI prompts or the knowledge base. Skill rating 1–5, last used and covering work derived from confirmed items. Certification credential ID and expiry. Document versions, tags and nine categories |
+| V3-M2 … V3-M9 | not started | |
+
+Known limits after V3-M1:
+- Skill evidence matches skill names in confirmed text. It shows that the work mentions the skill, not how well you know it, and the period is the length of that work.
+- "Last used" and covering work are calculated on read, not stored, so they cannot go out of date.
+- Evidence links are stored as given and never opened by CareerOS: it does not check that a page exists or says what you claim.
+- The AI version of the Achievement Assistant was tested against a fake provider only. Without a provider it sorts your own sentences by keywords, in English.
+- Certifications show as expired, but there are no expiry reminders yet (planned with automation, V3-M9).
 
 Known limits after V3-M0:
 - Matching reads the new fields, but the interview question bank and several templates are still software-oriented.

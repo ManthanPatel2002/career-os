@@ -5,7 +5,7 @@ import { useEffect, useState } from 'react';
 import { Badge, Button, Card, Empty, ErrorBox, Field, Input, Loading, Modal, Notice, PageHeader, Select, Tabs, Textarea, VerificationBadge } from '@/components/ui';
 import { api } from '@/lib/api';
 import { LocationsCard } from '@/components/locations';
-import { EMPLOYMENT_TYPES, TIER_CHOICES, WORK_MODES } from '@/lib/constants';
+import { EMPLOYMENT_TYPES, PROFICIENCY_LABELS, TIER_CHOICES, WORK_MODES } from '@/lib/constants';
 import { useAction, useApi, useLocationLabels } from '@/lib/hooks';
 
 type Tab = 'overview' | 'experience' | 'skill' | 'project' | 'education' | 'certification' | 'achievement' | 'import';
@@ -144,16 +144,19 @@ function Overview() {
   );
 }
 
-const BLANK = { title: '', organization: '', location: '', startDate: '', endDate: '', current: false, description: '', bullets: '', skills: '', url: '', level: '', category: '' };
+/** Earlier skills used words for the level. */
+const LEVEL_TO_PROFICIENCY: Record<string, number> = { beginner: 1, intermediate: 3, advanced: 4, expert: 5 };
+const BLANK = { title: '', organization: '', location: '', startDate: '', endDate: '', current: false, description: '', bullets: '', skills: '', url: '', level: '', category: '', proficiency: '', expiresAt: '', credentialId: '' };
 
 function ItemModal({ type, item, onClose }: { type: string; item: any | null; onClose: () => void }) {
   const [f, setF] = useState<any>(BLANK);
   useEffect(() => {
-    setF(item ? { ...BLANK, ...item, bullets: (item.bullets ?? []).join('\n'), skills: csv(item.skills), startDate: item.startDate ?? '', endDate: item.endDate ?? '' } : BLANK);
+    setF(item ? { ...BLANK, ...item, bullets: (item.bullets ?? []).join('\n'), skills: csv(item.skills), startDate: item.startDate ?? '', endDate: item.endDate ?? '', proficiency: item.proficiency ?? LEVEL_TO_PROFICIENCY[item.level] ?? '' } : BLANK);
   }, [item]);
   const body = () => ({
     type, title: f.title, organization: f.organization || null, location: f.location || null, startDate: f.startDate || null, endDate: f.current ? null : f.endDate || null, current: !!f.current,
     description: f.description || null, bullets: f.bullets.split('\n').map((b: string) => b.trim()).filter(Boolean), skills: fromCsv(f.skills), url: f.url || null, level: f.level || null, category: f.category || null,
+    ...(type === 'skill' ? { proficiency: f.proficiency ? Number(f.proficiency) : null } : {}), ...(type === 'certification' ? { expiresAt: f.expiresAt || null, credentialId: f.credentialId || null } : {}),
   });
   const save = useAction(() => (item?._id ? api(`/profile/items/${item._id}`, { method: 'PATCH', body: body() }) : api('/profile/items', { body: { ...body(), verification: 'user' } })), { success: 'Saved', invalidate: [['items'], ['completeness']], onSuccess: onClose });
   const set = (k: string, v: any) => setF({ ...f, [k]: v });
@@ -164,7 +167,9 @@ function ItemModal({ type, item, onClose }: { type: string; item: any | null; on
         <Field label={type === 'skill' ? 'Skill' : type === 'education' ? 'Degree' : 'Title'}><Input value={f.title} onChange={(e) => set('title', e.target.value)} /></Field>
         {type !== 'skill' && <Field label={type === 'education' ? 'Institution' : type === 'certification' ? 'Issuer' : 'Organization'}><Input value={f.organization ?? ''} onChange={(e) => set('organization', e.target.value)} /></Field>}
         {type === 'skill' && <Field label="Category"><Input value={f.category ?? ''} onChange={(e) => set('category', e.target.value)} /></Field>}
-        {type === 'skill' && <Field label="Level"><Select value={f.level ?? ''} onChange={(e) => set('level', e.target.value)}><option value="">—</option><option>beginner</option><option>intermediate</option><option>advanced</option><option>expert</option></Select></Field>}
+        {type === 'skill' && <Field label="Your rating"><Select value={f.proficiency ?? ''} onChange={(e) => set('proficiency', e.target.value)}><option value="">—</option>{Object.entries(PROFICIENCY_LABELS).map(([k, l]) => <option key={k} value={k}>{k} · {l}</option>)}</Select></Field>}
+        {type === 'certification' && <Field label="Credential ID"><Input value={f.credentialId ?? ''} onChange={(e) => set('credentialId', e.target.value)} /></Field>}
+        {type === 'certification' && <Field label="Expires (YYYY-MM)" hint="leave empty if it does not expire"><Input value={f.expiresAt ?? ''} onChange={(e) => set('expiresAt', e.target.value)} /></Field>}
         {dated && <Field label="Start (YYYY-MM)"><Input value={f.startDate} onChange={(e) => set('startDate', e.target.value)} placeholder="2023-01" /></Field>}
         {dated && (
           <Field label="End (YYYY-MM)" group>

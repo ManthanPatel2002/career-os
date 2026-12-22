@@ -2,6 +2,7 @@
 
 import { useQueryClient } from '@tanstack/react-query';
 import {
+  BadgeCheck,
   BarChart3,
   Bell,
   Bot,
@@ -77,6 +78,7 @@ export const NAV = [
   ] },
   { group: 'Me', items: [
     { href: '/profile', label: 'Career Profile', icon: User },
+    { href: '/evidence', label: 'Evidence Vault', icon: BadgeCheck },
     { href: '/resume-studio', label: 'Resume Studio', icon: FileText },
     { href: '/github', label: 'GitHub', icon: GitBranch },
     { href: '/portfolio', label: 'Portfolio', icon: FolderGit2 },
