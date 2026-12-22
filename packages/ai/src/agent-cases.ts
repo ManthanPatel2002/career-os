@@ -21,6 +21,8 @@ export const ROUTING_CASES: RoutingCase[] = [
   { q: 'Which skills should I learn next?', want: ['growth'] },
   { q: 'What skill gaps do I have for data analyst roles?', want: ['growth'] },
   { q: 'I want to become a product manager, what is missing?', want: ['growth'] },
+  { q: 'Am I on track with my goals?', want: ['growth'] },
+  { q: 'What does my development plan say about this quarter?', want: ['growth'] },
   { q: 'Which applications need a follow-up?', want: ['application', 'contacts'] },
   { q: 'Have I applied anywhere this week that has not heard back?', want: ['application', 'analytics'] },
   { q: 'Help me with a cover letter for the teacher vacancy', want: ['application', 'discovery'] },

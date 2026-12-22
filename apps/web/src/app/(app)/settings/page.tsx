@@ -148,7 +148,7 @@ function MatchingTab({ s }: { s: any }) {
   );
 }
 
-const NOTIF_LABELS: Record<string, string> = { high_match: 'High match found', target_company: 'New role at a target company', freelance: 'New freelance project', daily_report: 'Daily / weekly report', follow_up: 'Follow-up due', interview: 'Interview reminder', recruiter: 'Contact follow-up', integration_failure: 'Integration failure', system: 'System' };
+const NOTIF_LABELS: Record<string, string> = { high_match: 'High match found', target_company: 'New role at a target company', freelance: 'New freelance project', daily_report: 'Daily / weekly report', follow_up: 'Follow-up due', interview: 'Interview reminder', recruiter: 'Contact follow-up', growth: 'Goals, learning and certificates', integration_failure: 'Integration failure', system: 'System' };
 
 function NotificationsTab({ s }: { s: any }) {
   const n = s.notifications ?? {};

@@ -95,8 +95,9 @@ describe('prompt versions', () => {
     application_answers: P.applicationAnswersPrompt(ctx, 'PREFS'),
     message_variants: messageVariantsPrompt(MESSAGE_TYPES[0], 'linkedin_message', facts, 'PROFILE', 'JOB'),
     interview_prep: P.interviewQuestionsPrompt('PROFILE', 'TITLE', 'JOB', 3),
-    interview_feedback: P.answerFeedbackPrompt('Q', ['K'], 'ANSWER', 'PROFILE'),
+    interview_feedback: P.answerFeedbackPrompt('Q', ['K'], 'ANSWER', 'PROFILE', [{ key: 'own', label: 'L' }]),
     achievement_assist: P.achievementDraftPrompt('NOTE'),
+    development_roadmap: P.roadmapPrompt('ROLE', 12, 'PLAN'),
   };
   it('changing a prompt needs a new version: update both numbers in prompt-registry.ts', () => {
     const now = Object.fromEntries(Object.entries(samples).map(([k, m]) => [k, hashText(JSON.stringify(m)).slice(0, 12)]));

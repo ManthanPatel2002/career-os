@@ -49,6 +49,8 @@ Cross-cutting: global `AuthGuard` (session cookie + CSRF on writes), `ThrottlerG
 
 **Companies and contacts.** `companies` holds the ones you chose. Open roles, contacts, applications, skills and pay are counted on read by normalised name plus your aliases; nothing is stored twice. A stage move is suggested from your records and made only when you click. Contacts of every category share one collection (`recruiters`), served at `/contacts` and `/recruiters`.
 
+**Growth.** `growth.ts`, `competencies.ts` and `rubric.ts` in `@careeros/shared` hold the rules for progress, pace, plans, revision and answer scoring as pure functions. `modules/growth` reads and stores; progress and skill states are worked out on read, so a goal moves as soon as work is confirmed. See [GROWTH.md](GROWTH.md).
+
 **Data upgrades.** `database/upgrades.ts` runs at start. It only fills fields that are missing, or replaces settings still equal to an old default, so it is safe to repeat.
 
 **Documents.** Generation uses only profile facts (`GenerationContext`). LLM output is checked by `checkGrounding` for organisations, numbers and years that are not in the profile; anything unsupported is flagged. Without an LLM, deterministic templates are used. Documents are drafts until approved; editing increments the version.

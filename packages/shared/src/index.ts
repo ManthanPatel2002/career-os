@@ -17,3 +17,6 @@ export * from './outcomes';
 export * from './job-quality';
 export * from './skill-graph';
 export * from './role-profile';
+export * from './competencies';
+export * from './growth';
+export * from './rubric';

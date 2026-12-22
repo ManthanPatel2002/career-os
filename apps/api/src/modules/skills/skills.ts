@@ -62,11 +62,21 @@ export class SkillIntelligenceService {
   async gap(userId: string, role: string) {
     const r = roleTokens(role);
     if (!r.words.size && !r.maker) throw new BadRequestException('Name the role itself, for example “Data Analyst”.');
-    const [posts, mine] = await Promise.all([this.posts(userId), this.mine(userId)]);
+    const [posts, mine, learning]: [Post[], Awaited<ReturnType<typeof this.mine>>, any[]] = await Promise.all([this.posts(userId), this.mine(userId), this.db.learning.find({ userId, deletedAt: null, status: { $in: ['planned', 'in_progress'] } }).select('title skills status').lean() as Promise<any[]>]);
+    const learningBy = (skill: string) => {
+      const l = learning.find((x) => (x.skills ?? []).some((k: string) => skillKey(k) === skillKey(skill)));
+      return l ? { id: String(l._id), title: l.title, status: l.status } : null;
+    };
     const matching = posts.filter((p) => isRole(p.title, role));
     const shown = new Set<string>();
     const examples = matching.filter((p) => !p.company || (!shown.has(p.company) && !!shown.add(p.company))).slice(0, 6);
-    return { role, ...roleGap(matching, mine), examples: examples.map((p) => ({ id: p.id, title: p.title, company: p.company })) };
+    const g = roleGap(matching, mine);
+    return { role, ...g, rows: g.rows.map((x) => ({ ...x, learning: learningBy(x.skill) })), examples: examples.map((p) => ({ id: p.id, title: p.title, company: p.company })) };
+  }
+
+  /** Saved posts that are for this role. */
+  async postIds(userId: string, role: string): Promise<string[]> {
+    return (await this.posts(userId)).filter((p) => isRole(p.title, role)).map((p) => p.id);
   }
 
   /** Every profile skill with its evidence, your own rating, recency, and how many target-role employers name it. */

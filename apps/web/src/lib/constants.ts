@@ -24,14 +24,26 @@ export {
   DEFAULT_MATCH_WEIGHTS,
   NOTIFICATION_TYPES,
   DEFAULT_LOCATION_TIERS,
+  GOAL_KIND_LABELS,
+  GOAL_HORIZONS,
+  GOAL_STATUS_LABELS,
+  PACE_LABELS,
+  LEARNING_TYPE_LABELS,
+  LEARNING_STATUS_LABELS,
+  INTERVIEW_STAGE_LABELS,
+  MOCK_LEVELS,
 } from '@careeros/shared/dist/constants';
 export { recommendationFor, RECOMMENDATION_BANDS } from '@careeros/config';
 
 /** Tiers shown as choices (8 = international onsite is opt-in). */
 export const TIER_CHOICES = [1, 2, 3, 4, 5, 6, 7, 8] as const;
-export type { ApplicationStatus, CompanyStage } from '@careeros/shared/dist/constants';
+export type { ApplicationStatus, CompanyStage, GoalHorizon, GoalKind, GoalStatus, LearningStatus, LearningType, MockLevel } from '@careeros/shared/dist/constants';
 
 export const fmtDate = (d?: string | Date | null) => (d ? new Date(d).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Asia/Kolkata' }) : '—');
+/** For dates without a time (stored as midnight UTC): the same day everywhere. */
+export const fmtDay = (d?: string | Date | null) => (d ? new Date(d).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }) : '—');
+/** The value a date input wants. */
+export const dayInput = (d?: string | Date | null) => (d ? new Date(d).toISOString().slice(0, 10) : '');
 export const fmtDateTime = (d?: string | Date | null) => (d ? new Date(d).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Kolkata' }) : '—');
 export const ago = (d?: string | Date | null) => {
   if (!d) return '—';

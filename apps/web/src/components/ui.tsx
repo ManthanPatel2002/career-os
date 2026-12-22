@@ -28,7 +28,7 @@ export const Button = forwardRef<HTMLButtonElement, BtnProps>(function Button({ 
       ref={ref}
       disabled={disabled || loading}
       className={cn(
-        'inline-flex items-center justify-center gap-1.5 rounded-lg font-medium transition focus:outline-none focus-visible:ring-2 focus-visible:ring-brand/60 disabled:cursor-not-allowed disabled:opacity-50',
+        'inline-flex shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg font-medium transition focus:outline-none focus-visible:ring-2 focus-visible:ring-brand/60 disabled:cursor-not-allowed disabled:opacity-50',
         size === 'sm' ? 'h-8 px-2.5 text-xs' : 'h-9 px-3.5 text-sm',
         variant === 'primary' && 'bg-brand text-white hover:bg-brand-2',
         variant === 'secondary' && 'border border-line bg-panel-2 text-text hover:border-brand/50',
@@ -248,6 +248,18 @@ export function Pager({ page, total, limit, onPage }: { page: number; total: num
           Next
         </Button>
       </div>
+    </div>
+  );
+}
+
+/** One hue, and the number always beside it: the bar is never the only way to read the value. */
+export function Progress({ pct, label }: { pct: number; label: string }) {
+  return (
+    <div className="flex items-center gap-2">
+      <div role="progressbar" aria-label={label} aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100} className="h-2 min-w-0 flex-1 rounded bg-panel-2">
+        <div className="h-2 rounded bg-brand" style={{ width: `${pct}%` }} />
+      </div>
+      <span className="w-9 text-right text-xs text-muted">{pct}%</span>
     </div>
   );
 }

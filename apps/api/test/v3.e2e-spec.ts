@@ -475,7 +475,7 @@ describe('CareerOS v3 (e2e)', () => {
       llmReply = (body: string) => (isRouting(body) ? { agents: ['growth', 'orchestrator'] } : 'Learn something new.');
       const r = await ask(odd);
       expect(r).toMatchObject({ routedBy: 'model', agents: ['growth'], answer: 'Learn something new.' });
-      expect((await lastRun()).models.map((m: any) => m.prompt)).toEqual(['agent_routing@1', 'chat@2']);
+      expect((await lastRun()).models.map((m: any) => m.prompt)).toEqual(['agent_routing@2', 'chat@2']);
       // An agent that does not exist, or no JSON at all: the words decide.
       for (const bad of [{ agents: ['root'] }, 'no json here']) {
         llmReply = (body: string) => (isRouting(body) ? bad : 'Fine.');
@@ -858,6 +858,251 @@ describe('CareerOS v3 (e2e)', () => {
       const mail = (await get('/email/messages').expect(200)).body[0];
       await other.patch(`/api/v1/email/messages/${mail._id}`).set('x-csrf-token', t).send({ recruiterId: null }).expect(404);
       await p('/email/preview', { to: 'a@b.test', subject: 's', body: 'b', applicationId: application._id }).expect(400);
+    });
+  });
+
+  describe('M6', () => {
+    const DAY = 86400_000;
+    const iso = (days: number) => new Date(Date.now() + days * DAY).toISOString().slice(0, 10);
+    const ROLE = 'FIXTURE Clinic Manager';
+    let userId = '';
+    let db: any;
+    let goal: any;
+    let course: any;
+    const fakeAi = async (on: boolean) => {
+      if (on) await post('/settings/ai/providers', { id: 'fake', kind: 'ollama', label: 'FAKE', baseUrl: `http://127.0.0.1:${(llm.address() as AddressInfo).port}`, model: 'fake', enabled: true, allowPersonalData: true }).expect(201);
+      else await del('/settings/ai/providers/fake').expect(200);
+    };
+
+    it('development plan: from saved posts and confirmed work, with no course and no saved goal', async () => {
+      userId = (await get('/auth/me').expect(200)).body.id;
+      db = app.get(DbService);
+      const p = (await get(`/growth/plan?role=${encodeURIComponent(ROLE)}&horizon=90d`).expect(200)).body;
+      expect(p).toMatchObject({ role: ROLE, posts: 3, employers: 2 });
+      expect(p.learn.map((x: any) => x.skill)).toEqual(['Power BI']);
+      expect(p.learn[0].why).toMatch(/2 of 2 employers name it.*Knowing Tableau helps/);
+      expect(p.prove.map((x: any) => x.skill)).toEqual(expect.arrayContaining(['Negotiation', 'Tableau']));
+      expect(p.phases.map((x: any) => x.to)).toEqual([18, 68, 90]);
+      expect(p.goal.criteria[0]).toEqual({ kind: 'skill', text: 'Power BI is shown by confirmed work', skill: 'Power BI' });
+      expect(JSON.stringify(p)).not.toMatch(/udemy|coursera|guarantee/i);
+      expect(await db.goals.countDocuments({ userId })).toBe(0);
+      expect((await get('/growth/plan?role=Astronaut').expect(200)).body).toMatchObject({ posts: 0, learn: [] });
+      await get('/growth/plan?role=x').expect(400);
+      await post('/growth/plan/roadmap', { role: ROLE }).expect(400);
+    });
+
+    it('roadmap (FAKE model): rewords the plan; a course, link or new skill makes it unusable', async () => {
+      await fakeAi(true);
+      llmReply = { steps: [{ week: 'Weeks 1-2', task: 'Record where you used Tableau.' }, { week: 'Weeks 3-8', task: 'Learn Power BI and use it once at work.' }] };
+      expect((await post('/growth/plan/roadmap', { role: ROLE }).expect(201)).body).toMatchObject({ notice: null, steps: [{ week: 'Weeks 1-2' }, { week: 'Weeks 3-8' }] });
+      llmReply = { steps: [{ week: 'Week 1', task: 'Take the Power BI course on Coursera, then learn Kafka.' }] };
+      const bad = (await post('/growth/plan/roadmap', { role: ROLE }).expect(201)).body;
+      expect(bad.steps).toEqual([]);
+      expect(bad.notice).toMatch(/a course provider, Kafka/);
+      await fakeAi(false);
+    });
+
+    it('goals: progress comes from what is met; achieved and dropped have rules; reviews keep the past', async () => {
+      await post('/growth/goals', { title: 'FIXTURE no date', horizon: 'custom' }).expect(400);
+      await post('/growth/goals', { title: 'FIXTURE number', criteria: [{ kind: 'number', text: 'Applications', start: 5, target: 5 }] }).expect(400);
+      await post('/growth/goals', { title: 'FIXTURE stolen project', projectIds: ['0123456789abcdef01234567'] }).expect(400);
+      goal = (await post('/growth/goals', {
+        title: 'FIXTURE become clinic manager', horizon: '90d', targetRole: ROLE, skills: ['power bi'],
+        criteria: [{ kind: 'skill', text: 'Power BI is shown', skill: 'power bi' }, { kind: 'number', text: 'Applications', target: 10, unit: 'sent' }, { kind: 'check', text: 'CV reviewed' }],
+        tasks: [{ text: 'Ask Meera for advice', dueAt: iso(0) }, { text: 'Read the job posts' }],
+      }).expect(201)).body;
+      expect(goal).toMatchObject({ status: 'active', skills: ['Power BI'], progress: { pct: 0, met: 0, total: 3 }, reviewDue: false, pace: { state: 'on_track', daysLeft: 90 } });
+      const [skill, number, check] = goal.criteria;
+      const tick = (b: object) => post(`/growth/goals/${goal._id}/tick`, b);
+      // A skill is met by confirmed work, not by a click.
+      await tick({ criterionId: skill._id, done: true }).expect(400);
+      await tick({ criterionId: check._id, done: true }).expect(201);
+      expect((await tick({ criterionId: number._id, current: 4 }).expect(201)).body.progress).toMatchObject({ pct: 46, met: 1 });
+      expect((await tick({ taskId: goal.tasks[1]._id, done: true }).expect(201)).body.progress.tasksDone).toBe(1);
+      const no = await post(`/growth/goals/${goal._id}/status`, { status: 'achieved' }).expect(400);
+      expect(no.body.error?.message ?? no.body.message).toMatch(/Power BI is shown; Applications/);
+      await post(`/growth/goals/${goal._id}/status`, { status: 'dropped' }).expect(400);
+
+      // An edit keeps the progress of entries it sends back by id.
+      const kept = (await patch(`/growth/goals/${goal._id}`, { criteria: [{ id: skill._id, kind: 'skill', text: 'Power BI is shown', skill: 'Power BI' }, { id: number._id, kind: 'number', text: 'Applications sent', target: 8 }] }).expect(200)).body;
+      expect(kept.criteria.map((c: any) => [c._id, c.progress])).toEqual([[skill._id, 0], [number._id, 50]]);
+      expect(kept.title).toBe('FIXTURE become clinic manager');
+
+      // Moving the date is allowed, and stays visible.
+      const r = (await post(`/growth/goals/${goal._id}/reviews`, { note: 'Slower than planned, night shifts.', targetDate: iso(120) }).expect(201)).body;
+      expect(r.reviews.at(-1)).toMatchObject({ pct: 25, movedFrom: goal.targetDate, movedTo: `${iso(120)}T00:00:00.000Z` });
+
+      const project = (await post('/profile/items', { type: 'project', title: 'FIXTURE Bed dashboard', description: 'Weekly bed use in Power BI.' }).expect(201)).body;
+      await post('/profile/items', { type: 'skill', title: 'Power BI' }).expect(201);
+      await tick({ criterionId: number._id, current: 8 }).expect(201);
+      const met = (await get(`/growth/goals/${goal._id}`).expect(200)).body;
+      expect(met.progress.pct).toBe(100);
+      const done = (await post(`/growth/goals/${goal._id}/status`, { status: 'achieved', note: 'Offer signed' }).expect(201)).body;
+      expect(done).toMatchObject({ status: 'achieved', pace: { state: 'closed' } });
+      expect(done.closedAt).toBeTruthy();
+      // The skill criterion follows the evidence, also backwards.
+      await del(`/profile/items/${project._id}`).expect(200);
+      expect((await get(`/growth/goals/${goal._id}`)).body.criteria[0].progress).toBe(0);
+      expect((await post(`/growth/goals/${goal._id}/status`, { status: 'active' }).expect(201)).body.closedAt).toBeNull();
+      const plain = (await post('/growth/goals', { title: 'FIXTURE no criteria' }).expect(201)).body;
+      expect(plain.progress.pct).toBeNull();
+      await post(`/growth/goals/${plain._id}/status`, { status: 'achieved' }).expect(400);
+      expect((await post(`/growth/goals/${plain._id}/status`, { status: 'dropped', note: 'Not now' }).expect(201)).body.reviews.at(-1)).toMatchObject({ status: 'dropped', note: 'Not now' });
+      await del(`/growth/goals/${plain._id}`).expect(200);
+      await get(`/growth/goals/${plain._id}`).expect(404);
+    });
+
+    it('learning: counted progress, sessions, revision, and no skill claimed by finishing', async () => {
+      await post('/growth/learning', { title: 'FIXTURE bad link', url: 'javascript:alert(1)' }).expect(400);
+      await post('/growth/learning', { title: 'FIXTURE too many', total: 3, done: 4 }).expect(400);
+      course = (await post('/growth/learning', { title: 'FIXTURE Kafka basics', type: 'course', skills: ['kafka'], goalId: goal._id, total: 10, unit: 'lessons', targetDate: iso(28), weeklyMinutes: 120, revise: true }).expect(201)).body;
+      expect(course).toMatchObject({ status: 'planned', progress: 0, skills: ['Kafka'], goal: goal.title, skillStates: [{ name: 'Kafka', state: 'not_in_profile' }] });
+      expect(course.pace.perWeek).toBeGreaterThan(2);
+      const s = (await post(`/growth/learning/${course._id}/sessions`, { minutes: 45, done: 4, note: 'FIXTURE offsets and groups' }).expect(201)).body;
+      expect(s).toMatchObject({ status: 'in_progress', done: 4, progress: 40, pace: { minutes7d: 45, left: 6 } });
+      await post(`/growth/learning/${course._id}/sessions`, { minutes: 10, done: 11 }).expect(400);
+      await post(`/growth/learning/${course._id}/sessions`, { minutes: 10, at: iso(9) }).expect(400);
+      expect((await get(`/growth/goals/${goal._id}`)).body.learning).toEqual([{ id: course._id, title: 'FIXTURE Kafka basics', status: 'in_progress', progress: 40 }]);
+      // The skill gap shows that it is being learned.
+      const third = (await post('/jobs/import', { title: `${ROLE} Leeds`, company: 'FIXTURE One', location: 'Leeds', description: 'You need people management, negotiation, Tableau and Kafka.', url: 'https://jobs.example.com/m6/kafka' }).expect(201)).body;
+      expect(third).toBeTruthy();
+      const row = (await get(`/skill-intelligence/gap?role=${encodeURIComponent(ROLE)}`)).body.rows.find((r: any) => r.skill === 'Kafka');
+      expect(row).toMatchObject({ state: 'missing', learning: { id: course._id, status: 'in_progress' } });
+
+      const done = (await patch(`/growth/learning/${course._id}`, { status: 'done' }).expect(200)).body;
+      expect(done).toMatchObject({ progress: 100, revision: { step: 0 }, skillStates: [{ state: 'not_in_profile' }] });
+      expect(Math.round((+new Date(done.revision.dueAt) - Date.now()) / DAY)).toBe(7);
+      await post(`/growth/learning/${course._id}/skills`, { skill: 'Tableau' }).expect(400);
+      // Added because the user said so: listed, and still without proof.
+      expect((await post(`/growth/learning/${course._id}/skills`, { skill: 'Kafka', proficiency: 2 }).expect(201)).body.skillStates).toEqual([{ name: 'Kafka', state: 'self_reported' }]);
+      expect((await post(`/growth/learning/${course._id}/revision`, { remembered: true }).expect(201)).body.revision).toMatchObject({ step: 1, remembered: true });
+      expect((await post(`/growth/learning/${course._id}/revision`, { remembered: false }).expect(201)).body.revision.step).toBe(0);
+      await patch(`/growth/learning/${course._id}`, { evidenceRefs: [{ kind: 'certification', id: '0123456789abcdef01234567' }] }).expect(400);
+      expect((await patch(`/growth/learning/${course._id}`, { evidenceRefs: [{ kind: 'experience', id: expId }] }).expect(200)).body.evidenceRefs[0]).toMatchObject({ found: true });
+      const all = (await get('/growth/learning').expect(200)).body;
+      expect(all).toMatchObject({ minutes7d: 45, plannedMinutes: 0 });
+    });
+
+    it('certificates and reminders: said once, at the right time, and only when switched on', async () => {
+      await post('/profile/items', { type: 'certification', title: 'FIXTURE First Aid', organization: 'FIXTURE Red Cross', expiresAt: iso(20) }).expect(201);
+      const certs = (await get('/growth/certificates').expect(200)).body;
+      expect(certs.map((c: any) => [c.title, c.state])).toEqual([['FIXTURE Negotiation course', 'expired'], ['FIXTURE First Aid', 'expiring']]);
+      expect(certs[1]).toMatchObject({ daysLeft: 20, notice: 30, issuer: 'FIXTURE Red Cross' });
+      await db.goals.updateOne({ _id: goal._id }, { $set: { startDate: new Date(Date.now() - 40 * DAY), reviews: [] } });
+      await db.learning.updateOne({ _id: course._id }, { $set: { 'revision.dueAt': new Date(Date.now() - DAY) } });
+      const idle = (await post('/growth/learning', { title: 'FIXTURE quiet book', type: 'book', status: 'in_progress', weeklyMinutes: 60 }).expect(201)).body;
+      await db.learning.updateOne({ _id: idle._id }, { $set: { startedAt: new Date(Date.now() - 12 * DAY) } });
+      const interview = (await post('/interviews', { company: 'FIXTURE Later', type: 'hr', scheduledAt: new Date(Date.now() - 5 * DAY).toISOString(), followUpAt: iso(0) }).expect(201)).body;
+      const rules = (await get('/automation/rules').expect(200)).body;
+      const rule = rules.find((r: any) => r.task === 'growth_reminders');
+      expect(rule).toMatchObject({ enabled: true, cron: '15 9 * * *' });
+      await post(`/automation/rules/${rule._id}/run`).expect(201);
+      await post(`/automation/rules/${rule._id}/run`).expect(201);
+      const seen = async () => ((await get('/notifications?limit=100').expect(200)).body.items ?? []).filter((n: any) => n.type === 'growth').map((n: any) => n.title).sort();
+      const titles = await seen();
+      // The certificate that ran out years ago is history, not news.
+      expect(titles).toEqual(['Do you still remember: FIXTURE Kafka basics?', 'Expires in 20 days: FIXTURE First Aid', 'No time logged for 12 days: FIXTURE quiet book', 'Task due: Ask Meera for advice', 'Time to look at your goal: FIXTURE become clinic manager']);
+      await post(`/automation/rules/${rules.find((r: any) => r.task === 'follow_up_reminders')._id}/run`).expect(201);
+      expect(((await get('/notifications?limit=100')).body.items ?? []).some((n: any) => n.link === `/interviews/${interview._id}` && /Follow up on your interview with FIXTURE Later/.test(n.title))).toBe(true);
+    });
+
+    it('users from before get the new daily check once; deleting it is respected', async () => {
+      const { AutomationScheduler } = load('../dist/modules/automation/automation.js');
+      const scheduler = app.get(AutomationScheduler);
+      await db.rules.deleteMany({ userId, task: 'growth_reminders' });
+      await db.settings.updateOne({ userId }, { $set: { scheduleVersion: 2 } });
+      await scheduler.migrateV2Rules();
+      expect(await db.rules.countDocuments({ userId, task: 'growth_reminders' })).toBe(1);
+      await db.rules.deleteMany({ userId, task: 'growth_reminders' });
+      await scheduler.migrateV2Rules();
+      expect(await db.rules.countDocuments({ userId, task: 'growth_reminders' })).toBe(0);
+    });
+
+    it('mock interview for a nurse: no software questions, hidden key points, every try kept, a summary without a prediction', async () => {
+      const job = (await post('/jobs/import', { title: 'FIXTURE Staff Nurse', company: 'FIXTURE Hospital', location: 'Leeds', description: 'Requirements:\n- Negotiation\n- People management\n- Mentoring', url: 'https://jobs.example.com/m6/nurse' }).expect(201)).body;
+      const held = (await post('/interviews', { company: 'FIXTURE Hospital', title: 'FIXTURE Staff Nurse', jobId: job._id ?? job.job?._id ?? job.id, type: 'hr', stage: 'first', scheduledAt: new Date(Date.now() + 3 * DAY).toISOString() }).expect(201)).body;
+      const m = (await post('/interviews/preps', { interviewId: held._id, mode: 'mock', difficulty: 'medium', count: 6 }).expect(201)).body;
+      expect(m).toMatchObject({ mode: 'mock', difficulty: 'medium', title: 'FIXTURE Staff Nurse @ FIXTURE Hospital', generatedBy: 'bank' });
+      expect(m.questions).toHaveLength(6);
+      expect(m.questions[0].category).toBe('hr');
+      expect(m.questions.some((q: any) => ['technical', 'system_design', 'coding'].includes(q.category))).toBe(false);
+      expect(m.questions.map((q: any) => q.topic)).toEqual(expect.arrayContaining(['Negotiation', 'People Management']));
+      expect(m.questions.every((q: any) => q.hidden && !q.keyPoints.length)).toBe(true);
+      await post(`/interviews/preps/${m._id}/finish`).expect(400);
+
+      const say = (answer: string) => post(`/interviews/preps/${m._id}/answers`, { questionIndex: 1, answer, seconds: 70 });
+      const weak = (await say('We always do our best.').expect(201)).body;
+      expect(weak).toMatchObject({ attempt: 1, feedbackBy: 'fixed rules (offline)' });
+      expect(weak.keyPoints.length).toBeGreaterThan(0);
+      const better = (await say('At my last job the ward had long handovers. I was asked to shorten them. I wrote a one-page form and trained the night team, because the same questions came up. Handover time fell from 40 minutes to 15 minutes.').expect(201)).body;
+      expect(better.attempt).toBe(2);
+      expect(better.score).toBeGreaterThan(weak.score + 3);
+      expect(better.rubric.map((r: any) => r.key)).toEqual(['story', 'own', 'concrete', 'length']);
+      const run = (await get(`/interviews/preps/${m._id}`).expect(200)).body;
+      expect(run.answers).toHaveLength(2);
+      expect(run.questions.filter((q: any) => q.hidden)).toHaveLength(5);
+      const end = (await post(`/interviews/preps/${m._id}/finish`).expect(201)).body;
+      expect(end.finishedAt).toBeTruthy();
+      expect(end.summary).toMatchObject({ answered: 1, of: 6, score: better.score });
+      expect(end.questions.every((q: any) => q.keyPoints.length)).toBe(true);
+      expect(JSON.stringify(end)).not.toMatch(/hire|probab/i);
+
+      const d = (await get(`/interviews/${held._id}`).expect(200)).body;
+      expect(d).toMatchObject({ stage: 'first', job: { requiredSkills: expect.arrayContaining(['Negotiation']) }, preps: [{ _id: m._id }] });
+      const up = (await patch(`/interviews/${held._id}`, { questions: [{ question: 'How do you handle a full ward?', answer: 'Triage first.', went: 'ok' }], feedback: 'FIXTURE calm under pressure', nextSteps: 'Second round in May', followUpAt: iso(6) }).expect(200)).body;
+      expect(up).toMatchObject({ questions: [{ went: 'ok' }], stage: 'first' });
+      // What they asked is found by the assistant later.
+      const found = (await post('/knowledge/search', { query: 'full ward triage', sourceTypes: ['interview'] }).expect(201)).body;
+      expect(found[0].text).toMatch(/They asked: How do you handle a full ward/);
+      // A second round brings other questions first.
+      const again = (await post('/interviews/preps', { interviewId: held._id, mode: 'mock', difficulty: 'medium', count: 3, topics: ['Behavioral'] }).expect(201)).body;
+      expect(again.questions.every((q: any) => q.topic === 'Behavioral')).toBe(true);
+      await del(`/interviews/preps/${again._id}`).expect(200);
+    });
+
+    it('feedback from a FAKE model uses the same four points; an invented figure is dropped', async () => {
+      await fakeAi(true);
+      const QS = { questions: [{ topic: 'Triage', category: 'behavioral', question: 'FIXTURE who goes first?', keyPoints: ['urgency'], difficulty: 'hard' }] };
+      llmReply = QS;
+      const p = (await post('/interviews/preps', { topics: ['Triage'], count: 3, difficulty: 'hard' }).expect(201)).body;
+      expect(p.generatedBy).toBe('bank+llm:fake');
+      expect(p.questions.map((q: any) => q.source)).toContain('ai');
+      const rubric = ['story', 'own', 'concrete', 'length'].map((key) => ({ key, score: 3, why: 'ok' }));
+      llmReply = { rubric, strengths: ['Clear'], improvements: ['Add the result'], improvedAnswer: 'I cut waiting time by 35%.' };
+      const a = (await post(`/interviews/preps/${p._id}/answers`, { questionIndex: 0, answer: 'I looked at who was most urgent.' }).expect(201)).body;
+      expect(a).toMatchObject({ score: 7.5, improvedAnswer: '', feedbackBy: 'llm:fake', note: expect.stringMatching(/35%/) });
+      llmReply = { rubric: rubric.slice(0, 2), strengths: [], improvements: [], improvedAnswer: 'I looked at who was most urgent, and told the others why.' };
+      const b = (await post(`/interviews/preps/${p._id}/answers`, { questionIndex: 0, answer: 'I looked at who was most urgent.' }).expect(201)).body;
+      expect(b.rubric).toHaveLength(4);
+      expect(b.score).not.toBe(7.5);
+      expect(b.improvedAnswer).toMatch(/told the others/);
+      await fakeAi(false);
+    });
+
+    it('assistant: answers from goals and learning; private to each user, exported and deleted with the rest', async () => {
+      const r = (await post('/agents/chat', { message: 'Am I on track with my goals?' }).expect(201)).body;
+      expect(r.intents).toEqual(['growth']);
+      expect(r.answer).toMatch(/FIXTURE become clinic manager: 50%/);
+      expect((await post('/knowledge/search', { query: 'offsets and groups', sourceTypes: ['goal'] }).expect(201)).body[0].title).toBe('Learning: FIXTURE Kafka basics');
+      const out = JSON.parse((await get('/data/export').buffer(true).parse((res: any, cb: any) => { let t = ''; res.on('data', (c: Buffer) => (t += c)); res.on('end', () => cb(null, t)); }).expect(200)).body);
+      expect(out.goals).toHaveLength(2);
+      expect(out.learning).toHaveLength(2);
+
+      const other = request.agent(app.getHttpServer());
+      const t = (await other.post('/api/v1/auth/register').send({ name: 'Seventh', email: 'seventh-v3@example.com', password: 'Another-Strong-Pass-8' }).expect(201)).body.csrfToken;
+      const p = (url: string, b: object = {}) => other.post(`/api/v1${url}`).set('x-csrf-token', t).send(b);
+      expect((await other.get('/api/v1/growth/goals').expect(200)).body).toEqual([]);
+      await other.get(`/api/v1/growth/goals/${goal._id}`).expect(404);
+      await p(`/growth/goals/${goal._id}/tick`, { taskId: goal.tasks[0]._id, done: true }).expect(404);
+      await p(`/growth/goals/${goal._id}/reviews`, { note: 'not mine' }).expect(404);
+      await p('/growth/learning', { title: 'FIXTURE x', goalId: goal._id }).expect(400);
+      await p(`/growth/learning/${course._id}/sessions`, { minutes: 5 }).expect(404);
+      await other.delete(`/api/v1/growth/learning/${course._id}`).set('x-csrf-token', t).expect(404);
+      const prep = (await get('/interviews/preps').expect(200)).body[0];
+      await other.get(`/api/v1/interviews/preps/${prep._id}`).expect(404);
+      await p(`/interviews/preps/${prep._id}/finish`).expect(404);
+      const held = (await get('/interviews').expect(200)).body[0];
+      await other.get(`/api/v1/interviews/${held._id}`).expect(404);
     });
   });
 

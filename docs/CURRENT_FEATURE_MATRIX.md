@@ -17,7 +17,7 @@ Legend:
 | 4 | Profile import / export | ✅ | resume import, GitHub import, `system/data/export` |
 | 5 | Career Evidence Vault (STAR, evidence, privacy) | ✅ | V3-M1: `achievements`, `/evidence` page |
 | 5 | Achievement assistant (raw note → statement, asks for evidence) | ✅ | V3-M1: `POST /evidence/assist`; drops AI drafts that add numbers or skills |
-| 6 | Career goals and development plans | ❌ | |
+| 6 | Career goals and development plans | ✅ | V3-M6 |
 | 7 | Skill taxonomy, normalisation, synonyms | 🟡 | 86 tech-centric skills with aliases |
 | 7 | Skill gap per target role, skill matrix | ✅ | V3-M3: `/skills`, counted per employer from saved posts. Relations between skills are a small own list; ESCO/O*NET import is still open |
 | 8 | Job discovery adapters with capabilities | ✅ | `packages/integrations` registry |
@@ -37,20 +37,20 @@ Legend:
 | 15 | Gmail draft-first, approval before send | ✅ | send-only scope |
 | 15 | Email ↔ application/contact linking, history | ✅ | done in V3-M5; no inbox read (by design) |
 | 16 | Interviews and prep packs | ✅ | |
-| 16 | Mock interview with rubric, difficulty, history | 🟡 | practice answers and feedback; no session or rubric |
+| 16 | Mock interview with rubric, difficulty, history | ✅ | V3-M6 |
 | 17 | Document vault with versions and tags | 🟡 | upload, index, categories; no versions or tags |
 | 18 | Resume studio, cover letters, grounding warnings | ✅ | |
 | 18 | LinkedIn headline/About, biography, case studies | ❌ | |
 | 19 | GitHub sync and portfolio publishing | ✅ | approved PRs only |
 | 19 | Portfolio health score | ❌ | |
 | 20 | Freelance pipeline and proposals | 🟡 | no clients, projects, invoices, payments |
-| 21 | Learning plans, courses, certifications progress | ❌ | |
+| 21 | Learning plans, courses, certifications progress | ✅ | V3-M6; no course recommendations by design |
 | 22 | Work journal, performance review prep, OKRs, meetings, promotion readiness | ❌ | |
 | 23 | Dashboard and reports from real data | ✅ | no goal, learning or skill-growth metrics yet |
 | 24 | Orchestrator and agents | ✅ | done in V3-M4: 19 agents, tool levels, run audit, prompt versions |
 | 25–26 | MCP manager and capability registry | ✅ | 6 own servers, external servers, permissions |
 | 27 | Permission tiers, approvals, encryption, redaction | ✅ | |
-| 28 | RAG with citations | ✅ | companies, contacts (opt-in), applications and interviews added in V3-M4; goals and journal follow with their modules |
-| 29 | Automation engine with runs, retries, idempotency | ✅ | 8 tasks; no learning, goal, certificate or journal tasks |
+| 28 | RAG with citations | ✅ | companies, contacts (opt-in), applications and interviews added in V3-M4, goals in V3-M6; the journal follows with its module |
+| 29 | Automation engine with runs, retries, idempotency | ✅ | 9 tasks; goals, learning and certificates since V3-M6; no journal task yet |
 | 30 | Workspace navigation | ✅ | V3-M2: ten workspaces that fold; every earlier address kept. Pages not built yet are not listed |
 | 36 | Local Docker deployment and backups | ✅ | running on the owner's PC; backup includes the uploads volume since V3-M0 |

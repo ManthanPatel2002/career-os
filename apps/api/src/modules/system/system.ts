@@ -160,7 +160,7 @@ export class CareerDocumentsController {
 }
 
 /** Collections exported / deleted per user (data portability + "delete my data"). */
-const USER_COLLECTIONS = ['profiles', 'items', 'achievements', 'companies', 'resumes', 'documents', 'repos', 'sources', 'searches', 'jobs', 'matches', 'applications', 'appVersions', 'appDocs', 'recruiters', 'outreach', 'emails', 'interviews', 'preps', 'conversations', 'aiUsage', 'agentRuns', 'chunks', 'rules', 'runs', 'notifications', 'reports', 'settings', 'cursors', 'mcpServers', 'mcpTools', 'mcpLogs', 'accounts', 'approvals', 'portfolio', 'freelance', 'applySessions', 'apiTokens'] as const;
+const USER_COLLECTIONS = ['profiles', 'items', 'achievements', 'companies', 'resumes', 'documents', 'repos', 'sources', 'searches', 'jobs', 'matches', 'applications', 'appVersions', 'appDocs', 'recruiters', 'outreach', 'emails', 'interviews', 'preps', 'conversations', 'aiUsage', 'agentRuns', 'chunks', 'rules', 'runs', 'notifications', 'reports', 'settings', 'cursors', 'mcpServers', 'mcpTools', 'mcpLogs', 'accounts', 'approvals', 'portfolio', 'freelance', 'applySessions', 'apiTokens', 'goals', 'learning'] as const;
 const SECRET_FIELDS = ['storagePath', 'tokenEnc', 'apiKeyEnc', 'credentialsEnc', 'approvalTokenHash', 'embedding', 'oauthState', 'authEnc', 'headersEnc', 'tokenHash', 'githubTokenEnc'];
 
 function scrub(v: any): any {

@@ -237,6 +237,29 @@ const match: ToolDef[] = [
     },
   },
   {
+    name: 'get_career_goals',
+    title: 'Get career goals',
+    description: 'Your goals with measured progress and days left, what you are learning, and certificates that run out. Progress is counted from criteria you set, never estimated.',
+    tier: 'read',
+    input: {},
+    run: async (c) => {
+      const [goals, learning, certificates] = await Promise.all([c.get('/growth/goals'), c.get('/growth/learning'), c.get('/growth/certificates')]);
+      return {
+        goals: goals.map((g: any) => ({ id: g._id, title: g.title, status: g.status, targetDate: g.targetDate, daysLeft: g.pace.daysLeft, progressPercent: g.progress.pct, pace: g.pace.state, criteria: g.criteria.map((x: any) => ({ text: x.text, progressPercent: x.progress })), openTasks: g.tasks.filter((t: any) => !t.done).map((t: any) => ({ text: t.text, dueAt: t.dueAt ?? null })) })),
+        learning: learning.items.map((l: any) => ({ title: l.title, status: l.status, skills: l.skills, progressPercent: l.progress, revisionDue: l.revisionDue })),
+        certificates: certificates.map((x: any) => ({ title: x.title, issuer: x.issuer, state: x.state, daysLeft: x.daysLeft })),
+      };
+    },
+  },
+  {
+    name: 'get_development_plan',
+    title: 'Get a development plan',
+    description: 'For a target role: strengths your confirmed work shows, skills to learn, claims without evidence, and working skills employers ask for, counted from saved job posts. It names no courses and guarantees nothing.',
+    tier: 'read',
+    input: { role: z.string().trim().min(2).max(80), horizon: z.enum(['30d', '90d', '6m', '1y']).default('90d') },
+    run: async (c, a) => c.get(`/growth/plan?role=${encodeURIComponent(a.role)}&horizon=${a.horizon}`),
+  },
+  {
     name: 'recommend_resume_version',
     title: 'Recommend a resume version',
     description: 'Picks an approved resume version for a job: one tailored to that job first, then your default. Never recommends an unapproved version.',

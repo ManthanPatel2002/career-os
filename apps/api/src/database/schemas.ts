@@ -11,7 +11,7 @@ import {
   PROFILE_ITEM_TYPES,
   RECRUITER_STATUSES,
   VERIFICATION_STATES,
-  WORK_MODES, DOCUMENT_CATEGORIES, EVIDENCE_KINDS, COMPANY_STAGES, CONTACT_CATEGORIES, RESEARCH_TOPICS, KNOWLEDGE_SOURCES } from '@careeros/shared';
+  WORK_MODES, DOCUMENT_CATEGORIES, EVIDENCE_KINDS, COMPANY_STAGES, CONTACT_CATEGORIES, RESEARCH_TOPICS, KNOWLEDGE_SOURCES, GOAL_HORIZONS, GOAL_KIND_LABELS, GOAL_STATUS_LABELS, LEARNING_STATUS_LABELS, LEARNING_TYPE_LABELS } from '@careeros/shared';
 
 const { ObjectId, Mixed } = Schema.Types;
 const opts = { timestamps: true, versionKey: false } as const;
@@ -619,6 +619,11 @@ export const InterviewSchema = new Schema(
     interviewers: String,
     notes: String,
     outcome: { type: String, enum: ['pending', 'passed', 'failed', 'cancelled'], default: 'pending' },
+    stage: String,
+    questions: [{ _id: false, question: String, answer: String, went: String }],
+    feedback: String,
+    nextSteps: String,
+    followUpAt: Date,
     reminderSentAt: Date,
   },
   { ...opts, collection: 'interviews' },
@@ -631,8 +636,13 @@ export const InterviewPrepSchema = new Schema(
     jobId: { type: ObjectId, ref: 'Job' },
     title: String,
     generatedBy: String,
+    interviewId: { type: ObjectId, ref: 'Interview' },
+    mode: { type: String, enum: ['practice', 'mock'], default: 'practice' },
+    difficulty: String,
+    finishedAt: Date,
     questions: [{ topic: String, category: String, question: String, keyPoints: [String], difficulty: String, source: String }],
-    answers: [{ questionIndex: Number, answer: String, score: Number, strengths: [String], improvements: [String], improvedAnswer: String, feedbackBy: String, answeredAt: Date }],
+    /** Every try is kept; the last one per question counts. */
+    answers: [{ questionIndex: Number, answer: String, score: Number, rubric: [{ _id: false, key: String, score: Number, why: String }], strengths: [String], improvements: [String], improvedAnswer: String, feedbackBy: String, note: String, seconds: Number, answeredAt: Date }],
     notes: String,
   },
   { ...opts, collection: 'interview_preps' },
@@ -1040,6 +1050,61 @@ export const FreelanceProposalSchema = new Schema(
 );
 FreelanceProposalSchema.index({ userId: 1, status: 1, updatedAt: -1 });
 
+/** Goals (v3 M6). Progress is worked out on read from criteria, tasks and confirmed skills; it is never stored. */
+export const GoalSchema = new Schema(
+  {
+    userId: uid,
+    title: { type: String, required: true },
+    description: String,
+    kind: { type: String, enum: Object.keys(GOAL_KIND_LABELS), default: 'role' },
+    horizon: { type: String, enum: Object.keys(GOAL_HORIZONS), default: '90d' },
+    startDate: { type: Date, required: true },
+    targetDate: { type: Date, required: true },
+    targetRole: String,
+    status: { type: String, enum: Object.keys(GOAL_STATUS_LABELS), default: 'active' },
+    criteria: [{ kind: { type: String, enum: ['check', 'number', 'skill'] }, text: String, done: Boolean, start: Number, target: Number, current: Number, unit: String, skill: String, updatedAt: Date }],
+    tasks: [{ text: String, dueAt: Date, done: Boolean, doneAt: Date }],
+    skills: [String],
+    projectIds: [{ type: ObjectId, ref: 'ProfileItem' }],
+    reviews: [{ at: Date, note: String, pct: Number, movedFrom: Date, movedTo: Date, status: String }],
+    closedAt: Date,
+    deletedAt: Date,
+  },
+  { ...opts, collection: 'goals' },
+);
+GoalSchema.index({ userId: 1, deletedAt: 1, status: 1, targetDate: 1 });
+
+/** Courses, books and practice (v3 M6). Titles and links are the user's own; CareerOS adds none. */
+export const LearningItemSchema = new Schema(
+  {
+    userId: uid,
+    type: { type: String, enum: Object.keys(LEARNING_TYPE_LABELS), default: 'course' },
+    title: { type: String, required: true },
+    provider: String,
+    url: String,
+    status: { type: String, enum: Object.keys(LEARNING_STATUS_LABELS), default: 'planned' },
+    skills: [String],
+    goalId: { type: ObjectId, ref: 'Goal' },
+    projectId: { type: ObjectId, ref: 'ProfileItem' },
+    total: Number,
+    done: Number,
+    unit: String,
+    weeklyMinutes: Number,
+    targetDate: Date,
+    startedAt: Date,
+    completedAt: Date,
+    notes: String,
+    evidenceRefs: [{ _id: false, kind: { type: String, enum: EVIDENCE_KINDS }, id: String, url: String, label: String }],
+    sessions: [{ _id: false, at: Date, minutes: Number, done: Number, note: String }],
+    revise: Boolean,
+    revision: { step: Number, dueAt: Date, lastAt: Date, remembered: Boolean },
+    deletedAt: Date,
+  },
+  { ...opts, collection: 'learning_items' },
+);
+LearningItemSchema.index({ userId: 1, deletedAt: 1, status: 1 });
+LearningItemSchema.index({ userId: 1, 'revision.dueAt': 1 });
+
 export const MODELS = [
   { name: 'User', schema: UserSchema },
   { name: 'Session', schema: SessionSchema },
@@ -1083,6 +1148,8 @@ export const MODELS = [
   { name: 'IntegrationPermission', schema: IntegrationPermissionSchema },
   { name: 'PortfolioItem', schema: PortfolioItemSchema },
   { name: 'FreelanceProposal', schema: FreelanceProposalSchema },
+  { name: 'Goal', schema: GoalSchema },
+  { name: 'LearningItem', schema: LearningItemSchema },
 ] as const;
 
 export type ModelName = (typeof MODELS)[number]['name'];

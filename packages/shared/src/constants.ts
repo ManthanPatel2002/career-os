@@ -165,6 +165,7 @@ export const NOTIFICATION_TYPES = [
   'follow_up',
   'interview',
   'recruiter',
+  'growth',
   'integration_failure',
   'system',
 ] as const;
@@ -220,6 +221,7 @@ export const KNOWLEDGE_SOURCES = {
   application_document: { label: 'Letters and answers', note: 'Approved ones only', on: true },
   application: { label: 'Applications', note: 'Status, dates, your notes', on: true },
   interview: { label: 'Interviews', note: 'Practice answers and your interview notes', on: true },
+  goal: { label: 'Goals and learning', note: 'Goals with their reviews, and your learning notes', on: true },
   company: { label: 'Target companies', note: 'Research you saved and your notes', on: true },
   contact: { label: 'Contacts', note: 'Names, roles and your notes about other people. Email addresses and phone numbers are never included', on: false },
 } as const;
@@ -227,3 +229,29 @@ export type KnowledgeSource = keyof typeof KNOWLEDGE_SOURCES;
 
 /** What an agent may do with a tool. */
 export const TOOL_LEVEL_LABELS = { read: 'Looks up', prepare: 'Drafts', external: 'Needs your approval' } as const;
+
+// ---------- Growth (v3 M6) ----------
+
+export const GOAL_KIND_LABELS = { role: 'New role', skill: 'Skill or specialisation', leadership: 'Leadership', networking: 'Networking', income: 'Pay or conditions', freelance: 'Freelance', business: 'Own business', work: 'Objective at work', other: 'Other' } as const;
+export type GoalKind = keyof typeof GOAL_KIND_LABELS;
+/** How long a goal runs, and how often to look at it again. */
+export const GOAL_HORIZONS = {
+  '30d': { label: '30 days', days: 30, reviewEvery: 7 },
+  '90d': { label: '90 days', days: 90, reviewEvery: 14 },
+  '6m': { label: '6 months', days: 182, reviewEvery: 30 },
+  '1y': { label: '1 year', days: 365, reviewEvery: 30 },
+  custom: { label: 'Custom date', days: null, reviewEvery: 30 },
+} as const;
+export type GoalHorizon = keyof typeof GOAL_HORIZONS;
+export const GOAL_STATUS_LABELS = { active: 'Active', paused: 'Paused', achieved: 'Achieved', dropped: 'Dropped' } as const;
+export type GoalStatus = keyof typeof GOAL_STATUS_LABELS;
+export const PACE_LABELS = { on_track: 'On track', behind: 'Behind', overdue: 'Past its date', not_measured: 'Not measured yet', closed: 'Closed' } as const;
+
+export const LEARNING_TYPE_LABELS = { course: 'Course', book: 'Book', documentation: 'Documentation', tutorial: 'Tutorial', certification: 'Certification', experiment: 'Practice project', other: 'Other' } as const;
+export type LearningType = keyof typeof LEARNING_TYPE_LABELS;
+export const LEARNING_STATUS_LABELS = { planned: 'Planned', in_progress: 'In progress', done: 'Finished', dropped: 'Dropped' } as const;
+export type LearningStatus = keyof typeof LEARNING_STATUS_LABELS;
+
+export const INTERVIEW_STAGE_LABELS = { screening: 'Screening', first: 'First round', second: 'Second round', later: 'Later round', final: 'Final round', offer: 'Offer talk' } as const;
+export const MOCK_LEVELS = { easy: 'Warm-up', medium: 'Realistic', hard: 'Hard', mixed: 'Mixed' } as const;
+export type MockLevel = keyof typeof MOCK_LEVELS;

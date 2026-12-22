@@ -7,7 +7,7 @@
  */
 import { ForbiddenException, Injectable } from '@nestjs/common';
 import type { AgentKey, ToolLevel } from '@careeros/ai';
-import { COMPANY_STAGE_LABELS, GAP_LABELS, type CompanyStage } from '@careeros/shared';
+import { COMPANY_STAGE_LABELS, GAP_LABELS, PACE_LABELS, type CompanyStage } from '@careeros/shared';
 import { z } from 'zod';
 import type { OpenRun } from '../../common/agent-run';
 import { oid } from '../../common/common';
@@ -17,6 +17,7 @@ import { FREELANCE_STATUSES } from '../../database/schemas';
 import { AnalyticsService } from '../analytics/analytics';
 import { CompaniesService } from '../companies/companies';
 import { EvidenceService } from '../evidence/evidence';
+import { GrowthService } from '../growth/growth';
 import { InterviewsService } from '../interviews/interviews';
 import { MatchingService } from '../matching/matching';
 import { ProfileService } from '../profile/profile';
@@ -56,6 +57,7 @@ export class AgentTools {
     interviews: InterviewsService,
     skills: SkillIntelligenceService,
     analytics: AnalyticsService,
+    growth: GrowthService,
   ) {
     this.all = [
       {
@@ -204,6 +206,25 @@ export class AgentTools {
         say: (d) => (d.role && d.employers ? [`**${d.role}**, from ${plural(d.posts, 'saved post')} by ${plural(d.employers, 'employer')}:`, ...d.gaps.slice(0, 6).map((g: any) => `- ${g.skill}: named by ${g.employers}. ${g.state}.`), ...(d.learnNext.length ? [`Worth learning next: ${d.learnNext.join(', ')}.`] : [])] : ['No saved posts for your target roles yet, so there is nothing to compare with.']),
       },
       {
+        name: 'growth.goals', agent: 'growth', level: 'read', label: 'Read goals, learning and certificates',
+        output: z.object({ goals: z.array(z.object({ title: s, progress: z.number().nullable(), pace: s, daysLeft: z.number().int(), open: z.array(s) })), learning: z.array(z.object({ title: s, progress: z.number().nullable(), minutesLast7Days: n })), revisionsDue: n, certificates: z.array(z.object({ title: s, state: s, daysLeft: z.number().int().nullable() })) }),
+        run: async (u) => {
+          const [goals, learning, certs] = await Promise.all([growth.goals(u), growth.learning(u), growth.certificates(u)]);
+          return {
+            goals: goals.filter((g) => g.status === 'active').slice(0, 6).map((g) => ({ title: g.title, progress: g.progress.pct, pace: PACE_LABELS[g.pace.state as keyof typeof PACE_LABELS], daysLeft: g.pace.daysLeft, open: g.criteria.filter((c: any) => c.progress < 100).slice(0, 4).map((c: any) => c.text) })),
+            learning: learning.items.filter((l) => l.status === 'in_progress').slice(0, 5).map((l) => ({ title: l.title, progress: l.progress, minutesLast7Days: l.pace.minutes7d })),
+            revisionsDue: learning.items.filter((l) => l.revisionDue).length,
+            certificates: certs.filter((c) => c.state === 'expiring' || c.state === 'expired').slice(0, 5).map((c) => ({ title: c.title, state: c.state, daysLeft: c.daysLeft })),
+          };
+        },
+        say: (d) => [
+          ...(d.goals.length ? ['**Goals**', ...d.goals.map((g: any) => `- ${g.title}: ${g.progress === null ? 'no criteria yet' : `${g.progress}%`}, ${g.daysLeft < 0 ? `${-g.daysLeft} days past its date` : `${plural(g.daysLeft, 'day')} left`}. ${g.pace}.`)] : ['No active goals. Start one from the development plan on the Goals page.']),
+          ...(d.learning.length ? ['**Learning**', ...d.learning.map((l: any) => `- ${l.title}: ${l.progress === null ? 'in progress' : `${l.progress}%`}, ${l.minutesLast7Days} minutes in the last 7 days`)] : []),
+          ...(d.revisionsDue ? [`${plural(d.revisionsDue, 'finished item')} to revise.`] : []),
+          ...d.certificates.map((c: any) => `- ${c.title}: ${c.state === 'expired' ? 'expired' : `expires in ${plural(c.daysLeft, 'day')}`}`),
+        ],
+      },
+      {
         name: 'freelance.pipeline', agent: 'freelance', level: 'read', label: 'Read the freelance pipeline',
         output: z.object({ byStatus: z.record(s, n), deadlines: z.array(z.object({ title: s, deadline: s })) }),
         run: async (u) => {
@@ -256,6 +277,7 @@ export class AgentTools {
       { name: 'documents.draft', agent: 'application', level: 'prepare', label: 'Draft a cover letter or answers' },
       { name: 'messages.compose', agent: 'outreach', level: 'prepare', label: 'Draft a message in several versions' },
       { name: 'interviews.prepare', agent: 'interview', level: 'prepare', label: 'Prepare questions and review answers' },
+      { name: 'growth.roadmap', agent: 'growth', level: 'prepare', label: 'Spread the development plan over weeks' },
       { name: 'freelance.proposal', agent: 'freelance', level: 'prepare', label: 'Draft a proposal' },
       { name: 'email.send', agent: 'communication', level: 'external', label: 'Send an email' },
       { name: 'portfolio.publish', agent: 'portfolio', level: 'external', label: 'Open a pull request on GitHub' },

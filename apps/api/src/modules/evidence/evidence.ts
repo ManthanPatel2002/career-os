@@ -136,7 +136,7 @@ export class EvidenceService {
   }
 
   /** Confirmed records that can back a skill. */
-  private async sources(userId: string): Promise<EvidenceSource[]> {
+  async sources(userId: string): Promise<EvidenceSource[]> {
     const [items, docs, repos, achievements]: any[][] = await Promise.all([
       this.db.items.find({ userId, deletedAt: null, type: { $in: ['experience', 'project', 'certification'] }, verification: { $in: TRUSTED } }).lean(),
       this.db.documents.find({ userId, deletedAt: null }).select('title tags').lean(),

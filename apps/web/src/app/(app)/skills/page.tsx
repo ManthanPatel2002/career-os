@@ -8,7 +8,7 @@ import { GAP_LABELS, MIN_SAMPLE, PROFICIENCY_LABELS } from '@/lib/constants';
 import { useAction, useApi } from '@/lib/hooks';
 
 type State = keyof typeof GAP_LABELS;
-interface Row { skill: string; employers: number; required: number; pct: number; state: State; proficiency: number | null; helpedBy: string[]; learnFirst: string[] }
+interface Row { skill: string; employers: number; required: number; pct: number; state: State; proficiency: number | null; helpedBy: string[]; learnFirst: string[]; learning?: { id: string; title: string; status: string } | null }
 interface Gap { role: string; posts: number; employers: number; years: { median: number | null; posts: number }; rows: Row[]; covered: number; backed: number; next: { learn: Row[]; prove: Row[]; refresh: Row[] }; examples: Array<{ id: string; title: string; company: string | null }> }
 interface MatrixSkill { id: string; name: string; category: string; strength: 'demonstrated' | 'supported' | 'self_reported'; proficiency: number | null; lastUsed: string | null; confirmed: boolean; refresh: boolean; employers: number; related: string[] }
 
@@ -97,7 +97,7 @@ function RoleGap() {
                         <tr key={r.skill}>
                           <td className="py-2 pr-3 font-medium">{r.skill}</td>
                           <td className="pr-3"><Demand n={r.employers} of={g.employers} /></td>
-                          <td><Badge tone={TONE[r.state]}>{GAP_LABELS[r.state]}</Badge>{r.proficiency && <span className="ml-1.5 text-xs text-muted">{PROFICIENCY_LABELS[r.proficiency]}</span>}</td>
+                          <td><Badge tone={TONE[r.state]}>{GAP_LABELS[r.state]}</Badge>{r.proficiency && <span className="ml-1.5 text-xs text-muted">{PROFICIENCY_LABELS[r.proficiency]}</span>}{r.learning && <Link href="/learning" className="ml-1.5 text-xs text-brand-2 hover:underline" title={r.learning.title}>{r.learning.status === 'planned' ? 'Planned' : 'Learning'}</Link>}</td>
                         </tr>
                       ))}
                     </tbody>
@@ -114,6 +114,7 @@ function RoleGap() {
                 {(r) => (r.state === 'unconfirmed' ? <>Imported. <Link href="/profile" className={LINK}>Confirm it</Link> if it is right.</> : <>No confirmed work shows it. <Link href="/evidence" className={LINK}>Record where you used it</Link>.</>)}
               </NextList>
               {g.next.refresh.length > 0 && <NextList title="Refresh" rows={g.next.refresh} of={g.employers} empty="">{() => 'Your work last shows it more than 2 years ago.'}</NextList>}
+              <Link href="/goals?tab=plan" className={`block text-sm ${LINK}`}>Turn this into a development plan</Link>
               <Card title="Some of the posts counted">
                 <ul className="space-y-1 text-sm">{g.examples.map((e) => <li key={e.id}><Link href={`/job/${e.id}`} className="hover:text-brand-2">{e.title}</Link> <span className="text-xs text-muted">{e.company}</span></li>)}</ul>
               </Card>

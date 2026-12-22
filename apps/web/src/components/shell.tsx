@@ -13,6 +13,8 @@ import {
   Cog,
   Contact,
   FileText,
+  Flag,
+  GraduationCap,
   FolderGit2,
   Network,
   Rocket,
@@ -86,7 +88,9 @@ export const NAV = [
     { href: '/portfolio', label: 'Portfolio', icon: FolderGit2 },
   ] },
   { group: 'Growth', items: [
+    { href: '/goals', label: 'Goals', icon: Flag },
     { href: '/skills', label: 'Skill Gap Analysis', icon: Radar },
+    { href: '/learning', label: 'Learning', icon: GraduationCap },
     { href: '/interviews', label: 'Interview Prep', icon: Mic },
   ] },
   { group: 'Business', items: [

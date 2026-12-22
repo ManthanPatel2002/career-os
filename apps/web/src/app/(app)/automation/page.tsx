@@ -14,7 +14,8 @@ const TASKS: Record<string, string> = {
   daily_research: 'Job research (enabled sources) + match refresh + notifications',
   match_refresh: 'Recompute match scores for active jobs',
   expiry_check: 'Mark stale listings as possibly expired',
-  follow_up_reminders: 'Create follow-up reminders (applications and recruiters)',
+  follow_up_reminders: 'Create follow-up reminders (applications, contacts and interviews)',
+  growth_reminders: 'Remind me of goals, learning and certificates',
   weekly_report: 'Generate the weekly report',
 };
 const PRESETS = [

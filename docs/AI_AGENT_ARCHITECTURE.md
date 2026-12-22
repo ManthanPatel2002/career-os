@@ -32,7 +32,7 @@ Every chat and every draft button marked `@AgentTask` writes one `agent_runs` en
 
 ## Evaluation
 
-`agent-cases.ts` holds 45 routing questions (39 plain, 6 ambiguous) and 7 answer checks. Unit tests require all plain ones to route correctly. **Test the routing** on the Specialists tab runs the same questions, and asks your provider about the ambiguous ones. These cases were written together with the rules, so they protect against regressions; they do not measure accuracy on questions nobody has thought of.
+`agent-cases.ts` holds 47 routing questions (41 plain, 6 ambiguous) and 7 answer checks. Unit tests require all plain ones to route correctly. **Test the routing** on the Specialists tab runs the same questions, and asks your provider about the ambiguous ones. These cases were written together with the rules, so they protect against regressions; they do not measure accuracy on questions nobody has thought of.
 
 ## Company research
 
@@ -58,7 +58,8 @@ Failures fall through to the next provider and are logged to `ai_usage`. A reque
 | Headline, summary, confirmed profile items | yes | on |
 | Achievements | ready, shareable and still backed by evidence | on |
 | GitHub repositories, career documents, letters and answers | included, chosen or approved ones | on |
-| Applications, interviews, target companies | status, dates, your notes, kept research | on |
+| Applications, interviews, target companies | status, dates, your notes, what they asked, their feedback, kept research | on |
+| Goals | title, reason, criteria, steps and reviews | on |
 | Contacts | name, role, company, your notes. **Never** email, phone or links; "do not contact" is left out | **off** |
 
 - Switching a source off deletes its passages at once. Deleting a record removes its passages.

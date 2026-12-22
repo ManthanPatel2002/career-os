@@ -14,7 +14,15 @@ _Last updated: 2026-12-22. Plan: [PLAN_V2.md](PLAN_V2.md); all milestones M1–M
 | **V3-M3** skill and job intelligence | ✅ | Skill Gap Analysis (`/skills`): what a role asks for, counted per employer from saved posts, next to your confirmed work; skill matrix with your own rating; rising skills. Job pages show listing quality (seven signals), a suggested approach, questions to ask, and what the post says about team, growth and stability, quoted. Analytics read each application's history and show rates only from 10 applications, with a 95% range. "Business development" and "Developer Relations" titles no longer count as software development (matching v6) |
 | **V3-M4** agents, knowledge base, company research | ✅ | 19 specialists with 32 listed tools at three levels (look up, draft, needs approval). Lookups have output schemas, time limits and one retry. Activity log without questions or answers. 14 versioned prompts. Model routing only when word rules cannot decide. Answers are checked for sources and figures that do not exist. Company research from public pages, kept only when you accept it, with a summary that rests on kept notes. Ten knowledge sources with switches and automatic refresh |
 | **V3-M5** messages and email | ✅ | 15 message types in four versions, from records only: thank-you, interview follow-up, confirm and move, referral, networking and collaboration are new. Each states its purpose and refuses to guess what is missing. Drafts keep earlier wording. Emails are filed under contacts and applications, approvals name the attachments, and contact, application and company pages share one history. Reminders after interviews |
-| V3-M6 … V3-M9 | not started | |
+| **V3-M6** goals, learning, interviews | ✅ | [GROWTH.md](GROWTH.md). Goals with criteria; a skill counts only when confirmed work or a certificate shows it. Development plan per role from saved posts and your records, without course recommendations. Learning log with time, notes, proof and revision; certificates with end dates. Mock interviews with difficulty, a four-point rubric, every try kept, and no hiring prediction. A page per interview with what they asked and a follow-up date. Daily growth reminders. Questions no longer assume software work |
+| V3-M7 … V3-M9 | not started | |
+
+Known limits after V3-M6:
+- Competencies and answer structure are found by wording, in English. They show that the words are there, not how good someone is.
+- Without AI, practice feedback judges how an answer is built, not whether it is right.
+- AI feedback and the week-by-week plan were tested with a fake provider only.
+- Official documentation links are a fixed list for common technologies. They were not opened from this cloud, which blocks most of those sites.
+- There is no voice recording or speech recognition. Questions can be read aloud by the browser.
 
 Known limits after V3-M5:
 - Sending was tested with a fake Gmail and AI versions with a fake model. Neither is set up in the sandbox.
@@ -36,7 +44,7 @@ Known limits after V3-M3:
 - Which skills build on or resemble each other comes from a small list written for CareerOS, not from ESCO or O*NET. A full taxonomy import is planned for the PC.
 - Listing quality never calls an employer fraudulent. It quotes wording worth checking (payments, chat-only contact, personal email, bank or identity details). None of the 746 saved posts triggers it, so it has been proven on test texts only. It reads English.
 - "Last seen open" means a source listed the job then. CareerOS does not open every link.
-- "Learn next" gives no course links, and progress is not tracked yet (planned for V3-M6).
+- "Learn next" gives no course links. Progress is tracked under Learning since V3-M6.
 - After an update, jobs scored by older rules are scored again in the background at the first start.
 
 Known limits after V3-M2:
@@ -52,10 +60,10 @@ Known limits after V3-M1:
 - "Last used" and covering work are calculated on read, not stored, so they cannot go out of date.
 - Evidence links are stored as given and never opened by CareerOS: it does not check that a page exists or says what you claim.
 - The AI version of the Achievement Assistant was tested against a fake provider only. Without a provider it sorts your own sentences by keywords, in English.
-- Certifications show as expired, but there are no expiry reminders yet (planned with automation, V3-M9).
+- Certifications show as expired. Reminders came with V3-M6.
 
 Known limits after V3-M0:
-- Matching reads the new fields, but the interview question bank and several templates are still software-oriented.
+- Matching reads the new fields, but several templates are still software-oriented. The interview question bank was widened in V3-M6.
 - Applications marked applied before V3-M0 have no snapshot: what was sent then cannot be reconstructed.
 - Dates on screen use Asia/Kolkata. Analytics groups by the server setting `TZ_DEFAULT`.
 - The Locations editor and the backup scripts were tested in the cloud sandbox, not on the owner's PC.
@@ -84,7 +92,7 @@ Known limits after V3-M0:
 | Application Assistant (10 steps, modes A–D, ATS questions, assisted fill on company ATS pages) | ✅ / 🟡 headed browser | [APPLICATION_ASSISTANT.md](APPLICATION_ASSISTANT.md) |
 | Message generator: 15 types × 4 versions | ✅ templates / 🟡 LLM | [MESSAGE_GENERATOR.md](MESSAGE_GENERATOR.md) |
 | Freelance pipeline | ✅ | [FREELANCE.md](FREELANCE.md) |
-| CareerOS MCP servers (6 servers, 37 tools) | ✅ | Live STDIO check against your API |
+| CareerOS MCP servers (6 servers, 39 tools) | ✅ | Live STDIO check against your API |
 | Gmail send with approval | ✅ logic / 🟡 live | Needs a Google OAuth client |
 | Resume Studio, tracker, contacts and target companies, interview prep, analytics, reports | ✅ | |
 | Career AI assistant + RAG | ✅ offline / 🟡 LLM | Needs Ollama or a consented provider |

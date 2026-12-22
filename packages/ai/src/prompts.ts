@@ -184,30 +184,45 @@ export const interviewQuestionsSchema = z.object({
   ),
 });
 
-export function interviewQuestionsPrompt(profileBlock: string, jobTitle: string, jobDescription: string, count: number): LlmMessage[] {
+export function interviewQuestionsPrompt(profileBlock: string, jobTitle: string, jobDescription: string, count: number, difficulty = 'mixed'): LlmMessage[] {
   return [
-    { role: 'system', content: sys('a senior technical interviewer') + '\nOutput JSON only.' },
+    { role: 'system', content: sys('an experienced interviewer in the profession of the job') + '\nOutput JSON only.' },
     {
       role: 'user',
-      content: `Create ${count} interview questions for "${jobTitle}". Mix technical (based on the job's stack), system design, coding, HR, behavioral, and project questions that reference the candidate's actual projects by name. For each include keyPoints a strong answer covers. JSON: {questions:[{topic, category, question, keyPoints[], difficulty}]}\n\n${profileWrap(profileBlock)}\n\n${wrapUntrusted('job_description', jobDescription, 6000)}`,
+      content: `Create ${count} interview questions for "${jobTitle}"${difficulty === 'mixed' ? '' : `, all of ${difficulty} difficulty`}. Ask what this profession is asked: its methods, tools and situations, plus behavioural questions and questions about the candidate's own projects by name. Ask system design or coding questions only for software work. For each include keyPoints a strong answer covers. JSON: {questions:[{topic, category, question, keyPoints[], difficulty}]}\n\n${profileWrap(profileBlock)}\n\n${wrapUntrusted('job_description', jobDescription, 6000)}`,
     },
   ];
 }
 
+/** Scored on the same points as the rules, so rounds with and without a model can be compared. */
 export const answerFeedbackSchema = z.object({
-  score: z.number().min(0).max(10),
+  rubric: z.array(z.object({ key: z.string(), score: z.number().min(0).max(4), why: z.string().max(400).default('') })).default([]),
   strengths: z.array(z.string()).default([]),
   improvements: z.array(z.string()).default([]),
   improvedAnswer: z.string(),
 });
 
-export function answerFeedbackPrompt(question: string, keyPoints: string[], answer: string, profileBlock: string): LlmMessage[] {
+export function answerFeedbackPrompt(question: string, keyPoints: string[], answer: string, profileBlock: string, rubric: Array<{ key: string; label: string }>): LlmMessage[] {
   return [
-    { role: 'system', content: sys('an interview coach') + '\nOutput JSON only. The improved answer must only use facts from the profile or the candidate answer.' },
+    { role: 'system', content: sys('an interview coach') + '\nOutput JSON only. The improved answer may only use facts from the profile or the candidate answer: no new numbers, employers or skills. You judge this answer only; never say how likely the candidate is to be hired.' },
     {
       role: 'user',
-      content: `Question: ${question}\nKey points expected: ${keyPoints.join('; ')}\nScore 0-10, list strengths and improvements, then an improved answer (max 180 words).\n\n${profileWrap(profileBlock)}\n\n${wrapUntrusted('candidate_answer', answer, 6000)}`,
+      content: `Question: ${question}\nKey points expected: ${keyPoints.join('; ')}\nScore each point from 0 (missing) to 4 (excellent) with a short reason: ${rubric.map((r) => `${r.key} (${r.label})`).join(', ')}. List strengths and improvements, then an improved answer (max 180 words). JSON: {rubric:[{key, score, why}], strengths[], improvements[], improvedAnswer}\n\n${profileWrap(profileBlock)}\n\n${wrapUntrusted('candidate_answer', answer, 6000)}`,
     },
+  ];
+}
+
+// ---------- Development plan ----------
+export const roadmapSchema = z.object({ steps: z.array(z.object({ week: z.string().max(40), task: z.string().min(5).max(280) })).min(1).max(20) });
+
+/** The plan is already made. The model only spreads it over the weeks. */
+export function roadmapPrompt(role: string, weeks: number, plan: string): LlmMessage[] {
+  return [
+    {
+      role: 'system',
+      content: `${sys('a career coach who turns a plan into weekly steps')}\nUse only the skills, projects and actions in the plan. Never name a course, book, website, provider, price or link. Never promise a result, and add no numbers that are not in the plan. Each step is one thing that can be finished and checked. Output JSON only.`,
+    },
+    { role: 'user', content: `Spread this plan for "${role}" over ${weeks} weeks, for someone who works full time. JSON: {steps:[{week: "Week 1" or "Weeks 2-3", task}]}, at most 12 steps.\n\n${wrapUntrusted('plan', plan, 6000)}` },
   ];
 }
 

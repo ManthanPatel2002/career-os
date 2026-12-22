@@ -551,6 +551,99 @@ describe('CareerOS UI', () => {
     await page.getByText(/too few for percentages to mean anything/).waitFor();
     assert.equal(await page.getByText(/\d%/).count(), 0);
   });
+  test('goals: a plan from saved posts becomes a goal; a skill counts only once work shows it; reviews are kept', async () => {
+    await page.goto(`${WEB}/goals?tab=plan`);
+    await page.getByLabel('Or another role').fill('Ward Coordinator');
+    await page.getByRole('button', { name: 'Show plan' }).click();
+    await page.getByText(/From 2 saved posts by 2 employers.*That is few/).waitFor();
+    await page.getByText(/CareerOS does not recommend courses/).waitFor();
+    await page.getByRole('button', { name: 'Use as a goal' }).click();
+    const dialog = page.getByRole('dialog');
+    await dialog.getByLabel('What do you want to reach?').fill('FIXTURE Ward coordinator in 90 days');
+    await dialog.getByRole('button', { name: /^(Save|Add|Create)/ }).last().click();
+    await page.getByRole('heading', { name: 'FIXTURE Ward coordinator in 90 days' }).waitFor();
+    await page.getByText(/Not shown yet/).first().waitFor();
+    await page.getByRole('button', { name: 'Review', exact: true }).first().click();
+    await page.getByRole('dialog').getByRole('textbox').first().fill('Read the first chapter.');
+    await page.getByRole('dialog').getByRole('button', { name: /Save/ }).click();
+    await page.getByRole('dialog').waitFor({ state: 'detached' });
+    await page.goto(`${WEB}/goals`);
+    await page.getByRole('button', { name: 'History (1)' }).click();
+    await page.getByText('Read the first chapter.').waitFor();
+  });
+
+  test('learning: logged time and progress, a finished item asks for proof, a certificate shows its days left', async () => {
+    await page.goto(`${WEB}/learning`);
+    await page.getByRole('button', { name: 'Add', exact: true }).click();
+    let d = page.getByRole('dialog');
+    await d.getByLabel('Title').fill('FIXTURE Power BI workbook');
+    await d.getByLabel(/^Skills/).fill('Power BI');
+    await d.getByLabel('Of', { exact: true }).fill('10');
+    await d.getByRole('button', { name: 'Save', exact: true }).click();
+    await page.getByRole('button', { name: 'Log time' }).click();
+    d = page.getByRole('dialog');
+    await d.getByLabel('Minutes').fill('45');
+    await d.getByLabel(/^lessons done/).fill('4');
+    await d.getByRole('button', { name: 'Log', exact: true }).click();
+    await toast('Time logged').waitFor();
+    await page.getByText(/^4 of 10 lessons/).waitFor();
+    await page.getByText('45 min', { exact: true }).waitFor();
+    await page.goto(`${WEB}/skills`);
+    await page.getByLabel('Or check another role').fill('Ward Coordinator');
+    await page.getByRole('button', { name: 'Check' }).click();
+    await page.getByRole('row').filter({ hasText: 'Power BI' }).getByRole('link', { name: 'Learning' }).click();
+    await page.getByRole('button', { name: 'Finished', exact: true }).click();
+    await page.getByRole('button', { name: 'Add to profile' }).click();
+    await toast('Added to your profile as self-reported').waitFor();
+    await page.getByText('no proof yet').waitFor();
+
+    await page.getByRole('tab', { name: 'Certificates' }).click();
+    await page.getByRole('button', { name: 'Add certificate' }).click();
+    d = page.getByRole('dialog');
+    await d.getByLabel('Name').fill('FIXTURE First aid');
+    await d.getByLabel(/^Valid until/).fill(new Date(Date.now() + 20 * 86400000).toISOString().slice(0, 10));
+    await d.getByRole('button', { name: 'Save', exact: true }).click();
+    await page.getByText(/^(19|20|21) days left$/).waitFor();
+  });
+
+  test('mock interview: key points stay hidden until answered, a second try is kept, the result is not a prediction', async () => {
+    await page.goto(`${WEB}/interviews`);
+    await page.getByText('Only some topics').click();
+    await page.getByLabel('Your own topics').fill('Triage');
+    await page.getByLabel('Questions').fill('3');
+    await page.getByRole('button', { name: 'Start', exact: true }).click();
+    await page.getByText(/^Question 1 of 3/).waitFor();
+    assert.equal(await page.getByText('What a strong answer covers').count(), 0);
+    const box = page.getByLabel('Your answer', { exact: true });
+    await box.fill('It went well.');
+    await page.getByRole('button', { name: 'Answer', exact: true }).click();
+    await page.getByText(/^Feedback: /).waitFor();
+    await page.getByRole('button', { name: 'Try again' }).click();
+    await box.fill('In March our ward had 14 patients waiting and two nurses. My task was to decide who was seen first. I sorted them by the triage scale, spoke to each patient, and called the doctor for two of them. As a result both were treated within ten minutes, and I learned to check again every quarter of an hour.');
+    await page.getByRole('button', { name: 'Answer', exact: true }).click();
+    await page.getByText('Your 2 tries').waitFor();
+    await page.getByRole('button', { name: 'Finish and see the result' }).click();
+    await page.getByText(/^Result: .* over 1 of 3 questions/).waitFor();
+    await page.getByText(/says nothing about how an interview will go/).waitFor();
+  });
+
+  test('interview page: details, what they asked and a follow-up date are kept', async () => {
+    await page.goto(`${WEB}/interviews?tab=schedule`);
+    await page.getByRole('link', { name: 'FIXTURE Site Lead at FIXTURE Interviews Ltd' }).first().click();
+    await page.getByText('After the interview').waitFor();
+    await page.getByRole('button', { name: 'Add question' }).click();
+    await page.getByLabel('Question 1', { exact: true }).fill('How do you plan a shift?');
+    await page.getByLabel('How question 1 went').selectOption('badly');
+    await page.getByLabel('Next steps').fill('They answer by Friday.');
+    await page.getByLabel('Remind me to follow up on').fill('2030-01-04');
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
+    await toast('Saved').waitFor();
+    await page.reload();
+    await page.getByLabel('Question 1', { exact: true }).waitFor();
+    assert.equal(await page.getByLabel('Question 1', { exact: true }).inputValue(), 'How do you plan a shift?');
+    assert.equal(await page.getByLabel('Remind me to follow up on').inputValue(), '2030-01-04');
+  });
+
   test('portfolio: entry from a verified project, checks block invented numbers, nothing reaches GitHub without a token and an approval', async () => {
     await page.goto(`${WEB}/portfolio`);
     // A project the user entered themselves (verification "user").

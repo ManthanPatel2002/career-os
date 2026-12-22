@@ -18,7 +18,8 @@ A private, self-hosted workspace for one person's job search: research jobs from
 | Pipeline | Kanban tracker with duplicate detection and a ten-point quality checklist; "Applied" requires you to confirm you submitted it yourself |
 | Contacts and recruiter CRM | Recruiters, managers, mentors, clients and colleagues; calls, meetings and messages, follow-ups, outreach drafts with channel limits; never sent automatically |
 | Email | Gmail send-only OAuth; every message needs a preview and a single-use approval token |
-| Interviews | Question bank + profile-based questions, practice with key-point feedback, weak areas |
+| Goals and learning | Goals with measurable criteria, a development plan from saved job posts, learning log, revision and certificate reminders ([docs/GROWTH.md](docs/GROWTH.md)) |
+| Interviews | Questions for any profession, mock rounds with a four-point rubric, weak areas, a page per interview |
 | AI assistant | 19 specialists with fixed tools, answers from your own records with sources, checks for invented sources and figures, an activity log and a switch per knowledge source |
 | Automation | 08:00 full scan, hourly incremental scans until 21:00 (Asia/Kolkata), cursors, pacing, circuit breakers, daily report; BullMQ with retries and dead-letter queue |
 | Application Assistant | 10 steps per job: open check, evidence, method (official API → verified MCP → assisted fill on company ATS forms → manual), documents, answers, validation; you submit and confirm |

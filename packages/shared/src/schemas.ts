@@ -18,6 +18,13 @@ import {
   KNOWLEDGE_SOURCES,
   type KnowledgeSource,
   INTERACTION_CHANNELS,
+  GOAL_HORIZONS,
+  GOAL_KIND_LABELS,
+  GOAL_STATUS_LABELS,
+  INTERVIEW_STAGE_LABELS,
+  LEARNING_STATUS_LABELS,
+  LEARNING_TYPE_LABELS,
+  MOCK_LEVELS,
 } from './constants';
 
 const optStr = (max = 500) => z.string().trim().max(max).optional().nullable();
@@ -29,6 +36,10 @@ export function updateOf<S extends z.ZodRawShape>(schema: z.ZodObject<S>) {
   const shape = Object.fromEntries(Object.entries(schema.shape).map(([k, f]) => [k, (f instanceof z.ZodDefault ? (f.unwrap() as z.ZodType) : (f as unknown as z.ZodType)).optional()]));
   return z.object(shape) as unknown as z.ZodType<Partial<z.infer<z.ZodObject<S>>>>;
 }
+
+/** The keys of a label map as an enum. */
+const keysOf = <K extends string>(o: Record<K, unknown>) => Object.keys(o) as [K, ...K[]];
+const objectId = z.string().regex(/^[a-f0-9]{24}$/);
 
 const url = z
   .string()
@@ -338,6 +349,13 @@ export const interviewSchema = z.object({
   interviewers: optStr(500),
   notes: optStr(10000),
   outcome: z.enum(['pending', 'passed', 'failed', 'cancelled']).optional(),
+  stage: z.enum(keysOf(INTERVIEW_STAGE_LABELS)).optional().nullable(),
+  /** What you were asked, how you answered and how it went. */
+  questions: z.array(z.object({ question: z.string().trim().min(1).max(1000), answer: optStr(4000), went: z.enum(['well', 'ok', 'badly']).optional().nullable() })).max(60).optional(),
+  /** What they told you afterwards. */
+  feedback: optStr(5000),
+  nextSteps: optStr(2000),
+  followUpAt: isoDate,
 });
 export const interviewUpdateSchema = updateOf(interviewSchema);
 
@@ -390,7 +408,7 @@ export const automationRuleSchema = z.object({
   /** cron in Asia/Kolkata */
   cron: z.string().trim().min(9).max(100),
   timezone: z.string().max(60).default('Asia/Kolkata'),
-  task: z.enum(['full_scan', 'incremental_scan', 'daily_report', 'daily_research', 'match_refresh', 'expiry_check', 'follow_up_reminders', 'weekly_report']),
+  task: z.enum(['full_scan', 'incremental_scan', 'daily_report', 'daily_research', 'match_refresh', 'expiry_check', 'follow_up_reminders', 'growth_reminders', 'weekly_report']),
   params: z
     .object({
       sources: z.array(z.string()).optional(),
@@ -441,15 +459,88 @@ export type ResumeVersionInput = z.infer<typeof resumeVersionSchema>;
 export const mockAnswerSchema = z.object({
   questionIndex: z.number().int().min(0).max(200),
   answer: z.string().trim().min(1).max(10000),
+  seconds: z.number().int().min(0).max(7200).optional().nullable(),
 });
 
 export const interviewPrepSchema = z.object({
   jobId: z.string().max(40).optional().nullable(),
+  interviewId: objectId.optional().nullable(),
   topics: z.array(z.string().max(60)).max(20).optional(),
   count: z.number().int().min(3).max(40).default(12),
+  /** `mock` asks one question at a time and keeps the key points back until you have answered. */
+  mode: z.enum(['practice', 'mock']).default('practice'),
+  difficulty: z.enum(keysOf(MOCK_LEVELS)).default('mixed'),
 });
 
 export const knowledgeSettingsSchema = z.object({ sources: z.partialRecord(z.enum(Object.keys(KNOWLEDGE_SOURCES) as [KnowledgeSource, ...KnowledgeSource[]]), z.boolean()) });
 
 /** What the user decided about facts found by company research. `apply` also fills the matching field of the company record. */
 export const companyFindingsSchema = z.object({ ids: z.array(z.string().regex(/^[a-f0-9]{24}$/)).min(1).max(40), action: z.enum(['keep', 'dismiss']), apply: z.boolean().default(false) });
+
+// ---------- Growth (v3 M6) ----------
+
+const criterionSchema = z
+  .object({
+    /** Kept from the saved goal, so an edit does not lose its progress. */
+    id: objectId.optional(),
+    kind: z.enum(['check', 'number', 'skill']),
+    text: z.string().trim().min(2).max(300),
+    done: z.boolean().optional(),
+    start: z.number().finite().optional().nullable(),
+    target: z.number().finite().optional().nullable(),
+    current: z.number().finite().optional().nullable(),
+    unit: optStr(40),
+    skill: optStr(80),
+  })
+  .refine((c) => c.kind !== 'number' || (c.target != null && c.target !== (c.start ?? 0)), { message: 'A number needs a target that differs from its start', path: ['target'] })
+  .refine((c) => c.kind !== 'skill' || !!c.skill, { message: 'Name the skill', path: ['skill'] });
+const taskSchema = z.object({ id: objectId.optional(), text: z.string().trim().min(2).max(300), dueAt: isoDate, done: z.boolean().optional() });
+
+export const goalSchema = z.object({
+  title: z.string().trim().min(3).max(200),
+  description: optStr(4000),
+  kind: z.enum(keysOf(GOAL_KIND_LABELS)).default('role'),
+  horizon: z.enum(keysOf(GOAL_HORIZONS)).default('90d'),
+  startDate: isoDate,
+  /** Needed for a custom period; otherwise worked out from the period. */
+  targetDate: isoDate,
+  targetRole: optStr(120),
+  criteria: z.array(criterionSchema).max(15).default([]),
+  tasks: z.array(taskSchema).max(40).default([]),
+  skills: z.array(z.string().trim().min(1).max(80)).max(20).default([]),
+  /** Projects in your profile that belong to this goal. */
+  projectIds: z.array(objectId).max(20).default([]),
+});
+export const goalUpdateSchema = updateOf(goalSchema);
+export type GoalInput = z.infer<typeof goalSchema>;
+export const goalStatusSchema = z.object({ status: z.enum(keysOf(GOAL_STATUS_LABELS)), note: optStr(1000) });
+export const goalReviewSchema = z.object({ note: z.string().trim().min(3, 'Write a sentence about how it is going').max(3000), targetDate: isoDate });
+export const goalTickSchema = z.object({ criterionId: objectId.optional(), taskId: objectId.optional(), done: z.boolean().optional(), current: z.number().finite().optional() }).refine((t) => !!t.criterionId !== !!t.taskId, 'Name one criterion or one task').refine((t) => t.done !== undefined || (!!t.criterionId && t.current !== undefined), 'Say what changed');
+export const planQuerySchema = z.object({ role: z.string().trim().min(2, 'Name a role').max(80), horizon: z.enum(keysOf(GOAL_HORIZONS)).default('90d') });
+
+export const learningSchema = z.object({
+  type: z.enum(keysOf(LEARNING_TYPE_LABELS)).default('course'),
+  title: z.string().trim().min(2).max(200),
+  provider: optStr(200),
+  url: url,
+  status: z.enum(keysOf(LEARNING_STATUS_LABELS)).default('planned'),
+  skills: z.array(z.string().trim().min(1).max(80)).max(15).default([]),
+  goalId: objectId.optional().nullable(),
+  /** The project where you use it. */
+  projectId: objectId.optional().nullable(),
+  total: z.number().int().min(1).max(100000).optional().nullable(),
+  done: z.number().int().min(0).max(100000).optional().nullable(),
+  unit: optStr(30),
+  weeklyMinutes: z.number().int().min(0).max(6000).optional().nullable(),
+  targetDate: isoDate,
+  notes: optStr(20000),
+  /** What shows that you learned it: a certificate, a document, a project. */
+  evidenceRefs: z.array(evidenceRefSchema).max(10).default([]),
+  /** Ask again after 7, 21, 60 and 120 days once it is finished. */
+  revise: z.boolean().default(false),
+});
+export const learningUpdateSchema = updateOf(learningSchema);
+export type LearningInput = z.infer<typeof learningSchema>;
+export const learningSessionSchema = z.object({ minutes: z.number().int().min(1).max(1440), done: z.number().int().min(0).max(100000).optional().nullable(), note: optStr(2000), at: isoDate });
+export const revisionSchema = z.object({ remembered: z.boolean() });
+export const learnedSkillSchema = z.object({ skill: z.string().trim().min(1).max(80), proficiency: z.number().int().min(1).max(5).optional().nullable() });

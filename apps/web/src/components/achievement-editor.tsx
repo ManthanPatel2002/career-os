@@ -1,12 +1,12 @@
 'use client';
 
 import { Plus, X } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { useState } from 'react';
 import { api } from '@/lib/api';
-import { useAction, useApi } from '@/lib/hooks';
+import { useAction } from '@/lib/hooks';
+import { EvidenceLinks, linkInput, type EvidenceLink as Ref } from './evidence-links';
 import { Button, Field, Input, Modal, Notice, Select, Textarea } from './ui';
 
-interface Ref { kind: string; id?: string | null; url?: string | null; label?: string | null; found?: boolean }
 interface Metric { claim: string; evidenceIndex?: number | null; basis?: string | null }
 export interface AchievementForm {
   _id?: string;
@@ -33,13 +33,9 @@ export function dropRef(refs: Ref[], metrics: Metric[], i: number): { refs: Ref[
 export function AchievementEditor({ item, questions, notice, onClose }: { item: AchievementForm; questions?: string[]; notice?: string | null; onClose: (saved: boolean) => void }) {
   const [f, setF] = useState<AchievementForm>(() => ({ ...item, metrics: item.metrics ?? [], evidenceRefs: item.evidenceRefs ?? [] }));
   const [skills, setSkills] = useState((item.skills ?? []).join(', '));
-  const [pick, setPick] = useState('');
-  const [link, setLink] = useState('');
-  const options = useApi<Array<{ kind: string; id: string; label: string }>>(['evidence-options'], '/evidence/options');
   const metrics = f.metrics ?? [];
   const set = (k: keyof AchievementForm, v: unknown) => setF((x) => ({ ...x, [k]: v }));
   const setMetric = (i: number, v: Partial<Metric>) => set('metrics', metrics.map((m, k) => (k === i ? { ...m, ...v } : m)));
-  const free = useMemo(() => (options.data ?? []).filter((o) => !f.evidenceRefs.some((r) => r.kind === o.kind && r.id === o.id)), [options.data, f.evidenceRefs]);
   const save = useAction(
     () =>
       api(f._id ? `/evidence/achievements/${f._id}` : '/evidence/achievements', {
@@ -47,7 +43,7 @@ export function AchievementEditor({ item, questions, notice, onClose }: { item: 
         body: {
           title: f.title, situation: f.situation || null, task: f.task || null, action: f.action || null, result: f.result || null, date: f.date || null,
           skills: skills.split(',').map((s) => s.trim()).filter(Boolean),
-          evidenceRefs: f.evidenceRefs.map(({ kind, id, url, label }) => ({ kind, id: id ?? null, url: url ?? null, label: label ?? null })),
+          evidenceRefs: f.evidenceRefs.map(linkInput),
           metrics: metrics.filter((m) => m.claim.trim()).map((m) => ({ claim: m.claim, evidenceIndex: m.evidenceIndex ?? null, basis: m.basis || null })),
           visibility: f.visibility,
         },
@@ -71,22 +67,7 @@ export function AchievementEditor({ item, questions, notice, onClose }: { item: 
 
         <div>
           <div className="mb-1 text-sm font-medium">Evidence</div>
-          {f.evidenceRefs.map((r, i) => (
-            <div key={`${r.kind}${r.id ?? r.url}`} className="mb-1 flex items-center justify-between gap-2 rounded-lg border border-line px-2 py-1 text-sm">
-              <span className="min-w-0 truncate">{i + 1}. {r.label ?? r.url ?? r.kind}{r.found === false ? ' (deleted)' : ''}</span>
-              <button type="button" aria-label={`Remove evidence ${i + 1}`} onClick={() => setF((x) => { const d = dropRef(x.evidenceRefs, x.metrics ?? [], i); return { ...x, evidenceRefs: d.refs, metrics: d.metrics }; })}><X className="size-3.5 text-muted" /></button>
-            </div>
-          ))}
-          <div className="grid gap-2 sm:grid-cols-2">
-            <Select aria-label="Link a record" value={pick} onChange={(e) => { const o = free.find((x) => `${x.kind}:${x.id}` === e.target.value); if (o) set('evidenceRefs', [...f.evidenceRefs, { ...o, found: true }]); setPick(''); }}>
-              <option value="">Link a document, repository or profile item…</option>
-              {free.map((o) => <option key={`${o.kind}:${o.id}`} value={`${o.kind}:${o.id}`}>{o.label} ({o.kind})</option>)}
-            </Select>
-            <div className="flex gap-2">
-              <Input aria-label="Link a page" placeholder="https://…" value={link} onChange={(e) => setLink(e.target.value)} />
-              <Button disabled={!/^https:\/\/\S+\.\S+/i.test(link)} onClick={() => { set('evidenceRefs', [...f.evidenceRefs, { kind: 'link', url: link.trim(), label: link.trim(), found: true }]); setLink(''); }}>Add</Button>
-            </div>
-          </div>
+          <EvidenceLinks refs={f.evidenceRefs} onAdd={(r) => set('evidenceRefs', [...f.evidenceRefs, r])} onRemove={(i) => setF((x) => { const d = dropRef(x.evidenceRefs, x.metrics ?? [], i); return { ...x, evidenceRefs: d.refs, metrics: d.metrics }; })} />
         </div>
 
         <div>

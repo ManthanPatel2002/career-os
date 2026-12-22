@@ -13,7 +13,7 @@ describe('navigation', () => {
   });
   it('keeps GitHub separate from Portfolio and lists the v2 pages', () => {
     const labels = items.map((i) => i.label);
-    for (const l of ['GitHub', 'Portfolio', 'Application Assistant', 'Message Generator', 'Freelance Pipeline', 'MCP Manager', 'Accounts & Integrations', 'Approvals', 'Startup Opportunities', 'Target Companies', 'Contacts', 'Recruiter CRM', 'Evidence Vault', 'Skill Gap Analysis']) expect(labels).toContain(l);
+    for (const l of ['GitHub', 'Portfolio', 'Application Assistant', 'Message Generator', 'Freelance Pipeline', 'MCP Manager', 'Accounts & Integrations', 'Approvals', 'Startup Opportunities', 'Target Companies', 'Contacts', 'Recruiter CRM', 'Evidence Vault', 'Skill Gap Analysis', 'Goals', 'Learning']) expect(labels).toContain(l);
   });
   it('groups pages into the ten workspaces and links only to pages that exist', () => {
     expect(NAV.map((g) => g.group)).toEqual(['Home', 'Career', 'Opportunities', 'Applications', 'Professional Presence', 'Growth', 'Business', 'AI and Integrations', 'Reports', 'Settings']);

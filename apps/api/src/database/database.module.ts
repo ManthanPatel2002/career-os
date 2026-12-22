@@ -53,6 +53,8 @@ export class DbService {
   get approvals() { return this.m('IntegrationPermission'); }
   get portfolio() { return this.m('PortfolioItem'); }
   get freelance() { return this.m('FreelanceProposal'); }
+  get goals() { return this.m('Goal'); }
+  get learning() { return this.m('LearningItem'); }
   get reports() { return this.m('Report'); }
   get audit() { return this.m('AuditLog'); }
   get settings() { return this.m('Settings'); }

@@ -1,6 +1,6 @@
 import { Body, Controller, Get, Injectable, Logger, Module, Post, Put } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
-import { KNOWLEDGE_SOURCES, chunkText, cosine, knowledgeSettingsSchema, type KnowledgeSource } from '@careeros/shared';
+import { GOAL_KIND_LABELS, type GoalKind, KNOWLEDGE_SOURCES, chunkText, cosine, knowledgeSettingsSchema, type KnowledgeSource } from '@careeros/shared';
 import { hashText } from '@careeros/ai';
 import { z } from 'zod';
 import { AuthUser, CurrentUser, ZodPipe, oid } from '../../common/common';
@@ -34,7 +34,7 @@ interface IndexResult {
 }
 
 /** Collections (DbService names) behind each source. */
-const BEHIND: Record<KnowledgeSource, string[]> = { profile: ['profiles'], profile_item: ['items'], achievement: ['achievements', 'documents', 'repos', 'items'], github: ['repos'], document: ['documents'], application_document: ['appDocs'], interview: ['preps', 'interviews'], application: ['applications'], company: ['companies'], contact: ['recruiters'] };
+const BEHIND: Record<KnowledgeSource, string[]> = { profile: ['profiles'], profile_item: ['items'], achievement: ['achievements', 'documents', 'repos', 'items'], github: ['repos'], document: ['documents'], application_document: ['appDocs'], interview: ['preps', 'interviews'], application: ['applications'], company: ['companies'], contact: ['recruiters'], goal: ['goals', 'learning'] };
 
 const MIN_SCORE = 0.15;
 const sentence = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
@@ -61,6 +61,8 @@ function hrefOf(c: any): string {
       return `/companies/${c.sourceId}`;
     case 'contact':
       return `/contacts/${c.sourceId}`;
+    case 'goal':
+      return c.metadata?.learning ? '/learning' : `/goals?open=${c.sourceId}`;
     default:
       return '/profile';
   }
@@ -193,10 +195,10 @@ export class KnowledgeService implements VectorStore {
     application_document: async (userId) => ((await this.db.appDocs.find({ userId, status: 'approved', deletedAt: null }).lean()) as any[]).map((d) => ({ id: String(d._id), title: d.title ?? d.type, text: typeof d.content === 'string' ? d.content : JSON.stringify(d.content) })),
     document: async (userId) => ((await this.db.documents.find({ userId, deletedAt: null, indexInKnowledgeBase: true }).select('+text').lean()) as any[]).map((d) => ({ id: String(d._id), title: d.title, metadata: { category: d.category }, text: d.text ?? '' })),
     interview: async (userId) => {
-      const [preps, held]: any[][] = await Promise.all([this.db.preps.find({ userId }).lean(), this.db.interviews.find({ userId, notes: { $nin: [null, ''] } }).lean()]);
+      const [preps, held]: any[][] = await Promise.all([this.db.preps.find({ userId }).lean(), this.db.interviews.find({ userId, $or: [{ notes: { $nin: [null, ''] } }, { 'questions.0': { $exists: true } }, { feedback: { $nin: [null, ''] } }] }).lean()]);
       return [
         ...preps.map((p) => ({ id: String(p._id), title: `Interview practice: ${p.title}`, text: (p.answers ?? []).filter((a: any) => a.answer).map((a: any) => `Q: ${p.questions?.[a.questionIndex]?.question}\nMy answer: ${a.answer}`).join('\n\n') })).filter((e) => e.text),
-        ...held.map((i) => ({ id: String(i._id), title: `Interview notes: ${[i.company, i.title].filter(Boolean).join(', ') || i.type}`, metadata: { interview: true }, text: lines(`${i.type} interview${i.scheduledAt ? ` on ${day(i.scheduledAt)}` : ''}, outcome: ${i.outcome}`, i.notes) })),
+        ...held.map((i) => ({ id: String(i._id), title: `Interview notes: ${[i.company, i.title].filter(Boolean).join(', ') || i.type}`, metadata: { interview: true }, text: lines(`${i.type} interview${i.scheduledAt ? ` on ${day(i.scheduledAt)}` : ''}, outcome: ${i.outcome}`, i.notes, ...(i.questions ?? []).map((x: any) => `They asked: ${x.question}${x.answer ? `\nI answered: ${x.answer}` : ''}`), i.feedback && `Their feedback: ${i.feedback}`, i.nextSteps && `Next steps: ${i.nextSteps}`) })),
       ];
     },
     application: async (userId) =>
@@ -213,6 +215,13 @@ export class KnowledgeService implements VectorStore {
         metadata: { stage: c.stage },
         text: lines(c.name, `Stage on your list: ${c.stage.replace(/_/g, ' ')}`, c.industry && `Industry: ${c.industry}`, c.size && `Size: ${c.size}`, c.headquarters && `Headquarters: ${c.headquarters}`, c.products?.length && `Products: ${c.products.join(', ')}`, ...(c.research ?? []).map((r: any) => `${r.topic.replace(/_/g, ' ')}: ${r.text}${r.sourceUrl ? ` (source: ${r.sourceUrl})` : ' (own note)'}`), c.notes),
       })),
+    goal: async (userId) => {
+      const [goals, learning]: any[][] = await Promise.all([this.db.goals.find({ userId, deletedAt: null }).lean(), this.db.learning.find({ userId, deletedAt: null }).lean()]);
+      return [
+        ...goals.map((g) => ({ id: String(g._id), title: `Goal: ${g.title}`, metadata: { status: g.status }, text: lines(g.title, `${GOAL_KIND_LABELS[g.kind as GoalKind] ?? g.kind}, ${g.status}, ${day(g.startDate)} to ${day(g.targetDate)}`, g.description, ...(g.criteria ?? []).map((c: any) => `Criterion: ${c.text}`), ...(g.reviews ?? []).filter((r: any) => r.note).map((r: any) => `Review ${day(r.at)}: ${r.note}`)) })),
+        ...learning.map((l) => ({ id: String(l._id), title: `Learning: ${l.title}`, metadata: { learning: true, status: l.status }, text: lines(l.title, l.provider, `Status: ${l.status.replace('_', ' ')}`, l.skills?.length && `Skills: ${l.skills.join(', ')}`, l.notes, ...(l.sessions ?? []).filter((x: any) => x.note).map((x: any) => `${day(x.at)}: ${x.note}`)) })),
+      ];
+    },
     // Off unless the user turns it on. Email addresses, phone numbers and profile links are left out on purpose.
     contact: async (userId) =>
       ((await this.db.recruiters.find({ userId, deletedAt: null, status: { $ne: 'do_not_contact' } }).select('name role company category tags goal notes lastContactedAt nextFollowUpAt communications').lean()) as any[]).map((c) => ({

@@ -9,9 +9,10 @@ CareerOS runs job discovery on a schedule in your time zone (default **Asia/Kolk
 | Full scan (`full_scan`) | `0 8 * * *` (08:00) | Calls every enabled source, normalizes and deduplicates, re-matches against your profile, notifies about strong matches. Updates each source's cursor. |
 | Incremental scan (`incremental_scan`) | `0 9-20 * * *` (hourly 09:00–20:00) | Calls only sources that are **due** (see pacing), keeps only jobs that are new or changed since the cursor, and re-matches only those. Outside 08:00–21:00 it does nothing. |
 | Daily report (`daily_report`) | `0 21 * * *` (21:00) | Saves a report with every scan of the day, per-source successes / failures / skips / retries / new jobs, top new matches, and the next full scan. Shown in **Reports**. |
-| Follow-up reminders, expiry check, weekly report | as in v1 | Unchanged. |
+| Goals, learning and certificates (`growth_reminders`) | `15 9 * * *` (09:15) | Due goals, reviews and steps, revision, quiet learning, certificates about to end. See [GROWTH.md](GROWTH.md). |
+| Follow-up reminders, expiry check, weekly report | as in v1 | Follow-up reminders also cover the follow-up date on an interview. |
 
-Rules from v1 are migrated on start-up: the v1 `daily_research` rule at its default time becomes `full_scan`; the two new rules are added if missing. This runs once per user (recorded as `scheduleVersion: 2` in settings), so a rule you edit or delete later stays as you left it. Minimum interval for any rule is hourly.
+Rules from v1 are migrated on start-up: the v1 `daily_research` rule at its default time becomes `full_scan`; the two new rules are added if missing. This runs once per user (recorded as `scheduleVersion` in settings; version 3 adds `growth_reminders`), so a rule you edit or delete later stays as you left it. Minimum interval for any rule is hourly.
 
 ## Pacing, cursors, retries
 
