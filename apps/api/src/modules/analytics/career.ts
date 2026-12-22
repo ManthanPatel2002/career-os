@@ -17,7 +17,7 @@ import { GrowthService } from '../growth/growth';
 import { JournalService } from '../journal/journal';
 import { PortfolioService } from '../portfolio/portfolio';
 import { TRUSTED } from '../profile/profile';
-import { waitingReplies } from '../../common/waiting-replies';
+import { CommunicationsService } from '../communications/communications';
 
 const DAY = 86400_000;
 const TRACKED = ['applied', 'assessment', 'interview'];
@@ -40,6 +40,7 @@ export class CareerInsightsService {
     private readonly journal: JournalService,
     private readonly clientWork: ClientWorkService,
     private readonly portfolio: PortfolioService,
+    private readonly comms: CommunicationsService,
   ) {}
 
   /** What needs attention now, most pressing first. Each item links to the place where it can be dealt with. */
@@ -58,7 +59,7 @@ export class CareerInsightsService {
       this.growthRecords.certificates(userId),
       this.db.runs.countDocuments({ userId, status: { $in: ['failed', 'dead_letter', 'missed'] }, createdAt: { $gte: new Date(+now - DAY) } }),
       this.db.notifications.countDocuments({ userId, type: 'high_match', readAt: null, createdAt: { $gte: new Date(+now - DAY) } }),
-      waitingReplies(this.db, userId, now),
+      this.comms.waiting(userId, now),
     ]);
     const xs: BriefingCandidate[] = [];
     const add = (kind: BriefingCandidate['kind'], id: unknown, title: string, link: string, day: Date | string | null, detail: string | null = null, tick = false) => xs.push({ ...(tick ? { tick } : {}), id: `${kind}:${id}`, kind, title, link, detail, day: day ? calendarDay(day, tz) : null });
@@ -67,7 +68,7 @@ export class CareerInsightsService {
       if (i.scheduledAt >= start) add('interview', i._id, `${interviewName(i.type)}${who}`, `/interviews/${i._id}`, i.scheduledAt, new Date(i.scheduledAt).toLocaleTimeString('en-GB', { timeZone: tz, hour: '2-digit', minute: '2-digit' }));
       else add('outcome', i._id, `How did your interview${who} go?`, `/interviews/${i._id}`, null, 'Record the outcome, or what comes next.');
     }
-    for (const r of replies.slice(0, 10)) add('reply', r.id, `Reply to ${r.name}`, `/contacts/${r.id}`, null, [r.company, r.summary].filter(Boolean).join(' · ') || null);
+    for (const r of replies.slice(0, 10)) add('reply', r.key, `Reply to ${r.name}`, `/inbox?open=${encodeURIComponent(r.key)}`, null, [r.company, r.summary].filter(Boolean).join(' · ') || null);
     for (const a of approvals) add('approval', a._id, `Waiting for your approval: ${a.summary}`, '/approvals', null);
     for (const a of apps) add('application', a._id, `Follow up: ${a.title}`, `/applications/${a._id}`, a.followUpAt, a.company);
     for (const c of contacts) add('contact', c._id, `Contact ${c.name}`, `/contacts/${c._id}`, c.nextFollowUpAt, c.company ?? null);

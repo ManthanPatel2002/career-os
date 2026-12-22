@@ -362,6 +362,7 @@ export class OutreachService {
     private readonly messages: MessagesService,
     private readonly audit: AuditService,
     private readonly applications: ApplicationsService,
+    private readonly email: EmailService,
   ) {}
 
   /** One-step draft: the recommended version, saved. */
@@ -415,6 +416,12 @@ export class OutreachService {
     return this.db.outreach.find(f).sort({ createdAt: -1 }).limit(200).lean();
   }
 
+  /** An approval or a planned email holds the text the user saw. When the draft changes, both end. */
+  private async endRequests(userId: string, id: string, reason: string) {
+    await this.email.endSchedule(userId, { outreachId: id }, 'changed', reason);
+    await this.email.endPending(userId, id, reason);
+  }
+
   async update(userId: string, id: string, input: z.infer<typeof outreachUpdateSchema>) {
     const cur: any = await this.db.outreach.findOne({ _id: id, userId }).lean();
     if (!cur) throw new NotFoundException('Message not found');
@@ -424,6 +431,7 @@ export class OutreachService {
     const set: Record<string, unknown> = { ...input };
     if (input.status === 'approved') set.approvedAt = new Date();
     if (edited) {
+      await this.endRequests(userId, id, 'You changed the draft after this request was made.');
       if (cur.status === 'approved') set.status = 'draft'; // edits require re-approval
       set.issues = await this.messages.checkDraft(userId, { ...cur, ...input }).catch(() => cur.issues);
     }
@@ -438,6 +446,7 @@ export class OutreachService {
     const cur: any = await this.db.outreach.findOne({ _id: id, userId }).lean();
     if (!cur) throw new NotFoundException('Message not found');
     if (cur.status !== 'approved') throw new BadRequestException('Approve the message before marking it as sent.');
+    await this.endRequests(userId, id, 'You sent this message yourself.');
     const now = new Date();
     const m = await this.db.outreach.findOneAndUpdate({ _id: id, userId, status: 'approved' }, { status: 'sent', sentAt: now, sentVia: 'manual' }, { new: true }).lean();
     if (!m) throw new BadRequestException('This message was already marked as sent.');
@@ -447,7 +456,8 @@ export class OutreachService {
   }
 
   async remove(userId: string, id: string) {
-    await this.db.outreach.updateOne({ _id: id, userId, status: { $ne: 'sent' } }, { status: 'discarded' });
+    const r = await this.db.outreach.updateOne({ _id: id, userId, status: { $nin: ['sent', 'replied'] } }, { status: 'discarded' });
+    if (r.modifiedCount) await this.endRequests(userId, id, 'You discarded the draft.');
     return { ok: true };
   }
 }

@@ -561,6 +561,15 @@ export const OutreachSchema = new Schema(
     sentAt: Date,
     sentVia: String,
     emailMessageId: { type: ObjectId, ref: 'EmailMessage' },
+    /** The message template it was written from: a built-in key or the id of the user's own. */
+    templateId: String,
+    /** For an answer written in the inbox: the conversation it belongs to. */
+    threadKey: String,
+    /** Documents chosen for this email: resume:<id> or document:<id>. Not set until the user chose. */
+    attachmentIds: { type: [String], default: undefined },
+    /** Answers the user wrote down for a message without a saved contact. */
+    replies: [new Schema({ at: Date, body: String, channel: String }, { _id: false })],
+    repliedAt: Date,
     /** Earlier wordings of an edited draft, newest last (20 kept). */
     revisions: [new Schema({ at: Date, subject: String, body: String }, { _id: false })],
   },
@@ -569,6 +578,46 @@ export const OutreachSchema = new Schema(
 OutreachSchema.index({ userId: 1, recruiterId: 1, createdAt: -1 });
 OutreachSchema.index({ userId: 1, applicationId: 1 });
 OutreachSchema.index({ userId: 1, interviewId: 1 });
+
+/** The user's own message templates. The built-in ones live in packages/ai/src/templates.ts. */
+export const MessageTemplateSchema = new Schema(
+  {
+    userId: uid,
+    name: { type: String, required: true },
+    channel: { type: String, enum: OUTREACH_CHANNELS, required: true },
+    whenToUse: String,
+    subject: String,
+    body: { type: String, required: true },
+    /** Built-in template or own template it was copied from. */
+    copiedFrom: String,
+    deletedAt: Date,
+  },
+  { ...opts, collection: 'message_templates' },
+);
+MessageTemplateSchema.index({ userId: 1, name: 1 });
+
+/** One email the user approved for a set time: exactly this text, address, attachments, account and time, or nothing. */
+export const ScheduledMessageSchema = new Schema(
+  {
+    userId: uid,
+    emailId: { type: ObjectId, ref: 'EmailMessage', required: true },
+    approvalId: { type: ObjectId, required: true },
+    outreachId: { type: ObjectId, ref: 'Outreach' },
+    sendAt: { type: Date, required: true },
+    /** missed: CareerOS was off at that time. changed: something the user approved is different now. Neither is ever sent. */
+    status: { type: String, enum: ['scheduled', 'sending', 'sent', 'missed', 'changed', 'cancelled', 'failed'], default: 'scheduled' },
+    reason: String,
+    finishedAt: Date,
+  },
+  { ...opts, collection: 'scheduled_messages' },
+);
+ScheduledMessageSchema.index({ status: 1, sendAt: 1 });
+ScheduledMessageSchema.index({ userId: 1, sendAt: -1 });
+ScheduledMessageSchema.index({ approvalId: 1 }, { unique: true });
+
+/** "No answer needed" for one conversation of the outreach inbox, up to that moment. */
+export const InboxMarkSchema = new Schema({ userId: uid, key: { type: String, required: true }, handledAt: { type: Date, required: true } }, { ...opts, collection: 'inbox_marks' });
+InboxMarkSchema.index({ userId: 1, key: 1 }, { unique: true });
 
 export const EmailAccountSchema = new Schema(
   {
@@ -581,6 +630,8 @@ export const EmailAccountSchema = new Schema(
     connectedAt: Date,
     lastError: String,
     oauthState: { type: String, select: false },
+    /** Reading answers from Gmail. Off until the user switches it on. */
+    reading: { enabled: { type: Boolean, default: false }, enabledAt: Date, lastCheckedAt: Date, lastError: String },
   },
   { ...opts, collection: 'email_accounts' },
 );
@@ -597,7 +648,7 @@ export const EmailMessageSchema = new Schema(
     attachmentIds: [String],
     /** Names of the attachments as shown in the approval. */
     attachmentNames: [String],
-    status: { type: String, enum: ['pending_approval', 'sending', 'sent', 'failed', 'draft_saved', 'received'], default: 'pending_approval' },
+    status: { type: String, enum: ['pending_approval', 'scheduled', 'sending', 'sent', 'failed', 'cancelled', 'draft_saved', 'received'], default: 'pending_approval' },
     approvalTokenHash: { type: String, select: false },
     /** v2: the central approval (integration_permissions) for this email. */
     approvalId: ObjectId,
@@ -605,6 +656,15 @@ export const EmailMessageSchema = new Schema(
     approvalExpiresAt: Date,
     gmailId: String,
     threadId: String,
+    /** The Message-ID header of a received email, so an answer lands in the same conversation. */
+    messageIdHeader: String,
+    /** Set on an answer: the Message-ID it replies to. */
+    inReplyTo: String,
+    /** The account and the rendered attachments a scheduled email was approved for. */
+    approvedFrom: String,
+    attachmentHash: String,
+    /** The time the user chose for a scheduled email. */
+    sendAt: Date,
     applicationId: { type: ObjectId, ref: 'Application' },
     recruiterId: { type: ObjectId, ref: 'Recruiter' },
     outreachId: { type: ObjectId, ref: 'Outreach' },
@@ -614,6 +674,7 @@ export const EmailMessageSchema = new Schema(
   { ...opts, collection: 'email_messages' },
 );
 EmailMessageSchema.index({ userId: 1, createdAt: -1 });
+EmailMessageSchema.index({ userId: 1, gmailId: 1 }, { partialFilterExpression: { gmailId: { $type: 'string' } } });
 EmailMessageSchema.index({ userId: 1, applicationId: 1 });
 EmailMessageSchema.index({ userId: 1, recruiterId: 1 });
 
@@ -977,7 +1038,7 @@ export const IntegrationPermissionSchema = new Schema(
     payload: Mixed,
     payloadHash: String,
     requestedBy: { type: String, enum: ['user', 'ai', 'automation'], default: 'user' },
-    status: { type: String, enum: ['pending', 'approved', 'rejected', 'expired', 'executed', 'failed'], default: 'pending' },
+    status: { type: String, enum: ['pending', 'approved', 'rejected', 'expired', 'executed', 'failed', 'replaced', 'cancelled'], default: 'pending' },
     tokenHash: { type: String, select: false },
     decidedAt: Date,
     expiresAt: Date,
@@ -1002,6 +1063,11 @@ export const ApplySessionSchema = new Schema(
     coverLetterId: { type: ObjectId, ref: 'ApplicationDocument' },
     answersDocId: { type: ObjectId, ref: 'ApplicationDocument' },
     outreachId: { type: ObjectId, ref: 'Outreach' },
+    /** How the user chose to apply on this page, and the checklist items they ticked before an application exists. */
+    channel: { type: String, enum: ['email', 'linkedin', 'portal'] },
+    /** False for a message that is not the application itself: a lead, or a job already applied to. */
+    countsAsApplication: Boolean,
+    qualityChecks: [new Schema({ key: String, detail: String, at: Date }, { _id: false })],
     questionsSource: String,
     questions: Mixed,
     answers: Mixed,
@@ -1301,6 +1367,9 @@ export const MODELS = [
   { name: 'ApplicationDocument', schema: ApplicationDocumentSchema },
   { name: 'Recruiter', schema: RecruiterSchema },
   { name: 'Outreach', schema: OutreachSchema },
+  { name: 'MessageTemplate', schema: MessageTemplateSchema },
+  { name: 'ScheduledMessage', schema: ScheduledMessageSchema },
+  { name: 'InboxMark', schema: InboxMarkSchema },
   { name: 'EmailAccount', schema: EmailAccountSchema },
   { name: 'EmailMessage', schema: EmailMessageSchema },
   { name: 'Interview', schema: InterviewSchema },

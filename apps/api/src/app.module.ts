@@ -11,6 +11,8 @@ import { AccountsModule } from './modules/accounts/accounts';
 import { ApplyModule } from './modules/apply/apply';
 import { CommunicationsModule } from './modules/communications/communications';
 import { MessagesModule } from './modules/messages/messages';
+import { InboxModule } from './modules/inbox/inbox';
+import { TemplatesModule } from './modules/templates/templates';
 import { FreelanceModule } from './modules/freelance/freelance';
 import { PortfolioModule } from './modules/portfolio/portfolio';
 import { McpModule } from './modules/mcp/mcp';
@@ -68,6 +70,8 @@ export const DOMAIN_MODULES = [
   AccountsModule,
   ApplyModule,
   MessagesModule,
+  InboxModule,
+  TemplatesModule,
   CommunicationsModule,
   FreelanceModule,
   PortfolioModule,

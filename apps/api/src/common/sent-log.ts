@@ -38,3 +38,32 @@ export async function recordSent(db: DbService, userId: string, m: SentMessage) 
     if (o) await db.freelance.updateOne({ userId, jobId: o.jobId, status: { $in: ['discovered', 'interested'] } }, { $set: { status: 'contacted' }, $push: { history: { status: 'contacted', at: m.at, note: 'You wrote to them' } } });
   }
 }
+
+export interface ReceivedMessage {
+  at: Date;
+  channel: string;
+  text: string;
+  recruiterId?: unknown;
+  applicationId?: unknown;
+  emailId?: unknown;
+  /** The message it answers, when that is known. */
+  outreachId?: unknown;
+}
+
+/** The message they answered counts as answered. Reply rates of templates rest on this. */
+export async function markAnswered(db: DbService, userId: string, m: Pick<ReceivedMessage, 'at' | 'recruiterId' | 'applicationId' | 'outreachId'>) {
+  const which = m.outreachId ? { _id: m.outreachId } : m.recruiterId ? { recruiterId: m.recruiterId } : m.applicationId ? { applicationId: m.applicationId } : null;
+  if (!which) return null;
+  return db.outreach.findOneAndUpdate({ userId, status: 'sent', sentAt: { $lte: m.at }, ...(which as object) }, { $set: { status: 'replied', repliedAt: m.at } }, { sort: { sentAt: -1 }, new: true }).lean();
+}
+
+/** Write down an answer: on the contact, on the application, and on the message it answers. */
+export async function recordReceived(db: DbService, userId: string, m: ReceivedMessage) {
+  if (m.recruiterId) {
+    const _id = m.recruiterId as any;
+    await db.recruiters.updateOne({ _id, userId }, { $max: { lastContactedAt: m.at }, $push: { communications: { channel: m.channel, direction: 'inbound', summary: m.text.slice(0, 4000), occurredAt: m.at, emailId: m.emailId } } });
+    await db.recruiters.updateOne({ _id, userId, status: { $in: ['new', 'contacted'] } }, { status: 'replied' });
+  }
+  if (m.applicationId) await db.applications.updateOne({ _id: m.applicationId as any, userId }, { $push: { activity: { at: m.at, type: m.channel === 'email' ? 'email' : 'message', note: `Answer received: ${m.text.replace(/\s+/g, ' ').slice(0, 160)}` } } });
+  await markAnswered(db, userId, m);
+}

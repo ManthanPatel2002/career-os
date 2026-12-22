@@ -205,7 +205,7 @@ describe('CareerOS redesign (e2e)', () => {
     expect(t.scan.sources).toMatchObject([{ label: 'Remotive', checked: 9, state: 'read' }, { state: 'failed', note: 'HTTP 503' }]);
     expect((await get('/home/nav').expect(200)).body).toMatchObject({ newLeads: 1, newJobs: t.newMatches.total - 1 });
     const waiting = async () => (await get('/dashboard/briefing').expect(200)).body.items.filter((i: any) => i.kind === 'reply');
-    expect(await waiting()).toMatchObject([{ title: 'Reply to Mira Fixture', detail: 'FIXTURE Studio · When can we talk?', link: `/contacts/${c._id}` }]);
+    expect(await waiting()).toMatchObject([{ title: 'Reply to Mira Fixture', detail: 'FIXTURE Studio · When can we talk?', link: `/inbox?open=${encodeURIComponent(`c:${c._id}`)}` }]);
     // An answer takes the person off the list.
     await db.recruiters.updateOne({ _id: c._id }, { $push: { communications: { occurredAt: new Date(), direction: 'outbound', channel: 'email', summary: 'Tomorrow' } } });
     expect((await get('/home/today').expect(200)).body.replies.total).toBe(0);

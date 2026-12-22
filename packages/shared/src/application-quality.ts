@@ -30,6 +30,8 @@ export interface QualityInput {
   unanswered: string[] | null;
   /** Files the form asks for; null when not known. */
   files: string[] | null;
+  /** Set when the application goes out as a message from CareerOS: where it goes, how that address is known, and what is attached. */
+  message?: { to: string | null; from: 'post' | 'contact' | 'typed'; attached: string[]; note: string } | null;
   profile: { email: string | null; phone: string | null; verifiedSkills: string[] };
   duplicate: { title: string; company: string; status: string } | null;
   /** Items the user ticked, with the detail they saw. A tick lapses when the detail changes. */
@@ -67,6 +69,7 @@ export function applicationQuality(i: QualityInput): { items: QualityItem[]; rea
   else if (!r.approved) add('resume_correct', 'Resume is correct', 'fail', `“${r.name}” is not approved. Review and approve it in Resume Studio.`);
   else add('resume_correct', 'Resume is correct', r.issues.length ? 'check' : 'pass', r.issues.length ? `Claims to check: ${list(r.issues, 3)}` : `“${r.name}” is approved and every claim matches your profile.`);
 
+  const m = i.message ?? null;
   const c = i.coverLetter;
   if (!c) add('cover_letter', 'Cover letter fits the job', 'na', 'None prepared. Add one if the employer asks for it.');
   else if (!c.approved) add('cover_letter', 'Cover letter fits the job', 'fail', 'The cover letter is not approved yet.');
@@ -83,7 +86,8 @@ export function applicationQuality(i: QualityInput): { items: QualityItem[]; rea
   const missingContact = [!i.profile.email && 'email', !i.profile.phone && 'phone'].filter(Boolean) as string[];
   add('contact', 'Contact details', !i.profile.email ? 'fail' : missingContact.length ? 'check' : 'pass', missingContact.length ? `Your profile has no ${missingContact.join(' or ')}.` : 'Your email and phone are in your profile and on your exported documents.');
 
-  add('attachments', 'Required attachments', 'check', i.files?.length ? `The form asks for: ${list(i.files)}. Attach the approved files.` : 'CareerOS cannot see which files this form needs. Check the form.');
+  if (m) add('attachments', 'Required attachments', m.attached.length ? 'pass' : 'check', m.attached.length ? `Attached: ${list(m.attached)}.` : m.note);
+  else add('attachments', 'Required attachments', 'check', i.files?.length ? `The form asks for: ${list(i.files)}. Attach the approved files.` : 'CareerOS cannot see which files this form needs. Check the form.');
 
   const age = i.job?.lastVerifiedAt ? Math.floor((+now - +new Date(i.job.lastVerifiedAt)) / 86400_000) : null;
   if (i.job && ['closed', 'expired'].includes(i.job.status ?? '')) add('availability', 'Job is still open', 'fail', 'The post is marked closed or expired.');
@@ -92,9 +96,10 @@ export function applicationQuality(i: QualityInput): { items: QualityItem[]; rea
 
   add('duplicate', 'Not applied before', i.duplicate ? 'fail' : 'pass', i.duplicate ? `You already track ${i.duplicate.title} at ${i.duplicate.company} (${i.duplicate.status}).` : 'No other application for this role is tracked.');
 
-  const to = host(i.destinationUrl);
+  const to = m ? m.to : host(i.destinationUrl);
   const known = (i.job?.urls ?? []).map(host).filter(Boolean);
-  if (!to) add('destination', 'Correct destination', 'fail', 'No application link is saved.');
+  if (m) add('destination', 'Correct destination', !to ? 'fail' : m.from === 'typed' ? 'check' : 'pass', !to ? 'No recipient yet.' : `Goes to ${to}, ${m.from === 'post' ? 'the address in the job post' : m.from === 'contact' ? 'as saved in your contacts' : 'which you typed yourself. Check it once more'}.`);
+  else if (!to) add('destination', 'Correct destination', 'fail', 'No application link is saved.');
   else if (!/^https:/i.test(i.destinationUrl ?? '')) add('destination', 'Correct destination', 'check', `${to} does not use a secure (https) link.`);
   else if (known.length && !known.includes(to)) add('destination', 'Correct destination', 'check', `Goes to ${to}, but the job post links to ${list([...new Set(known as string[])], 2)}.`);
   else add('destination', 'Correct destination', known.length ? 'pass' : 'check', known.length ? `Goes to ${to}, as in the job post.` : `Goes to ${to}. Check that this is the employer’s own form.`);

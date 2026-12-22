@@ -29,3 +29,17 @@ export function keywordMatch(document: unknown, wanted: string[]): KeywordMatch 
   const found = names.filter(has);
   return { found, missing: names.filter((s) => !found.includes(s)), total: names.length, pct: names.length ? Math.round((100 * found.length) / names.length) : null };
 }
+
+/** How many of these posts ask for each skill, most asked first, and whether the document names it. */
+export function keywordDemand(document: unknown, posts: string[][], top = 8): Array<{ skill: string; posts: number; has: boolean }> {
+  const seen = new Map<string, { skill: string; posts: number }>();
+  for (const p of posts)
+    for (const [k, s] of new Map([...p].reverse().map((x) => [skillKey(x), x]))) {
+      const e = seen.get(k) ?? { skill: s, posts: 0 };
+      e.posts++;
+      seen.set(k, e);
+    }
+  const rows = [...seen.values()].sort((a, b) => b.posts - a.posts || a.skill.localeCompare(b.skill)).slice(0, top);
+  const found = new Set(keywordMatch(document, rows.map((r) => r.skill)).found.map(skillKey));
+  return rows.map((r) => ({ ...r, has: found.has(skillKey(r.skill)) }));
+}

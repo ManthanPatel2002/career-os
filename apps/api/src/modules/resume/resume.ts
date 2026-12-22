@@ -26,14 +26,15 @@ import {
   parseResumeText,
   renderResumeDocx,
   renderResumePdf,
+  renderResumeText,
   sniffDocument,
   type ParsedResume,
   type ResumeDocument,
 } from '@careeros/document-engine';
 import { resumeExtractionPrompt, resumeExtractionSchema } from '@careeros/ai';
-import { normalizeSkill, resumeVersionSchema, skillCategory, type ResumeVersionInput } from '@careeros/shared';
+import { keywordDemand, keywordMatch, normalizeSkill, resumeVersionSchema, skillCategory, type ResumeVersionInput } from '@careeros/shared';
 import { AgentTask } from '../../common/agent-run';
-import { AuthUser, CurrentUser, ObjectIdPipe, ZodPipe, TokenScope } from '../../common/common';
+import { AuthUser, CurrentUser, ObjectIdPipe, ZodPipe, TokenScope, oid } from '../../common/common';
 import { config } from '../../config';
 import { DbService } from '../../database/database.module';
 import { AuditService } from '../../database/audit.service';
@@ -276,14 +277,52 @@ export class ResumeService {
     };
   }
 
-  async export(userId: string, id: string, format: 'pdf' | 'docx') {
+  /** The versions with what they were built for, how well they name what posts ask for, and where they were used. */
+  async studio(userId: string) {
+    const versions: any[] = await this.db.resumes.find({ userId, kind: 'version', deletedAt: null }).select('name status isDefault jobId version content updatedAt createdAt').sort({ isDefault: -1, updatedAt: -1 }).limit(50).lean();
+    const [built, used, open]: any[][] = await Promise.all([
+      this.db.jobs.find({ userId, _id: { $in: versions.map((v) => v.jobId).filter(Boolean) } }).select('title company requirements.requiredSkills requirements.preferredSkills').lean(),
+      this.db.applications.find({ userId, deletedAt: null, resumeVersionId: { $in: versions.map((v) => v._id) }, appliedAt: { $ne: null } }).select('resumeVersionId').lean(),
+      // What your best open jobs ask for, best match first.
+      this.db.matches.aggregate([
+        { $match: { userId: oid(userId) } },
+        { $sort: { score: -1 } },
+        { $limit: 200 },
+        { $lookup: { from: 'jobs', localField: 'jobId', foreignField: '_id', as: 'job', pipeline: [{ $match: { hidden: { $ne: true }, status: { $nin: ['expired', 'closed'] } } }, { $project: { 'requirements.requiredSkills': 1, 'requirements.preferredSkills': 1 } }] } },
+        { $unwind: '$job' },
+        { $limit: 30 },
+      ]),
+    ]);
+    const asked = (j: any): string[] => [...(j?.requirements?.requiredSkills ?? []), ...(j?.requirements?.preferredSkills ?? [])];
+    const posts = open.map((m) => asked(m.job)).filter((x) => x.length);
+    const top = keywordDemand('', posts, 12).map((d) => d.skill);
+    const out: Array<{ id: string; name: string; status: string; isDefault: boolean; updatedAt: Date; builtFor: { id: string; title: string; company: string | null } | null; keywords: { found: number; total: number; pct: number | null; missing: string[]; basis: 'job' | 'matches' } | null; usedIn: number }> = [];
+    const texts = new Map<string, unknown>();
+    for (const v of versions) {
+      const page = v.content ? await this.buildDocument(userId, v.content) : null;
+      const doc = page && { ...page, name: '', contact: [] };
+      texts.set(String(v._id), doc);
+      const job = v.jobId ? built.find((j) => String(j._id) === String(v.jobId)) : null;
+      const m = doc ? keywordMatch(doc, job ? asked(job) : top) : null;
+      out.push({
+        id: String(v._id), name: v.name, status: v.status, isDefault: !!v.isDefault, updatedAt: v.updatedAt,
+        builtFor: job ? { id: String(job._id), title: job.title, company: job.company ?? null } : null,
+        keywords: m && m.total ? { found: m.found.length, total: m.total, pct: m.pct, missing: m.missing, basis: job ? 'job' : 'matches' } : null,
+        usedIn: used.filter((a) => String(a.resumeVersionId) === String(v._id)).length,
+      });
+    }
+    const demand = keywordDemand('', posts, 10).map((d) => ({ skill: d.skill, posts: d.posts, in: out.filter((v) => keywordMatch(texts.get(v.id), [d.skill]).found.length).map((v) => v.id) }));
+    return { versions: out, demand: { jobs: posts.length, skills: demand } };
+  }
+
+  async export(userId: string, id: string, format: 'pdf' | 'docx' | 'txt') {
     const r: any = await this.get(userId, id);
     if (r.kind !== 'version') throw new BadRequestException('Only resume versions can be exported');
     const doc = await this.buildDocument(userId, r.content);
-    const buf = format === 'pdf' ? await renderResumePdf(doc) : await renderResumeDocx(doc);
+    const buf = format === 'pdf' ? await renderResumePdf(doc) : format === 'docx' ? await renderResumeDocx(doc) : Buffer.from(renderResumeText(doc), 'utf8');
     await this.audit.log({ userId, action: 'resume.export', entity: 'resume', entityId: id, meta: { format } });
     const base = `${doc.name.replace(/\s+/g, '_')}_${r.name.replace(/[^\w]+/g, '_')}`.slice(0, 80);
-    return { buf, name: `${base}.${format}`, mime: format === 'pdf' ? 'application/pdf' : 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' };
+    return { buf, name: `${base}.${format}`, mime: format === 'pdf' ? 'application/pdf' : format === 'txt' ? 'text/plain; charset=utf-8' : 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' };
   }
 
   /** Side-by-side diff data between two versions. */
@@ -323,7 +362,7 @@ function mergeParsed(h: ParsedResume, a: any): ParsedResume {
   };
 }
 
-const exportQuery = z.object({ format: z.enum(['pdf', 'docx']).default('pdf') });
+const exportQuery = z.object({ format: z.enum(['pdf', 'docx', 'txt']).default('pdf') });
 const uploadQuery = z.object({ useAi: z.enum(['true', 'false']).optional() });
 
 @ApiTags('resumes')
@@ -342,6 +381,10 @@ export class ResumeController {
   @Get()
   list(@CurrentUser() u: AuthUser, @Query('kind') kind?: string) {
     return this.svc.list(u.id, kind === 'upload' || kind === 'version' ? kind : undefined);
+  }
+  @Get('studio')
+  studio(@CurrentUser() u: AuthUser) {
+    return this.svc.studio(u.id);
   }
   @Post('versions')
   createVersion(@CurrentUser() u: AuthUser, @Body(new ZodPipe(resumeVersionSchema)) body: ResumeVersionInput) {
@@ -373,7 +416,7 @@ export class ResumeController {
     return { version: r, document: await this.svc.buildDocument(u.id, r.content) };
   }
   @Get('versions/:id/export')
-  async export(@CurrentUser() u: AuthUser, @Param('id', ObjectIdPipe) id: string, @Query(new ZodPipe(exportQuery)) q: { format: 'pdf' | 'docx' }, @Res({ passthrough: true }) res: Response) {
+  async export(@CurrentUser() u: AuthUser, @Param('id', ObjectIdPipe) id: string, @Query(new ZodPipe(exportQuery)) q: { format: 'pdf' | 'docx' | 'txt' }, @Res({ passthrough: true }) res: Response) {
     const f = await this.svc.export(u.id, id, q.format);
     res.set({ 'Content-Type': f.mime, 'Content-Disposition': `attachment; filename="${f.name}"` });
     return new StreamableFile(f.buf);

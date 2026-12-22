@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { ForbiddenException, BadRequestException, Body, ConflictException, Controller, Delete, Get, Injectable, Module, NotFoundException, Param, ParseIntPipe, Patch, Post, Query } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
-import { APPLICATION_STATUSES, applicationQuality, applicationSchema, applicationStatusSchema, applicationUpdateSchema, interviewName, normalizeCompany, normalizeTitle, paginationSchema, zonedTime } from '@careeros/shared';
+import { APPLICATION_STATUSES, applicationQuality, applicationSchema, applicationStatusSchema, applicationUpdateSchema, interviewName, normalizeCompany, normalizeTitle, paginationSchema, zonedTime, type QualityInput } from '@careeros/shared';
 import { z } from 'zod';
 import { AuthUser, CurrentUser, ObjectIdPipe, ZodPipe, escapeRegex, oid, paged, parseSort, toDate, TokenScope } from '../../common/common';
 import { DbService } from '../../database/database.module';
@@ -79,8 +79,28 @@ export class ApplicationsService {
   async board(userId: string) {
     const apps: any[] = await this.db.applications.find({ userId, deletedAt: null, status: { $ne: 'archived' } }).select('-activity').sort({ order: 1, updatedAt: -1 }).limit(500).lean();
     const jobIds = apps.map((a) => a.jobId).filter(Boolean);
-    const matches = new Map((await this.db.matches.find({ userId, jobId: { $in: jobIds } }).select('jobId score').lean()).map((m: any) => [String(m.jobId), m.score]));
-    return Object.fromEntries(APPLICATION_STATUSES.filter((s) => s !== 'archived').map((s) => [s, apps.filter((a) => a.status === s).map((a) => ({ ...a, matchScore: a.jobId ? (matches.get(String(a.jobId)) ?? null) : null }))]));
+    // The checklist is worked out from many records, so only cards that are being prepared get it.
+    const preparing = apps.filter((a) => ['preparing', 'ready_for_review'].includes(a.status)).slice(0, 25);
+    const [ms, interviews, sessions, lists]: any[][] = await Promise.all([
+      this.db.matches.find({ userId, jobId: { $in: jobIds } }).select('jobId score').lean(),
+      this.db.interviews.find({ userId, applicationId: { $in: apps.map((a) => a._id) }, outcome: { $ne: 'cancelled' }, scheduledAt: { $gte: new Date(Date.now() - 3600_000) } }).select('applicationId scheduledAt type').sort({ scheduledAt: 1 }).lean(),
+      this.db.applySessions.find({ userId, jobId: { $in: jobIds }, status: { $in: ['in_progress', 'awaiting_approval'] } }).select('jobId channel method.letter').sort({ updatedAt: 1 }).lean(),
+      Promise.all(preparing.map(async (a) => ({ id: String(a._id), q: await this.quality(userId, a) }))),
+    ]);
+    const matches = new Map(ms.map((m) => [String(m.jobId), m.score]));
+    const channel = new Map(sessions.map((x) => [String(x.jobId), x.channel ?? null]));
+    const checks = new Map(lists.map((l) => [l.id, { done: l.q.done, total: l.q.total }]));
+    const card = (a: any) => {
+      const i = interviews.find((x) => String(x.applicationId) === String(a._id));
+      return {
+        ...a,
+        matchScore: a.jobId ? (matches.get(String(a.jobId)) ?? null) : null,
+        interview: i ? { at: i.scheduledAt, type: i.type, name: interviewName(i.type) } : null,
+        checklist: checks.get(String(a._id)) ?? null,
+        applyChannel: a.jobId ? (channel.get(String(a.jobId)) ?? null) : null,
+      };
+    };
+    return Object.fromEntries(APPLICATION_STATUSES.filter((s) => s !== 'archived').map((s) => [s, apps.filter((a) => a.status === s).map(card)]));
   }
 
   async get(userId: string, id: string) {
@@ -195,21 +215,31 @@ export class ApplicationsService {
 
   /** The document sent with this application: a linked one, else the latest approved one for the job. */
   private async documentFor(userId: string, app: any, type: string, linkedId?: unknown): Promise<{ doc: any; basis: 'linked' | 'latest_approved_for_job' } | null> {
-    const linked: any = await this.db.appDocs.findOne({ userId, type, deletedAt: null, ...(linkedId ? { _id: linkedId } : { applicationId: app._id }) }).sort({ updatedAt: -1 }).lean();
+    const linked: any = !linkedId && !app._id ? null : await this.db.appDocs.findOne({ userId, type, deletedAt: null, ...(linkedId ? { _id: linkedId } : { applicationId: app._id }) }).sort({ updatedAt: -1 }).lean();
     if (linked) return { doc: linked, basis: 'linked' };
     const latest: any = app.jobId ? await this.db.appDocs.findOne({ userId, type, jobId: app.jobId, status: 'approved', deletedAt: null }).sort({ updatedAt: -1 }).lean() : null;
     return latest ? { doc: latest, basis: 'latest_approved_for_job' } : null;
   }
 
-  /** The ten-point checklist for this application, worked out from its current records. */
-  private async quality(userId: string, app: any) {
+  /** An application sent as an email or a message has no form: where it goes and what is attached come from the message. */
+  private async sentAsMessage(userId: string, session: any): Promise<QualityInput['message']> {
+    if (session?.channel !== 'email' || !session.emailApprovalId) return null;
+    const e: any = await this.db.emails.findOne({ userId, approvalId: session.emailApprovalId }).select('to attachmentNames recruiterId').lean();
+    return e && { to: e.to, from: session.applyEmail?.email === e.to ? 'post' : e.recruiterId ? 'contact' : 'typed', attached: e.attachmentNames ?? [], note: 'Nothing is attached.' };
+  }
+
+  /**
+   * The ten-point checklist for this application, worked out from its current records. `draft`: what the Apply page
+   * shows before an application exists. `app` then holds the job, the chosen documents and the ticks, without an id.
+   */
+  async quality(userId: string, app: any, draft?: { message: NonNullable<QualityInput['message']> }) {
     const [job, resume, cover, answers, session, duplicate, p, skills]: any[] = await Promise.all([
       app.jobId ? this.db.jobs.findOne({ _id: app.jobId, userId }).select('title company requirements status lastVerifiedAt lastSeenAt url applyUrl').lean() : null,
       app.resumeVersionId ? this.db.resumes.findOne({ _id: app.resumeVersionId, userId, deletedAt: null }).select('+extractedText name kind status content groundingIssues').lean() : null,
-      this.documentFor(userId, app, 'cover_letter', app.coverLetterId),
-      this.documentFor(userId, app, 'application_answers'),
-      app.jobId ? this.db.applySessions.findOne({ userId, jobId: app.jobId, status: { $ne: 'abandoned' } }).sort({ updatedAt: -1 }).select('questions answers questionsSource').lean() : null,
-      this.findDuplicate(userId, { jobId: app.jobId ? String(app.jobId) : null, company: app.company, title: app.title }, String(app._id)),
+      draft && !app.coverLetterId ? null : this.documentFor(userId, app, 'cover_letter', app.coverLetterId),
+      draft ? null : this.documentFor(userId, app, 'application_answers'),
+      app.jobId ? this.db.applySessions.findOne({ userId, jobId: app.jobId, status: { $ne: 'abandoned' } }).sort({ updatedAt: -1 }).select('questions answers questionsSource channel emailApprovalId applyEmail').lean() : null,
+      this.findDuplicate(userId, { jobId: app.jobId ? String(app.jobId) : null, company: app.company, title: app.title }, app._id ? String(app._id) : undefined),
       this.profile.get(userId),
       this.db.items.find({ userId, type: 'skill', deletedAt: null, verification: { $in: TRUSTED } }).select('title').lean(),
     ]);
@@ -217,7 +247,8 @@ export class ApplicationsService {
     const doc = (f: any) => f && { approved: f.doc.status === 'approved', issues: claims(f.doc), text: plain(f.doc.content) };
     const resumeText = resume ? (resume.kind === 'version' && resume.content ? plain(await this.resumes.buildDocument(userId, resume.content)) : (resume.extractedText ?? '')) : '';
     // Standard question lists are a guess at the form, so only a published form counts as known.
-    const known = session?.questions && !/^standard/.test(session.questionsSource ?? 'standard') ? (session.questions as any[]) : null;
+    const message = draft?.message ?? (await this.sentAsMessage(userId, session));
+    const known = !message && session?.questions && !/^standard/.test(session.questionsSource ?? 'standard') ? (session.questions as any[]) : null;
     return applicationQuality({
       job: job && { title: job.title, company: job.company ?? '', requiredSkills: job.requirements?.requiredSkills ?? [], status: job.status ?? null, lastVerifiedAt: [job.lastVerifiedAt, job.lastSeenAt].filter(Boolean).sort((a: Date, b: Date) => +b - +a)[0] ?? null, urls: [job.applyUrl, job.url].filter(Boolean) },
       company: app.company,
@@ -227,6 +258,7 @@ export class ApplicationsService {
       answers: doc(answers),
       unanswered: known && known.filter((q) => q.required && q.type !== 'file' && !session.answers?.[q.name]?.value).map((q) => q.label),
       files: known && known.filter((q) => q.type === 'file').map((q) => q.label),
+      message,
       profile: { email: p?.email ?? null, phone: p?.phone ?? null, verifiedSkills: skills.map((s: any) => s.title) },
       duplicate,
       confirmations: app.qualityChecks ?? [],

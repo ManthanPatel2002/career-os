@@ -8,7 +8,7 @@ import { AuthUser, CurrentUser, ObjectIdPipe, ZodPipe, paged } from '../../commo
 import { nextOccurrence, previousOccurrence, validateCron } from '../../common/cron';
 import { AuditService } from '../../database/audit.service';
 import { DbService } from '../../database/database.module';
-import { EmailModule, EmailService } from '../email/email';
+import { EmailModule, EmailService, GmailRepliesService } from '../email/email';
 import { HomeModule, HomeService } from '../home/home';
 import { ProfileModule, ProfileService } from '../profile/profile';
 import { config } from '../../config';
@@ -269,13 +269,34 @@ export class AutomationScheduler implements OnApplicationShutdown {
   private dlq: Queue | null = null;
   private worker: Worker | null = null;
   private resync: NodeJS.Timeout | null = null;
+  private mail: NodeJS.Timeout | null = null;
   private readyState: 'disabled' | 'starting' | 'ready' | 'error' = 'disabled';
   private lastError: string | null = null;
 
   constructor(
     private readonly db: DbService,
     private readonly runner: AutomationRunner,
+    private readonly email: EmailService,
+    private readonly replies: GmailRepliesService,
   ) {}
+
+  /**
+   * Scheduled emails and answers from Gmail. They need no Redis, so they work with queues switched off too. Only the
+   * process that does the work runs this; each scheduled email is claimed before it is sent.
+   */
+  private startMail() {
+    let busy = false;
+    const tick = async () => {
+      if (busy) return;
+      busy = true;
+      await this.email.runDue().catch((e: Error) => this.log.warn(`scheduled email: ${e.message}`));
+      await this.replies.checkAll().catch((e: Error) => this.log.warn(`reading answers: ${e.message}`));
+      busy = false;
+    };
+    void tick();
+    this.mail = setInterval(tick, 30_000);
+    this.mail.unref();
+  }
 
   get enabled() {
     return config().ENABLE_QUEUES;
@@ -286,6 +307,7 @@ export class AutomationScheduler implements OnApplicationShutdown {
   }
 
   async start(opts: { worker: boolean }) {
+    if (opts.worker) this.startMail();
     if (!this.enabled) {
       this.log.warn('ENABLE_QUEUES=false: scheduled automation is disabled (manual runs still work).');
       return;
@@ -429,6 +451,7 @@ export class AutomationScheduler implements OnApplicationShutdown {
 
   async onApplicationShutdown() {
     if (this.resync) clearInterval(this.resync);
+    if (this.mail) clearInterval(this.mail);
     await this.worker?.close().catch(() => undefined);
     await this.queue?.close().catch(() => undefined);
     await this.dlq?.close().catch(() => undefined);

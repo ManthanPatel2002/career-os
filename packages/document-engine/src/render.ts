@@ -115,6 +115,23 @@ export async function renderResumeDocx(r: ResumeDocument): Promise<Buffer> {
   return Packer.toBuffer(doc);
 }
 
+/** The same resume as plain text, for forms with one big text box. Headings in capitals, one bullet per line. */
+export function renderResumeText(r: ResumeDocument): string {
+  const out: string[] = [r.name, ...(r.headline ? [r.headline] : []), ...(r.contact.length ? [r.contact.join(' | ')] : [])];
+  const head = (t: string) => out.push('', t.toUpperCase());
+  const line = (...xs: Array<string | null | undefined>) => out.push(xs.filter(Boolean).join(', '));
+  const bullets = (xs: string[]) => xs.forEach((b) => out.push(`- ${b}`));
+  if (r.summary) (head('Summary'), out.push(r.summary));
+  if (r.skills.length) (head('Skills'), r.skills.forEach((g) => out.push(`${g.category}: ${g.items.join(', ')}`)));
+  if (r.experience.length) head('Experience');
+  r.experience.forEach((e, i) => (i && out.push(''), line(e.title, e.organization, e.location, e.dates), bullets(e.bullets)));
+  if (r.projects.length) head('Projects');
+  r.projects.forEach((p, i) => (i && out.push(''), line(p.title, p.subtitle, p.dates), bullets(p.bullets)));
+  if (r.education.length) (head('Education'), r.education.forEach((e) => line(e.title, e.organization, e.dates, e.detail)));
+  if (r.certifications.length) (head('Certifications'), r.certifications.forEach((c) => line(c.title, c.organization)));
+  return `${out.join('\n').trim()}\n`;
+}
+
 export async function renderLetterDocx(l: LetterDocument): Promise<Buffer> {
   const paras = [
     new Paragraph({ children: [new TextRun({ text: l.name, bold: true, size: 28 })] }),

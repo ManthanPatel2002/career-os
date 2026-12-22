@@ -29,7 +29,7 @@ Changing the time zone moves every rule that used the old one: a rule at 08:00 s
 | Pause scans | Stops both rules. Other reminders keep running |
 | Search phrases and places in order | Your target roles and priority places, used by search and matching |
 | Longest experience asked for, posted within, words to leave out | A new post is left out only for what it says. Posts without a date or years are kept. The run shows how many were left out. Saved listings are never removed |
-| Daily email with new matches (`email_digest`) | Off by default. Needs Gmail. Goes to the address of the connected account only, once a day, and not at all when nothing is new |
+| Daily email with new matches and what is due (`email_digest`) | Off by default. Needs Gmail. Goes to the address of the connected account only, once a day, and not at all when nothing is new and nothing is due |
 | Desktop alert | Shown by the browser while CareerOS is open |
 
 "Run scan" (`POST /automation/scan/run`) starts a full scan at once.

@@ -10,16 +10,19 @@
  * screen and approves through an authenticated, CSRF-protected browser request → they receive a
  * one-time token → the module calls consume() with the token and the SAME payload (hash checked),
  * then reports the result. An AI agent can create a request but has no route to approve one.
+ *
+ * A request waits up to 24 hours for a decision. After "approve" the token works for 15 minutes.
  */
 import { BadRequestException, Body, Controller, ForbiddenException, Get, Injectable, Module, NotFoundException, Param, Post, Query } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
-import { APPROVAL_TTL_MINUTES, type PermissionTierKey } from '@careeros/config';
+import { APPROVAL_TTL_MINUTES, APPROVAL_WAIT_HOURS, type PermissionTierKey } from '@careeros/config';
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import { AuthUser, CurrentUser, ObjectIdPipe, ZodPipe, paged, TokenScope } from '../../common/common';
 import { CryptoService } from '../../common/crypto.service';
 import { AuditService } from '../../database/audit.service';
 import { DbService } from '../../database/database.module';
+import { describeApproval, type ApprovalContext } from './describe';
 
 export interface ApprovalRequest {
   action: string;
@@ -63,7 +66,8 @@ export class ApprovalsService {
       payloadHash: payloadHash(r.payload),
       requestedBy: r.requestedBy ?? 'user',
       status: 'pending',
-      expiresAt: new Date(Date.now() + APPROVAL_TTL_MINUTES * 60_000),
+      // The request can wait. The permission itself is short: it starts when you approve (see decide()).
+      expiresAt: new Date(Date.now() + APPROVAL_WAIT_HOURS * 3600_000),
     });
     await this.audit.log({ userId, action: 'approval.requested', entity: 'approval', entityId: String(doc._id), meta: { action: r.action, platform: r.platform, requestedBy: r.requestedBy ?? 'user' } });
     return this.view(doc.toObject());
@@ -73,19 +77,23 @@ export class ApprovalsService {
   async decide(userId: string, id: string, approve: boolean) {
     const doc: any = await this.db.approvals.findOne({ _id: id, userId }).lean();
     if (!doc) throw new NotFoundException('Approval not found');
-    if (doc.status !== 'pending') throw new BadRequestException(`This request is already ${doc.status}`);
+    if (doc.status !== 'pending') throw new BadRequestException(doc.status === 'replaced' ? 'This request was changed. Review the new one.' : `This request is already ${doc.status}`);
     if (doc.expiresAt && doc.expiresAt < new Date()) {
       await this.db.approvals.updateOne({ _id: id }, { $set: { status: 'expired' } });
       throw new BadRequestException('This request expired. Prepare it again.');
     }
+    // Two open tabs: only the first decision counts.
+    const settle = async (update: object) => {
+      if (!(await this.db.approvals.updateOne({ _id: id, userId, status: 'pending' }, update)).modifiedCount) throw new BadRequestException('This request was already decided.');
+    };
     if (!approve) {
-      await this.db.approvals.updateOne({ _id: id }, { $set: { status: 'rejected', decidedAt: new Date() } });
+      await settle({ $set: { status: 'rejected', decidedAt: new Date() } });
       await this.audit.log({ userId, action: 'approval.rejected', entity: 'approval', entityId: id });
       return { status: 'rejected' as const };
     }
     const token = this.crypto.token(24);
     // A fresh validity window starts at approval, so the action can run right after.
-    await this.db.approvals.updateOne({ _id: id }, { $set: { status: 'approved', decidedAt: new Date(), tokenHash: this.crypto.hash(token), expiresAt: new Date(Date.now() + APPROVAL_TTL_MINUTES * 60_000) } });
+    await settle({ $set: { status: 'approved', decidedAt: new Date(), tokenHash: this.crypto.hash(token), expiresAt: new Date(Date.now() + APPROVAL_TTL_MINUTES * 60_000) } });
     await this.audit.log({ userId, action: 'approval.approved', entity: 'approval', entityId: id, meta: { action: doc.action } });
     return { status: 'approved' as const, approvalToken: token };
   }
@@ -119,18 +127,39 @@ export class ApprovalsService {
     await this.audit.log({ userId, action: ok ? 'approval.executed' : 'approval.failed', entity: 'approval', entityId: id });
   }
 
+  /** Ends a request without running it: a new one took its place, or the user took a planned action back. */
+  async close(userId: string, id: unknown, status: 'replaced' | 'cancelled', result: Record<string, unknown>) {
+    const r = await this.db.approvals.updateOne({ _id: id as any, userId, status: { $nin: ['replaced', 'cancelled', 'rejected'] } }, { $set: { status, result, ...(status === 'replaced' ? { decidedAt: new Date() } : {}) }, $unset: { tokenHash: 1 } });
+    if (r.modifiedCount) await this.audit.log({ userId, action: `approval.${status}`, entity: 'approval', entityId: String(id) });
+  }
+
+  /** Something worth knowing before the final result, such as the time a scheduled email goes out. */
+  async note(userId: string, id: unknown, result: Record<string, unknown>) {
+    await this.db.approvals.updateOne({ _id: id as any, userId }, { $set: { result } });
+  }
+
+  private async context(userId: string): Promise<ApprovalContext> {
+    const [acc, profile]: any[] = await Promise.all([
+      this.db.emailAccounts.findOne({ userId, provider: 'gmail', status: 'connected' }).select('email').lean(),
+      this.db.profiles.findOne({ userId }).select('fullName phone email links').lean(),
+    ]);
+    return { gmail: acc?.email ?? (acc ? 'your Gmail' : null), profile: profile ?? null };
+  }
+
   async get(userId: string, id: string) {
     const doc: any = await this.db.approvals.findOne({ _id: id, userId }).lean();
     if (!doc) throw new NotFoundException('Approval not found');
-    return this.view(doc);
+    return { ...this.view(doc), detail: describeApproval(doc, await this.context(userId)) };
   }
 
-  async list(userId: string, status: string | undefined, page: number, limit: number) {
+  async list(userId: string, q0: { status?: string; view?: 'waiting' | 'history' }, page: number, limit: number) {
     const q: Record<string, unknown> = { userId };
-    if (status) q.status = status;
+    if (q0.view) q.status = q0.view === 'waiting' ? 'pending' : { $ne: 'pending' };
+    if (q0.status) q.status = q0.status;
     await this.db.approvals.updateMany({ userId, status: { $in: ['pending', 'approved'] }, expiresAt: { $lt: new Date() } }, { $set: { status: 'expired' }, $unset: { tokenHash: 1 } });
     const [items, total] = await Promise.all([this.db.approvals.find(q).sort({ createdAt: -1 }).skip((page - 1) * limit).limit(limit).lean(), this.db.approvals.countDocuments(q)]);
-    return paged(items.map((d: any) => this.view(d)), total, page, limit);
+    const ctx = await this.context(userId);
+    return paged(items.map((d: any) => ({ ...this.view(d), detail: describeApproval(d, ctx) })), total, page, limit);
   }
 
   private view(d: any) {
@@ -139,7 +168,7 @@ export class ApprovalsService {
   }
 }
 
-const listQuery = z.object({ status: z.enum(['pending', 'approved', 'rejected', 'expired', 'executed', 'failed']).optional(), page: z.coerce.number().int().min(1).default(1), limit: z.coerce.number().int().min(1).max(100).default(20) });
+const listQuery = z.object({ status: z.enum(['pending', 'approved', 'rejected', 'expired', 'executed', 'failed', 'replaced', 'cancelled']).optional(), view: z.enum(['waiting', 'history']).optional(), page: z.coerce.number().int().min(1).default(1), limit: z.coerce.number().int().min(1).max(100).default(20) });
 
 @ApiTags('approvals')
 @Controller('approvals')
@@ -147,7 +176,7 @@ export class ApprovalsController {
   constructor(private readonly svc: ApprovalsService) {}
   @Get()
   list(@CurrentUser() u: AuthUser, @Query(new ZodPipe(listQuery)) q: z.infer<typeof listQuery>) {
-    return this.svc.list(u.id, q.status, q.page, q.limit);
+    return this.svc.list(u.id, q, q.page, q.limit);
   }
   @TokenScope('read')
   @Get(':id')

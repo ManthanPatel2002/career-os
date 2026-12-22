@@ -29,3 +29,5 @@ export * from './insights';
 export * from './scan';
 export * from './keywords';
 export * from './leads';
+export * from './apply-advice';
+export * from './threads';

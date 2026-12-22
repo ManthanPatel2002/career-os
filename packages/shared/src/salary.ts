@@ -124,6 +124,12 @@ export function formatSalary(s: Salary): string {
   return `${s.currency ?? ''} ${range}${s.period ? ` a ${s.period}`.replace('a hour', 'an hour') : ''}`.trim();
 }
 
+/** The pay someone expects, in words, or null when none is recorded. Expectations are saved per year. */
+export function annualRange(p: { expectedSalaryMin?: number | null; expectedSalaryMax?: number | null; salaryCurrency?: string | null }): string | null {
+  if (!p.expectedSalaryMin && !p.expectedSalaryMax) return null;
+  return formatSalary({ min: p.expectedSalaryMin || null, max: p.expectedSalaryMax || null, currency: p.salaryCurrency || null, period: 'year' });
+}
+
 export interface PayFit {
   /** 0–1. Unknown pay scores 0.6, so it neither helps nor hurts much. */
   score: number;

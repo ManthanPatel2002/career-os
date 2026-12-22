@@ -1,27 +1,50 @@
-import { BadRequestException, Body, Controller, ForbiddenException, Get, Injectable, Logger, Module, Post, Query, Res } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Delete, ForbiddenException, Get, Injectable, Logger, Module, NotFoundException, Param, Post, Query, Res } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import type { Response } from 'express';
 import { emailSendSchema } from '@careeros/shared';
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
-import { AuthUser, CurrentUser, ZodPipe, TokenScope } from '../../common/common';
-import { recordSent } from '../../common/sent-log';
+import { AuthUser, CurrentUser, ObjectIdPipe, ZodPipe, TokenScope } from '../../common/common';
+import { recordReceived, recordSent } from '../../common/sent-log';
 import { CryptoService } from '../../common/crypto.service';
 import { DbService } from '../../database/database.module';
 import { AuditService } from '../../database/audit.service';
 import { config } from '../../config';
 import { DocumentsModule, DocumentsService } from '../documents/documents';
 import { ResumeModule, ResumeService } from '../resume/resume';
-import { ApprovalsModule, ApprovalsService } from '../approvals/approvals';
+import { ApprovalsModule, ApprovalsService, payloadHash as approvalHash } from '../approvals/approvals';
 import { CommunicationsModule, CommunicationsService } from '../communications/communications';
+import { NotificationsModule, NotificationsService } from '../notifications/notifications';
+import { gmailGet, parseMail, searchesFor, type ReceivedMail } from './gmail-read';
 
 /** Minimum scopes: send only (no inbox read access) + the account's email address for display. */
 export const GMAIL_SCOPES = ['https://www.googleapis.com/auth/gmail.send', 'openid', 'email'];
-const APPROVAL_TTL_MS = 15 * 60_000;
+/** Asked for only when the user switches on reading answers. Google gives no narrower permission for reading. */
+export const GMAIL_READ_SCOPE = 'https://www.googleapis.com/auth/gmail.readonly';
+const SEND_URL = 'https://gmail.googleapis.com/gmail/v1/users/me/messages/send';
+/** A scheduled email goes out within this time, or not at all. */
+export const SCHEDULE_GRACE_MS = 10 * 60_000;
+const SCHEDULE_MIN_MS = 2 * 60_000;
+const SCHEDULE_MAX_MS = 90 * 86400_000;
 
 type SendInput = z.infer<typeof emailSendSchema>;
 const previewSchema = emailSendSchema.omit({ approvalId: true, approvalToken: true });
 type PreviewInput = z.infer<typeof previewSchema>;
+type By = 'user' | 'ai' | 'automation';
+interface PreviewOptions {
+  /** Set for a scheduled email: when it goes out. */
+  sendAt?: Date;
+  /** Set for an answer in an existing Gmail conversation. */
+  thread?: { threadId: string; inReplyTo?: string | null } | null;
+}
+const scheduleSchema = previewSchema.extend({ sendAt: z.string().datetime({ offset: true }) });
+const confirmSchema = z.object({ approvalId: z.string().regex(/^[a-f0-9]{24}$/), approvalToken: z.string().min(10).max(200) });
+const editSchema = z.object({ to: emailSendSchema.shape.to.optional(), subject: emailSendSchema.shape.subject.optional(), body: emailSendSchema.shape.body.optional(), sendAt: z.string().datetime({ offset: true }).optional() });
+const readingSchema = z.object({ enabled: z.boolean() });
+const connectSchema = z.object({ read: z.boolean().default(false) });
+
+/** "Thu 24 Dec 2026, 09:00 (Asia/Kolkata)" */
+const whenText = (d: Date, tz: string) => `${d.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric', timeZone: tz }).replace(',', '')}, ${d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: tz })} (${tz})`;
 
 export function payloadHash(p: { to: string; subject: string; body: string; attachmentIds?: string[] | null }) {
   return createHash('sha256')
@@ -30,10 +53,10 @@ export function payloadHash(p: { to: string; subject: string; body: string; atta
 }
 
 /** RFC 2822 message with optional attachments, base64url-encoded for the Gmail API. */
-export function buildMime(m: { from?: string | null; to: string; subject: string; body: string; attachments?: Array<{ name: string; mime: string; buf: Buffer }> }) {
+export function buildMime(m: { from?: string | null; to: string; subject: string; body: string; inReplyTo?: string | null; attachments?: Array<{ name: string; mime: string; buf: Buffer }> }) {
   const enc = (s: string) => `=?UTF-8?B?${Buffer.from(s).toString('base64')}?=`;
   const safe = (s: string) => s.replace(/[\r\n]+/g, ' ');
-  const headers = [`To: ${safe(m.to)}`, ...(m.from ? [`From: ${safe(m.from)}`] : []), `Subject: ${enc(safe(m.subject))}`, 'MIME-Version: 1.0'];
+  const headers = [`To: ${safe(m.to)}`, ...(m.from ? [`From: ${safe(m.from)}`] : []), `Subject: ${enc(safe(m.subject))}`, ...(m.inReplyTo ? [`In-Reply-To: ${safe(m.inReplyTo)}`, `References: ${safe(m.inReplyTo)}`] : []), 'MIME-Version: 1.0'];
   let raw: string;
   if (!m.attachments?.length) {
     raw = [...headers, 'Content-Type: text/plain; charset="UTF-8"', 'Content-Transfer-Encoding: base64', '', Buffer.from(m.body).toString('base64')].join('\r\n');
@@ -58,7 +81,14 @@ export class EmailService {
     private readonly docs: DocumentsService,
     private readonly approvals: ApprovalsService,
     private readonly comms: CommunicationsService,
+    private readonly notifications: NotificationsService,
   ) {}
+
+  /** What other modules do once Gmail confirmed an email, such as recording the application it belongs to. */
+  private readonly sentHooks: Array<(userId: string, msg: any) => Promise<void>> = [];
+  onSent(fn: (userId: string, msg: any) => Promise<void>) {
+    this.sentHooks.push(fn);
+  }
 
   configured() {
     const c = config();
@@ -72,16 +102,17 @@ export class EmailService {
       connected: acc?.status === 'connected',
       account: acc ? { email: acc.email, status: acc.status, scopes: acc.scopes, connectedAt: acc.connectedAt, lastError: acc.lastError } : null,
       scopes: GMAIL_SCOPES,
+      reading: { allowed: acc?.status === 'connected' && !!acc?.scopes?.includes(GMAIL_READ_SCOPE), enabled: acc?.status === 'connected' && !!acc?.reading?.enabled, lastCheckedAt: acc?.reading?.lastCheckedAt ?? null, lastError: acc?.reading?.lastError ?? null },
       note: this.configured() ? null : 'Gmail is not configured: set GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET (see docs/INTEGRATIONS.md). Drafts still work; copy them into your mail client.',
     };
   }
 
-  async connectUrl(userId: string) {
+  async connectUrl(userId: string, read = false) {
     if (!this.configured()) throw new BadRequestException('Gmail OAuth is not configured on this server (GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET).');
     const state = this.crypto.token(24);
     await this.db.emailAccounts.updateOne({ userId, provider: 'gmail' }, { $set: { oauthState: this.crypto.hash(state) }, $setOnInsert: { status: 'revoked' } }, { upsert: true });
     const c = config();
-    const p = new URLSearchParams({ client_id: c.GOOGLE_CLIENT_ID!, redirect_uri: c.GOOGLE_REDIRECT_URI, response_type: 'code', scope: GMAIL_SCOPES.join(' '), access_type: 'offline', prompt: 'consent', include_granted_scopes: 'false', state });
+    const p = new URLSearchParams({ client_id: c.GOOGLE_CLIENT_ID!, redirect_uri: c.GOOGLE_REDIRECT_URI, response_type: 'code', scope: [...GMAIL_SCOPES, ...(read ? [GMAIL_READ_SCOPE] : [])].join(' '), access_type: 'offline', prompt: 'consent', include_granted_scopes: 'false', state });
     return { url: `https://accounts.google.com/o/oauth2/v2/auth?${p}` };
   }
 
@@ -108,16 +139,18 @@ export class EmailService {
         email = null;
       }
     }
+    // The reading permission is only asked for after the user pressed "read my answers", so granting it switches it on.
+    const canRead = String(tok.scope ?? '').split(' ').includes(GMAIL_READ_SCOPE);
     const tokens = { refresh_token: tok.refresh_token, access_token: tok.access_token, expires_at: Date.now() + (tok.expires_in ?? 3600) * 1000 };
     await this.db.emailAccounts.updateOne(
       { userId, provider: 'gmail' },
-      { status: 'connected', email, scopes: String(tok.scope ?? '').split(' ').filter(Boolean), tokenEnc: this.crypto.encrypt(JSON.stringify(tokens)), connectedAt: new Date(), lastError: null, oauthState: null },
+      { status: 'connected', email, scopes: String(tok.scope ?? '').split(' ').filter(Boolean), tokenEnc: this.crypto.encrypt(JSON.stringify(tokens)), connectedAt: new Date(), lastError: null, oauthState: null, reading: canRead ? { enabled: true, enabledAt: new Date() } : { enabled: false } },
     );
     await this.audit.log({ userId, action: 'email.gmail_connected', entity: 'email_account' });
     return { ok: true };
   }
 
-  private async accessToken(userId: string): Promise<{ token: string; email: string | null }> {
+  async accessToken(userId: string): Promise<{ token: string; email: string | null }> {
     const acc: any = await this.db.emailAccounts.findOne({ userId, provider: 'gmail', status: 'connected' }).select('+tokenEnc').lean();
     if (!acc) throw new BadRequestException({ message: 'Gmail is not connected. Connect it in Settings → Integrations, or copy the draft into your mail client.', code: 'GMAIL_NOT_CONNECTED' });
     const t = JSON.parse(this.crypto.decrypt(acc.tokenEnc) ?? '{}');
@@ -155,7 +188,7 @@ export class EmailService {
         revoked = false;
       }
     }
-    await this.db.emailAccounts.updateOne({ _id: acc._id }, { status: 'revoked', tokenEnc: null });
+    await this.db.emailAccounts.updateOne({ _id: acc._id }, { status: 'revoked', tokenEnc: null, 'reading.enabled': false });
     await this.audit.log({ userId, action: 'email.gmail_disconnected', entity: 'email_account', meta: { revokedAtGoogle: revoked } });
     return { ok: true, revokedAtGoogle: revoked };
   }
@@ -176,20 +209,57 @@ export class EmailService {
     return names;
   }
 
+  /** Switch reading answers on or off. On needs the Google permission, which only the Google page can give. */
+  async setReading(userId: string, enabled: boolean) {
+    const st = await this.status(userId);
+    if (enabled && !st.reading.allowed) throw new BadRequestException({ message: 'Google has not allowed reading yet. Reconnect Gmail with reading switched on.', code: 'READ_PERMISSION_MISSING' });
+    await this.db.emailAccounts.updateOne({ userId, provider: 'gmail' }, { $set: { 'reading.enabled': enabled, 'reading.lastError': null, ...(enabled ? { 'reading.enabledAt': new Date() } : {}) } });
+    await this.audit.log({ userId, action: enabled ? 'email.reading_on' : 'email.reading_off', entity: 'email_account' });
+    return (await this.status(userId)).reading;
+  }
+
   /** Exactly what the user approves: recipient, subject, body and attachments of one stored email. */
-  private approvalPayload(emailId: string, p: { to: string; subject: string; body: string; attachmentIds?: string[] | null }, attachments: string[]) {
-    return { emailId, from: 'your connected Gmail account', to: p.to.trim().toLowerCase(), subject: p.subject, body: p.body, attachments, attachmentIds: [...(p.attachmentIds ?? [])].sort() };
+  private approvalPayload(emailId: string, p: { to: string; subject: string; body: string; attachmentIds?: string[] | null; inReplyTo?: string | null }, attachments: string[]) {
+    return { emailId, from: 'your connected Gmail account', to: p.to.trim().toLowerCase(), subject: p.subject, body: p.body, attachments, attachmentIds: [...(p.attachmentIds ?? [])].sort(), ...(p.inReplyTo ? { inThread: true } : {}) };
+  }
+
+  /** A scheduled email is approved for one account and one time as well, and for the attachments as they are now. */
+  private schedulePayload(msg: any, sendAtText: string) {
+    return { ...this.approvalPayload(String(msg._id), msg, msg.attachmentNames ?? []), from: msg.approvedFrom, sendAt: new Date(msg.sendAt).toISOString(), sendAtText, attachmentHash: msg.attachmentHash };
+  }
+
+  /** A fingerprint of what the attachments say. It changes when the resume, its profile items or the letter change. */
+  private async attachmentHash(userId: string, ids: string[]): Promise<string> {
+    const parts = await Promise.all(
+      [...ids].sort().map(async (a) => {
+        const [kind, id] = a.split(':') as [string, string];
+        const r: any = kind === 'resume' ? await this.resumes.get(userId, id) : await this.docs.get(userId, id);
+        return [a, kind === 'resume' ? await this.resumes.buildDocument(userId, r.content) : r.content];
+      }),
+    );
+    return createHash('sha256').update(JSON.stringify(parts)).digest('hex');
   }
 
   /**
    * Step 1: store the exact message and open a central approval request for it (tier: external).
    * No token is returned here: only the user's decision on the confirmation screen issues one.
    */
-  async preview(userId: string, input: PreviewInput, requestedBy: 'user' | 'ai' | 'automation' = 'user') {
+  async preview(userId: string, input: PreviewInput, requestedBy: By = 'user', opt: PreviewOptions = {}) {
     // An address saved on a contact files the email under that person, and honours their Do Not Contact mark.
     const byAddress: any = input.recruiterId ? null : await this.comms.contactByAddress(userId, input.to);
     const p = { ...input, recruiterId: input.recruiterId ?? (byAddress ? String(byAddress._id) : undefined) };
     const attachmentNames = await this.validateRefs(userId, p);
+    const st = await this.status(userId);
+    let later: { sendAt: Date; approvedFrom: string; attachmentHash: string } | null = null;
+    if (opt.sendAt) {
+      if (!st.connected || !st.account?.email) throw new BadRequestException({ message: 'Connect Gmail before you schedule an email. You approve it for one account.', code: 'GMAIL_NOT_CONNECTED' });
+      const wait = +opt.sendAt - Date.now();
+      if (wait < SCHEDULE_MIN_MS) throw new BadRequestException('Choose a time at least two minutes from now.');
+      if (wait > SCHEDULE_MAX_MS) throw new BadRequestException('Choose a time within the next 90 days.');
+      later = { sendAt: opt.sendAt, approvedFrom: st.account.email, attachmentHash: await this.attachmentHash(userId, p.attachmentIds ?? []) };
+    }
+    // One draft has one open request. A new one takes the place of the old one.
+    if (p.outreachId) await this.endPending(userId, p.outreachId, 'A newer request took its place.', 'replaced');
     const msg = await this.db.emails.create({
       userId,
       direction: 'outbound',
@@ -200,40 +270,88 @@ export class EmailService {
       attachmentNames,
       status: 'pending_approval',
       payloadHash: payloadHash(p),
-      approvalExpiresAt: new Date(Date.now() + APPROVAL_TTL_MS),
       applicationId: p.applicationId || undefined,
       recruiterId: p.recruiterId || undefined,
       outreachId: p.outreachId || undefined,
+      ...(opt.thread ? { threadId: opt.thread.threadId, inReplyTo: opt.thread.inReplyTo ?? undefined } : {}),
+      ...(later ?? {}),
     });
+    const sendAtText = later ? whenText(later.sendAt, await this.db.timeZone(userId)) : '';
+    const what = `an email to ${p.to}: “${p.subject}”${p.attachmentIds?.length ? ` with ${p.attachmentIds.length} attachment(s)` : ''}`;
     const approval = await this.approvals.request(userId, {
-      action: 'email.send',
+      action: later ? 'email.schedule' : 'email.send',
       tier: 'external',
       platform: 'gmail',
       target: p.to,
-      summary: `Send an email to ${p.to}: “${p.subject}”${p.attachmentIds?.length ? ` with ${p.attachmentIds.length} attachment(s)` : ''}`,
-      payload: this.approvalPayload(String(msg._id), p, attachmentNames),
+      summary: later ? `Send ${what} on ${sendAtText}` : `Send ${what}`,
+      payload: later ? this.schedulePayload(msg.toObject(), sendAtText) : this.approvalPayload(String(msg._id), msg.toObject(), attachmentNames),
       requestedBy,
     });
-    await this.db.emails.updateOne({ _id: msg._id }, { $set: { approvalId: approval.id } });
-    const st = await this.status(userId);
-    return { id: String(msg._id), approval, expiresAt: approval.expiresAt, preview: { from: st.account?.email ?? null, to: p.to, subject: p.subject, body: p.body, attachments: p.attachmentIds ?? [], attachmentNames }, linkedTo: byAddress ? { contact: byAddress.name } : null, canSend: st.connected };
+    await this.db.emails.updateOne({ _id: msg._id }, { $set: { approvalId: approval.id, approvalExpiresAt: approval.expiresAt } });
+    return { id: String(msg._id), approval, expiresAt: approval.expiresAt, preview: { from: st.account?.email ?? null, to: p.to, subject: p.subject, body: p.body, attachments: p.attachmentIds ?? [], attachmentNames, sendAt: later?.sendAt ?? null }, linkedTo: byAddress ? { contact: byAddress.name } : null, canSend: st.connected };
+  }
+
+  /**
+   * Change an email that waits for approval, or prepare one again that expired or failed. The old request ends and a new
+   * one takes its place, so nothing is ever sent with a text the user did not see.
+   */
+  async editPending(userId: string, approvalId: string, b: z.infer<typeof editSchema>, requestedBy: By = 'user') {
+    const [msg, old]: any[] = await Promise.all([
+      this.db.emails.findOne({ userId, approvalId, direction: 'outbound' }).lean(),
+      this.db.approvals.findOne({ _id: approvalId, userId }).lean(),
+    ]);
+    if (!msg || !old) throw new NotFoundException('Email not found');
+    if (msg.status === 'sent' || msg.status === 'sending') throw new BadRequestException('This email was already sent.');
+    if (msg.status === 'scheduled') throw new BadRequestException('This email is scheduled. Cancel the schedule first.');
+    const input = {
+      to: b.to ?? msg.to,
+      subject: b.subject ?? msg.subject,
+      body: b.body ?? msg.body,
+      attachmentIds: msg.attachmentIds ?? [],
+      applicationId: msg.applicationId ? String(msg.applicationId) : undefined,
+      recruiterId: msg.recruiterId && (!b.to || b.to === msg.to) ? String(msg.recruiterId) : undefined,
+      outreachId: msg.outreachId ? String(msg.outreachId) : undefined,
+    } as PreviewInput;
+    // A schedule keeps its time while that lies ahead. Past it, the email is prepared for sending now.
+    const at = b.sendAt ? new Date(b.sendAt) : msg.sendAt && +new Date(msg.sendAt) > Date.now() + SCHEDULE_MIN_MS ? new Date(msg.sendAt) : undefined;
+    const next = await this.preview(userId, input, requestedBy, { sendAt: at, thread: msg.threadId ? { threadId: msg.threadId, inReplyTo: msg.inReplyTo } : null });
+    await this.approvals.close(userId, approvalId, 'replaced', { replacedBy: next.approval.id });
+    await this.db.emails.updateOne({ _id: msg._id, status: 'pending_approval' }, { $set: { status: 'cancelled' } });
+    await this.db.applySessions.updateMany({ userId, emailApprovalId: approvalId }, { $set: { emailApprovalId: next.approval.id } });
+    if (msg.outreachId && (input.subject !== msg.subject || input.body !== msg.body)) {
+      const o: any = await this.db.outreach.findOne({ _id: msg.outreachId, userId }).select('subject body status').lean();
+      if (o && !['sent', 'replied'].includes(o.status)) await this.db.outreach.updateOne({ _id: o._id }, { $set: { subject: input.subject, body: input.body, status: 'draft' }, $push: { revisions: { $each: [{ at: new Date(), subject: o.subject, body: o.body }], $slice: -20 } } });
+    }
+    return next;
+  }
+
+  private async approvedMessage(userId: string, approvalId: string, approvalToken: string, payload: (msg: any) => unknown, action: string) {
+    const msg: any = await this.db.emails.findOne({ userId, approvalId, status: 'pending_approval' }).lean();
+    if (!msg) throw new ForbiddenException({ message: 'No pending email for this approval. Preview the email again.', code: 'APPROVAL_INVALID' });
+    const expected = payload(msg);
+    try {
+      await this.approvals.verify(userId, approvalId, approvalToken, expected, action);
+    } catch (e) {
+      throw new ForbiddenException({ message: (e as Error).message, code: /changed/.test((e as Error).message) ? 'APPROVAL_PAYLOAD_MISMATCH' : 'APPROVAL_INVALID' });
+    }
+    return { msg, payload: expected };
   }
 
   /** Step 2 (after the user approved): send exactly what was approved, once. */
   async send(userId: string, input: SendInput) {
-    const msg: any = await this.db.emails.findOne({ userId, approvalId: input.approvalId, status: 'pending_approval' }).lean();
-    if (!msg) throw new ForbiddenException({ message: 'No pending email for this approval. Preview the email again.', code: 'APPROVAL_INVALID' });
-    const payload = this.approvalPayload(String(msg._id), input, msg.attachmentNames ?? []);
-    try {
-      await this.approvals.verify(userId, input.approvalId, input.approvalToken, payload, 'email.send');
-    } catch (e) {
-      throw new ForbiddenException({ message: (e as Error).message, code: /changed/.test((e as Error).message) ? 'APPROVAL_PAYLOAD_MISMATCH' : 'APPROVAL_INVALID' });
-    }
+    const { msg, payload } = await this.approvedMessage(userId, input.approvalId, input.approvalToken, (m) => this.approvalPayload(String(m._id), { ...input, inReplyTo: m.inReplyTo }, m.attachmentNames ?? []), 'email.send');
     // Check the account before consuming the approval, so a missing connection doesn't waste it.
-    const { token, email } = await this.accessToken(userId);
+    const account = await this.accessToken(userId);
     await this.approvals.consume(userId, input.approvalId, input.approvalToken, payload, 'email.send');
     const claimed = await this.db.emails.updateOne({ _id: msg._id, status: 'pending_approval' }, { $set: { status: 'sending' } });
     if (!claimed.modifiedCount) throw new ForbiddenException('This email is already being sent.');
+    return this.deliver(userId, msg, account);
+  }
+
+  /** Hand one approved and claimed email to Gmail and write down what Gmail answered. */
+  private async deliver(userId: string, msg: any, { token, email }: { token: string; email: string | null }) {
+    const approvalId = String(msg.approvalId);
+    let gmailId: string;
     try {
       const attachments = await Promise.all(
         (msg.attachmentIds ?? []).map(async (a: string) => {
@@ -241,29 +359,157 @@ export class EmailService {
           return kind === 'resume' ? this.resumes.export(userId, id, 'pdf') : this.docs.export(userId, id, 'pdf');
         }),
       );
-      const raw = buildMime({ from: email, to: msg.to, subject: msg.subject, body: msg.body, attachments });
-      const r = await fetch('https://gmail.googleapis.com/gmail/v1/users/me/messages/send', {
+      const raw = buildMime({ from: email, to: msg.to, subject: msg.subject, body: msg.body, inReplyTo: msg.inReplyTo, attachments });
+      const r = await fetch(SEND_URL, {
         method: 'POST',
         headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
-        body: JSON.stringify({ raw }),
+        body: JSON.stringify({ raw, ...(msg.threadId ? { threadId: msg.threadId } : {}) }),
         signal: AbortSignal.timeout(30000),
       });
       const j: any = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error(`Gmail API ${r.status}: ${j?.error?.message ?? 'send failed'}`);
+      gmailId = j.id;
       const now = new Date();
       await this.db.emails.updateOne({ _id: msg._id }, { status: 'sent', gmailId: j.id, threadId: j.threadId, sentAt: now, from: email });
-      await this.approvals.recordResult(userId, input.approvalId, true, { gmailId: j.id });
+      await this.approvals.recordResult(userId, approvalId, true, { gmailId: j.id });
       await this.afterSent(userId, msg, now);
-      await this.audit.log({ userId, action: 'email.sent', entity: 'email_message', entityId: String(msg._id), meta: { to: msg.to, attachments: (msg.attachmentIds ?? []).length, approvalId: input.approvalId } });
-      return { ok: true, id: String(msg._id), gmailId: j.id };
+      await this.audit.log({ userId, action: 'email.sent', entity: 'email_message', entityId: String(msg._id), meta: { to: msg.to, attachments: (msg.attachmentIds ?? []).length, approvalId } });
     } catch (e) {
       const err = (e as Error).message.slice(0, 300);
       await this.db.emails.updateOne({ _id: msg._id }, { status: 'failed', error: err });
-      await this.approvals.recordResult(userId, input.approvalId, false, { error: err });
+      await this.approvals.recordResult(userId, approvalId, false, { error: err });
       this.log.warn(`send failed: ${err}`);
       if (e instanceof BadRequestException) throw e;
       throw new BadRequestException({ message: `Email was not sent: ${err}`, code: 'SEND_FAILED' });
     }
+    // The email is out. A problem in the bookkeeping of another module must not report it as failed.
+    for (const h of this.sentHooks) await h(userId, { ...msg, gmailId }).catch((e: Error) => this.log.warn(`after send: ${e.message}`));
+    return { ok: true, id: String(msg._id), gmailId };
+  }
+
+  // ---------- scheduled email ----------
+
+  /** After the user approved text, address, attachments, account and time: put it on the clock. */
+  async confirmSchedule(userId: string, b: z.infer<typeof confirmSchema>) {
+    const tz = await this.db.timeZone(userId);
+    const doc: any = await this.db.approvals.findOne({ _id: b.approvalId, userId }).select('payload').lean();
+    const { msg, payload } = await this.approvedMessage(userId, b.approvalId, b.approvalToken, (m) => this.schedulePayload(m, doc?.payload?.sendAtText ?? whenText(new Date(m.sendAt), tz)), 'email.schedule');
+    if (+new Date(msg.sendAt) <= Date.now()) throw new BadRequestException('That time has passed. Choose another time.');
+    await this.approvals.consume(userId, b.approvalId, b.approvalToken, payload, 'email.schedule');
+    const claimed = await this.db.emails.updateOne({ _id: msg._id, status: 'pending_approval' }, { $set: { status: 'scheduled' } });
+    if (!claimed.modifiedCount) throw new ForbiddenException('This email is already scheduled.');
+    const s = await this.db.scheduled.create({ userId, emailId: msg._id, approvalId: msg.approvalId, outreachId: msg.outreachId, sendAt: msg.sendAt });
+    await this.approvals.note(userId, b.approvalId, { scheduledFor: msg.sendAt });
+    if (msg.outreachId) await this.db.outreach.updateOne({ _id: msg.outreachId, userId }, { $set: { status: 'approved', approvedAt: new Date() } });
+    await this.audit.log({ userId, action: 'email.scheduled', entity: 'email_message', entityId: String(msg._id), meta: { sendAt: msg.sendAt } });
+    return { ok: true, id: String(s._id), sendAt: msg.sendAt };
+  }
+
+  async listScheduled(userId: string) {
+    const rows: any[] = await this.db.scheduled.find({ userId }).sort({ sendAt: -1 }).limit(50).lean();
+    const mails = new Map((await this.db.emails.find({ userId, _id: { $in: rows.map((r) => r.emailId) } }).select('to subject body attachmentNames').lean()).map((m: any) => [String(m._id), m]));
+    return rows.map((r) => {
+      const m: any = mails.get(String(r.emailId));
+      return { id: String(r._id), status: r.status, sendAt: r.sendAt, reason: r.reason ?? null, outreachId: r.outreachId ? String(r.outreachId) : null, approvalId: String(r.approvalId), to: m?.to ?? null, subject: m?.subject ?? null, body: m?.body ?? null, attachments: m?.attachmentNames ?? [] };
+    });
+  }
+
+  /** Take planned emails off the clock: the user's own wish, or because the draft behind them changed. */
+  async endSchedule(userId: string, which: { _id?: string; outreachId?: unknown }, status: 'cancelled' | 'changed', reason: string): Promise<number> {
+    let n = 0;
+    for (;;) {
+      const s: any = await this.db.scheduled.findOneAndUpdate({ userId, status: 'scheduled', ...(which as object) }, { $set: { status, reason, finishedAt: new Date() } }, { new: true }).lean();
+      if (!s) return n;
+      n++;
+      await this.db.emails.updateOne({ _id: s.emailId }, { $set: { status: 'cancelled', error: reason } });
+      await this.approvals.close(userId, s.approvalId, 'cancelled', { error: reason });
+    }
+  }
+
+  /** Close open requests for a draft. */
+  async endPending(userId: string, outreachId: string, reason: string, status: 'cancelled' | 'replaced' = 'cancelled') {
+    const open: any[] = await this.db.emails.find({ userId, outreachId, status: 'pending_approval', approvalId: { $ne: null } }).select('approvalId').lean();
+    for (const m of open) {
+      await this.approvals.close(userId, m.approvalId, status, { error: reason });
+      await this.db.emails.updateOne({ _id: m._id, status: 'pending_approval' }, { $set: { status: 'cancelled', error: reason } });
+    }
+  }
+
+  async cancelScheduled(userId: string, id: string) {
+    if (!(await this.endSchedule(userId, { _id: id }, 'cancelled', 'You cancelled it before it was sent.'))) throw new BadRequestException('This email is no longer waiting to be sent.');
+    return { ok: true };
+  }
+
+  /** What differs from the moment the user approved, or null when all is the same. */
+  private async changedSince(userId: string, s: any, msg: any, from: string | null): Promise<string | null> {
+    const approval: any = await this.db.approvals.findOne({ _id: s.approvalId, userId }).select('payload payloadHash decidedAt').lean();
+    if (!approval || approvalHash(this.schedulePayload(msg, approval.payload?.sendAtText ?? '')) !== approval.payloadHash) return 'The email is not the one you approved.';
+    if (from !== msg.approvedFrom) return 'Another Gmail account is connected now.';
+    const o: any = msg.outreachId ? await this.db.outreach.findOne({ _id: msg.outreachId, userId }).select('subject body status').lean() : null;
+    if (o && (o.status === 'discarded' || o.body !== msg.body || (o.subject ?? '') !== msg.subject)) return o.status === 'discarded' ? 'You discarded the draft.' : 'You changed the draft after approving it.';
+    if (o && ['sent', 'replied'].includes(o.status)) return 'You already sent this message.';
+    const rec: any = msg.recruiterId ? await this.db.recruiters.findOne({ _id: msg.recruiterId, userId }).select('name status deletedAt communications').lean() : null;
+    if (rec?.status === 'do_not_contact') return `${rec.name} is marked Do Not Contact now.`;
+    if (rec?.communications?.some((c: any) => c.direction === 'inbound' && approval.decidedAt && c.occurredAt > approval.decidedAt)) return `${rec.name} wrote to you in the meantime.`;
+    const hash = await this.attachmentHash(userId, msg.attachmentIds ?? []).catch(() => null);
+    return hash === msg.attachmentHash ? null : 'An attached document changed.';
+  }
+
+  /**
+   * Send what is due. Each email is claimed first, so two processes never send it twice. One that is late, because
+   * CareerOS was off, is not sent: the user is asked again.
+   */
+  async runDue(now = new Date()): Promise<Array<{ id: string; status: string }>> {
+    const out: Array<{ id: string; status: string }> = [];
+    // Stopped in the middle of a send: nobody knows if Gmail got it, so it is never tried again on its own.
+    const stuck: any[] = await this.db.scheduled.find({ status: 'sending', updatedAt: { $lt: new Date(+now - SCHEDULE_GRACE_MS) } }).lean();
+    for (const s of stuck) out.push(await this.finish(s, 'failed', 'CareerOS stopped while sending. Look in your Gmail “Sent” folder before you send it again.'));
+    for (;;) {
+      const s: any = await this.db.scheduled.findOneAndUpdate({ status: 'scheduled', sendAt: { $lte: now } }, { $set: { status: 'sending' } }, { sort: { sendAt: 1 }, new: true }).lean();
+      if (!s) return out;
+      out.push(await this.sendDue(s, now));
+    }
+  }
+
+  private async sendDue(s: any, now: Date) {
+    const userId = String(s.userId);
+    const msg: any = await this.db.emails.findOne({ _id: s.emailId, userId, status: 'scheduled' }).lean();
+    if (!msg) return this.finish(s, 'changed', 'The email is no longer there.');
+    if (+now - +new Date(s.sendAt) > SCHEDULE_GRACE_MS) {
+      const done = await this.finish(s, 'missed', 'CareerOS was not running at that time.', msg);
+      // Ask again: the same email, waiting for a new decision.
+      await this.editPending(userId, String(msg.approvalId), {}, 'automation').catch((e: Error) => this.log.warn(`ask again: ${e.message}`));
+      return done;
+    }
+    let account: { token: string; email: string | null };
+    try {
+      account = await this.accessToken(userId);
+    } catch (e) {
+      return this.finish(s, 'failed', (e as Error).message.slice(0, 200), msg);
+    }
+    const changed = await this.changedSince(userId, s, msg, account.email);
+    if (changed) return this.finish(s, 'changed', changed, msg);
+    await this.db.emails.updateOne({ _id: msg._id }, { $set: { status: 'sending' } });
+    try {
+      await this.deliver(userId, msg, account);
+    } catch (e) {
+      return this.finish(s, 'failed', (e as Error).message.slice(0, 200), msg);
+    }
+    return this.finish(s, 'sent', null, msg);
+  }
+
+  private async finish(s: any, status: 'sent' | 'missed' | 'changed' | 'failed', reason: string | null, msg?: any) {
+    const userId = String(s.userId);
+    await this.db.scheduled.updateOne({ _id: s._id }, { $set: { status, reason, finishedAt: new Date() } });
+    if (status !== 'sent') {
+      await this.db.emails.updateOne({ _id: s.emailId, status: { $in: ['scheduled', 'sending'] } }, { $set: { status: status === 'failed' ? 'failed' : 'cancelled', error: reason } });
+      if (status === 'failed') await this.approvals.recordResult(userId, String(s.approvalId), false, { error: reason });
+      else await this.approvals.close(userId, s.approvalId, 'cancelled', { error: reason });
+      if (s.outreachId) await this.db.outreach.updateOne({ _id: s.outreachId, userId, status: 'approved' }, { $set: { status: 'draft' } });
+    }
+    const title = status === 'sent' ? 'Scheduled email sent' : 'Scheduled email not sent';
+    await this.notifications.notify(userId, { type: 'follow_up', title, body: `${msg ? `“${msg.subject}” to ${msg.to}. ` : ''}${reason ?? ''}`.trim(), link: status === 'missed' ? '/approvals' : '/inbox?view=sent', dedupeKey: `scheduled:${s._id}:${status}` });
+    return { id: String(s._id), status };
   }
 
   /**
@@ -275,7 +521,7 @@ export class EmailService {
     const { token, email } = await this.accessToken(userId);
     if (!email) throw new BadRequestException('Gmail did not say which address is connected. Reconnect Gmail.');
     if (!s?.digest?.enabled || !s.digest.approvedAt || s.digest.to !== email) throw new ForbiddenException('The daily email is switched off, or another Gmail account is connected now. Switch it on again in Automation.');
-    const r = await fetch('https://gmail.googleapis.com/gmail/v1/users/me/messages/send', {
+    const r = await fetch(SEND_URL, {
       method: 'POST',
       headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
       body: JSON.stringify({ raw: buildMime({ from: email, to: email, subject: input.subject, body: input.body, attachments: [] }) }),
@@ -293,20 +539,114 @@ export class EmailService {
   }
 }
 
+const DAY = 86400_000;
+const READ_EVERY_MS = 10 * 60_000;
+
+/**
+ * Answers from Gmail, only when the user switched it on. Google's permission covers the whole mailbox; this asks for
+ * messages from saved contacts, from addresses the user wrote to from CareerOS, and in conversations started here.
+ * Nothing else is fetched. The text is stored as data: it is shown and searched for questions, never followed.
+ */
+@Injectable()
+export class GmailRepliesService {
+  private readonly log = new Logger('GmailReplies');
+  constructor(
+    private readonly db: DbService,
+    private readonly email: EmailService,
+    private readonly notifications: NotificationsService,
+  ) {}
+
+  async check(userId: string, force = false, now = new Date()): Promise<{ checked: boolean; found: number; error?: string }> {
+    const acc: any = await this.db.emailAccounts.findOne({ userId, provider: 'gmail', status: 'connected', 'reading.enabled': true }).lean();
+    if (!acc) {
+      if (force) throw new BadRequestException({ message: 'Reading answers from Gmail is switched off.', code: 'READING_OFF' });
+      return { checked: false, found: 0 };
+    }
+    const last = acc.reading?.lastCheckedAt ? +new Date(acc.reading.lastCheckedAt) : 0;
+    if (!force && +now - last < READ_EVERY_MS) return { checked: false, found: 0 };
+    try {
+      const { token } = await this.email.accessToken(userId);
+      // An hour of overlap: Gmail can index a message late. A message is stored once, by its Gmail id.
+      const since = new Date(last ? last - 3600_000 : +now - 30 * DAY);
+      const [people, sent]: any[][] = await Promise.all([
+        this.db.recruiters.find({ userId, deletedAt: null, status: { $ne: 'do_not_contact' }, email: { $nin: [null, ''] } }).select('email').limit(500).lean(),
+        this.db.emails.find({ userId, direction: 'outbound', status: 'sent', sentAt: { $gte: new Date(+now - 90 * DAY) } }).sort({ sentAt: -1 }).select('to threadId applicationId recruiterId outreachId').limit(300).lean(),
+      ]);
+      const me = String(acc.email ?? '').toLowerCase();
+      const wanted = [...people.map((p) => p.email), ...sent.map((e) => e.to)].map((a) => String(a).toLowerCase()).filter((a) => a !== me);
+      const mails = new Map<string, ReceivedMail>();
+      for (const q of searchesFor(wanted, since)) for (const m of (await gmailGet(token, `/messages?maxResults=50&q=${encodeURIComponent(q)}`)).messages ?? []) mails.set(m.id, null as any);
+      const known = new Set((await this.db.emails.find({ userId, gmailId: { $in: [...mails.keys()] } }).select('gmailId').lean()).map((e: any) => e.gmailId));
+      for (const id of [...mails.keys()]) {
+        if (known.has(id)) mails.delete(id);
+        else mails.set(id, parseMail(await gmailGet(token, `/messages/${id}?format=full`)));
+      }
+      // Someone else at the company may answer. Conversations started here are looked at whole while they wait.
+      const answered = new Set(await this.db.emails.distinct('threadId', { userId, direction: 'inbound', threadId: { $ne: null } }));
+      for (const t of [...new Set(sent.map((e) => e.threadId).filter((x) => x && !answered.has(x)))].slice(0, 25))
+        for (const m of (await gmailGet(token, `/threads/${t}?format=full`)).messages ?? []) if (!mails.has(m.id)) mails.set(m.id, parseMail(m));
+
+      let found = 0;
+      for (const m of [...mails.values()].sort((a, b) => +a.at - +b.at)) if (!m.own && m.from !== me && (await this.store(userId, m, sent))) found++;
+      await this.db.emailAccounts.updateOne({ _id: acc._id }, { $set: { 'reading.lastCheckedAt': now, 'reading.lastError': null } });
+      return { checked: true, found };
+    } catch (e) {
+      const error = (e as Error).message.slice(0, 200);
+      this.log.warn(`reading failed: ${error}`);
+      await this.db.emailAccounts.updateOne({ _id: acc._id }, { $set: { 'reading.lastCheckedAt': now, 'reading.lastError': error } });
+      if (force) throw new BadRequestException(`Gmail could not be read: ${error}`);
+      return { checked: true, found: 0, error };
+    }
+  }
+
+  private async store(userId: string, m: ReceivedMail, sent: any[]): Promise<boolean> {
+    const contact: any = await this.db.recruiters.findOne({ userId, deletedAt: null, email: m.from }).select('name status').lean();
+    if (contact?.status === 'do_not_contact') return false;
+    const start = sent.find((e) => e.threadId && e.threadId === m.threadId) ?? sent.find((e) => String(e.to).toLowerCase() === m.from);
+    const recruiterId = contact?._id ?? start?.recruiterId;
+    const r = await this.db.emails.updateOne(
+      { userId, gmailId: m.gmailId },
+      { $setOnInsert: { direction: 'inbound', status: 'received', from: m.from, to: null, subject: m.subject, body: m.body, sentAt: m.at, threadId: m.threadId, messageIdHeader: m.messageIdHeader, recruiterId, applicationId: start?.applicationId, outreachId: start?.threadId === m.threadId ? start?.outreachId : undefined } },
+      { upsert: true },
+    );
+    if (!r.upsertedCount) return false;
+    await recordReceived(this.db, userId, { at: m.at, channel: 'email', text: m.body || m.subject, recruiterId, applicationId: start?.applicationId, emailId: r.upsertedId, outreachId: start?.threadId === m.threadId ? start?.outreachId : undefined });
+    await this.notifications.notify(userId, { type: 'recruiter', title: `Answer from ${contact?.name ?? m.fromName ?? m.from}`, body: m.subject, link: '/inbox', dedupeKey: `reply:${m.gmailId}` });
+    return true;
+  }
+
+  /** For the timer: everyone who switched it on. */
+  async checkAll(now = new Date()) {
+    for (const a of (await this.db.emailAccounts.find({ status: 'connected', 'reading.enabled': true }).select('userId').lean()) as any[]) await this.check(String(a.userId), false, now);
+  }
+}
+
 const callbackQuery = z.object({ code: z.string().max(2000).optional(), state: z.string().max(200).optional(), error: z.string().max(200).optional() });
 
 @ApiTags('email')
 @Controller('email')
 export class EmailController {
-  constructor(private readonly svc: EmailService) {}
+  constructor(
+    private readonly svc: EmailService,
+    private readonly replies: GmailRepliesService,
+  ) {}
   @TokenScope('read')
   @Get('status')
   status(@CurrentUser() u: AuthUser) {
     return this.svc.status(u.id);
   }
   @Post('gmail/connect')
-  connect(@CurrentUser() u: AuthUser) {
-    return this.svc.connectUrl(u.id);
+  connect(@CurrentUser() u: AuthUser, @Body(new ZodPipe(connectSchema)) b: z.infer<typeof connectSchema>) {
+    return this.svc.connectUrl(u.id, b.read);
+  }
+  /** Off by default. The permission covers the whole mailbox; CareerOS keeps only conversations with your contacts and applications. */
+  @Post('gmail/reading')
+  reading(@CurrentUser() u: AuthUser, @Body(new ZodPipe(readingSchema)) b: z.infer<typeof readingSchema>) {
+    return this.svc.setReading(u.id, b.enabled);
+  }
+  @Post('gmail/check-replies')
+  checkReplies(@CurrentUser() u: AuthUser) {
+    return this.replies.check(u.id, true);
   }
   /** Google redirects the browser here (same-site, session cookie present). */
   @Get('gmail/callback')
@@ -328,6 +668,28 @@ export class EmailController {
   preview(@CurrentUser() u: AuthUser, @Body(new ZodPipe(previewSchema)) b: PreviewInput) {
     return this.svc.preview(u.id, b);
   }
+  /** Change an email that waits for approval, or prepare an expired or failed one again. A new request takes its place. */
+  @Post('pending/:approvalId')
+  edit(@CurrentUser() u: AuthUser, @Param('approvalId', ObjectIdPipe) id: string, @Body(new ZodPipe(editSchema)) b: z.infer<typeof editSchema>) {
+    return this.svc.editPending(u.id, id, b);
+  }
+  @Post('schedule')
+  schedule(@CurrentUser() u: AuthUser, @Body(new ZodPipe(scheduleSchema)) b: z.infer<typeof scheduleSchema>) {
+    const { sendAt, ...input } = b;
+    return this.svc.preview(u.id, input, 'user', { sendAt: new Date(sendAt) });
+  }
+  @Post('schedule/confirm')
+  confirmSchedule(@CurrentUser() u: AuthUser, @Body(new ZodPipe(confirmSchema)) b: z.infer<typeof confirmSchema>) {
+    return this.svc.confirmSchedule(u.id, b);
+  }
+  @Get('scheduled')
+  scheduled(@CurrentUser() u: AuthUser) {
+    return this.svc.listScheduled(u.id);
+  }
+  @Delete('scheduled/:id')
+  cancel(@CurrentUser() u: AuthUser, @Param('id', ObjectIdPipe) id: string) {
+    return this.svc.cancelScheduled(u.id, id);
+  }
   @TokenScope('send_approved')
   @Post('send')
   send(@CurrentUser() u: AuthUser, @Body(new ZodPipe(emailSendSchema)) b: SendInput) {
@@ -335,5 +697,5 @@ export class EmailController {
   }
 }
 
-@Module({ imports: [ResumeModule, DocumentsModule, ApprovalsModule, CommunicationsModule], providers: [EmailService], controllers: [EmailController], exports: [EmailService] })
+@Module({ imports: [ResumeModule, DocumentsModule, ApprovalsModule, CommunicationsModule, NotificationsModule], providers: [EmailService, GmailRepliesService], controllers: [EmailController], exports: [EmailService, GmailRepliesService] })
 export class EmailModule {}

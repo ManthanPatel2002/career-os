@@ -51,3 +51,5 @@ export type PermissionTierKey = keyof typeof PERMISSION_TIERS;
 
 /** How long an approval token for one external action stays valid. */
 export const APPROVAL_TTL_MINUTES = 15;
+/** How long a request waits for your decision. After that it has to be prepared again. */
+export const APPROVAL_WAIT_HOURS = 24;

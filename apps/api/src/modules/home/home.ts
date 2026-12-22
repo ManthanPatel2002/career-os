@@ -9,7 +9,7 @@ import { DbService } from '../../database/database.module';
 import { GrowthModule, GrowthService } from '../growth/growth';
 import { JournalModule, JournalService } from '../journal/journal';
 import { ProfileModule, ProfileService } from '../profile/profile';
-import { waitingReplies } from '../../common/waiting-replies';
+import { CommunicationsModule, CommunicationsService } from '../communications/communications';
 
 const DAY = 86400_000;
 const OPEN = { hidden: { $ne: true }, status: { $nin: ['expired', 'closed'] } };
@@ -25,6 +25,7 @@ export class HomeService {
     private readonly profile: ProfileService,
     private readonly growth: GrowthService,
     private readonly journal: JournalService,
+    private readonly comms: CommunicationsService,
   ) {}
 
   /** The score from which a listing counts as a match worth telling you about. Your own alert threshold. */
@@ -87,7 +88,7 @@ export class HomeService {
       this.newMatches(userId, min, now),
       Promise.all((['local', 'remote', 'freelance'] as const).map(async (l) => ({ lane: l, ...(await this.laneItems(userId, l, min, 4, now)) }))),
       this.db.applications.find({ userId, deletedAt: null, appliedAt: { $gte: zonedTime(monday, '00:00', tz) } }).select('source').lean() as Promise<any[]>,
-      waitingReplies(this.db, userId, now),
+      this.comms.waiting(userId, now),
       this.lastScan(userId, min),
       this.nextScan(userId),
       this.profile.locationPrefs(userId),
@@ -132,13 +133,14 @@ export class HomeService {
 
   async nav(userId: string) {
     const min = await this.threshold(userId);
-    const [unread, approvals, fresh, nextScan] = await Promise.all([
+    const [unread, approvals, fresh, nextScan, replies] = await Promise.all([
       this.db.notifications.countDocuments({ userId, readAt: null }),
       this.db.approvals.countDocuments({ userId, status: 'pending', expiresAt: { $gt: new Date() } }),
       this.newMatches(userId, min),
       this.nextScan(userId),
+      this.comms.waiting(userId),
     ]);
-    return { unread, approvals, newJobs: fresh.local + fresh.remote + fresh.other, newLeads: fresh.freelance, nextScan };
+    return { unread, approvals, replies: replies.length, newJobs: fresh.local + fresh.remote + fresh.other, newLeads: fresh.freelance, nextScan };
   }
 }
 
@@ -162,5 +164,5 @@ export class HomeController {
   }
 }
 
-@Module({ imports: [GrowthModule, JournalModule, ProfileModule], providers: [HomeService], controllers: [HomeController], exports: [HomeService] })
+@Module({ imports: [GrowthModule, JournalModule, ProfileModule, CommunicationsModule], providers: [HomeService], controllers: [HomeController], exports: [HomeService] })
 export class HomeModule {}

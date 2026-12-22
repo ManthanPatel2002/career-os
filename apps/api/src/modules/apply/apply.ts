@@ -18,10 +18,12 @@
  * CareerOS never submits a form, never clicks Apply, and never marks an application submitted
  * because a link was opened.
  */
-import { BadRequestException, Body, Controller, ForbiddenException, Get, Injectable, Module, NotFoundException, Param, Post, Put } from '@nestjs/common';
+import { BadRequestException, Body, ConflictException, Controller, ForbiddenException, Get, Injectable, Module, NotFoundException, Param, Post, Put } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
+import { CHANNEL_LIMITS, checkMessage, type MessageChannel, type MessageTypeKey, type MessageVariant } from '@careeros/ai';
 import { recommendationFor } from '@careeros/config';
 import { answerFromProfile, applyEmailFrom, assistedFillAllowed, atsRefFor, buildFillBookmarklet, checkJobOpen, chooseApplyMethod, fetchGreenhouseQuestions, standardQuestions, type FormQuestion } from '@careeros/integrations';
+import { applicationStatusSchema, emailSendSchema, laneOf, normalizeCompany } from '@careeros/shared';
 import { z } from 'zod';
 import { AuthUser, CurrentUser, ObjectIdPipe, ZodPipe, TokenScope } from '../../common/common';
 import { config } from '../../config';
@@ -33,7 +35,8 @@ import { EmailModule, EmailService } from '../email/email';
 import { guardedFetch } from '../../common/public-fetch';
 import { MatchingModule, MatchingService } from '../matching/matching';
 import { ProfileModule, ProfileService } from '../profile/profile';
-import { MessagesModule, OutreachService } from '../messages/messages';
+import { MessagesModule, MessagesService, OutreachService } from '../messages/messages';
+import { TemplatesModule, TemplatesService } from '../templates/templates';
 import { ResumeModule, ResumeService } from '../resume/resume';
 
 type Issue = { level: 'error' | 'warning' | 'info'; code: string; message: string };
@@ -50,7 +53,17 @@ export class ApplyService {
     private readonly apps: ApplicationsService,
     private readonly email: EmailService,
     private readonly outreach: OutreachService,
-  ) {}
+    private readonly messages: MessagesService,
+    private readonly templates: TemplatesService,
+  ) {
+    // Gmail confirmed an application email: record it here, so it counts even when the browser was closed or the send was planned.
+    this.email.onSent(async (userId, msg) => {
+      const s: any = await this.db.applySessions.findOne({ userId, emailApprovalId: msg.approvalId }).select('_id countsAsApplication status').lean();
+      if (!s || s.status === 'submitted') return;
+      if (s.countsAsApplication === false) await this.set(String(s._id), { status: 'in_progress' });
+      else await this.confirm(userId, String(s._id), { via: 'gmail' });
+    });
+  }
 
   /** Start (or resume) the session for a job; runs steps 1–3 and picks the method. */
   async start(userId: string, jobId: string) {
@@ -313,6 +326,7 @@ export class ApplyService {
    */
   async confirm(userId: string, id: string, input: z.infer<typeof confirmStep>) {
     const s = await this.session(userId, id);
+    if (s.status === 'submitted' && s.applicationId) return { application: await this.db.applications.findOne({ _id: s.applicationId, userId }).lean(), session: await this.get(userId, id) };
     let via: string;
     if (input.via === 'gmail') {
       if (!s.emailApprovalId) throw new BadRequestException('No email was prepared for this application');
@@ -327,13 +341,238 @@ export class ApplyService {
     if (!appId) {
       const a: any = await this.apps.fromJob(userId, String(s.jobId), !!s.acknowledgedDuplicate);
       appId = String(a._id);
+      // The email and the message went out before the application existed.
+      if (s.emailApprovalId) await this.db.emails.updateOne({ userId, approvalId: s.emailApprovalId }, { $set: { applicationId: appId } });
+      await this.db.outreach.updateMany({ userId, jobId: s.jobId, applicationId: null }, { $set: { applicationId: appId } });
+      if (s.qualityChecks?.length) await this.db.applications.updateOne({ _id: appId, userId }, { $set: { qualityChecks: s.qualityChecks } });
     }
     await this.db.applications.updateOne({ _id: appId, userId }, { $set: { resumeVersionId: s.resumeVersionId, ...(s.coverLetterId ? { coverLetterId: s.coverLetterId } : {}), mode: s.method?.letter === 'A' ? 'api' : s.method?.letter === 'C' ? 'assisted' : 'external' } });
     await this.db.appDocs.updateMany({ userId, _id: { $in: [s.coverLetterId, s.answersDocId].filter(Boolean) } }, { $set: { applicationId: appId } });
-    const app = await this.apps.setStatus(userId, appId, { status: 'applied', confirmSubmittedByUser: true, reference: input.reference ?? null, method: via === 'user' ? undefined : 'email', note: `${via === 'user' ? 'You confirmed you submitted it' : 'Gmail confirmed the email was sent'} (method ${s.method?.letter ?? '?'}${input.reference ? `, reference ${input.reference}` : ''})` }, via === 'user' ? 'user' : 'gmail_api');
+    const app = await this.apps.setStatus(userId, appId, { status: 'applied', confirmSubmittedByUser: true, reference: input.reference ?? null, method: input.method ?? (via === 'user' ? undefined : 'email'), note: `${via === 'user' ? 'You confirmed you submitted it' : 'Gmail confirmed the email was sent'} (method ${s.method?.letter ?? '?'}${input.reference ? `, reference ${input.reference}` : ''})` }, via === 'user' ? 'user' : 'gmail_api');
     await this.set(id, { applicationId: appId, status: 'submitted', record: { confirmedAt: new Date(), via, reference: input.reference ?? null, confirmedBy: via === 'user' ? 'user' : 'gmail_api' } });
     await this.audit.log({ userId, action: 'apply.recorded', entity: 'application', entityId: appId, meta: { via, method: s.method?.letter } });
     return { application: app, session: await this.get(userId, id) };
+  }
+
+  // ---------- the Apply page: one message, one checklist ----------
+
+  private static readonly TYPE = { email: 'email', linkedin: 'linkedin_message' } as const;
+
+  /** The open draft of this job for a channel. One draft per job and channel; sent ones stay as they are. */
+  private draftOf(userId: string, jobId: unknown, channel: 'email' | 'linkedin', statuses: string[] = ['draft', 'approved']) {
+    return this.db.outreach.findOne({ userId, jobId, channel: channel === 'email' ? 'email' : { $in: ['linkedin_message', 'linkedin_connection'] }, threadKey: null, status: { $in: statuses } }).sort({ updatedAt: -1 }).lean() as Promise<any>;
+  }
+
+  /** People saved for this company, or for this job. */
+  private async contactsFor(userId: string, job: any) {
+    const or = [...(job.company ? [{ companyNorm: normalizeCompany(job.company) }] : []), { jobIds: job._id }];
+    const xs: any[] = await this.db.recruiters.find({ userId, deletedAt: null, status: { $ne: 'do_not_contact' }, $or: or }).select('name role email linkedinUrl').limit(20).lean();
+    return xs.map((c) => ({ id: String(c._id), name: c.name, role: c.role ?? null, email: c.email ?? null, linkedinUrl: c.linkedinUrl ?? null }));
+  }
+
+  private addressFrom(s: any, contacts: Array<{ id: string; email: string | null }>, to: string | null): 'post' | 'contact' | 'typed' {
+    const x = to?.toLowerCase();
+    return x && s.applyEmail?.email?.toLowerCase() === x ? 'post' : x && contacts.some((c) => c.email === x) ? 'contact' : 'typed';
+  }
+
+  /** Files that can go with an application email: approved resumes and letters for this job only. */
+  private async attachable(userId: string, s: any) {
+    const [resumes, letters]: any[][] = await Promise.all([
+      this.db.resumes.find({ userId, kind: 'version', deletedAt: null, status: 'approved' }).select('name isDefault jobId').sort({ isDefault: -1, updatedAt: -1 }).limit(30).lean(),
+      this.db.appDocs.find({ userId, jobId: s.jobId, type: 'cover_letter', deletedAt: null, status: 'approved' }).select('title').sort({ updatedAt: -1 }).limit(5).lean(),
+    ]);
+    const own = resumes.find((r) => String(r._id) === String(s.resumeVersionId)) ?? resumes.find((r) => String(r.jobId) === String(s.jobId)) ?? resumes[0];
+    return { options: [...resumes.map((r) => ({ id: `resume:${r._id}`, name: r.name as string, kind: 'resume' as const })), ...letters.map((d) => ({ id: `document:${d._id}`, name: d.title as string, kind: 'letter' as const }))], suggested: own ? [`resume:${own._id}`] : [] };
+  }
+
+  /** Everything the Apply page shows for one job. */
+  async composer(userId: string, id: string) {
+    const s = await this.session(userId, id);
+    const job = await this.job(userId, String(s.jobId));
+    const lead = laneOf(job) === 'freelance';
+    const [contacts, files, gmail, p, match, app, emailDraft, linkedinDraft, sentEmail, waiting, approval]: any[] = await Promise.all([
+      this.contactsFor(userId, job),
+      this.attachable(userId, s),
+      this.email.status(userId),
+      this.profile.get(userId),
+      this.matching.get(userId, String(job._id)).catch(() => null),
+      s.applicationId ? this.db.applications.findOne({ _id: s.applicationId, userId, deletedAt: null }).select('status appliedAt title').lean() : null,
+      this.draftOf(userId, s.jobId, 'email'),
+      this.draftOf(userId, s.jobId, 'linkedin'),
+      this.db.outreach.find({ userId, jobId: s.jobId, status: { $in: ['sent', 'replied'] } }).sort({ sentAt: -1 }).select('channel sentAt recipient recipientName status').limit(5).lean(),
+      s.emailApprovalId ? this.db.emails.findOne({ userId, approvalId: s.emailApprovalId }).select('status sendAt to error').lean() : null,
+      s.emailApprovalId ? this.db.approvals.findOne({ _id: s.emailApprovalId, userId }).select('status action expiresAt').lean() : null,
+    ]);
+    const url = job.applyUrl ?? job.url ?? null;
+    const poster = contacts.find((c: any) => c.linkedinUrl) ?? null;
+    const channel: 'email' | 'linkedin' | 'portal' = s.channel ?? (s.applyEmail?.email || contacts.some((c: any) => c.email) ? 'email' : lead || /linkedin\.com/i.test(url ?? '') ? 'linkedin' : 'portal');
+    const view = (o: any, ch: 'email' | 'linkedin') => {
+      const to = ch === 'email' ? (o?.recipient ?? s.applyEmail?.email ?? contacts.find((c: any) => c.email)?.email ?? '') : null;
+      const names = new Set(files.options.map((f: any) => f.id));
+      return {
+        id: o ? String(o._id) : null, to, recruiterId: o?.recruiterId ? String(o.recruiterId) : ch === 'linkedin' ? (poster?.id ?? null) : (contacts.find((c: any) => c.email && c.email === to)?.id ?? null),
+        subject: o?.subject ?? '', body: o?.body ?? '', variant: o?.variant ?? null, templateId: o?.templateId ?? null, status: o?.status ?? null, updatedAt: o?.updatedAt ?? null, issues: o?.issues ?? [],
+        attachmentIds: ch !== 'email' ? [] : o?.attachmentIds ? o.attachmentIds.filter((x: string) => names.has(x)) : files.suggested,
+      };
+    };
+    const pref = p?.preferences ?? {};
+    const r = match?.result ?? {};
+    const project = r.relevantProjects?.[0];
+    return {
+      id: String(s._id), status: s.status, channel, lead,
+      job: { id: String(job._id), title: job.title, company: job.company ?? null, location: job.location ?? null, url, source: job.sourceLabel ?? job.source ?? null, authorName: job.authorName ?? null, status: job.status },
+      application: app ? { id: String(app._id), status: app.status, appliedAt: app.appliedAt ?? null } : null,
+      channels: {
+        email: { from: s.applyEmail?.email ? 'post' : contacts.some((c: any) => c.email) ? 'contact' : null, to: s.applyEmail?.email ?? contacts.find((c: any) => c.email)?.email ?? null },
+        linkedin: { url: poster?.linkedinUrl ?? (/linkedin\.com/i.test(url ?? '') ? url : null), name: poster?.name ?? job.authorName ?? null },
+        portal: { url, platform: s.method?.platformLabel ?? null },
+      },
+      contacts, files: files.options,
+      drafts: { email: view(emailDraft, 'email'), linkedin: view(linkedinDraft, 'linkedin') },
+      gmail: { connected: gmail.connected, account: gmail.account?.email ?? null },
+      links: Object.entries({ linkedin: 'LinkedIn', github: 'GitHub', portfolio: 'Portfolio', website: 'Website' }).map(([k, label]) => ({ label, url: p?.links?.[k] })).filter((l) => l.url),
+      advice: {
+        job: { title: job.title, company: job.company ?? null, source: job.sourceLabel ?? null, city: job.city ?? null, required: job.requirements?.requiredSkills ?? [], onSite: job.workMode === 'onsite' || job.workMode === 'hybrid' },
+        matched: r.matchedSkills ?? [], missing: r.missingSkills ?? [],
+        project: project ? { name: project.name, skills: project.sharedSkills ?? [] } : null,
+        noticePeriodDays: pref.noticePeriodDays ?? null, city: p?.location ? String(p.location).split(',')[0].trim() : null,
+      },
+      limits: { email: CHANNEL_LIMITS.email, linkedin: CHANNEL_LIMITS.linkedin_message },
+      sent: sentEmail.map((x: any) => ({ id: String(x._id), channel: x.channel, at: x.sentAt, to: x.recipientName ?? x.recipient ?? null, answered: x.status === 'replied' })),
+      request: waiting && approval ? { approvalId: String(s.emailApprovalId), action: approval.action, status: waiting.status, approval: approval.status === 'pending' && approval.expiresAt < new Date() ? 'expired' : approval.status, sendAt: waiting.sendAt ?? null, to: waiting.to, error: waiting.error ?? null } : null,
+    };
+  }
+
+  /** The checklist for the message as it stands on the page, with the ticks made so far. */
+  async composerQuality(userId: string, id: string, b: z.infer<typeof checklistSchema>) {
+    const s = await this.session(userId, id);
+    const job = await this.job(userId, String(s.jobId));
+    const [contacts, files, app]: any[] = await Promise.all([
+      this.contactsFor(userId, job),
+      this.attachable(userId, s),
+      s.applicationId ? this.db.applications.findOne({ _id: s.applicationId, userId, deletedAt: null }).lean() : null,
+    ]);
+    const ids = b.attachmentIds.filter((x) => files.options.some((o: any) => o.id === x));
+    const resumeId = ids.find((x) => x.startsWith('resume:'))?.slice(7) ?? (b.channel === 'email' ? null : (s.resumeVersionId ?? null));
+    const letterId = ids.find((x) => x.startsWith('document:'))?.slice(9) ?? null;
+    const to = b.channel === 'email' ? b.to?.trim().toLowerCase() || null : (contacts.find((c: any) => c.linkedinUrl)?.name ?? job.authorName ?? 'LinkedIn');
+    const virtual = { ...(app ?? {}), _id: app?._id ?? null, jobId: s.jobId, title: app?.title ?? job.title, company: app?.company ?? job.company ?? 'Unknown company', url: job.applyUrl ?? job.url ?? null, resumeVersionId: resumeId, coverLetterId: letterId, qualityChecks: [...(app?.qualityChecks ?? []), ...(s.qualityChecks ?? [])] };
+    const message = { to, from: b.channel === 'email' ? this.addressFrom(s, contacts, to) : ('contact' as const), attached: ids.map((x) => files.options.find((o: any) => o.id === x).name), note: b.channel === 'email' ? 'Nothing is attached.' : 'A LinkedIn message carries no file from here. Attach your resume there if it is needed.' };
+    return this.apps.quality(userId, virtual, { message });
+  }
+
+  async tick(userId: string, id: string, b: z.infer<typeof tickSchema>) {
+    const item = (await this.composerQuality(userId, id, b)).items.find((x) => x.key === b.key);
+    if (!item) throw new BadRequestException('Unknown checklist item');
+    if (b.confirmed && item.state !== 'check') throw new BadRequestException(item.state === 'fail' ? `Fix this first: ${item.detail}` : 'This item needs no confirmation.');
+    await this.db.applySessions.updateOne({ _id: id, userId }, { $pull: { qualityChecks: { key: b.key } } });
+    if (b.confirmed) await this.db.applySessions.updateOne({ _id: id, userId }, { $push: { qualityChecks: { key: b.key, detail: item.detail, at: new Date() } } });
+    else await this.db.applications.updateOne({ jobId: (await this.session(userId, id)).jobId, userId }, { $pull: { qualityChecks: { key: b.key } } });
+    return this.composerQuality(userId, id, b);
+  }
+
+  /** Text for the message, from a template or in a tone. Nothing is stored; the page shows it for editing. */
+  async write(userId: string, id: string, b: z.infer<typeof writeSchema>) {
+    const s = await this.session(userId, id);
+    const job = await this.job(userId, String(s.jobId));
+    const ctx = { jobId: String(s.jobId), recruiterId: b.recruiterId ?? undefined, applicationId: s.applicationId ? String(s.applicationId) : undefined };
+    if (b.templateKey) {
+      const r = await this.templates.fill(userId, b.templateKey, ctx);
+      return { subject: r.subject, body: r.body, variant: null, templateId: b.templateKey, generatedBy: 'template', open: r.open, note: null };
+    }
+    const lead = laneOf(job) === 'freelance';
+    const type: MessageTypeKey = lead ? 'lead_dm' : b.channel === 'email' ? 'recruiter_email' : 'job_specific';
+    const r = await this.messages.compose(userId, { ...ctx, type, channel: ApplyService.TYPE[b.channel], useAi: b.useAi });
+    const variant: MessageVariant = b.tone === 'concise' ? 'concise' : b.tone === 'formal' ? 'formal' : 'recommended';
+    const v = r.variants.find((x) => x.variant === variant) ?? r.variants[0]!;
+    return { subject: v.subject, body: v.body, variant: v.variant, templateId: null, generatedBy: r.generatedBy, open: [], note: r.aiNote };
+  }
+
+  async setChannel(userId: string, id: string, channel: 'email' | 'linkedin' | 'portal') {
+    await this.session(userId, id);
+    await this.set(id, { channel });
+    return { ok: true };
+  }
+
+  /** Save the message as this job's draft. An edit ends any request or planned email made from the old text. */
+  async saveDraft(userId: string, id: string, b: z.infer<typeof draftSchema>) {
+    const s = await this.session(userId, id);
+    const job = await this.job(userId, String(s.jobId));
+    const channel: MessageChannel = ApplyService.TYPE[b.channel];
+    const contacts = await this.contactsFor(userId, job);
+    const to = b.channel === 'email' ? b.to?.trim().toLowerCase() || null : null;
+    const contact = contacts.find((c) => (to ? c.email === to : c.id === b.recruiterId)) ?? null;
+    const files = (await this.attachable(userId, s)).options.map((o) => o.id);
+    const ids = b.channel === 'email' ? b.attachmentIds.filter((x) => files.includes(x)) : [];
+    const { facts } = await this.messages.facts(userId, { type: 'recruiter_email', channel, jobId: String(s.jobId), recruiterId: contact?.id });
+    const subject = b.channel === 'email' ? b.subject?.trim() || null : null;
+    const issues = checkMessage({ subject, body: b.body }, facts, channel);
+    const fields = { recruiterId: contact?.id ?? null, recipient: to ?? contact?.linkedinUrl ?? null, recipientName: contact?.name ?? (b.channel === 'linkedin' ? (job.authorName ?? null) : null), attachmentIds: ids, templateId: b.templateId ?? null, ...(b.variant ? { variant: b.variant } : {}), issues };
+    const cur = await this.draftOf(userId, s.jobId, b.channel);
+    let outreachId: string;
+    if (cur) {
+      outreachId = String(cur._id);
+      if (cur.body !== b.body || (cur.subject ?? null) !== subject || (cur.recipient ?? null) !== fields.recipient || JSON.stringify(cur.attachmentIds ?? []) !== JSON.stringify(ids)) {
+        await this.email.endSchedule(userId, { outreachId }, 'changed', 'You changed the draft after approving it.');
+        await this.email.endPending(userId, outreachId, 'You changed the draft after this request was made.');
+      }
+      if (cur.body !== b.body || (cur.subject ?? null) !== subject) await this.outreach.update(userId, outreachId, { subject, body: b.body });
+      await this.db.outreach.updateOne({ _id: cur._id, userId }, { $set: { ...fields, channel } });
+    } else {
+      const lead = laneOf(job) === 'freelance';
+      const o: any = await this.db.outreach.create({ userId, channel, purpose: 'application', messageType: lead ? 'lead_dm' : b.channel === 'email' ? 'recruiter_email' : 'job_specific', purposeText: `${lead ? 'Reply to the lead' : 'Application for'} ${job.title}${job.company ? ` at ${job.company}` : ''}`, jobId: s.jobId, applicationId: s.applicationId ?? undefined, subject, body: b.body, status: 'draft', generatedBy: b.generatedBy ?? 'user', ...fields });
+      outreachId = String(o._id);
+    }
+    const resume = ids.find((x) => x.startsWith('resume:'));
+    const letter = ids.find((x) => x.startsWith('document:'));
+    await this.set(id, { channel: b.channel, outreachId, ...(resume ? { resumeVersionId: resume.slice(7) } : {}), ...(letter ? { coverLetterId: letter.slice(9) } : {}) });
+    return { id: outreachId, issues, contact };
+  }
+
+  /** What stands in the way of sending this as the application. */
+  private async ready(userId: string, s: any, issues: any[], counts: boolean) {
+    const errs = issues.filter((i) => i.level === 'error');
+    if (errs.length) throw new BadRequestException({ message: errs.map((e) => e.message).join(' '), code: 'DRAFT_INVALID', issues });
+    if (!counts) return;
+    const job = await this.job(userId, String(s.jobId));
+    const dup: any = await this.apps.findDuplicate(userId, { jobId: s.applicationId ? null : String(s.jobId), company: job.company ?? '', title: job.title }, s.applicationId ? String(s.applicationId) : undefined);
+    if (dup && !s.acknowledgedDuplicate) throw new ConflictException({ message: `You already track “${dup.title}” at ${dup.company} (${dup.status}).`, code: 'DUPLICATE_APPLICATION', existingId: String(dup._id) });
+  }
+
+  /** A second message about a job you already applied to, or an answer to a lead, is not a new application. */
+  private async counts(userId: string, s: any, job: any, wanted: boolean) {
+    if (!wanted || laneOf(job) === 'freelance') return false;
+    const app: any = s.applicationId ? await this.db.applications.findOne({ _id: s.applicationId, userId, deletedAt: null }).select('appliedAt').lean() : null;
+    return !app?.appliedAt;
+  }
+
+  /** Save the email and open the approval for exactly this text, address, attachments and, if chosen, this time. */
+  async sendEmail(userId: string, id: string, b: z.infer<typeof emailStep>) {
+    const { sendAt, asApplication, ...draft } = b;
+    const s = await this.session(userId, id);
+    const job = await this.job(userId, String(s.jobId));
+    if (!(await this.email.status(userId)).connected) throw new BadRequestException({ message: 'Connect Gmail in Accounts to send from CareerOS, or copy the text into your own mail app.', code: 'GMAIL_NOT_CONNECTED' });
+    const counts = await this.counts(userId, s, job, asApplication);
+    const saved = await this.saveDraft(userId, id, { ...draft, channel: 'email' });
+    await this.ready(userId, s, saved.issues, counts);
+    const o: any = await this.db.outreach.findOne({ _id: saved.id, userId }).lean();
+    const pv = await this.email.preview(userId, { to: b.to, subject: o.subject, body: o.body, attachmentIds: o.attachmentIds ?? [], recruiterId: saved.contact?.id, applicationId: s.applicationId ? String(s.applicationId) : undefined, outreachId: saved.id } as any, 'user', { sendAt: sendAt ? new Date(sendAt) : undefined });
+    await this.set(id, { emailApprovalId: pv.approval.id, status: 'awaiting_approval', countsAsApplication: counts, method: { ...(s.method ?? {}), letter: 'A', method: 'api', platform: 'email', platformLabel: 'Email', applyEmail: b.to } });
+    return { approvalId: pv.approval.id, scheduled: !!sendAt, warnings: saved.issues.filter((i) => i.level === 'warning'), countsAsApplication: counts };
+  }
+
+  /** LinkedIn: the user copied the text, sent it there themselves, and says so. */
+  async sentByHand(userId: string, id: string, b: z.infer<typeof sentStep>) {
+    const { asApplication, ...draft } = b;
+    const s = await this.session(userId, id);
+    const job = await this.job(userId, String(s.jobId));
+    const counts = await this.counts(userId, s, job, asApplication);
+    const saved = await this.saveDraft(userId, id, draft);
+    await this.ready(userId, s, saved.issues, counts);
+    await this.outreach.update(userId, saved.id, { status: 'approved' });
+    await this.outreach.markSent(userId, saved.id);
+    if (counts) await this.confirm(userId, id, { via: 'user', confirmSubmittedByUser: true, method: b.channel === 'email' ? 'email' : 'other', reference: null });
+    return { ok: true, recorded: counts };
   }
 
   async abandon(userId: string, id: string) {
@@ -368,12 +607,30 @@ export class ApplyService {
   }
 }
 
+const attachmentIds = z.array(z.string().regex(/^(resume|document):[a-f0-9]{24}$/)).max(5).default([]);
+const channelSchema = z.object({ channel: z.enum(['email', 'linkedin', 'portal']) });
+const checklistSchema = z.object({ channel: z.enum(['email', 'linkedin']), to: z.string().max(200).nullable().optional(), attachmentIds });
+const tickSchema = checklistSchema.extend({ key: z.string().max(40), confirmed: z.boolean() });
+const writeSchema = z.object({ channel: z.enum(['email', 'linkedin']), tone: z.enum(['concise', 'warm', 'formal']).default('concise'), templateKey: z.string().regex(/^[a-z0-9_]{3,40}$/).optional(), recruiterId: z.string().regex(/^[a-f0-9]{24}$/).nullable().optional(), useAi: z.boolean().default(true) });
+const draftSchema = z.object({
+  channel: z.enum(['email', 'linkedin']),
+  to: z.string().trim().max(200).nullable().optional(),
+  recruiterId: z.string().regex(/^[a-f0-9]{24}$/).nullable().optional(),
+  subject: z.string().trim().max(300).nullable().optional(),
+  body: z.string().trim().min(1, 'Write the message first.').max(20000),
+  attachmentIds,
+  variant: z.enum(['recommended', 'formal', 'concise', 'detailed']).nullable().optional(),
+  templateId: z.string().max(40).nullable().optional(),
+  generatedBy: z.string().max(60).optional(),
+});
+const emailStep = draftSchema.omit({ channel: true }).extend({ to: emailSendSchema.shape.to, sendAt: z.string().datetime({ offset: true }).optional(), asApplication: z.boolean().default(true) });
+const sentStep = draftSchema.extend({ asApplication: z.boolean().default(true) });
 const startSchema = z.object({ jobId: z.string().regex(/^[a-f0-9]{24}$/) });
 const resumeStep = z.object({ mode: z.enum(['use', 'tailor']), resumeVersionId: z.string().regex(/^[a-f0-9]{24}$/).optional().nullable() });
 const docsStep = z.object({ coverLetter: z.boolean().default(false), answers: z.boolean().default(false), questions: z.boolean().default(false), tone: z.enum(['professional', 'warm', 'concise']).default('professional') });
 const answersStep = z.object({ answers: z.record(z.string().max(200), z.string().max(5000)) });
 const messageStep = z.object({ channel: z.enum(['email', 'linkedin_message', 'linkedin_connection', 'other']), recruiterId: z.string().regex(/^[a-f0-9]{24}$/).optional().nullable() });
-const confirmStep = z.object({ via: z.enum(['user', 'gmail']), confirmSubmittedByUser: z.boolean().optional(), reference: z.string().trim().max(120).optional().nullable() });
+const confirmStep = z.object({ via: z.enum(['user', 'gmail']), confirmSubmittedByUser: z.boolean().optional(), reference: z.string().trim().max(120).optional().nullable(), method: applicationStatusSchema.shape.method });
 
 @ApiTags('apply')
 @Controller('apply/sessions')
@@ -437,6 +694,38 @@ export class ApplyController {
   confirm(@CurrentUser() u: AuthUser, @Param('id', ObjectIdPipe) id: string, @Body(new ZodPipe(confirmStep)) b: z.infer<typeof confirmStep>) {
     return this.svc.confirm(u.id, id, b);
   }
+  @Get(':id/composer')
+  composer(@CurrentUser() u: AuthUser, @Param('id', ObjectIdPipe) id: string) {
+    return this.svc.composer(u.id, id);
+  }
+  @Put(':id/channel')
+  channel(@CurrentUser() u: AuthUser, @Param('id', ObjectIdPipe) id: string, @Body(new ZodPipe(channelSchema)) b: z.infer<typeof channelSchema>) {
+    return this.svc.setChannel(u.id, id, b.channel);
+  }
+  @Post(':id/checklist')
+  checklist(@CurrentUser() u: AuthUser, @Param('id', ObjectIdPipe) id: string, @Body(new ZodPipe(checklistSchema)) b: z.infer<typeof checklistSchema>) {
+    return this.svc.composerQuality(u.id, id, b);
+  }
+  @Post(':id/checklist/tick')
+  tick(@CurrentUser() u: AuthUser, @Param('id', ObjectIdPipe) id: string, @Body(new ZodPipe(tickSchema)) b: z.infer<typeof tickSchema>) {
+    return this.svc.tick(u.id, id, b);
+  }
+  @Post(':id/write')
+  write(@CurrentUser() u: AuthUser, @Param('id', ObjectIdPipe) id: string, @Body(new ZodPipe(writeSchema)) b: z.infer<typeof writeSchema>) {
+    return this.svc.write(u.id, id, b);
+  }
+  @Put(':id/draft')
+  draft(@CurrentUser() u: AuthUser, @Param('id', ObjectIdPipe) id: string, @Body(new ZodPipe(draftSchema)) b: z.infer<typeof draftSchema>) {
+    return this.svc.saveDraft(u.id, id, b);
+  }
+  @Post(':id/email')
+  sendEmail(@CurrentUser() u: AuthUser, @Param('id', ObjectIdPipe) id: string, @Body(new ZodPipe(emailStep)) b: z.infer<typeof emailStep>) {
+    return this.svc.sendEmail(u.id, id, b);
+  }
+  @Post(':id/sent')
+  sent(@CurrentUser() u: AuthUser, @Param('id', ObjectIdPipe) id: string, @Body(new ZodPipe(sentStep)) b: z.infer<typeof sentStep>) {
+    return this.svc.sentByHand(u.id, id, b);
+  }
   @Post(':id/abandon')
   abandon(@CurrentUser() u: AuthUser, @Param('id', ObjectIdPipe) id: string) {
     return this.svc.abandon(u.id, id);
@@ -483,7 +772,7 @@ export class JobStatusController {
 }
 
 @Module({
-  imports: [MatchingModule, DocumentsModule, ResumeModule, ProfileModule, ApplicationsModule, EmailModule, MessagesModule],
+  imports: [MatchingModule, DocumentsModule, ResumeModule, ProfileModule, ApplicationsModule, EmailModule, MessagesModule, TemplatesModule],
   providers: [ApplyService],
   controllers: [ApplyController, JobStatusController],
 })

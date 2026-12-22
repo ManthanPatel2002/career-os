@@ -1,6 +1,7 @@
 import { figuresIn } from '@careeros/shared';
 import { z } from 'zod';
 import { UNTRUSTED_DATA_RULES, wrapUntrusted } from './safety';
+import { bracketsIn } from './templates';
 import type { LlmMessage } from './types';
 
 /**
@@ -613,7 +614,8 @@ export function checkMessage(d: { subject?: string | null; body: string }, facts
   const known = new Set(datesIn([...recorded.flatMap((d) => [fmtDate(d), fmtDate(d, facts.timeZone)]), facts.evidence, facts.extra ?? ''].join('; ')).map((d) => d.key));
   for (const d of new Map(datesIn(text).map((x) => [x.key, x])).values()) if (!known.has(d.key) && isPast(d.key, now)) out.push({ level: 'warning', code: 'unknown_date', message: `“${d.text}” is not a date from your records. Check it before you send this.` });
   for (const g of new Set((text.match(GENERIC_RE) ?? []).map((x) => x.toLowerCase()))) out.push({ level: 'warning', code: 'generic_phrase', message: `“${g}” reads like a stock phrase. Say it in your own words or cut it.` });
-  if (/\[[A-Z][^\]]{1,40}\]|\{\{[^}]+\}\}|<[A-Z][A-Za-z ]{1,30}>/.test(text)) out.push({ level: 'error', code: 'placeholder', message: 'Fill in or remove the placeholder text.' });
+  const open = bracketsIn(d.subject, d.body);
+  if (open.length || /\{\{[^}]+\}\}|<[A-Z][A-Za-z ]{1,30}>/.test(text)) out.push({ level: 'error', code: 'placeholder', message: open.length ? `Fill in or remove ${open.slice(0, 3).join(', ')}${open.length > 3 ? ` and ${open.length - 3} more` : ''}.` : 'Fill in or remove the placeholder text.' });
   const g = d.body.match(/^(?:Hi|Hello|Hey|Dear)\s+([A-Z][\p{L}'-]+)/u);
   if (g && !['Hiring', 'Team', 'Sir', 'Madam', 'All'].includes(g[1])) {
     const names = (facts.recipient?.name ?? '').toLowerCase().split(/\s+/);

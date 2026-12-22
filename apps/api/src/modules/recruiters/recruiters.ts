@@ -3,6 +3,7 @@ import { ApiTags } from '@nestjs/swagger';
 import { CONTACT_CATEGORIES, RECRUITER_STATUSES, communicationSchema, normalizeCompany, paginationSchema, recruiterSchema, recruiterUpdateSchema } from '@careeros/shared';
 import { z } from 'zod';
 import { AuthUser, CurrentUser, ObjectIdPipe, ZodPipe, escapeRegex, paged, parseSort, toDate } from '../../common/common';
+import { markAnswered } from '../../common/sent-log';
 import { DbService } from '../../database/database.module';
 import { AuditService } from '../../database/audit.service';
 import { KnowledgeModule, KnowledgeService } from '../knowledge/knowledge';
@@ -88,6 +89,7 @@ export class RecruitersService {
     if (!r) throw new NotFoundException('Contact not found');
     if (c.direction === 'inbound' && ['new', 'contacted'].includes(r.status)) set.status = 'replied';
     if (c.direction === 'outbound' && r.status === 'new') set.status = 'contacted';
+    if (c.direction === 'inbound') await markAnswered(this.db, userId, { at, recruiterId: r._id });
     return this.db.recruiters.findOneAndUpdate({ _id: id, userId }, { $set: set, $max: { lastContactedAt: at }, $push: { communications: { channel: c.channel, direction: c.direction, summary: c.summary, occurredAt: at } } }, { new: true }).lean();
   }
 

@@ -33,6 +33,9 @@ export class DbService {
   /** All professional contacts; the name is kept from when they were only recruiters. */
   get recruiters() { return this.m('Recruiter'); }
   get outreach() { return this.m('Outreach'); }
+  get templates() { return this.m('MessageTemplate'); }
+  get scheduled() { return this.m('ScheduledMessage'); }
+  get inboxMarks() { return this.m('InboxMark'); }
   get emailAccounts() { return this.m('EmailAccount'); }
   get emails() { return this.m('EmailMessage'); }
   get interviews() { return this.m('Interview'); }

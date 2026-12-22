@@ -6,6 +6,7 @@ import { z } from 'zod';
 import { AuthUser, CurrentUser, ZodPipe, oid, TokenScope } from '../../common/common';
 import { DbService } from '../../database/database.module';
 import { EvidenceModule } from '../evidence/evidence';
+import { CommunicationsModule } from '../communications/communications';
 import { FreelanceModule } from '../freelance/freelance';
 import { GrowthModule } from '../growth/growth';
 import { JournalModule } from '../journal/journal';
@@ -257,7 +258,7 @@ export class AnalyticsController {
 }
 
 @Module({
-  imports: [MatchingModule, ProfileModule, EvidenceModule, SkillIntelligenceModule, GrowthModule, JournalModule, FreelanceModule, PortfolioModule],
+  imports: [MatchingModule, ProfileModule, EvidenceModule, SkillIntelligenceModule, GrowthModule, JournalModule, FreelanceModule, PortfolioModule, CommunicationsModule],
   providers: [AnalyticsService, CareerInsightsService],
   controllers: [AnalyticsController],
   exports: [AnalyticsService, CareerInsightsService],
