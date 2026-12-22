@@ -3,7 +3,7 @@
 # Usage: infrastructure/scripts/backup.sh [mongodb-uri]
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
-URI="${1:-${MONGODB_URI:-mongodb://127.0.0.1:27017/careeros}}"
+URI="${1:-${MONGODB_URI:-mongodb://127.0.0.1:27018/careeros}}"
 STAMP="$(date +%Y%m%d-%H%M%S)"
 OUT="$ROOT/storage/backups/$STAMP"
 mkdir -p "$OUT"

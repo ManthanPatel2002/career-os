@@ -5,9 +5,10 @@ CareerOS is a personal system: deploy it on your own machine or a small private 
 ## 1. Configure
 
 ```bash
-cp .env.example .env
-# Required
-sed -i "s/^CAREEROS_MASTER_KEY=.*/CAREEROS_MASTER_KEY=$(openssl rand -hex 32)/" .env
+# Required: master key file read by docker compose (do not overwrite an existing one)
+mkdir -p ~/.config/careeros && chmod 700 ~/.config/careeros
+[ -e ~/.config/careeros/master.key ] || (umask 077; echo "CAREEROS_MASTER_KEY=$(openssl rand -hex 32)" > ~/.config/careeros/master.key)
+# Optional: other settings go in .env (cp .env.example .env)
 # Recommended once your account exists
 #   ALLOW_REGISTRATION=false
 # Public URL of the web app (used for CORS and the Gmail redirect)
@@ -28,7 +29,7 @@ Services:
 
 | Service | Image | Notes |
 | --- | --- | --- |
-| `mongo` | mongo:7 | volume `mongo-data` |
+| `mongo` | mongo:7 | volume `mongo-data`; host port `127.0.0.1:27018` |
 | `redis` | redis:7-alpine | AOF persistence, volume `redis-data` |
 | `api` | `infrastructure/docker/api.Dockerfile` | `node dist/main.js`, worker disabled (`RUN_WORKER_IN_API=false`), non-root, healthcheck |
 | `worker` | same image | `node dist/worker.js` – runs scheduled automation |
@@ -56,7 +57,7 @@ infrastructure/scripts/backup.sh                    # → storage/backups/<times
 infrastructure/scripts/restore.sh storage/backups/<timestamp>
 ```
 
-With Docker, `backup.sh` uses `docker exec careeros-mongo-1 mongodump` when `mongodump` is not installed on the host. Schedule it with cron, e.g. `15 2 * * * /path/career-os/infrastructure/scripts/backup.sh`. Back up `.env` (master key) separately and securely: without it, stored secrets cannot be decrypted.
+With Docker, `backup.sh` uses `docker exec careeros-mongo-1 mongodump` when `mongodump` is not installed on the host. Schedule it with cron, e.g. `15 2 * * * /path/career-os/infrastructure/scripts/backup.sh`. Back up `~/.config/careeros/master.key` separately and securely: without it, stored secrets cannot be decrypted.
 
 ## 5. Upgrades
 

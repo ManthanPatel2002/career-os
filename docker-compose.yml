@@ -1,8 +1,13 @@
 # CareerOS: local, private deployment. Ports bind to 127.0.0.1 only.
-#   cp .env.example .env   # then set CAREEROS_MASTER_KEY (openssl rand -hex 32)
+# The master key is read from ~/.config/careeros/master.key (chmod 600), one line:
+#   CAREEROS_MASTER_KEY=<openssl rand -hex 32>
+# .env is optional and only overrides the other settings below.
 #   docker compose up -d --build
 #   docker compose --profile ollama up -d   # also run a local Ollama container
 name: careeros
+
+x-key-file: &key-file
+  - ${CAREEROS_KEY_FILE:-${HOME}/.config/careeros/master.key}
 
 x-api-env: &api-env
   NODE_ENV: production
@@ -10,7 +15,6 @@ x-api-env: &api-env
   REDIS_URL: redis://redis:6379
   OLLAMA_URL: ${OLLAMA_URL:-http://ollama:11434}
   WEB_ORIGIN: ${WEB_ORIGIN:-http://localhost:3000}
-  CAREEROS_MASTER_KEY: ${CAREEROS_MASTER_KEY:?Set CAREEROS_MASTER_KEY in .env}
   ALLOW_REGISTRATION: ${ALLOW_REGISTRATION:-true}
   COOKIE_SECURE: ${COOKIE_SECURE:-auto}
   GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
@@ -24,7 +28,7 @@ services:
     image: mongo:7
     restart: unless-stopped
     volumes: [mongo-data:/data/db]
-    ports: ["127.0.0.1:27017:27017"]
+    ports: ["127.0.0.1:27018:27017"]
     healthcheck:
       test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping').ok"]
       interval: 10s
@@ -51,6 +55,7 @@ services:
   api:
     build: { context: ., dockerfile: infrastructure/docker/api.Dockerfile }
     restart: unless-stopped
+    env_file: *key-file
     environment:
       <<: *api-env
       RUN_WORKER_IN_API: "false"
@@ -64,6 +69,8 @@ services:
     build: { context: ., dockerfile: infrastructure/docker/api.Dockerfile }
     restart: unless-stopped
     command: ["node", "dist/worker.js"]
+    healthcheck: { disable: true } # the image healthcheck is for the API; the worker serves no HTTP
+    env_file: *key-file
     environment: *api-env
     volumes: [storage:/data/storage]
     depends_on:

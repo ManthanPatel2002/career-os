@@ -29,6 +29,8 @@ Keep `CAREEROS_MASTER_KEY` safe: it decrypts stored API keys and OAuth tokens.
 docker compose up -d mongo redis
 ```
 
+Docker compose reads the master key from `~/.config/careeros/master.key` (see PRODUCTION_DEPLOYMENT.md) and publishes MongoDB on `127.0.0.1:27018`, so set `MONGODB_URI=mongodb://127.0.0.1:27018/careeros` when running the API outside Docker.
+
 (Or install them natively; the defaults are `mongodb://127.0.0.1:27017/careeros` and `redis://127.0.0.1:6379`. Without Redis the app still works; schedules pause and "Run now" runs inline.)
 
 ## 4. Build and run
@@ -71,6 +73,8 @@ pnpm --filter @careeros/web test:e2e       # needs MongoDB + `pnpm build`; uses 
 ```
 
 The browser suite uses `require('playwright')`; install it once with `pnpm dlx playwright install chromium` if it is not available.
+
+To run the tests against the compose MongoDB, prefix them with `E2E_MONGODB_URI=mongodb://127.0.0.1:27018/careeros_e2e`.
 
 ## Troubleshooting
 

@@ -6,7 +6,7 @@ COPY pnpm-lock.yaml pnpm-workspace.yaml package.json tsconfig.base.json ./
 COPY packages ./packages
 COPY apps/api ./apps/api
 RUN pnpm install --frozen-lockfile --filter @careeros/api... \
- && pnpm -r --filter './packages/*' run build \
+ && pnpm -r --filter '@careeros/api^...' run build \
  && pnpm --filter @careeros/api run build \
  && pnpm --filter @careeros/api deploy --prod --legacy /out \
  && cp -r apps/api/dist /out/dist

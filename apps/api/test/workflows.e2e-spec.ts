@@ -14,7 +14,7 @@ import { createRequire } from 'node:module';
 import { execSync } from 'node:child_process';
 import { rmSync } from 'node:fs';
 
-const MONGO = 'mongodb://127.0.0.1:27017/careeros_e2e_workflows';
+const MONGO = (process.env.E2E_MONGODB_URI ?? 'mongodb://127.0.0.1:27017/careeros_e2e_workflows').replace(/careeros_e2e$/, 'careeros_e2e_workflows').trim();
 const REDIS_DB = 7; // an isolated Redis database, flushed after the run
 process.env.MONGODB_URI = MONGO;
 process.env.NODE_ENV = 'test';

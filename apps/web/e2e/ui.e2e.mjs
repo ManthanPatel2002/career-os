@@ -17,7 +17,7 @@ const mongoose = apiRequire('mongoose');
 
 const API = 'http://127.0.0.1:4100';
 const WEB = 'http://localhost:3100';
-const DB = 'mongodb://127.0.0.1:27017/careeros_ui_e2e';
+const DB = (process.env.E2E_MONGODB_URI ?? 'mongodb://127.0.0.1:27017/careeros_ui_e2e').replace(/careeros_e2e$/, 'careeros_ui_e2e').trim();
 const OWNER = { name: 'E2E Owner', email: 'owner@e2e.local', password: 'E2e-Passw0rd-2026' };
 
 const procs = [];

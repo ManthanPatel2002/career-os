@@ -34,7 +34,7 @@ Requirements: Node 22+, pnpm 10, MongoDB 7, Redis 7 (optional: Ollama).
 ```bash
 pnpm install
 cp .env.example .env    # set CAREEROS_MASTER_KEY
-docker compose up -d mongo redis
+docker compose up -d mongo redis    # needs ~/.config/careeros/master.key; MongoDB is on 127.0.0.1:27018 (see docs/LOCAL_SETUP.md)
 pnpm build
 pnpm --filter @careeros/api start      # http://127.0.0.1:4000/api/docs (Swagger)
 pnpm --filter @careeros/web start      # http://localhost:3000
