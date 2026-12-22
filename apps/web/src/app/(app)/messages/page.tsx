@@ -8,7 +8,7 @@ import { toast } from 'sonner';
 import { ApprovalDialog } from '@/components/approval';
 import { Badge, Button, Card, Empty, ErrorBox, Field, Input, Loading, Notice, PageHeader, Select, Textarea } from '@/components/ui';
 import { api } from '@/lib/api';
-import { CONTACT_CATEGORY_LABELS, fmtDateTime } from '@/lib/constants';
+import { CONTACT_CATEGORY_LABELS, fmtDateTime, interviewLabel } from '@/lib/constants';
 import { useAction, useApi } from '@/lib/hooks';
 
 const VARIANT_LABEL: Record<string, string> = { recommended: 'Recommended', formal: 'Formal', concise: 'Concise', detailed: 'Detailed' };
@@ -318,7 +318,7 @@ function MessagesPage() {
                 <Field label="Interview" hint={upcoming ? 'Interviews still ahead.' : def?.needs.includes('moment') ? 'Or choose a person whose call or reply you logged.' : 'Interviews that have taken place.'}>
                   <Select value={ctx.interviewId} onChange={(e) => setCtx({ ...ctx, interviewId: e.target.value })}>
                     <option value="">{interviewOptions.length ? 'Choose an interview' : upcoming ? 'No interview ahead' : 'No past interview'}</option>
-                    {interviewOptions.map((i) => <option key={i._id} value={i._id}>{fmtDateTime(i.scheduledAt)} · {i.type}{i.company ? ` · ${i.company}` : ''}</option>)}
+                    {interviewOptions.map((i) => <option key={i._id} value={i._id}>{fmtDateTime(i.scheduledAt)} · {interviewLabel(i.type)}{i.company ? ` · ${i.company}` : ''}</option>)}
                   </Select>
                 </Field>
               ) : (

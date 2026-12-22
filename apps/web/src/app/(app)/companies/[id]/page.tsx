@@ -10,7 +10,7 @@ import { CompanyBrief, CompanyFindings } from '@/components/company-research';
 import { ContactForm } from '@/components/contact-form';
 import { Badge, Button, Card, ErrorBox, Field, Input, Loading, MatchRing, Modal, Notice, PageHeader, Select, Textarea } from '@/components/ui';
 import { api } from '@/lib/api';
-import { APPLICATION_STATUS_LABELS, COMPANY_STAGES, COMPANY_STAGE_LABELS, CONTACT_CATEGORY_LABELS, RESEARCH_TOPICS, type CompanyStage, fmtDate, fmtDateTime } from '@/lib/constants';
+import { APPLICATION_STATUS_LABELS, COMPANY_STAGES, COMPANY_STAGE_LABELS, CONTACT_CATEGORY_LABELS, RESEARCH_TOPICS, type CompanyStage, fmtDate, fmtDateTime, interviewName } from '@/lib/constants';
 import { useAction, useApi } from '@/lib/hooks';
 
 const topicLabel = (t: string) => t.replace(/_/g, ' ').replace(/^\w/, (c) => c.toUpperCase());
@@ -114,7 +114,7 @@ export default function CompanyDetail() {
           </Card>
           <Card title="Applications">
             {c.applications.length ? c.applications.map((a: any) => <Link key={a._id} href={`/applications/${a._id}`} className="flex items-center justify-between gap-2 py-1 text-sm hover:text-brand-2"><span className="truncate">{a.title}</span><Badge>{APPLICATION_STATUS_LABELS[a.status as 'applied']}</Badge></Link>) : <p className="text-sm text-muted">None.</p>}
-            {c.interviews.map((i: any) => <div key={i._id} className="py-1 text-xs text-muted">{i.type} interview · {fmtDateTime(i.scheduledAt)}</div>)}
+            {c.interviews.map((i: any) => <div key={i._id} className="py-1 text-xs text-muted">{interviewName(i.type)} · {fmtDateTime(i.scheduledAt)}</div>)}
           </Card>
           <Card title="Messages and talks"><CommHistory of={`companyId=${c._id}`} show={4} /></Card>
           <Card title="Stage history">

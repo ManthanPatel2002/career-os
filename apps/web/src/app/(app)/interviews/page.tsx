@@ -4,12 +4,12 @@ import { Plus } from 'lucide-react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { Suspense, useState } from 'react';
-import { InterviewForm, typeLabel } from '@/components/interview-form';
+import { InterviewForm } from '@/components/interview-form';
 import { InterviewMessages } from '@/components/interview-messages';
 import { Round, RoundList, StartRound, scoreTone } from '@/components/practice';
 import { Badge, Button, Card, Empty, ErrorBox, Loading, PageHeader, Select, Tabs } from '@/components/ui';
 import { api } from '@/lib/api';
-import { INTERVIEW_STAGE_LABELS, fmtDateTime } from '@/lib/constants';
+import { INTERVIEW_STAGE_LABELS, fmtDateTime, interviewLabel } from '@/lib/constants';
 import { useAction, useApi } from '@/lib/hooks';
 
 function Practice({ first }: { first: string | null }) {
@@ -43,7 +43,7 @@ function Schedule({ applicationId }: { applicationId?: string }) {
               <li key={i._id} className="flex flex-wrap items-center gap-x-4 gap-y-2 py-3 text-sm">
                 <div className="min-w-0 flex-1 basis-64">
                   <Link href={`/interviews/${i._id}`} className="font-medium hover:text-brand-2">{[i.title, i.company].filter(Boolean).join(' at ') || 'Interview'}</Link>
-                  <div className="text-xs text-muted">{fmtDateTime(i.scheduledAt)} · {typeLabel(i.type)}{i.stage ? `, ${INTERVIEW_STAGE_LABELS[i.stage as keyof typeof INTERVIEW_STAGE_LABELS].toLowerCase()}` : ''}{i.interviewers ? ` · with ${i.interviewers}` : ''}{i.meetingUrl && <a className="ml-2 text-brand-2" href={i.meetingUrl} target="_blank" rel="noopener noreferrer">join ↗</a>}</div>
+                  <div className="text-xs text-muted">{fmtDateTime(i.scheduledAt)} · {interviewLabel(i.type)}{i.stage ? `, ${INTERVIEW_STAGE_LABELS[i.stage as keyof typeof INTERVIEW_STAGE_LABELS].toLowerCase()}` : ''}{i.interviewers ? ` · with ${i.interviewers}` : ''}{i.meetingUrl && <a className="ml-2 text-brand-2" href={i.meetingUrl} target="_blank" rel="noopener noreferrer">join ↗</a>}</div>
                 </div>
                 <InterviewMessages i={i} />
                 <Select aria-label="Outcome" className="h-8 w-32 text-xs" value={i.outcome} onChange={(e) => outcome.mutate({ id: i._id, outcome: e.target.value })}>{['pending', 'passed', 'failed', 'cancelled'].map((o) => <option key={o}>{o}</option>)}</Select>

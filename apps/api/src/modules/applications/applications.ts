@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { ForbiddenException, BadRequestException, Body, ConflictException, Controller, Delete, Get, Injectable, Module, NotFoundException, Param, ParseIntPipe, Patch, Post, Query } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
-import { APPLICATION_STATUSES, applicationQuality, applicationSchema, applicationStatusSchema, applicationUpdateSchema, normalizeCompany, normalizeTitle, paginationSchema } from '@careeros/shared';
+import { APPLICATION_STATUSES, applicationQuality, applicationSchema, applicationStatusSchema, applicationUpdateSchema, interviewName, normalizeCompany, normalizeTitle, paginationSchema, zonedTime } from '@careeros/shared';
 import { z } from 'zod';
 import { AuthUser, CurrentUser, ObjectIdPipe, ZodPipe, escapeRegex, oid, paged, parseSort, toDate, TokenScope } from '../../common/common';
 import { DbService } from '../../database/database.module';
@@ -33,6 +33,11 @@ export class ApplicationsService {
     return this.db.applications.findOne({ userId, deletedAt: null, $or: or, ...(excludeId ? { _id: { $ne: excludeId } } : {}) }).select('title company status').lean();
   }
 
+  /** A follow-up day without a time means nine in the morning where the person is. */
+  private async followUp(userId: string, v: string | null | undefined) {
+    return v && /^\d{4}-\d{2}-\d{2}$/.test(v) ? zonedTime(v, '09:00', await this.db.timeZone(userId)) : toDate(v);
+  }
+
   async create(userId: string, input: AppInput, force = false) {
     if (input.jobId && !(await this.db.jobs.exists({ _id: input.jobId, userId }))) throw new BadRequestException('Job not found');
     const dup: any = await this.findDuplicate(userId, input);
@@ -43,7 +48,7 @@ export class ApplicationsService {
       userId,
       ...input,
       appliedAt: toDate(input.appliedAt),
-      followUpAt: toDate(input.followUpAt),
+      followUpAt: await this.followUp(userId, input.followUpAt),
       companyNorm: normalizeCompany(input.company),
       titleNorm: normalizeTitle(input.title),
       activity: [{ at: new Date(), type: 'created', to: input.status, note: dup ? 'Created despite duplicate warning' : undefined }],
@@ -101,7 +106,7 @@ export class ApplicationsService {
     const set: Record<string, unknown> = { ...input };
     delete set.status;
     if (input.appliedAt !== undefined) set.appliedAt = toDate(input.appliedAt);
-    if (input.followUpAt !== undefined) set.followUpAt = toDate(input.followUpAt);
+    if (input.followUpAt !== undefined) set.followUpAt = await this.followUp(userId, input.followUpAt);
     if (input.company) set.companyNorm = normalizeCompany(input.company);
     if (input.title) set.titleNorm = normalizeTitle(input.title);
     const changes = Object.keys(input).filter((k) => k !== 'notes');
@@ -278,9 +283,9 @@ export class ApplicationsService {
       if (a.appliedAt && a.appliedAt >= from && a.appliedAt <= to) ev.push({ type: 'applied', date: a.appliedAt, title: `Applied: ${a.title} @ ${a.company}`, link: `/applications/${a._id}` });
       if (a.followUpAt && a.followUpAt >= from && a.followUpAt <= to) ev.push({ type: 'follow_up', date: a.followUpAt, title: `Follow up: ${a.company}`, link: `/applications/${a._id}` });
     }
-    for (const i of interviews as any[]) ev.push({ type: 'interview', date: i.scheduledAt, title: `${i.type} interview: ${i.company ?? ''}`, link: `/interviews` });
-    for (const r of recruiters as any[]) ev.push({ type: 'recruiter', date: r.nextFollowUpAt, title: `Contact ${r.name}${r.company ? ` (${r.company})` : ''}`, link: `/recruiters/${r._id}` });
-    for (const j of jobs) ev.push({ type: 'deadline', date: j.deadline, title: `Deadline: ${j.title}`, link: `/jobs/${j._id}` });
+    for (const i of interviews as any[]) ev.push({ type: 'interview', date: i.scheduledAt, title: `${interviewName(i.type)}${i.company ? `: ${i.company}` : ''}`, link: `/interviews/${i._id}` });
+    for (const r of recruiters as any[]) ev.push({ type: 'recruiter', date: r.nextFollowUpAt, title: `Contact ${r.name}${r.company ? ` (${r.company})` : ''}`, link: `/contacts/${r._id}` });
+    for (const j of jobs) ev.push({ type: 'deadline', date: j.deadline, title: `Deadline: ${j.title}`, link: `/job/${j._id}` });
     return ev.sort((a, b) => +new Date(a.date) - +new Date(b.date));
   }
 

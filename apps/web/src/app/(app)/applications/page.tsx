@@ -3,11 +3,11 @@
 import { DndContext, type DragEndEvent, PointerSensor, useDraggable, useDroppable, useSensor, useSensors } from '@dnd-kit/core';
 import { ChevronLeft, ChevronRight, Plus } from 'lucide-react';
 import Link from 'next/link';
-import { useMemo, useState } from 'react';
+import { useState } from 'react';
 import { ConfirmAppliedModal, type SubmissionEvidence } from '@/components/status-modal';
 import { Badge, Button, Card, Empty, Field, Input, Loading, MatchRing, Modal, PageHeader, Pager, Select, Tabs } from '@/components/ui';
 import { api, qs } from '@/lib/api';
-import { APPLICATION_STATUSES, APPLICATION_STATUS_LABELS, fmtDate } from '@/lib/constants';
+import { APPLICATION_STATUSES, APPLICATION_STATUS_LABELS, dayInput, fmtDate, localDay } from '@/lib/constants';
 import { useAction, useApi } from '@/lib/hooks';
 
 const COLUMNS = APPLICATION_STATUSES.filter((s) => s !== 'archived');
@@ -109,27 +109,30 @@ function Table() {
 }
 
 function Calendar() {
-  const [month, setMonth] = useState(() => { const d = new Date(); return new Date(d.getFullYear(), d.getMonth(), 1); });
-  const from = new Date(month.getFullYear(), month.getMonth(), 1);
-  const to = new Date(month.getFullYear(), month.getMonth() + 1, 0, 23, 59, 59);
-  const ev = useApi<any[]>(['calendar', from.toISOString()], `/applications/calendar${qs({ from: from.toISOString(), to: to.toISOString() })}`);
-  const days = useMemo(() => {
-    const first = (from.getDay() + 6) % 7;
-    return Array.from({ length: Math.ceil((first + to.getDate()) / 7) * 7 }, (_, i) => { const d = i - first + 1; return d >= 1 && d <= to.getDate() ? d : null; });
-  }, [from, to]);
+  const [month, setMonth] = useState(() => localDay().slice(0, 7));
+  const move = (n: number) => setMonth(new Date(Date.UTC(+month.slice(0, 4), +month.slice(5) - 1 + n, 1)).toISOString().slice(0, 7));
+  const first = new Date(`${month}-01T00:00:00Z`);
+  const last = new Date(Date.UTC(first.getUTCFullYear(), first.getUTCMonth() + 1, 0)).getUTCDate();
+  // A day more on each side: the month starts at another moment in every time zone. Each event is then put on its own day.
+  const range = { from: new Date(+first - 86400_000).toISOString(), to: new Date(+first + (last + 1) * 86400_000).toISOString() };
+  const ev = useApi<any[]>(['calendar', month], `/applications/calendar${qs(range)}`);
+  const lead = (first.getUTCDay() + 6) % 7;
+  const days = Array.from({ length: Math.ceil((lead + last) / 7) * 7 }, (_, i) => { const d = i - lead + 1; return d >= 1 && d <= last ? d : null; });
+  const on = (d: number) => ev.data?.filter((e) => dayInput(e.date) === `${month}-${String(d).padStart(2, '0')}`);
   const color: Record<string, string> = { applied: 'bg-brand/30', follow_up: 'bg-warn/30', interview: 'bg-ok/30', recruiter: 'bg-brand-2/20', deadline: 'bg-accent/30' };
+  const name: Record<string, string> = { applied: 'Applied', follow_up: 'Follow-up', interview: 'Interview', recruiter: 'Contact', deadline: 'Deadline' };
   return (
-    <Card title={month.toLocaleString('en-IN', { month: 'long', year: 'numeric' })} actions={<><Button size="sm" variant="ghost" aria-label="Previous month" onClick={() => setMonth(new Date(month.getFullYear(), month.getMonth() - 1, 1))}><ChevronLeft className="size-4" /></Button><Button size="sm" variant="ghost" aria-label="Next month" onClick={() => setMonth(new Date(month.getFullYear(), month.getMonth() + 1, 1))}><ChevronRight className="size-4" /></Button></>}>
+    <Card title={first.toLocaleDateString('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' })} actions={<><Button size="sm" variant="ghost" aria-label="Previous month" onClick={() => move(-1)}><ChevronLeft className="size-4" /></Button><Button size="sm" variant="ghost" aria-label="Next month" onClick={() => move(1)}><ChevronRight className="size-4" /></Button></>}>
       <div className="grid grid-cols-7 gap-1 text-xs">
         {['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((d) => <div key={d} className="px-1 text-muted">{d}</div>)}
         {days.map((d, i) => (
           <div key={i} className={`min-h-20 rounded-md border border-line/60 p-1 ${d ? 'bg-panel-2' : 'opacity-30'}`}>
             {d && <div className="text-muted">{d}</div>}
-            {d && ev.data?.filter((e) => new Date(e.date).getDate() === d).map((e, k) => <Link key={k} href={e.link} className={`mt-0.5 block truncate rounded px-1 ${color[e.type] ?? 'bg-panel'}`} title={e.title}>{e.title}</Link>)}
+            {d && on(d)?.map((e, k) => <Link key={k} href={e.link} className={`mt-0.5 block truncate rounded px-1 ${color[e.type] ?? 'bg-panel'}`} title={e.title}>{e.title}</Link>)}
           </div>
         ))}
       </div>
-      <div className="mt-3 flex flex-wrap gap-3 text-[11px] text-muted">{Object.entries(color).map(([k, c]) => <span key={k} className="flex items-center gap-1"><span className={`size-2.5 rounded ${c}`} />{k.replace('_', ' ')}</span>)}</div>
+      <div className="mt-3 flex flex-wrap gap-3 text-[11px] text-muted">{Object.entries(color).map(([k, c]) => <span key={k} className="flex items-center gap-1"><span className={`size-2.5 rounded ${c}`} />{name[k]}</span>)}</div>
     </Card>
   );
 }

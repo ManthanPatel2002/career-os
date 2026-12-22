@@ -55,7 +55,7 @@ export default function Matches() {
       <Card
         title="Ranked matches"
         actions={
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
             <Select value={minScore} onChange={(e) => { setMinScore(e.target.value); setPage(1); }} aria-label="Minimum score" className="w-28">
               <option value="0">All</option>
               <option value="50">50+</option>

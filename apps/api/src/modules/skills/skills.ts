@@ -59,6 +59,22 @@ export class SkillIntelligenceService {
     });
   }
 
+  /** Open posts per target role and how many of them match well. One post can count for more than one role. */
+  async matchesByRole(userId: string, minScore: number) {
+    const [titles, jobs, good]: [string[], any[], any[]] = await Promise.all([
+      this.targets(userId),
+      this.db.jobs.find({ userId, hidden: { $ne: true }, status: { $nin: ['expired', 'closed'] } }).select('title').lean(),
+      this.db.matches.find({ userId, score: { $gte: minScore } }).select('jobId').lean(),
+    ]);
+    const strong = new Set(good.map((m) => String(m.jobId)));
+    return titles
+      .map((role) => {
+        const posts = jobs.filter((j) => isRole(j.title, role));
+        return { role, open: posts.length, strong: posts.filter((j) => strong.has(String(j._id))).length };
+      })
+      .sort((a, b) => b.strong - a.strong || b.open - a.open);
+  }
+
   async gap(userId: string, role: string) {
     const r = roleTokens(role);
     if (!r.words.size && !r.maker) throw new BadRequestException('Name the role itself, for example “Data Analyst”.');

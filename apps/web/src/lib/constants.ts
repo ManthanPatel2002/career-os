@@ -1,4 +1,6 @@
-// Import only the browser-safe constants module from the shared package.
+// Import only browser-safe modules from the shared package.
+import { calendarDay, dateTimeInput, dayIn, shiftDay, zoneName, zonedTime } from '@careeros/shared/dist/time';
+
 export {
   APPLICATION_STATUSES,
   DOCUMENT_CATEGORIES,
@@ -9,6 +11,8 @@ export {
   APPLICATION_STATUS_LABELS,
   EMPLOYMENT_TYPES,
   INTERVIEW_TYPES,
+  interviewLabel,
+  interviewName,
   OPPORTUNITY_KINDS,
   OUTREACH_CHANNELS,
   INTERACTION_CHANNELS,
@@ -52,14 +56,31 @@ export { recommendationFor, RECOMMENDATION_BANDS } from '@careeros/config';
 export const TIER_CHOICES = [1, 2, 3, 4, 5, 6, 7, 8] as const;
 export type { ApplicationStatus, BriefPart, ClientProjectStatus, FreelanceStatus, InvoiceState, PresenceType, Pricing, CompanyStage, GoalHorizon, GoalKind, GoalStatus, JournalKind, LearningStatus, LearningType, MockLevel, ReviewType } from '@careeros/shared/dist/constants';
 
-export const fmtDate = (d?: string | Date | null) => (d ? new Date(d).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Asia/Kolkata' }) : '—');
+/** The person's own time zone. The shell sets it before it shows a page; until then it is this computer's. */
+export const browserZone = () => zoneName(Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC');
+let zone = browserZone();
+export const setTimeZone = (tz?: string | null) => {
+  if (tz) zone = tz;
+};
+export const timeZone = () => zone;
+const day = (d: string) => new Date(`${d}T00:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
+
+/** The day something happened or is due. Dates without a time stay the same day everywhere. */
+export const fmtDate = (d?: string | Date | null) => (d ? day(calendarDay(d, zone)) : '—');
 /** For dates without a time (stored as midnight UTC): the same day everywhere. */
 export const fmtDay = (d?: string | Date | null) => (d ? new Date(d).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }) : '—');
 /** The value a date input wants. */
-export const dayInput = (d?: string | Date | null) => (d ? new Date(d).toISOString().slice(0, 10) : '');
+export const dayInput = (d?: string | Date | null) => (d ? calendarDay(d, zone) : '');
 /** Today where the user is, as a date input wants it; `days` moves it. */
-export const localDay = (days = 0) => new Date(Date.now() + days * 86400_000).toLocaleDateString('en-CA');
-export const fmtDateTime = (d?: string | Date | null) => (d ? new Date(d).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Kolkata' }) : '—');
+export const localDay = (days = 0) => shiftDay(dayIn(zone), days);
+export const fmtTime = (d: string | Date) => new Date(d).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: zone });
+export const fmtDateTime = (d?: string | Date | null) => (d ? `${new Date(d).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: zone })}, ${fmtTime(d)}` : '—');
+/** What a date-and-time field wants, and back again, on the person's own clock. */
+export const timeInput = (d?: string | Date | null) => dateTimeInput(zone, d);
+export const fromTimeInput = (v: string) => zonedTime(v.slice(0, 10), v.slice(11, 16), zone).toISOString();
+/** An earlier day stored as noon, so it stays that day in every zone. */
+export const noonOf = (d: string) => zonedTime(d, '12:00', zone).toISOString();
+export { calendarDay, dayIn, shiftDay };
 export const ago = (d?: string | Date | null) => {
   if (!d) return '—';
   const s = (Date.now() - +new Date(d)) / 1000;

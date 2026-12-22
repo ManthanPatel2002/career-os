@@ -7,10 +7,10 @@ import { toast } from 'sonner';
 import { McpTokensTab } from '@/components/mcp-tokens';
 import { Badge, Button, Card, ErrorBox, Field, Input, Loading, Modal, Notice, PageHeader, Pager, Select, Tabs } from '@/components/ui';
 import { api, download } from '@/lib/api';
-import { DEFAULT_MATCH_WEIGHTS, NOTIFICATION_TYPES, fmtDateTime } from '@/lib/constants';
+import { DEFAULT_MATCH_WEIGHTS, NOTIFICATION_TYPES, browserZone, fmtDateTime, setTimeZone } from '@/lib/constants';
 import { useAction, useApi } from '@/lib/hooks';
 
-type Tab = 'ai' | 'matching' | 'notifications' | 'security' | 'mcp' | 'data';
+type Tab = 'general' | 'ai' | 'matching' | 'notifications' | 'security' | 'mcp' | 'data';
 const KIND_DEFAULTS: Record<string, { baseUrl: string; model: string }> = {
   ollama: { baseUrl: 'http://127.0.0.1:11434', model: 'qwen2.5:7b-instruct' },
   openai_compatible: { baseUrl: 'https://api.openai.com/v1', model: '' },
@@ -148,7 +148,7 @@ function MatchingTab({ s }: { s: any }) {
   );
 }
 
-const NOTIF_LABELS: Record<string, string> = { high_match: 'High match found', target_company: 'New role at a target company', freelance: 'New freelance project', daily_report: 'Daily / weekly report', follow_up: 'Follow-up due', interview: 'Interview reminder', recruiter: 'Contact follow-up', growth: 'Goals, learning and certificates', integration_failure: 'Integration failure', system: 'System' };
+const NOTIF_LABELS: Record<string, string> = { high_match: 'High match found', target_company: 'New role at a target company', freelance: 'New freelance project', daily_report: 'Daily, weekly and monthly reports', follow_up: 'Follow-up due', interview: 'Interview reminder', recruiter: 'Contact follow-up', growth: 'Goals, learning, certificates and portfolio', integration_failure: 'Integration failure', system: 'System' };
 
 function NotificationsTab({ s }: { s: any }) {
   const n = s.notifications ?? {};
@@ -209,6 +209,33 @@ function SecurityTab() {
   );
 }
 
+function GeneralTab() {
+  const q = useApi<{ timeZone: string; choices: string[] }>(['time-zone'], '/automation/time-zone');
+  const [zone, setZone] = useState<string | null>(null);
+  const here = browserZone();
+  const save = useAction((timeZone: string) => api<{ timeZone: string; rulesMoved: number }>('/automation/time-zone', { method: 'PUT', body: { timeZone } }), {
+    success: (r) => `Time zone saved.${r.rulesMoved ? ` ${r.rulesMoved} schedules keep their clock time in it.` : ''}`,
+    invalidate: [['time-zone'], ['me'], ['rules'], ['dashboard'], ['briefing']],
+    onSuccess: (r) => { setTimeZone(r.timeZone); setZone(null); },
+  });
+  if (q.isLoading) return <Loading />;
+  if (q.isError) return <ErrorBox error={q.error} />;
+  const value = zone ?? q.data!.timeZone;
+  const now = new Date().toLocaleString('en-GB', { weekday: 'long', hour: '2-digit', minute: '2-digit', timeZone: value });
+  return (
+    <Card title="Time zone">
+      <div className="max-w-xl space-y-3 text-sm">
+        <p className="text-muted">Used for your days, reminders, schedules, reports and every time shown in CareerOS.</p>
+        <Field label="Time zone" hint={`There it is ${now}`}>
+          <Select value={value} onChange={(e) => setZone(e.target.value)}>{q.data!.choices.map((z) => <option key={z} value={z}>{z.replace(/_/g, ' ')}</option>)}</Select>
+        </Field>
+        {here !== value && q.data!.choices.includes(here) && <p className="text-xs text-muted">This computer is set to {here.replace(/_/g, ' ')}. <button type="button" className="text-brand-2 underline" onClick={() => setZone(here)}>Use that</button></p>}
+        <Button variant="primary" disabled={value === q.data!.timeZone} loading={save.isPending} onClick={() => save.mutate(value)}>Save time zone</Button>
+      </div>
+    </Card>
+  );
+}
+
 function DataTab() {
   const [page, setPage] = useState(1);
   const audit = useApi<any>(['audit', page], `/audit-logs?page=${page}&limit=20`);
@@ -252,8 +279,8 @@ function DataTab() {
 function SettingsInner() {
   const params = useSearchParams();
   const router = useRouter();
-  const initial = (params.get('tab') as Tab) ?? 'ai';
-  const [tab, setTab] = useState<Tab>(['ai', 'matching', 'notifications', 'security', 'mcp', 'data'].includes(initial) ? initial : 'ai');
+  const initial = (params.get('tab') as Tab) ?? 'general';
+  const [tab, setTab] = useState<Tab>(['general', 'ai', 'matching', 'notifications', 'security', 'mcp', 'data'].includes(initial) ? initial : 'general');
   const s = useApi<any>(['settings'], '/settings');
   useEffect(() => {
     const g = params.get('gmail');
@@ -265,10 +292,10 @@ function SettingsInner() {
   }, [params, router]);
   return (
     <>
-      <PageHeader title="Settings" subtitle="AI providers, matching, notifications, security and your data." />
-      <Tabs value={tab} onChange={setTab} items={[{ value: 'ai', label: 'AI providers' }, { value: 'matching', label: 'Matching' }, { value: 'notifications', label: 'Notifications' }, { value: 'security', label: 'Security' }, { value: 'mcp', label: 'MCP access tokens' }, { value: 'data', label: 'Data & audit' }]} />
+      <PageHeader title="Settings" subtitle="Time zone, AI providers, matching, notifications, security and your data." />
+      <Tabs value={tab} onChange={setTab} items={[{ value: 'general', label: 'General' }, { value: 'ai', label: 'AI providers' }, { value: 'matching', label: 'Matching' }, { value: 'notifications', label: 'Notifications' }, { value: 'security', label: 'Security' }, { value: 'mcp', label: 'MCP access tokens' }, { value: 'data', label: 'Data & audit' }]} />
       <div className="mt-4">
-        {s.isLoading ? <Loading /> : s.error ? <ErrorBox error={s.error} /> : tab === 'ai' ? <AiTab s={s.data} /> : tab === 'matching' ? <MatchingTab s={s.data} /> : tab === 'notifications' ? <NotificationsTab s={s.data} /> : tab === 'security' ? <SecurityTab /> : tab === 'mcp' ? <McpTokensTab /> : <DataTab />}
+        {s.isLoading ? <Loading /> : s.error ? <ErrorBox error={s.error} /> : tab === 'general' ? <GeneralTab /> : tab === 'ai' ? <AiTab s={s.data} /> : tab === 'matching' ? <MatchingTab s={s.data} /> : tab === 'notifications' ? <NotificationsTab s={s.data} /> : tab === 'security' ? <SecurityTab /> : tab === 'mcp' ? <McpTokensTab /> : <DataTab />}
       </div>
     </>
   );

@@ -1,4 +1,5 @@
 import { EVIDENCE_KINDS } from './evidence';
+import { isTimeZone, zoneName } from './time';
 import { z } from 'zod';
 import {
   APPLICATION_STATUSES,
@@ -60,7 +61,11 @@ const isoDate = z
   .optional()
   .nullable();
 
+export const timeZoneSchema = z.string().max(60).refine(isTimeZone, 'Unknown time zone').transform(zoneName);
+
 export const registerSchema = z.object({
+  /** The browser's time zone, so that days and schedules start out right. */
+  timeZone: z.string().max(60).optional(),
   name: z.string().trim().min(1).max(120),
   email: z.string().trim().toLowerCase().email().max(200),
   password: z
@@ -411,10 +416,11 @@ export const jobSourceConfigSchema = z.object({
 export const automationRuleSchema = z.object({
   name: z.string().trim().min(1).max(120),
   enabled: z.boolean().default(true),
-  /** cron in Asia/Kolkata */
+  /** cron on the clock of `timezone` */
   cron: z.string().trim().min(9).max(100),
-  timezone: z.string().max(60).default('Asia/Kolkata'),
-  task: z.enum(['full_scan', 'incremental_scan', 'daily_report', 'daily_research', 'match_refresh', 'expiry_check', 'follow_up_reminders', 'growth_reminders', 'journal_weekly', 'weekly_report']),
+  /** Left out: the person's own time zone. */
+  timezone: timeZoneSchema.optional(),
+  task: z.enum(['full_scan', 'incremental_scan', 'daily_report', 'daily_research', 'match_refresh', 'expiry_check', 'follow_up_reminders', 'growth_reminders', 'journal_weekly', 'weekly_report', 'monthly_report', 'portfolio_review']),
   params: z
     .object({
       sources: z.array(z.string()).optional(),

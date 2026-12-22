@@ -53,7 +53,7 @@ export class AuthService {
     if (exists) throw new ForbiddenException('An account with this email already exists');
     const passwordHash = await argon2.hash(input.password, { type: argon2.argon2id });
     const user = await this.db.users.create({ email: input.email, name: input.name, passwordHash });
-    await this.bootstrap.initUser(String(user._id), input.name, input.email);
+    await this.bootstrap.initUser(String(user._id), input.name, input.email, input.timeZone);
     await this.audit.log({ userId: String(user._id), action: 'auth.register', ip: meta.ip, userAgent: meta.ua });
     return this.createSession(String(user._id), meta);
   }
@@ -272,8 +272,8 @@ export class AuthController {
   }
 
   @Get('me')
-  me(@CurrentUser() user: AuthUser) {
-    return { id: user.id, email: user.email, name: user.name };
+  async me(@CurrentUser() user: AuthUser) {
+    return { id: user.id, email: user.email, name: user.name, timeZone: await this.db.timeZone(user.id) };
   }
 
   @Post('change-password')

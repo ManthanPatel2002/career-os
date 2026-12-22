@@ -61,7 +61,7 @@ Cross-cutting: global `AuthGuard` (session cookie + CSRF on writes), `ThrottlerG
 
 **Email.** `POST /email/preview` stores the exact payload and returns a single-use approval token (15 min). `POST /email/send` re-hashes the payload, checks the token and only then sends through Gmail; attachments are rendered at send time.
 
-**Automation.** Rules are BullMQ job schedulers in `Asia/Kolkata`. Each execution is idempotent per (rule, scheduled time, trigger), retried 3× with backoff, then moved to a dead-letter queue with a notification. On start the scheduler records or catches up runs missed while it was down (catch-up within 20 h, older ones recorded as *missed*). When Redis is unavailable, "Run now" executes inline.
+**Automation.** Rules are BullMQ job schedulers in the user's time zone. Each execution is idempotent per (rule, scheduled time, trigger), retried 3× with backoff, then moved to a dead-letter queue with a notification. On start the scheduler records or catches up runs missed while it was down (catch-up within 20 h, older ones recorded as *missed*). When Redis is unavailable, "Run now" executes inline.
 
 **Assistant.** See [AI_AGENT_ARCHITECTURE.md](AI_AGENT_ARCHITECTURE.md).
 

@@ -4,8 +4,9 @@ import { Pause, Play, Plus, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 import { Badge, Button, Card, Field, Input, Loading, Modal, Notice, PageHeader, Pager, Select } from '@/components/ui';
 import { api } from '@/lib/api';
-import { fmtDateTime } from '@/lib/constants';
+import { fmtDateTime, timeZone } from '@/lib/constants';
 import { useAction, useApi } from '@/lib/hooks';
+import { RUN_STATUS, TASK_NAMES, TRIGGERS, duration, runSummary } from '@/lib/runs';
 
 const TASKS: Record<string, string> = {
   full_scan: 'Full scan: every enabled source, then match and notify (default 08:00)',
@@ -17,7 +18,9 @@ const TASKS: Record<string, string> = {
   follow_up_reminders: 'Create follow-up reminders (applications, contacts and interviews)',
   growth_reminders: 'Remind me of goals, learning and certificates',
   journal_weekly: 'Sum up the week in my work journal',
-  weekly_report: 'Generate the weekly report',
+  weekly_report: 'Save the weekly report',
+  monthly_report: 'Save the report for the last complete month, compared with the month before',
+  portfolio_review: 'Check whether your resume and portfolio lag behind your confirmed facts',
 };
 const PRESETS = [
   { label: 'Every day at 08:00', cron: '0 8 * * *' },
@@ -26,19 +29,20 @@ const PRESETS = [
   { label: 'Weekdays at 09:30', cron: '30 9 * * 1-5' },
   { label: 'Every 6 hours', cron: '0 */6 * * *' },
   { label: 'Mondays at 08:00', cron: '0 8 * * 1' },
+  { label: 'Monthly on day 1', cron: '25 8 1 * *' },
 ];
 const RUN_TONE: Record<string, any> = { succeeded: 'green', failed: 'red', dead_letter: 'red', missed: 'amber', running: 'brand', queued: 'default' };
 
 function RuleModal({ rule, onClose }: { rule?: any; onClose: () => void }) {
   const [f, setF] = useState({ name: rule?.name ?? '', task: rule?.task ?? 'daily_research', cron: rule?.cron ?? '0 8 * * *', enabled: rule?.enabled ?? true, minMatchScore: rule?.params?.minMatchScore ?? 70, includeFreelance: rule?.params?.includeFreelance ?? true });
-  const body = { name: f.name, task: f.task, cron: f.cron, timezone: 'Asia/Kolkata', enabled: f.enabled, params: f.task === 'daily_research' ? { minMatchScore: Number(f.minMatchScore), includeFreelance: f.includeFreelance } : {} };
+  const body = { name: f.name, task: f.task, cron: f.cron, timezone: rule?.timezone ?? timeZone(), enabled: f.enabled, params: f.task === 'daily_research' ? { minMatchScore: Number(f.minMatchScore), includeFreelance: f.includeFreelance } : {} };
   const save = useAction(() => (rule ? api(`/automation/rules/${rule._id}`, { method: 'PATCH', body }) : api('/automation/rules', { body })), { success: 'Rule saved', invalidate: [['rules']], onSuccess: onClose });
   return (
     <Modal open onClose={onClose} title={rule ? 'Edit rule' : 'New automation rule'}>
       <div className="space-y-3">
         <Field label="Name"><Input value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} placeholder="Morning research" /></Field>
         <Field label="Task"><Select value={f.task} onChange={(e) => setF({ ...f, task: e.target.value })}>{Object.entries(TASKS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</Select></Field>
-        <Field label="Schedule (cron, Asia/Kolkata)" hint="minute hour day month weekday · at most once per hour" group>
+        <Field label={`Schedule (${(rule?.timezone ?? timeZone()).replace(/_/g, ' ')} time)`} hint="cron: minute hour day month weekday, at most once per hour" group>
           <Input aria-label="Cron expression" value={f.cron} onChange={(e) => setF({ ...f, cron: e.target.value })} className="font-mono" />
           <div className="mt-1 flex flex-wrap gap-1">{PRESETS.map((p) => <button key={p.cron} type="button" onClick={() => setF({ ...f, cron: p.cron })} className="rounded border border-line px-2 py-0.5 text-[11px] text-muted hover:text-text">{p.label}</button>)}</div>
         </Field>
@@ -53,6 +57,25 @@ function RuleModal({ rule, onClose }: { rule?: any; onClose: () => void }) {
         <div className="flex justify-end gap-2"><Button onClick={onClose}>Cancel</Button><Button variant="primary" disabled={!f.name.trim()} loading={save.isPending} onClick={() => save.mutate(undefined)}>Save</Button></div>
       </div>
     </Modal>
+  );
+}
+
+/** One run: what it did in words, and every recorded fact about it on request. */
+function Run({ r }: { r: any }) {
+  const name = r.ruleName ?? TASK_NAMES[r.task] ?? r.task;
+  const facts: Array<[string, string]> = [
+    ['Planned for', r.scheduledFor ? fmtDateTime(r.scheduledFor) : '—'], ['Started', fmtDateTime(r.startedAt)], ['Finished', r.finishedAt ? `${fmtDateTime(r.finishedAt)}${duration(r.startedAt, r.finishedAt) ? ` (${duration(r.startedAt, r.finishedAt)})` : ''}` : '—'],
+    ['How', TRIGGERS[r.trigger] ?? r.trigger], ['Tries', String(r.attempts ?? 0)], ['Next run', r.nextRunAt ? fmtDateTime(r.nextRunAt) : 'none planned'], ['Execution ID', r._id],
+  ];
+  return (
+    <li className="py-2">
+      <details>
+        <summary className="cursor-pointer"><Badge tone={RUN_TONE[r.status]}>{RUN_STATUS[r.status] ?? r.status}</Badge> <span className="ml-1">{name}</span> <span className="text-xs text-muted">{fmtDateTime(r.scheduledFor ?? r.createdAt)}{r.attempts > 1 ? `, ${r.attempts} tries` : ''}</span></summary>
+        <dl className="mt-2 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 pl-4 text-xs">{facts.map(([k, v]) => <div key={k} className="contents"><dt className="text-muted">{k}</dt><dd className="min-w-0 break-words">{v}</dd></div>)}</dl>
+      </details>
+      {r.error && <p className="mt-1 pl-4 text-xs text-red-300">{r.error}</p>}
+      {r.status === 'succeeded' && <p className="mt-1 pl-4 text-xs text-muted">{runSummary(r.result)}</p>}
+    </li>
   );
 }
 
@@ -88,7 +111,7 @@ export default function Automation() {
                   <div className="min-w-0 flex-1">
                     <button className="text-left text-sm font-medium hover:text-brand-2" onClick={() => setEdit(r)}>{r.name}</button> {!r.enabled && <Badge>paused</Badge>}
                     <div className="text-xs text-muted">{TASKS[r.task]}</div>
-                    <div className="mt-0.5 text-xs text-muted"><code className="text-text">{r.cron}</code> · next: {r.nextRunAt ? fmtDateTime(r.nextRunAt) : '—'} · last: {r.lastRunAt ? fmtDateTime(r.lastRunAt) : 'never'}</div>
+                    <div className="mt-0.5 text-xs text-muted"><code className="text-text">{r.cron}</code> · next: {!r.enabled ? 'paused' : r.nextRunAt ? fmtDateTime(r.nextRunAt) : '—'} · last: {r.lastRunAt ? fmtDateTime(r.lastRunAt) : 'never'}</div>
                   </div>
                   <Button size="sm" variant="ghost" aria-label="Run now" title="Run now" onClick={() => run.mutate(r._id)} loading={run.isPending && run.variables === r._id}><Play className="size-3.5" /></Button>
                   <Button size="sm" variant="ghost" aria-label={r.enabled ? 'Pause' : 'Resume'} title={r.enabled ? 'Pause' : 'Resume'} onClick={() => toggle.mutate(r)}>{r.enabled ? <Pause className="size-3.5" /> : <Play className="size-3.5 text-ok" />}</Button>
@@ -103,11 +126,7 @@ export default function Automation() {
             <>
               <ul className="divide-y divide-line text-sm">
                 {runs.data.items.map((r: any) => (
-                  <li key={r._id} className="py-2">
-                    <div className="flex items-center gap-2"><Badge tone={RUN_TONE[r.status]}>{r.status}</Badge><span>{r.task}</span><span className="text-xs text-muted">{r.trigger} · {fmtDateTime(r.scheduledFor ?? r.createdAt)}{r.attempts > 1 ? ` · ${r.attempts} attempts` : ''}</span></div>
-                    {r.error && <div className="mt-1 text-xs text-accent">{r.error}</div>}
-                    {r.result && <div className="mt-1 truncate text-xs text-muted" title={JSON.stringify(r.result)}>{JSON.stringify(r.result)}</div>}
-                  </li>
+                  <Run key={r._id} r={r} />
                 ))}
               </ul>
               <Pager page={page} total={runs.data.total} limit={15} onPage={setPage} />

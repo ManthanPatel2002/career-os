@@ -7,7 +7,6 @@ import { z } from 'zod';
 import { AgentTask } from '../../common/agent-run';
 import { AuthUser, CurrentUser, ObjectIdPipe, ZodPipe, TokenScope } from '../../common/common';
 import { recordSent } from '../../common/sent-log';
-import { config } from '../../config';
 import { AuditService } from '../../database/audit.service';
 import { DbService } from '../../database/database.module';
 import { AiModule, AiService } from '../ai/ai';
@@ -178,7 +177,7 @@ export class MessagesService {
       applied: !!app?.appliedAt,
       appliedAt: app?.appliedAt ? new Date(app.appliedAt).toISOString() : null,
       extra: c.extraContext ?? null,
-      timeZone: config().TZ_DEFAULT,
+      timeZone: await this.db.timeZone(userId),
     };
     return { facts, channel, job, rec, app, interview, profileText: block.text };
   }

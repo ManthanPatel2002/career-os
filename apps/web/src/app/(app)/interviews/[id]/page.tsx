@@ -4,12 +4,12 @@ import { Pencil, Plus, Trash2, X } from 'lucide-react';
 import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
 import { useState } from 'react';
-import { InterviewForm, typeLabel } from '@/components/interview-form';
+import { InterviewForm } from '@/components/interview-form';
 import { InterviewMessages } from '@/components/interview-messages';
 import { RoundList, StartRound } from '@/components/practice';
 import { Badge, Button, Card, ErrorBox, Field, Input, Loading, PageHeader, Select, Textarea } from '@/components/ui';
 import { api } from '@/lib/api';
-import { INTERVIEW_STAGE_LABELS, dayInput, fmtDate, fmtDateTime } from '@/lib/constants';
+import { INTERVIEW_STAGE_LABELS, dayInput, fmtDate, fmtDateTime, interviewLabel } from '@/lib/constants';
 import { useAction, useApi } from '@/lib/hooks';
 
 const LINK = 'text-brand-2 hover:underline';
@@ -64,7 +64,7 @@ export default function InterviewPage() {
   const { job, companyInfo: c } = i;
   const start = (round: string) => router.push(`/interviews?round=${round}`);
   const past = i.scheduledAt && new Date(i.scheduledAt) < new Date();
-  const facts = [fmtDateTime(i.scheduledAt), i.durationMinutes && `${i.durationMinutes} minutes`, typeLabel(i.type), i.stage && INTERVIEW_STAGE_LABELS[i.stage as keyof typeof INTERVIEW_STAGE_LABELS], i.location, i.interviewers && `with ${i.interviewers}`].filter(Boolean);
+  const facts = [fmtDateTime(i.scheduledAt), i.durationMinutes && `${i.durationMinutes} minutes`, interviewLabel(i.type), i.stage && INTERVIEW_STAGE_LABELS[i.stage as keyof typeof INTERVIEW_STAGE_LABELS], i.location, i.interviewers && `with ${i.interviewers}`].filter(Boolean);
   const after = <After key={i.updatedAt} i={i} />;
   return (
     <>

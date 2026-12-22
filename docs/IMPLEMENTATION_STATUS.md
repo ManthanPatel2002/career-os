@@ -6,6 +6,8 @@ _Last updated: 2026-12-22. Plan: [PLAN_V2.md](PLAN_V2.md); all milestones M1–M
 
 ## v3 progress (branch `feature/careeros-v3`, plan: [IMPROVEMENT_ROADMAP.md](IMPROVEMENT_ROADMAP.md))
 
+All ten milestones are done. The branch waits for the owner's review before it is merged into `main`.
+
 | Milestone | State | What it delivered |
 | --- | --- | --- |
 | **V3-M0** foundation | ✅ | Configurable home country and priority areas; 13 career fields used by role fit, source filters and search keywords; 128-skill taxonomy with non-technical skills; frozen submission snapshots, confirmation evidence and outcomes; `researching` status; backup and restore of the Docker uploads volume |
@@ -17,11 +19,18 @@ _Last updated: 2026-12-22. Plan: [PLAN_V2.md](PLAN_V2.md); all milestones M1–M
 | **V3-M6** goals, learning, interviews | ✅ | [GROWTH.md](GROWTH.md). Goals with criteria; a skill counts only when confirmed work or a certificate shows it. Development plan per role from saved posts and your records, without course recommendations. Learning log with time, notes, proof and revision; certificates with end dates. Mock interviews with difficulty, a four-point rubric, every try kept, and no hiring prediction. A page per interview with what they asked and a follow-up date. Daily growth reminders. Questions no longer assume software work |
 | **V3-M7** work journal | ✅ | [WORK_JOURNAL.md](WORK_JOURNAL.md). Journal with results, evidence and a sensitive mark; meeting notes typed or sorted from pasted text, with actions and reminders; objectives with key results; six kinds of review draft where every point names its record and AI wording is opt-in; promotion expectations with linked examples and no score. Private by default: tokens can add but not read |
 | **V3-M8** professional presence and freelance work | ✅ | [PROFILE_TEXTS.md](PROFILE_TEXTS.md), [FREELANCE.md](FREELANCE.md). LinkedIn, biography, freelance and portfolio texts, case studies and README sections from confirmed records, with sources, versions, comparison and export; nothing is posted. Portfolio health on seven checks. Client projects with scope, agreement, estimate, milestones, hours, costs, invoices and payments; totals per currency; reminders. Three new MCP tools (44). One rule for finding invented figures, which closes a gap in the earlier checks |
-| V3-M9 | not started | |
+| **V3-M9** automation, dashboard, analytics, hardening | ✅ | One dashboard with a daily list of what is due across all areas. Analytics tabs for applications, jobs, growth and freelance, each chart also as a table, with a section on what the numbers miss. Weekly and monthly reports from every area. Run history with planned time, tries and execution ID. Your own time zone for days, reminders, schedules and every time shown. Two monthly automations, two MCP tools (46 in all). Indexes for jobs and applications by date. A browser test of a whole journey for a second person in another field and country. Full report: [V3_REPORT.md](V3_REPORT.md) |
+
+Known limits after V3-M9:
+- Google Calendar was left out by decision. The Applications calendar shows CareerOS's own dates.
+- Skill growth uses the date a skill was confirmed in CareerOS. Skills without one count from the first month shown.
+- Applications from before V3-M0 are grouped by today's match score, because the score at the time was not kept. The page says how many.
+- A new account still starts with the first owner's target roles and places, as editable defaults. The dashboard says so until you set your own.
+- Nothing from v3 has run on the owner's PC yet.
 
 Known limits after V3-M8:
 - Invoices are simple records: one tax rate per invoice, no credit notes and no numbering rules per country.
-- "Today" for invoices and hours uses the server setting `TZ_DEFAULT`.
+- "Today" for invoices and hours follows your own time zone since V3-M9.
 - Briefs are read by wording, in English.
 - AI wording of texts and scopes, and the GitHub checks, were tested with fakes only.
 
@@ -79,7 +88,7 @@ Known limits after V3-M1:
 Known limits after V3-M0:
 - Matching reads the new fields, but several templates are still software-oriented. The interview question bank was widened in V3-M6.
 - Applications marked applied before V3-M0 have no snapshot: what was sent then cannot be reconstructed.
-- Dates on screen use Asia/Kolkata. Analytics groups by the server setting `TZ_DEFAULT`.
+- Dates and analytics follow your own time zone since V3-M9.
 - The Locations editor and the backup scripts were tested in the cloud sandbox, not on the owner's PC.
 
 ## Feature matrix
@@ -107,11 +116,11 @@ Known limits after V3-M0:
 | Message generator: 15 types × 4 versions | ✅ templates / 🟡 LLM | [MESSAGE_GENERATOR.md](MESSAGE_GENERATOR.md) |
 | Freelance leads, client projects and invoices | ✅ | [FREELANCE.md](FREELANCE.md) |
 | LinkedIn and profile texts, portfolio health | ✅ templates / 🟡 LLM | [PROFILE_TEXTS.md](PROFILE_TEXTS.md) |
-| CareerOS MCP servers (6 servers, 44 tools) | ✅ | Live STDIO check against your API |
+| CareerOS MCP servers (6 servers, 46 tools) | ✅ | Live STDIO check against your API |
 | Gmail send with approval | ✅ logic / 🟡 live | Needs a Google OAuth client |
 | Resume Studio, tracker, contacts and target companies, interview prep, analytics, reports | ✅ | |
 | Career AI assistant + RAG | ✅ offline / 🟡 LLM | Needs Ollama or a consented provider |
-| Frontend component tests (Vitest + Testing Library) | ✅ | 14 tests |
+| Frontend component tests (Vitest + Testing Library) | ✅ | 18 tests |
 
 ## Your data in this instance (cloud build database, 2026-12-22)
 
@@ -134,7 +143,9 @@ Known limits after V3-M0:
   - daily report at 21:00;
   - follow-up reminders 09:45;
   - expiry check 13:30;
-  - weekly report on Sundays at 18:20 (Asia/Kolkata).
+  - weekly report on Sundays at 18:20;
+  - goals, learning and certificates at 09:15, work week summary on Fridays at 17:05;
+  - monthly report on the 1st at 08:25, resume and portfolio check on the 5th at 09:35 (all Asia/Kolkata).
 - **MCP:** Dice connected; Indeed and Upwork registered and waiting for your sign-in.
 - No applications, recruiters or MCP tokens yet.
 - **Matching v3 (fixed 2026-12-22):** role fit now checks engineering specialisations (mobile, security, support, sales/solutions, Salesforce, QA, DevOps/SRE, data/ML, hardware, product management, compliance/consulting). A specialised title counts as your field only if your target titles or skills show that specialisation. The top India matches are now all software-engineering roles.

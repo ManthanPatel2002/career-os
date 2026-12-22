@@ -349,6 +349,7 @@ JobSchema.index({ userId: 1, fingerprint: 1 });
 JobSchema.index({ userId: 1, companyNorm: 1 });
 JobSchema.index({ userId: 1, locationTier: 1, postedAt: -1 });
 JobSchema.index({ userId: 1, kind: 1, status: 1, firstSeenAt: -1 });
+JobSchema.index({ userId: 1, createdAt: -1 }); // found since a date: dashboard, analytics, reports
 JobSchema.index({ title: 'text', company: 'text', description: 'text', tags: 'text' }, { weights: { title: 10, company: 5, tags: 3, description: 1 }, name: 'job_text' });
 
 export const JobMatchSchema = new Schema(
@@ -408,6 +409,7 @@ export const ApplicationSchema = new Schema(
 ApplicationSchema.index({ userId: 1, status: 1, order: 1 });
 ApplicationSchema.index({ userId: 1, followUpAt: 1 });
 ApplicationSchema.index({ userId: 1, companyNorm: 1, titleNorm: 1 });
+ApplicationSchema.index({ userId: 1, appliedAt: -1 });
 ApplicationSchema.index({ userId: 1, jobId: 1 });
 
 /**
@@ -728,7 +730,7 @@ export const AutomationRuleSchema = new Schema(
     name: String,
     enabled: { type: Boolean, default: true },
     cron: String,
-    timezone: { type: String, default: 'Asia/Kolkata' },
+    timezone: String,
     task: String,
     params: Mixed,
     lastRunAt: Date,
@@ -775,7 +777,7 @@ NotificationSchema.index({ userId: 1, readAt: 1, createdAt: -1 });
 export const ReportSchema = new Schema(
   {
     userId: uid,
-    type: { type: String, enum: ['daily', 'weekly'], required: true },
+    type: { type: String, enum: ['daily', 'weekly', 'monthly'], required: true },
     periodStart: Date,
     periodEnd: Date,
     data: Mixed,
@@ -803,6 +805,8 @@ export const SettingsSchema = new Schema(
     userId: { ...uid, index: false }, // unique index declared below
     /** Automation schedule version applied to this user (2 = scheduler v2 rules added once). */
     scheduleVersion: { type: Number, default: 0 },
+    /** IANA name, such as Europe/Berlin. Empty: the server's TZ_DEFAULT. */
+    timeZone: String,
     ai: {
       providers: [
         {

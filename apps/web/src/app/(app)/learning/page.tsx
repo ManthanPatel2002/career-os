@@ -7,7 +7,7 @@ import { Suspense, useState } from 'react';
 import { EvidenceLinks, linkInput, type EvidenceLink } from '@/components/evidence-links';
 import { Badge, Button, Card, Empty, ErrorBox, Field, Input, Loading, Modal, Notice, PageHeader, Progress, Select, Stat, Tabs, Textarea, VerificationBadge } from '@/components/ui';
 import { api } from '@/lib/api';
-import { LEARNING_STATUS_LABELS, LEARNING_TYPE_LABELS, dayInput, fmtDay, type LearningStatus, type LearningType } from '@/lib/constants';
+import { LEARNING_STATUS_LABELS, LEARNING_TYPE_LABELS, dayInput, fmtDay, localDay, type LearningStatus, type LearningType } from '@/lib/constants';
 import { useAction, useApi } from '@/lib/hooks';
 
 const LINK = 'text-brand-2 hover:underline';
@@ -63,14 +63,14 @@ function Editor({ item, onClose }: { item: Form; onClose: () => void }) {
 }
 
 function LogTime({ l, onClose }: { l: any; onClose: () => void }) {
-  const [f, setF] = useState({ minutes: l.weeklyMinutes ? Math.max(15, Math.round(l.weeklyMinutes / 3 / 15) * 15) : 30, done: l.done ?? null, note: '', at: dayInput(new Date()) });
+  const [f, setF] = useState({ minutes: l.weeklyMinutes ? Math.max(15, Math.round(l.weeklyMinutes / 3 / 15) * 15) : 30, done: l.done ?? null, note: '', at: localDay() });
   const save = useAction(() => api(`/growth/learning/${l._id}/sessions`, { body: { minutes: f.minutes, done: f.done, note: f.note || null, at: f.at } }), { success: 'Time logged', invalidate: INV, onSuccess: onClose });
   return (
     <Modal open onClose={onClose} title={`Log time: ${l.title}`}>
       <div className="space-y-3">
         <div className="grid gap-3 sm:grid-cols-3">
           <Field label="Minutes"><Input autoFocus type="number" min={1} max={1440} value={f.minutes} onChange={(e) => setF({ ...f, minutes: Number(e.target.value) })} /></Field>
-          <Field label="Day"><Input type="date" value={f.at} max={dayInput(new Date())} onChange={(e) => setF({ ...f, at: e.target.value })} /></Field>
+          <Field label="Day"><Input type="date" value={f.at} max={localDay()} onChange={(e) => setF({ ...f, at: e.target.value })} /></Field>
           {l.total && <Field label={`${l.unit || 'Parts'} done`} hint={`of ${l.total}`}><Input type="number" min={0} max={l.total} value={f.done ?? ''} onChange={(e) => setF({ ...f, done: num(e.target.value) })} /></Field>}
         </div>
         <Field label="What did you learn?" hint="optional, searchable later"><Textarea rows={3} value={f.note} onChange={(e) => setF({ ...f, note: e.target.value })} /></Field>

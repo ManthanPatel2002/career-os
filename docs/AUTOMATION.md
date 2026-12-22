@@ -1,6 +1,6 @@
 # Automation and scheduling (v2)
 
-CareerOS runs job discovery on a schedule in your time zone (default **Asia/Kolkata**). Rules live in **Automation**; each is a cron expression with a time zone, and is run by a BullMQ worker (Redis) or, when Redis is not available, inline by an in-process scheduler.
+CareerOS runs job discovery on a schedule in your time zone. A new account takes the zone of the browser it was created in; change it under **Settings → General**. Existing accounts keep `TZ_DEFAULT` (Asia/Kolkata unless you set another). Rules live in **Automation**; each is a cron expression with a time zone, and is run by a BullMQ worker (Redis) or, when Redis is not available, inline by an in-process scheduler.
 
 ## Default schedule
 
@@ -11,9 +11,17 @@ CareerOS runs job discovery on a schedule in your time zone (default **Asia/Kolk
 | Daily report (`daily_report`) | `0 21 * * *` (21:00) | Saves a report with every scan of the day, per-source successes / failures / skips / retries / new jobs, top new matches, and the next full scan. Shown in **Reports**. |
 | Goals, learning and certificates (`growth_reminders`) | `15 9 * * *` (09:15) | Due goals, reviews and steps, revision, quiet learning, certificates about to end. See [GROWTH.md](GROWTH.md). |
 | Work week summary (`journal_weekly`) | `5 17 * * 5` (Fridays 17:05) | Counts the week's journal entries and those without a result. Silent if the journal is not used. See [WORK_JOURNAL.md](WORK_JOURNAL.md). |
+| Monthly career report (`monthly_report`) | `25 8 1 * *` (the 1st, 08:25) | Saves the last complete month and compares it with the month before. One report per month, however often it runs. |
+| Resume and portfolio check (`portfolio_review`) | `35 9 5 * *` (the 5th, 09:35) | Says when your newest resume is older than facts you confirmed since, or a shown project lacks something. Silent when nothing changed since the last notice this quarter. |
 | Follow-up reminders, expiry check, weekly report | as in v1 | Follow-up reminders also cover the follow-up date on an interview or meeting, your own meeting actions, overdue invoices, client milestones due within two days, and proposals without an answer for a week. |
 
-Rules from v1 are migrated on start-up: the v1 `daily_research` rule at its default time becomes `full_scan`; the two new rules are added if missing. This runs once per user (recorded as `scheduleVersion` in settings; version 3 adds `growth_reminders`, version 4 `journal_weekly`), so a rule you edit or delete later stays as you left it. Minimum interval for any rule is hourly.
+Rules from v1 are migrated on start-up: the v1 `daily_research` rule at its default time becomes `full_scan`; the two new rules are added if missing. This runs once per user (recorded as `scheduleVersion` in settings; version 3 adds `growth_reminders`, version 4 `journal_weekly`, version 5 the two monthly rules), so a rule you edit or delete later stays as you left it. Minimum interval for any rule is hourly.
+
+Changing the time zone moves every rule that used the old one: a rule at 08:00 stays at 08:00, now in the new zone. A rule with a zone of its own is left alone.
+
+## Run history
+
+Each run in **Automation → Run history** opens to show the planned time, start, finish, how it was started, number of tries, next run, execution ID and any error. The result is one line in plain words, such as "November 2026 · 2 interviews · 9 applications sent".
 
 ## Pacing, cursors, retries
 

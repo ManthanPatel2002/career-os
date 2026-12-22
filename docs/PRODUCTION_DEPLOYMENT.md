@@ -61,12 +61,23 @@ With Docker, `backup.sh` uses `docker exec careeros-mongo-1 mongodump` when `mon
 
 ## 5. Upgrades
 
+Back up first, then update:
+
+```bash
+infrastructure/scripts/backup.sh
+```
+
 ```bash
 git pull
+```
+
+```bash
 docker compose up -d --build
 ```
 
-Schema changes are additive (Mongoose); indexes are created on start.
+Schema changes are additive (Mongoose) and indexes are created on start. One-time data updates also run on start, once per user, and are recorded (for example `scheduleVersion` in `settings`).
+
+**Going back.** Check out the earlier commit, rebuild, and restore the backup taken before the update. Restoring replaces the whole database, so anything added since is lost. Running older code on newer data was not tested.
 
 ## 6. Monitoring
 

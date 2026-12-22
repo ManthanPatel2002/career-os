@@ -308,7 +308,7 @@ Indexes: `{"userId":1}`; `{"userId":1,"startedAt":-1}`
 | `notifiedScore` | Number |
 | `importedManually` | Boolean |
 
-Indexes: `{"userId":1}`; `{"userId":1,"source":1,"externalId":1}` unique; `{"userId":1,"canonicalUrl":1}` unique; `{"userId":1,"fingerprint":1}`; `{"userId":1,"companyNorm":1}`; `{"userId":1,"locationTier":1,"postedAt":-1}`; `{"userId":1,"kind":1,"status":1,"firstSeenAt":-1}`; `{"title":"text","company":"text","description":"text","tags":"text"}`
+Indexes: `{"userId":1}`; `{"userId":1,"source":1,"externalId":1}` unique; `{"userId":1,"canonicalUrl":1}` unique; `{"userId":1,"fingerprint":1}`; `{"userId":1,"companyNorm":1}`; `{"userId":1,"locationTier":1,"postedAt":-1}`; `{"userId":1,"kind":1,"status":1,"firstSeenAt":-1}`; `{"userId":1,"createdAt":-1}`; `{"title":"text","company":"text","description":"text","tags":"text"}`
 
 ## `job_matches` (JobMatch)
 
@@ -356,7 +356,7 @@ Indexes: `{"userId":1}`; `{"userId":1,"jobId":1}` unique; `{"userId":1,"score":-
 | `order` | Number |
 | `deletedAt` | Date |
 
-Indexes: `{"userId":1}`; `{"userId":1,"status":1,"order":1}`; `{"userId":1,"followUpAt":1}`; `{"userId":1,"companyNorm":1,"titleNorm":1}`; `{"userId":1,"jobId":1}`
+Indexes: `{"userId":1}`; `{"userId":1,"status":1,"order":1}`; `{"userId":1,"followUpAt":1}`; `{"userId":1,"companyNorm":1,"titleNorm":1}`; `{"userId":1,"appliedAt":-1}`; `{"userId":1,"jobId":1}`
 
 ## `companies` (Company)
 
@@ -708,7 +708,7 @@ Indexes: `{"userId":1}`; `{"userId":1,"dedupeKey":1}` unique; `{"userId":1,"read
 | Field | Type |
 | --- | --- |
 | `userId` | ObjectId → User, required |
-| `type` | String (daily \| weekly), required |
+| `type` | String (daily \| weekly \| monthly), required |
 | `periodStart` | Date |
 | `periodEnd` | Date |
 | `data` | Mixed |
@@ -735,6 +735,7 @@ Indexes: `{"userId":1}`; `{"userId":1,"createdAt":-1}`
 | --- | --- |
 | `userId` | ObjectId → User, required |
 | `scheduleVersion` | Number |
+| `timeZone` | String |
 | `ai.providers` | [id, kind, label, baseUrl, apiKeyEnc, model, embeddingModel, enabled, allowPersonalData, temperature, maxTokens, timeoutMs, inputCostPerMTok, outputCostPerMTok] |
 | `ai.defaultProviderId` | String |
 | `ai.fallbackProviderIds` | [String] |

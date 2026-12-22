@@ -11,7 +11,7 @@ export function Card({ className, children, title, actions }: { className?: stri
   return (
     <section className={cn('rounded-xl border border-line bg-panel', className)}>
       {(title || actions) && (
-        <header className="flex items-center justify-between gap-3 border-b border-line px-4 py-3">
+        <header className="flex flex-wrap items-center justify-between gap-3 border-b border-line px-4 py-3">
           <h2 className="text-sm font-semibold text-text">{title}</h2>
           <div className="flex items-center gap-2">{actions}</div>
         </header>
@@ -211,9 +211,9 @@ export function Modal({ open, onClose, title, children, wide }: { open: boolean;
 
 export function Tabs<T extends string>({ value, onChange, items }: { value: T; onChange: (v: T) => void; items: Array<{ value: T; label: ReactNode }> }) {
   return (
-    <div className="inline-flex rounded-lg border border-line bg-panel p-0.5" role="tablist">
+    <div className="inline-flex max-w-full overflow-x-auto rounded-lg border border-line bg-panel p-0.5" role="tablist">
       {items.map((i) => (
-        <button key={i.value} role="tab" aria-selected={value === i.value} onClick={() => onChange(i.value)} className={cn('rounded-md px-3 py-1.5 text-xs font-medium', value === i.value ? 'bg-brand/20 text-brand-2' : 'text-muted hover:text-text')}>
+        <button key={i.value} role="tab" aria-selected={value === i.value} onClick={() => onChange(i.value)} className={cn('shrink-0 whitespace-nowrap rounded-md px-3 py-1.5 text-xs font-medium', value === i.value ? 'bg-brand/20 text-brand-2' : 'text-muted hover:text-text')}>
           {i.label}
         </button>
       ))}

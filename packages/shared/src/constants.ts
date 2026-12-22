@@ -138,6 +138,10 @@ export const DEFAULT_JOB_TITLES = [
 ];
 
 export const INTERVIEW_TYPES = ['phone', 'technical', 'hr', 'managerial', 'assignment', 'onsite', 'other'] as const;
+/** 'hr' → 'HR', 'phone' → 'Phone': how an interview type is written everywhere. */
+export const interviewLabel = (type?: string | null) => (type === 'hr' ? 'HR' : type ? type.charAt(0).toUpperCase() + type.slice(1).replace(/_/g, ' ') : 'Other');
+/** 'HR interview', or just 'Interview' when no type was given. */
+export const interviewName = (type?: string | null) => (!type || type === 'other' ? 'Interview' : `${interviewLabel(type)} interview`);
 export const RECRUITER_STATUSES = ['new', 'contacted', 'replied', 'engaged', 'cold', 'do_not_contact'] as const;
 /** How you know a contact. */
 export const CONTACT_CATEGORIES = ['recruiter', 'hiring_manager', 'colleague', 'mentor', 'founder', 'client', 'professional', 'community', 'collaborator'] as const;

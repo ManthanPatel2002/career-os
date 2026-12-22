@@ -13,13 +13,12 @@ import { BadRequestException, Body, Controller, Delete, Get, Injectable, Module,
 import { ApiTags } from '@nestjs/swagger';
 import { checkBrief, workReviewPrompt, workReviewSchema } from '@careeros/ai';
 import {
-  JOURNAL_KIND_LABELS, PROMOTION_AREAS, REVIEW_TYPES, buildReview, checkReviewText, draftAchievement, extractSkills, journalEntrySchema, journalEntryUpdateSchema, journalQuerySchema, meetingSchema, meetingTextSchema, meetingUpdateSchema, normalizeSkill, parseMeetingNotes, promotionAreas, promotionSchema, recordLine, reviewDraftSchema, reviewText, reviewTextSchema, suggestFor, weekSummary,
+  JOURNAL_KIND_LABELS, PROMOTION_AREAS, REVIEW_TYPES, buildReview, calendarDay, checkReviewText, dayIn, draftAchievement, extractSkills, journalEntrySchema, journalEntryUpdateSchema, journalQuerySchema, meetingSchema, meetingTextSchema, meetingUpdateSchema, mondayOf, normalizeSkill, parseMeetingNotes, promotionAreas, promotionSchema, recordLine, reviewDraftSchema, reviewText, reviewTextSchema, shiftDay, suggestFor, weekSummary,
   type JournalEntryInput, type JournalKind, type MeetingInput, type PlanLine, type PromotionInput, type ReviewSection, type ReviewType, type WorkRecord,
 } from '@careeros/shared';
 import { z } from 'zod';
 import { AgentTask } from '../../common/agent-run';
 import { AuthUser, CurrentUser, ObjectIdPipe, TokenScope, ZodPipe } from '../../common/common';
-import { config } from '../../config';
 import { AuditService } from '../../database/audit.service';
 import { DbService } from '../../database/database.module';
 import { AiModule, AiService } from '../ai/ai';
@@ -30,10 +29,6 @@ import { NotificationsModule, NotificationsService } from '../notifications/noti
 import { ProfileModule, ProfileService, TRUSTED } from '../profile/profile';
 
 const DAY = 86400_000;
-/** The calendar day in the user's time zone. */
-const dayOf = (d: Date) => new Intl.DateTimeFormat('en-CA', { timeZone: config().TZ_DEFAULT }).format(d);
-const shift = (iso: string, days: number) => new Date(+new Date(`${iso}T00:00:00Z`) + days * DAY).toISOString().slice(0, 10);
-const monday = (iso: string) => shift(iso, -((new Date(`${iso}T00:00:00Z`).getUTCDay() + 6) % 7));
 const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const ALWAYS: [string, string] = ['0000-01-01', '9999-12-31'];
 /** Goals that may appear in a work review. The others can show that someone is looking for another job. */
@@ -53,6 +48,10 @@ export class JournalService {
     private readonly notifications: NotificationsService,
     private readonly audit: AuditService,
   ) {}
+
+  private async today(userId: string) {
+    return dayIn(await this.db.timeZone(userId));
+  }
 
   // ---------- Entries ----------
 
@@ -98,7 +97,7 @@ export class JournalService {
 
   async create(userId: string, input: JournalEntryInput) {
     await this.checkLinks(userId, input);
-    const doc = await this.db.journal.create({ ...input, userId, date: input.date ?? dayOf(new Date()), skills: [...new Set(input.skills.map(normalizeSkill))] });
+    const doc = await this.db.journal.create({ ...input, userId, date: input.date ?? (await this.today(userId)), skills: [...new Set(input.skills.map(normalizeSkill))] });
     return (await this.presentEntries(userId, [doc.toObject()]))[0];
   }
 
@@ -138,8 +137,8 @@ export class JournalService {
   }
 
   async week(userId: string, date?: string) {
-    const from = monday(date ?? dayOf(new Date()));
-    const to = shift(from, 6);
+    const from = mondayOf(date ?? (await this.today(userId)));
+    const to = shiftDay(from, 6);
     const xs: any[] = await this.db.journal.find({ userId, date: { $gte: from, $lte: to } }).lean();
     return { from, to, ...weekSummary(xs.map((x) => ({ id: String(x._id), kind: x.kind, text: x.text, result: x.result, skills: x.skills, proof: !!x.evidenceRefs?.length }))) };
   }
@@ -180,7 +179,7 @@ export class JournalService {
 
   async createMeeting(userId: string, input: MeetingInput) {
     await this.checkLinks(userId, input);
-    const doc = await this.db.meetings.create({ ...this.meetingFields(input), userId, date: input.date ?? dayOf(new Date()) });
+    const doc = await this.db.meetings.create({ ...this.meetingFields(input), userId, date: input.date ?? (await this.today(userId)) });
     return (await this.presentMeetings(userId, [doc.toObject()]))[0];
   }
 
@@ -221,6 +220,7 @@ export class JournalService {
    * always.
    */
   private async records(userId: string, from: string, to: string, opts: { profile?: boolean; forAi?: boolean } = {}): Promise<WorkRecord[]> {
+    const tz = await this.db.timeZone(userId);
     const date = { $gte: from, $lte: to };
     const [entries, meetings, achievements, learning, certificates, items]: any[][] = await Promise.all([
       this.db.journal.find({ userId, date, sensitive: { $ne: true } }).limit(3000).lean(),
@@ -238,7 +238,7 @@ export class JournalService {
       ...entries.filter((e) => !inVault.has(String(e.achievementId))).map((e): WorkRecord => ({ kind: 'journal', id: String(e._id), type: e.kind, date: e.date, text: e.text, result: e.result, skills: e.skills ?? [], proof: !!e.evidenceRefs?.length })),
       ...meetings.flatMap((m) => m.decisions.map((d: string): WorkRecord => ({ kind: 'meeting', id: String(m._id), type: 'decision', date: m.date, text: `Decided in “${m.title}”: ${d}`, skills: [] }))),
       ...vault.map((a): WorkRecord => ({ kind: 'achievement', id: String(a._id), type: 'achievement', date: a.date.length < 10 ? `${a.date}-01`.slice(0, 10) : a.date.slice(0, 10), text: a.action || a.title, result: a.result, skills: a.skills ?? [], proof: !!a.evidenceRefs?.length })),
-      ...learning.map((l): WorkRecord => ({ kind: 'learning', id: String(l._id), type: 'learning', date: dayOf(l.completedAt), text: `Finished “${l.title}”${l.provider ? ` (${l.provider})` : ''}`, skills: l.skills ?? [], proof: !!l.evidenceRefs?.length })).filter((l) => within(l.date)),
+      ...learning.map((l): WorkRecord => ({ kind: 'learning', id: String(l._id), type: 'learning', date: calendarDay(l.completedAt, tz), text: `Finished “${l.title}”${l.provider ? ` (${l.provider})` : ''}`, skills: l.skills ?? [], proof: !!l.evidenceRefs?.length })).filter((l) => within(l.date)),
       ...certificates.filter((c) => within(c.startDate)).map((c): WorkRecord => ({ kind: 'certification', id: String(c._id), type: 'certification', date: `${c.startDate}-01`.slice(0, 10), text: `Earned “${c.title}”${c.organization ? ` from ${c.organization}` : ''}`, proof: true })),
       ...items.filter((i) => i.type === 'project' || i.current).map((i): WorkRecord => ({ kind: i.type, id: String(i._id), type: i.type, date: null, text: `${i.title}${i.organization ? ` at ${i.organization}` : ''}${i.startDate ? `, since ${i.startDate}` : ''}`, skills: i.skills ?? [] })),
     ];
@@ -248,11 +248,12 @@ export class JournalService {
 
   /** Objectives of the period with today's progress, and their open steps. */
   private async objectives(userId: string, type: ReviewType, from: string, to: string): Promise<PlanLine[]> {
+    const tz = await this.db.timeZone(userId);
     const kinds = WORK_GOALS[type === 'growth_plan' ? 'growth' : 'review'];
-    const goals = (await this.growth.goals(userId)).filter((g: any) => kinds.includes(g.kind) && g.status !== 'dropped' && dayOf(new Date(g.startDate)) <= to && dayOf(new Date(g.closedAt ?? g.targetDate)) >= from);
+    const goals = (await this.growth.goals(userId)).filter((g: any) => kinds.includes(g.kind) && g.status !== 'dropped' && calendarDay(g.startDate, tz) <= to && calendarDay(g.closedAt ?? g.targetDate, tz) >= from);
     return goals.map((g: any) => {
       const done = g.status === 'achieved';
-      const state = done ? `achieved${g.closedAt ? ` on ${dayOf(new Date(g.closedAt))}` : ''}` : g.progress.basis === 'criteria' ? `${g.progress.met} of ${g.progress.total} key results reached` : g.progress.pct === null ? 'no key results set' : `${g.progress.tasksDone} of ${g.tasks.length} steps done`;
+      const state = done ? `achieved${g.closedAt ? ` on ${calendarDay(g.closedAt, tz)}` : ''}` : g.progress.basis === 'criteria' ? `${g.progress.met} of ${g.progress.total} key results reached` : g.progress.pct === null ? 'no key results set' : `${g.progress.tasksDone} of ${g.tasks.length} steps done`;
       return { id: String(g._id), text: `Objective: ${g.title}. ${state.charAt(0).toUpperCase()}${state.slice(1)}`, open: done ? [] : (g.tasks ?? []).filter((t: any) => !t.done).map((t: any) => t.text) };
     });
   }
@@ -335,8 +336,8 @@ export class JournalService {
 
   /** Recorded work by area, and the user's expectations with the records they chose. There is no score: the employer decides. */
   async promotion(userId: string) {
-    const to = dayOf(new Date());
-    const from = shift(to, -730);
+    const to = await this.today(userId);
+    const from = shiftDay(to, -730);
     const [c, records] = await Promise.all([this.caseOf(userId), this.records(userId, ...ALWAYS, { profile: true })]);
     const show = (r: WorkRecord) => ({ kind: r.kind, id: r.id, date: r.date, text: recordLine(r) });
     const find = (x: { kind: string; id: string }) => records.find((r) => r.kind === x.kind && r.id === x.id);
@@ -367,17 +368,17 @@ export class JournalService {
 
   /** Own actions that are due, and follow-ups on their date. Titles only, so a notification shows little of the content. */
   async remind(userId: string) {
-    const tomorrow = shift(dayOf(new Date()), 1);
+    const tomorrow = shiftDay(await this.today(userId), 1);
     const due = (await this.openActions(userId)).filter((a) => a.dueAt && a.dueAt <= tomorrow);
     for (const a of due) await this.notifications.notify(userId, { type: 'follow_up', title: `Action due: ${a.text}`, body: a.meeting, link: `/journal?tab=meetings&open=${a.meetingId}`, dedupeKey: `mt_act:${a.id}:${a.dueAt}` });
-    const follow: any[] = await this.db.meetings.find({ userId, followUpAt: { $ne: null, $lte: tomorrow, $gte: shift(tomorrow, -15) } }).select('title followUpAt').lean();
+    const follow: any[] = await this.db.meetings.find({ userId, followUpAt: { $ne: null, $lte: tomorrow, $gte: shiftDay(tomorrow, -15) } }).select('title followUpAt').lean();
     for (const m of follow) await this.notifications.notify(userId, { type: 'follow_up', title: `Follow up on: ${m.title}`, link: `/journal?tab=meetings&open=${m._id}`, dedupeKey: `mt_fu:${m._id}:${m.followUpAt}` });
     return { actions: due.length, meetings: follow.length };
   }
 
   /** The week in one notification. Says nothing to someone who does not keep a journal. */
   async weekly(userId: string) {
-    if (!(await this.db.journal.exists({ userId, date: { $gte: shift(dayOf(new Date()), -60) } }))) return { skipped: 'The journal is not in use' };
+    if (!(await this.db.journal.exists({ userId, date: { $gte: shiftDay(await this.today(userId), -60) } }))) return { skipped: 'The journal is not in use' };
     const w = await this.week(userId);
     const parts = (Object.keys(JOURNAL_KIND_LABELS) as JournalKind[]).filter((k) => w.byKind[k]).map((k) => `${w.byKind[k]} × ${JOURNAL_KIND_LABELS[k].toLowerCase()}`);
     const open = w.withoutResult.length;
@@ -393,8 +394,8 @@ export class JournalService {
 
   /** What an agent may see: numbers always, text only when the user turned the journal on as a knowledge source. */
   async forAgent(userId: string) {
-    const to = dayOf(new Date());
-    const from = shift(to, -30);
+    const to = await this.today(userId);
+    const from = shiftDay(to, -30);
     const on = (await this.kb.enabled(userId)).has('journal');
     const xs: any[] = await this.db.journal.find({ userId, date: { $gte: from, $lte: to } }).sort({ date: -1, _id: -1 }).lean();
     const actions = await this.openActions(userId, { sensitive: false });

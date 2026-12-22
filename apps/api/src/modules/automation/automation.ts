@@ -1,13 +1,15 @@
-import { BadRequestException, Body, Controller, Delete, Get, Injectable, Logger, Module, NotFoundException, OnApplicationShutdown, Param, Patch, Post, Query } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Delete, Get, Injectable, Logger, Module, NotFoundException, OnApplicationShutdown, Param, Patch, Post, Put, Query } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import { Queue, Worker, type Job } from 'bullmq';
+import { createHash } from 'node:crypto';
 import { CronExpressionParser } from 'cron-parser';
-import { automationRuleSchema, paginationSchema, updateOf } from '@careeros/shared';
+import { automationRuleSchema, dayIn, interviewName, paginationSchema, startOfDayIn, timeZones, timeZoneSchema, updateOf } from '@careeros/shared';
 import { z } from 'zod';
 import { AuthUser, CurrentUser, ObjectIdPipe, ZodPipe, paged } from '../../common/common';
 import { DbService } from '../../database/database.module';
 import { config } from '../../config';
 import { AnalyticsModule, AnalyticsService } from '../analytics/analytics';
+import { CareerInsightsService } from '../analytics/career';
 import { JobSourcesModule, JobSourcesService } from '../job-sources/job-sources';
 import { JobsModule, JobsService } from '../jobs/jobs';
 import { MatchingModule, MatchingService } from '../matching/matching';
@@ -16,7 +18,7 @@ import { ClientWorkService } from '../freelance/business';
 import { FreelanceModule } from '../freelance/freelance';
 import { GrowthModule, GrowthService } from '../growth/growth';
 import { JournalModule, JournalService } from '../journal/journal';
-import { GROWTH_RULE, JOURNAL_RULE, V2_SCHEDULE_RULES } from '../auth/bootstrap.service';
+import { GROWTH_RULE, JOURNAL_RULE, MONTHLY_RULES, V2_SCHEDULE_RULES } from '../auth/bootstrap.service';
 import { SCHEDULE_DEFAULTS } from '@careeros/config';
 
 export const QUEUE = 'careeros-automation';
@@ -53,14 +55,6 @@ export function previousOccurrence(cron: string, tz: string, now = new Date()): 
   }
 }
 
-/** Midnight today in the given IANA time zone, as a UTC Date (no fixed offset). */
-export function startOfDayIn(tz: string, now = new Date()): Date {
-  const p = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone: tz, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' }).formatToParts(now).map((x) => [x.type, x.value]));
-  const wall = Date.UTC(+p.year, +p.month - 1, +p.day, +p.hour, +p.minute, +p.second);
-  const offset = wall - Math.floor(now.getTime() / 1000) * 1000;
-  return new Date(Date.UTC(+p.year, +p.month - 1, +p.day) - offset);
-}
-
 export function nextOccurrence(cron: string, tz: string, now = new Date()): Date | null {
   try {
     return CronExpressionParser.parse(cron, { tz, currentDate: now }).next().toDate();
@@ -83,6 +77,7 @@ export class AutomationRunner {
     private readonly growth: GrowthService,
     private readonly journal: JournalService,
     private readonly clientWork: ClientWorkService,
+    private readonly career: CareerInsightsService,
   ) {}
 
   async execute(data: RunData, attempt = 1): Promise<{ runId: string; result: unknown }> {
@@ -115,10 +110,11 @@ export class AutomationRunner {
 
   private async perform(userId: string, rule: any): Promise<unknown> {
     const p = rule.params ?? {};
+    const tz = rule.timezone || (await this.db.timeZone(userId));
     switch (rule.task) {
       case 'incremental_scan': {
         // Only inside the daily window (default 08:00-21:00 local), whatever the cron says.
-        const hm = new Intl.DateTimeFormat('en-GB', { timeZone: rule.timezone || config().TZ_DEFAULT, hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date());
+        const hm = new Intl.DateTimeFormat('en-GB', { timeZone: tz, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date());
         if (hm < SCHEDULE_DEFAULTS.incrementalFrom || hm > SCHEDULE_DEFAULTS.incrementalUntil) return { skipped: `outside the ${SCHEDULE_DEFAULTS.incrementalFrom}-${SCHEDULE_DEFAULTS.incrementalUntil} window` };
         const r = await this.sources.run(userId, { sources: p.sources, titles: p.titles, tiers: p.tiers, includeFreelance: p.includeFreelance }, 'automation', undefined, 'incremental');
         if (r.status === 'failed') throw new Error(`All ${r.attemptedSources} attempted sources failed`);
@@ -138,12 +134,12 @@ export class AutomationRunner {
           title: `Daily research: ${r.totals.created} new listings`,
           body: r.noSourcesEnabled ? 'No job sources are enabled. Enable sources in Integrations.' : `${top.length} new jobs at or above ${p.minMatchScore ?? 60}% match. ${r.perSource.filter((s: any) => s.error).length} source(s) failed.`,
           link: '/reports',
-          dedupeKey: `daily:${new Date().toISOString().slice(0, 10)}`,
+          dedupeKey: `daily:${dayIn(tz)}`,
         });
         return { search: r.totals, status: r.status, failedSources: r.perSource.filter((s: any) => s.error).map((s: any) => s.source) };
       }
       case 'match_refresh':
-        return this.matching.matchJobs(userId, undefined, { force: false });
+        return this.matching.matchJobs(userId, undefined, { force: false }).then(({ computed, total }) => ({ computed, total }));
       case 'expiry_check':
         return this.jobs.expiryCheck(userId);
       case 'follow_up_reminders':
@@ -159,6 +155,21 @@ export class AutomationRunner {
         await this.notifications.notify(userId, { type: 'daily_report', title: 'Weekly career report is ready', body: `${report.newJobs} new jobs, ${report.applied} applications this week.`, link: '/reports', dedupeKey: `weekly:${report.periodEnd.toISOString().slice(0, 10)}` });
         return { newJobs: report.newJobs, applied: report.applied };
       }
+      case 'monthly_report': {
+        const r: any = await this.analytics.report(userId, 'monthly');
+        // One per month: running it again brings the saved one up to date.
+        await this.db.reports.updateOne({ userId, type: 'monthly', periodStart: r.periodStart }, { $set: { periodEnd: r.periodEnd, data: r } }, { upsert: true });
+        await this.notifications.notify(userId, { type: 'daily_report', title: `Your report for ${r.label} is ready`, body: `${r.applied} ${r.applied === 1 ? 'application' : 'applications'} (${r.compare.applied}), ${r.activity.interviews} ${r.activity.interviews === 1 ? 'interview' : 'interviews'}, ${r.activity.learningMinutes} minutes of learning.`, link: '/reports?tab=monthly', dedupeKey: `monthly:${r.label}` });
+        return { month: r.label, applied: r.applied, interviews: r.activity.interviews, learningMinutes: r.activity.learningMinutes };
+      }
+      case 'portfolio_review': {
+        const r = await this.career.presenceReview(userId);
+        if (!r.points.length) return { nothingToImprove: true, portfolioScore: r.score };
+        // The same points are repeated once a quarter at most.
+        const quarter = `${dayIn(tz).slice(0, 4)}-Q${Math.ceil(Number(dayIn(tz).slice(5, 7)) / 3)}`;
+        const told = await this.notifications.notify(userId, { type: 'growth', title: r.resume.state === 'fresh' ? 'Your portfolio could show more' : 'Your resume could use an update', body: r.points.join(' ').slice(0, 900), link: r.resume.state === 'fresh' ? '/portfolio' : '/resume-studio', dedupeKey: `presence:${quarter}:${createHash('sha256').update(r.points.join('|')).digest('hex').slice(0, 16)}` });
+        return { points: r.points.length, told: !!told, portfolioScore: r.score, resume: r.resume.state };
+      }
       default:
         throw new Error(`Unknown task ${rule.task}`);
     }
@@ -170,8 +181,8 @@ export class AutomationRunner {
    */
   async dailyReport(userId: string, rule: any) {
     const labels = new Map<string, string>(((await this.sources.list(userId)) as any[]).map((s) => [s.key, s.label]));
-    const tz = rule.timezone || config().TZ_DEFAULT;
-    const today = new Intl.DateTimeFormat('en-CA', { timeZone: tz }).format(new Date());
+    const tz = rule.timezone || (await this.db.timeZone(userId));
+    const today = dayIn(tz);
     const start = startOfDayIn(tz);
     const searches: any[] = await this.db.searches.find({ userId, startedAt: { $gte: start } }).sort({ startedAt: 1 }).lean();
     const runs: any[] = await this.db.runs.find({ userId, scheduledFor: { $gte: start }, task: { $in: ['full_scan', 'incremental_scan', 'daily_research'] } }).sort({ scheduledFor: 1 }).lean();
@@ -203,7 +214,7 @@ export class AutomationRunner {
     await this.notifications.notify(userId, {
       type: 'daily_report',
       title: overall === 'failed' ? 'Daily report: every scan failed today' : overall === 'no_scans' ? 'Daily report: no scans ran today' : `Daily report: ${scans.reduce((n, s) => n + s.created, 0)} new listings in ${scans.length} scans`,
-      body: `${(report.topNew as any[]).length} top new matches. ${failedSources.length ? `Failing all day: ${failedSources.join(', ')}.` : 'No source failed all day.'} Next full scan: ${nextFullScan ? nextFullScan.toISOString() : 'not scheduled'}.`,
+      body: `${(report.topNew as any[]).length} top new matches. ${failedSources.length ? `Failing all day: ${failedSources.join(', ')}.` : 'No source failed all day.'} Next full scan: ${nextFullScan ? nextFullScan.toLocaleString('en-GB', { timeZone: tz, weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : 'not scheduled'}.`,
       link: '/reports',
       dedupeKey: `daily_v2:${today}`,
     });
@@ -212,7 +223,8 @@ export class AutomationRunner {
 
   async followUps(userId: string) {
     const now = new Date();
-    const day = now.toISOString().slice(0, 10);
+    const tz = await this.db.timeZone(userId);
+    const day = dayIn(tz, now);
     const soon = new Date(now.getTime() + 86400_000);
     const [apps, recs, interviews] = await Promise.all([
       this.db.applications.find({ userId, deletedAt: null, followUpAt: { $lte: soon }, status: { $in: ['applied', 'assessment', 'interview'] } }).select('title company').lean(),
@@ -220,8 +232,8 @@ export class AutomationRunner {
       this.db.interviews.find({ userId, scheduledAt: { $gte: now, $lte: new Date(now.getTime() + 2 * 86400_000) }, outcome: 'pending' }).lean(),
     ]);
     for (const a of apps as any[]) await this.notifications.notify(userId, { type: 'follow_up', title: `Follow up: ${a.title} @ ${a.company}`, link: `/applications/${a._id}`, dedupeKey: `fu_app:${a._id}:${day}` });
-    for (const r of recs as any[]) await this.notifications.notify(userId, { type: 'recruiter', title: `Follow up with ${r.name}${r.company ? ` (${r.company})` : ''}`, link: `/recruiters/${r._id}`, dedupeKey: `fu_rec:${r._id}:${day}` });
-    for (const i of interviews as any[]) await this.notifications.notify(userId, { type: 'interview', title: `Upcoming ${i.type} interview${i.company ? ` with ${i.company}` : ''}`, body: new Date(i.scheduledAt).toLocaleString('en-GB', { timeZone: config().TZ_DEFAULT, weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }), link: `/interviews/${i._id}`, dedupeKey: `iv:${i._id}:${day}` });
+    for (const r of recs as any[]) await this.notifications.notify(userId, { type: 'recruiter', title: `Follow up with ${r.name}${r.company ? ` (${r.company})` : ''}`, link: `/contacts/${r._id}`, dedupeKey: `fu_rec:${r._id}:${day}` });
+    for (const i of interviews as any[]) await this.notifications.notify(userId, { type: 'interview', title: `${interviewName(i.type)}${i.company ? ` with ${i.company}` : ''} is coming up`, body: new Date(i.scheduledAt).toLocaleString('en-GB', { timeZone: tz, weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }), link: `/interviews/${i._id}`, dedupeKey: `iv:${i._id}:${day}` });
     const after = await this.afterInterviews(userId, now);
     const chosen: any[] = await this.db.interviews.find({ userId, outcome: { $in: ['pending', 'passed'] }, followUpAt: { $ne: null, $lte: soon } }).select('company title followUpAt').lean();
     for (const i of chosen) await this.notifications.notify(userId, { type: 'follow_up', title: `Follow up on your interview${i.company ? ` with ${i.company}` : ''}`, body: 'You chose this date.', link: `/interviews/${i._id}`, dedupeKey: `iv_fu:${i._id}:${i.followUpAt.toISOString().slice(0, 10)}` });
@@ -310,15 +322,15 @@ export class AutomationScheduler implements OnApplicationShutdown {
       await this.db.rules.updateOne({ userId, task: 'daily_research', cron: '15 8 * * *' }, { $set: { task: 'full_scan', cron: '0 8 * * *', name: 'Full scan (08:00)' } });
       for (const r of V2_SCHEDULE_RULES) {
         if (r.task === 'full_scan' && (await this.db.rules.exists({ userId, task: { $in: ['full_scan', 'daily_research'] } }))) continue;
-        await this.db.rules.updateOne({ userId, task: r.task }, { $setOnInsert: { userId, enabled: true, timezone: config().TZ_DEFAULT, ...r } }, { upsert: true });
+        await this.db.rules.updateOne({ userId, task: r.task }, { $setOnInsert: { userId, enabled: true, timezone: await this.db.timeZone(String(userId)), ...r } }, { upsert: true });
       }
       await this.db.settings.updateOne({ userId }, { $set: { scheduleVersion: 2 } }, { upsert: true });
     }
-    // v3: the daily check of goals, learning and certificates (3), and the work week summary (4). Also once per user.
-    for (const [version, r] of [[3, GROWTH_RULE], [4, JOURNAL_RULE]] as const) {
+    // v3: goals, learning and certificates (3), the work week summary (4), the monthly pair (5). Also once per user.
+    for (const [version, rules] of [[3, [GROWTH_RULE]], [4, [JOURNAL_RULE]], [5, MONTHLY_RULES]] as const) {
       for (const userId of users) {
         if (await this.db.settings.exists({ userId, scheduleVersion: { $gte: version } })) continue;
-        await this.db.rules.updateOne({ userId, task: r.task }, { $setOnInsert: { userId, enabled: true, timezone: config().TZ_DEFAULT, ...r } }, { upsert: true });
+        for (const r of rules) await this.db.rules.updateOne({ userId, task: r.task }, { $setOnInsert: { userId, enabled: true, timezone: await this.db.timeZone(String(userId)), ...r } }, { upsert: true });
         await this.db.settings.updateOne({ userId }, { $set: { scheduleVersion: version } });
       }
     }
@@ -436,13 +448,32 @@ export class AutomationService {
 
   async list(userId: string) {
     const rules: any[] = await this.db.rules.find({ userId }).sort({ createdAt: 1 }).lean();
-    return rules.map((r) => ({ ...r, nextRunAt: r.enabled ? nextOccurrence(r.cron, r.timezone) : null }));
+    const zone = await this.db.timeZone(userId);
+    return rules.map((r) => ({ ...r, nextRunAt: r.enabled ? nextOccurrence(r.cron, r.timezone || zone) : null }));
+  }
+
+  /** The zone for days, clock times and schedules. Rules that ran on the old zone's clock follow, so 08:00 stays 08:00. */
+  async setTimeZone(userId: string, timeZone: string) {
+    const before = await this.db.timeZone(userId);
+    await this.db.settings.updateOne({ userId }, { $set: { timeZone } }, { upsert: true });
+    if (before === timeZone) return { timeZone, rulesMoved: 0 };
+    const rules: any[] = await this.db.rules.find({ userId, timezone: { $in: [before, null] } }).lean();
+    for (const r of rules) {
+      const next: any = await this.db.rules.findOneAndUpdate({ _id: r._id }, { $set: { timezone: timeZone } }, { new: true }).lean();
+      await this.scheduler.syncRule(next);
+    }
+    return { timeZone, rulesMoved: rules.length };
+  }
+
+  async timeZone(userId: string) {
+    return { timeZone: await this.db.timeZone(userId), choices: timeZones() };
   }
 
   async create(userId: string, input: RuleInput) {
-    const err = validateCron(input.cron, input.timezone);
+    const timezone = input.timezone ?? (await this.db.timeZone(userId));
+    const err = validateCron(input.cron, timezone);
     if (err) throw new BadRequestException(err);
-    const r = (await this.db.rules.create({ userId, ...input })).toObject();
+    const r = (await this.db.rules.create({ userId, ...input, timezone })).toObject();
     await this.scheduler.syncRule(r);
     return r;
   }
@@ -451,7 +482,7 @@ export class AutomationService {
     const cur: any = await this.db.rules.findOne({ _id: id, userId }).lean();
     if (!cur) throw new NotFoundException('Rule not found');
     const cron = input.cron ?? cur.cron;
-    const tz = input.timezone ?? cur.timezone;
+    const tz = input.timezone ?? cur.timezone ?? (await this.db.timeZone(userId));
     const err = validateCron(cron, tz);
     if (err) throw new BadRequestException(err);
     const r = await this.db.rules.findOneAndUpdate({ _id: id, userId }, { $set: input }, { new: true }).lean();
@@ -482,12 +513,19 @@ export class AutomationService {
     const f: Record<string, unknown> = { userId };
     if (q.ruleId) f.ruleId = q.ruleId;
     const [items, total] = await Promise.all([this.db.runs.find(f).sort({ createdAt: -1 }).skip((q.page - 1) * q.limit).limit(q.limit).lean(), this.db.runs.countDocuments(f)]);
-    return paged(items, total, q.page, q.limit);
+    const rules: any[] = await this.db.rules.find({ userId }).select('name cron timezone enabled').lean();
+    const by = new Map(rules.map((r) => [String(r._id), r]));
+    const zone = await this.db.timeZone(userId);
+    return paged((items as any[]).map((r) => {
+      const rule = by.get(String(r.ruleId));
+      return { ...r, ruleName: rule?.name ?? null, nextRunAt: rule?.enabled ? nextOccurrence(rule.cron, rule.timezone || zone) : null };
+    }), total, q.page, q.limit);
   }
 }
 
 const runsQuery = paginationSchema.extend({ ruleId: z.string().regex(/^[a-f0-9]{24}$/).optional() });
 const ruleUpdate = updateOf(automationRuleSchema);
+const zoneBody = z.object({ timeZone: timeZoneSchema });
 
 @ApiTags('automation')
 @Controller('automation')
@@ -523,6 +561,14 @@ export class AutomationController {
   @Get('status')
   status() {
     return this.scheduler.status();
+  }
+  @Get('time-zone')
+  async timeZone(@CurrentUser() u: AuthUser) {
+    return this.svc.timeZone(u.id);
+  }
+  @Put('time-zone')
+  setTimeZone(@CurrentUser() u: AuthUser, @Body(new ZodPipe(zoneBody)) b: { timeZone: string }) {
+    return this.svc.setTimeZone(u.id, b.timeZone);
   }
 }
 

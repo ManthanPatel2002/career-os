@@ -180,7 +180,7 @@ export class AgentsService {
       page: a.page,
       usesLlm: a.usesLlm,
       ai: a.usesLlm === 'no' ? 'not used' : aiReady ? 'on' : 'off',
-      tools: a.key === 'orchestrator' ? [{ name: 'knowledge.search', label: 'Search your records', level: 'read' }] : this.tools.all.filter((t) => t.agent === a.key).map((t) => ({ name: t.name, label: t.label, level: t.level })),
+      tools: [...(a.key === 'orchestrator' ? [{ name: 'knowledge.search', label: 'Search your records', level: 'read' }] : []), ...this.tools.all.filter((t) => t.agent === a.key).map((t) => ({ name: t.name, label: t.label, level: t.level }))],
       runs: by.get(a.key)?.runs ?? 0,
       failed: by.get(a.key)?.failed ?? 0,
       lastRunAt: by.get(a.key)?.last ?? null,

@@ -47,7 +47,7 @@ describe('CareerOS MCP servers', () => {
       match: ['calculate_job_match', 'explain_job_match', 'identify_skill_gaps', 'get_career_goals', 'get_development_plan', 'recommend_resume_version'],
       apply: ['create_application', 'prepare_application', 'validate_application', 'check_application_capability', 'generate_tailored_resume', 'generate_cover_letter', 'generate_application_answers', 'open_external_application', 'get_application_status', 'update_application_status', 'submit_application_if_authorized'],
       outreach: ['draft_recruiter_message', 'draft_connection_note', 'draft_follow_up', 'draft_message', 'create_email_draft', 'send_approved_email'],
-      notify: ['create_notification', 'schedule_follow_up', 'generate_daily_report'],
+      notify: ['create_notification', 'schedule_follow_up', 'get_daily_briefing', 'get_career_report', 'generate_daily_report'],
     };
     expect(Object.keys(SERVERS)).toEqual(Object.keys(expected));
     for (const [k, names] of Object.entries(expected)) {
@@ -61,7 +61,7 @@ describe('CareerOS MCP servers', () => {
       }
     }
     const all = await connect('all');
-    expect((await all.listTools()).tools).toHaveLength(44);
+    expect((await all.listTools()).tools).toHaveLength(46);
   });
 
   it('sends the access token and never returns contact details or salary', async () => {

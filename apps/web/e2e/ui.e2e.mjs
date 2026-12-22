@@ -52,7 +52,7 @@ before(async () => {
   await mongoose.connection.dropDatabase();
   await mongoose.disconnect();
   storage = mkdtempSync(join(tmpdir(), 'careeros-ui-e2e-'));
-  start('node', ['dist/main.js'], { API_PORT: '4100', MONGODB_URI: DB, ENABLE_QUEUES: 'false', STORAGE_DIR: storage, WEB_ORIGIN: WEB, OLLAMA_URL: 'http://127.0.0.1:9', NODE_ENV: 'test' }, join(root, 'apps/api'));
+  start('node', ['dist/main.js'], { API_PORT: '4100', MONGODB_URI: DB, ENABLE_QUEUES: 'false', ALLOW_REGISTRATION: 'true', STORAGE_DIR: storage, WEB_ORIGIN: WEB, OLLAMA_URL: 'http://127.0.0.1:9', NODE_ENV: 'test' }, join(root, 'apps/api'));
   start(process.execPath, [join(root, 'apps/web/node_modules/next/dist/bin/next'), 'start', '-p', '3100'], { API_INTERNAL_URL: API }, join(root, 'apps/web'));
   await waitFor(`${API}/api/v1/health`);
   await waitFor(`${WEB}/login`);
@@ -850,5 +850,208 @@ describe('CareerOS UI', () => {
     await page.reload();
     await page.getByLabel('Published text').waitFor();
     assert.equal(await page.getByLabel('Published text').inputValue(), 'My old text');
+  });
+
+  test('dashboard: a follow-up due today is on the daily list and opens its application', async () => {
+    await page.goto(`${WEB}/applications`);
+    await page.locator('a[href^="/applications/"]', { hasText: 'Full Stack Developer' }).first().click();
+    const today = await page.evaluate(() => new Date().toLocaleDateString('en-CA'));
+    await page.getByLabel('Follow-up date').fill(today);
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
+    await toast('Saved').waitFor();
+    await page.goto(`${WEB}/dashboard`);
+    await page.getByText('Needs your attention').waitFor();
+    const more = page.getByRole('button', { name: /^Show \d+ more$/ });
+    const item = page.getByRole('link', { name: /^Follow up: Full Stack Developer/ });
+    await item.or(more).first().waitFor();
+    if (await more.count()) await more.click();
+    assert.match(await item.textContent(), /due today/);
+    await item.click();
+    await page.waitForURL(/\/applications\/[a-f0-9]{24}$/);
+    // The rates on the dashboard are counts until there are enough applications.
+    await page.goto(`${WEB}/dashboard`);
+    await page.getByText('Led to an interview').waitFor();
+    assert.equal(await page.getByRole('main').locator('dl').getByText(/\d%/).count(), 0);
+  });
+
+  test('time zone: saved in Settings, schedules keep their clock time in it', async () => {
+    const nextRun = async () => {
+      await page.goto(`${WEB}/automation`);
+      return page.locator('li', { has: page.getByRole('button', { name: 'Morning research', exact: true }) }).getByText(/next: /).first().textContent();
+    };
+    await page.goto(`${WEB}/settings`);
+    const zone = page.getByLabel(/^Time zone/);
+    await zone.waitFor();
+    const before = await zone.inputValue();
+    await zone.selectOption('Asia/Tokyo');
+    await page.getByRole('button', { name: 'Save time zone' }).click();
+    await toast('Time zone saved.').waitFor();
+    assert.match(await nextRun(), /next: .*, 08:00/);
+    const run = await page.evaluate(async () => (await (await fetch('/api/v1/automation/rules')).json()).find((r) => r.name === 'Morning research'));
+    assert.equal(new Date(run.nextRunAt).getUTCHours(), 23, '08:00 in Tokyo is 23:00 UTC');
+    await page.goto(`${WEB}/settings`);
+    await zone.waitFor();
+    assert.equal(await zone.inputValue(), 'Asia/Tokyo');
+    await zone.selectOption(before);
+    await page.getByRole('button', { name: 'Save time zone' }).click();
+    await toast('Time zone saved.').waitFor();
+  });
+
+  test('run history says when, how and with what result; the monthly report is saved once', async () => {
+    await page.goto(`${WEB}/automation`);
+    const rule = page.locator('li', { has: page.getByRole('button', { name: 'Monthly career report', exact: true }) });
+    for (let i = 0; i < 2; i++) {
+      await rule.getByRole('button', { name: 'Run now' }).click();
+      await page.waitForFunction((n) => [...document.querySelectorAll('details summary')].filter((s) => s.textContent.includes('Monthly career report')).length === n, i + 1);
+    }
+    const run = page.locator('details', { hasText: 'Monthly career report' }).first();
+    await run.locator('summary').click();
+    for (const t of ['Planned for', 'Started', 'Finished', 'Tries', 'Next run', 'Execution ID']) await run.getByText(t, { exact: true }).waitFor();
+    await run.getByText('started by you').waitFor();
+    await page.goto(`${WEB}/reports?tab=history`);
+    await page.getByRole('button', { name: /^Monthly report · / }).first().click();
+    await page.getByText('What you recorded').waitFor();
+    assert.equal(await page.getByRole('button', { name: /^Monthly report · / }).count(), 1);
+  });
+
+  test('analytics: four tabs, each chart also as a table; reports and analytics link to each other', async () => {
+    await page.goto(`${WEB}/analytics`);
+    await page.getByRole('tab', { name: 'Jobs' }).click();
+    await page.getByRole('img', { name: /^Match scores of all your jobs: / }).waitFor();
+    await page.getByRole('button', { name: 'Show table' }).last().click();
+    await page.getByRole('cell', { name: '90-100' }).waitFor();
+    await page.getByRole('tab', { name: 'Growth' }).click();
+    await page.getByText(/confirmed skills, \d+ added in this period/).waitFor();
+    await page.getByRole('tab', { name: 'Freelance' }).click();
+    await page.getByText('Invoices, all time').waitFor();
+    await page.getByRole('link', { name: 'Reports', exact: true }).click();
+    await page.waitForURL(/\/reports/);
+    await page.getByRole('tab', { name: 'Last 7 days' }).click();
+    await page.getByText('What you recorded').waitFor();
+    await page.getByRole('main').getByRole('link', { name: 'Analytics', exact: true }).click();
+    await page.waitForURL(/\/analytics/);
+  });
+
+  test('on a phone no main page is wider than the screen', async () => {
+    const context = await browser.newContext({ viewport: { width: 390, height: 844 }, storageState: await page.context().storageState() });
+    const phone = await context.newPage();
+    const wide = [];
+    for (const path of ['/dashboard', '/jobs', '/matches', '/applications', '/analytics', '/analytics?tab=freelance', '/reports?tab=monthly', '/automation', '/settings', '/learning', '/interviews', '/contacts', '/goals', '/portfolio']) {
+      await phone.goto(`${WEB}${path}`, { waitUntil: 'networkidle' });
+      const w = await phone.evaluate(() => document.documentElement.scrollWidth);
+      if (w > 390) wide.push(`${path} ${w}`);
+    }
+    await context.close();
+    assert.deepEqual(wide, []);
+  });
+});
+
+// One person from sign-up to the report, in another field and country than the first account.
+describe('A whole journey: profile, job, application, interview, report', () => {
+  let ctx, p, jobId;
+  const say = (text) => p.locator('[data-sonner-toast]', { hasText: text }).first();
+  const me = (path) => p.evaluate(async (path) => { const r = await fetch(`/api/v1${path}`); return { status: r.status, body: await r.json() }; }, path);
+
+  before(async () => { ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, timezoneId: 'America/New_York' }); p = await ctx.newPage(); });
+  after(async () => { await ctx?.close(); });
+
+  test('a second account starts empty, in its own time zone, and is told to set its own roles', async () => {
+    await p.goto(`${WEB}/login`);
+    await p.getByRole('button', { name: 'Create another account' }).click();
+    await p.getByLabel('Name').fill('E2E Nurse');
+    await p.getByLabel('Email').fill('nurse@e2e.local');
+    await p.getByLabel('Password').fill('E2e-Passw0rd-2027');
+    await p.getByRole('button', { name: 'Create account' }).click();
+    await p.waitForURL(/\/dashboard/);
+    await p.getByText(/still the ones CareerOS starts with/).waitFor();
+    await p.getByText('Nothing is due today or in the next seven days.').waitFor();
+    const d = (await me('/dashboard')).body;
+    assert.equal(d.jobsTotal, 0);
+    assert.equal((await me('/auth/me')).body.timeZone, 'America/New_York');
+  });
+
+  test('profile: headline, target roles, places and confirmed skills', async () => {
+    await p.goto(`${WEB}/profile`);
+    await p.getByLabel('Headline').fill('Registered Nurse');
+    await p.getByLabel(/^Total experience/).fill('6');
+    await p.getByLabel(/^Target job titles/).fill('Ward Nurse, Charge Nurse');
+    await p.getByRole('button', { name: /^Save( profile)?$/ }).first().click();
+    await say(/saved/i).waitFor();
+    const card = p.getByTestId('locations-card');
+    await card.getByLabel('Home country').selectOption('us');
+    await card.getByLabel('Area 1 name').fill('Boston');
+    await card.getByLabel('Area 1 places').fill('boston');
+    await card.getByLabel('Area 2 name').fill('');
+    await card.getByLabel('Area 3 name').fill('');
+    await card.getByRole('button', { name: 'Save locations' }).click();
+    await say('Locations saved').waitFor();
+    const csrf = (await ctx.cookies()).find((c) => c.name === 'cos_csrf').value;
+    for (const data of [
+      { type: 'skill', title: 'Patient Care' }, { type: 'skill', title: 'Triage' },
+      { type: 'experience', title: 'Staff Nurse', organization: 'FIXTURE City Hospital', startDate: '2020-01', current: true, bullets: ['Cared for 14 patients per shift on a surgical ward.'], skills: ['Patient Care', 'Triage'] },
+    ]) assert.equal((await p.request.post(`${WEB}/api/v1/profile/items`, { data, headers: { 'x-csrf-token': csrf } })).status(), 201);
+    await p.goto(`${WEB}/dashboard`);
+    await p.getByText('Needs your attention').waitFor();
+    assert.equal(await p.getByText(/still the ones CareerOS starts with/).count(), 0);
+    await p.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Boston Jobs' }).waitFor();
+  });
+
+  test('job: imported, scored against the profile, then applied for with a reviewed resume', async () => {
+    await p.goto(`${WEB}/jobs`);
+    await p.getByRole('button', { name: 'Import job' }).click();
+    await p.getByLabel('Title').fill('Ward Nurse');
+    await p.getByLabel('Company').fill('FIXTURE Harbor Hospital');
+    await p.getByLabel('Location').fill('Boston, MA');
+    await p.getByLabel('Full description').fill('We need a registered nurse for our surgical ward. You will do triage and patient care. 3+ years of experience.');
+    await p.getByRole('button', { name: 'Save & score' }).click();
+    await say('Imported and scored').waitFor();
+    await p.locator('a[href^="/job/"]', { hasText: 'Ward Nurse' }).first().click();
+    await p.waitForURL(/\/job\/[a-f0-9]{24}/);
+    jobId = p.url().match(/job\/([a-f0-9]{24})/)[1];
+    await p.getByText('Match explanation').waitFor();
+    await p.getByRole('link', { name: 'Apply with assistant' }).click();
+    await p.waitForURL(/\/apply\/[a-f0-9]{24}$/);
+    await p.getByRole('button', { name: 'Tailor a version for this job' }).click();
+    await p.getByRole('button', { name: 'I reviewed it: approve' }).click();
+    await p.getByRole('button', { name: 'I reviewed it: approve' }).waitFor({ state: 'detached' });
+    const record = p.getByRole('button', { name: 'Record as applied' });
+    assert.equal(await record.isDisabled(), true, 'nothing is recorded before the person says they sent it');
+    await p.getByLabel(/I submitted this application myself/).check();
+    await record.click();
+    await say('Recorded as applied').waitFor();
+    await p.getByText(/Recorded as applied on .*you confirmed you submitted it/).waitFor();
+  });
+
+  test('interview: scheduled for the application and shown on the daily list in the person’s own time', async () => {
+    const tomorrow = await p.evaluate(() => new Date(Date.now() + 864e5).toLocaleDateString('en-CA'));
+    await p.goto(`${WEB}/interviews?tab=schedule`);
+    await p.getByRole('button', { name: 'Schedule', exact: true }).click();
+    const dialog = p.getByRole('dialog');
+    await dialog.getByRole('option', { name: 'Ward Nurse @ FIXTURE Harbor Hospital' }).waitFor({ state: 'attached' });
+    await dialog.getByLabel(/^Application/).selectOption({ label: 'Ward Nurse @ FIXTURE Harbor Hospital' });
+    await dialog.getByLabel(/^Type/).selectOption('phone');
+    await dialog.getByLabel(/^When/).fill(`${tomorrow}T10:30`);
+    await dialog.getByRole('button', { name: 'Save' }).click();
+    await say('Interview scheduled').waitFor();
+    await p.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Dashboard' }).click();
+    const item = p.getByRole('link', { name: /^Phone interview with FIXTURE Harbor Hospital/ });
+    await item.waitFor();
+    assert.match(await item.textContent(), /10:30.*tomorrow/);
+  });
+
+  test('report: the week counts the application; small numbers stay counts; the first account’s data is out of reach', async () => {
+    await p.goto(`${WEB}/reports?tab=weekly`);
+    const row = (name) => p.getByRole('row').filter({ hasText: name });
+    await p.getByRole('row', { name: /^Skills confirmed 2/ }).waitFor();
+    const main = p.getByRole('main');
+    assert.match(await main.textContent(), /New jobs1Applications sent1Interviews next 7 days1/);
+    assert.match(await row('New contacts').textContent(), /0$/);
+    await p.goto(`${WEB}/analytics`);
+    await p.getByText(/too few for percentages to mean anything/).waitFor();
+    assert.match(await main.textContent(), /Applied1.*Interviewed1/);
+    assert.equal(await main.getByText(/\d%/).count(), 0);
+    const theirs = (await page.evaluate(async () => (await (await fetch('/api/v1/jobs?limit=1')).json()).items[0]._id));
+    assert.equal((await me(`/jobs/${theirs}`)).status, 404);
+    assert.equal((await me(`/jobs/${jobId}`)).status, 200);
   });
 });

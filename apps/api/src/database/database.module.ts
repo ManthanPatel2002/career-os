@@ -1,6 +1,7 @@
 import { Global, Injectable, Module } from '@nestjs/common';
 import { InjectConnection, MongooseModule } from '@nestjs/mongoose';
 import type { Connection, Model } from 'mongoose';
+import { isTimeZone } from '@careeros/shared';
 import { config } from '../config';
 import { CryptoService } from '../common/crypto.service';
 import { MODELS, type ModelName } from './schemas';
@@ -65,6 +66,12 @@ export class DbService {
   get reports() { return this.m('Report'); }
   get audit() { return this.m('AuditLog'); }
   get settings() { return this.m('Settings'); }
+
+  /** The person's time zone: their setting, or the server's default. */
+  async timeZone(userId: string): Promise<string> {
+    const s: any = await this.settings.findOne({ userId }).select('timeZone').lean();
+    return isTimeZone(s?.timeZone) ? s.timeZone : config().TZ_DEFAULT;
+  }
 }
 
 @Global()

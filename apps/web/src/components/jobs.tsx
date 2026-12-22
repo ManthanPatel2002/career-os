@@ -30,7 +30,7 @@ export function JobCard({ job }: { job: any }) {
               {job.company ?? 'Company not listed'} · <span title={job.location ?? ''}>{job.location ? (job.location.length > 90 ? `${job.location.slice(0, 90)}…` : job.location) : 'Location not listed'}</span>
             </div>
           </div>
-          <div className="flex items-center gap-1">
+          <div className="flex flex-wrap items-center gap-1">
             <Button size="sm" variant="ghost" aria-label={job.saved ? 'Unsave' : 'Save'} onClick={() => save.mutate(!job.saved)}>
               {job.saved ? <BookmarkCheck className="size-4 text-brand-2" /> : <Bookmark className="size-4" />}
             </Button>

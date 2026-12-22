@@ -1,9 +1,10 @@
 'use client';
 
 import Link from 'next/link';
-import { useState } from 'react';
-import { Badge, Card, Empty, Loading, MatchRing, Notice, PageHeader, Stat, Tabs } from '@/components/ui';
-import { fmtDate, fmtDateTime } from '@/lib/constants';
+import { useSearchParams } from 'next/navigation';
+import { Suspense, useState } from 'react';
+import { Badge, Button, Card, Empty, ErrorBox, Loading, MatchRing, Notice, PageHeader, Stat, Tabs } from '@/components/ui';
+import { fmtDate, fmtDateTime, fmtTime, formatAmount } from '@/lib/constants';
 import { useApi, useLocationLabels } from '@/lib/hooks';
 
 const SCAN_TONE: Record<string, 'green' | 'amber' | 'red' | 'default'> = { completed: 'green', partial: 'amber', failed: 'red', skipped: 'default', no_scans: 'default' };
@@ -17,7 +18,7 @@ function ScanSummary({ s }: { s: any }) {
       {s.scans?.length > 0 && (
         <div className="mb-3 flex flex-wrap gap-1.5">
           {s.scans.map((x: any) => (
-            <Badge key={x.executionId} tone={SCAN_TONE[x.status] ?? 'default'} title={`${x.trigger} · ${x.status}`}>{x.mode} {x.startedAt ? new Date(x.startedAt).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Kolkata' }) : ''} · {x.created} new</Badge>
+            <Badge key={x.executionId} tone={SCAN_TONE[x.status] ?? 'default'} title={`${x.trigger} · ${x.status}`}>{x.mode} {x.startedAt ? fmtTime(x.startedAt) : ''} · {x.created} new</Badge>
           ))}
         </div>
       )}
@@ -35,19 +36,42 @@ function ScanSummary({ s }: { s: any }) {
   );
 }
 
+const ROWS: Array<[string, string, string]> = [
+  ['jobs', 'Jobs found', '/jobs'], ['applied', 'Applications sent', '/applications'], ['interviews', 'Interviews held', '/interviews'], ['contacts', 'New contacts', '/contacts'], ['proposals', 'Freelance proposals sent', '/freelance'],
+  ['skillsConfirmed', 'Skills confirmed', '/profile'], ['achievements', 'Achievements recorded', '/evidence'], ['learningMinutes', 'Minutes of learning', '/learning'], ['learningFinished', 'Learning finished', '/learning'], ['goalsAchieved', 'Goals achieved', '/goals'],
+];
+
+/** What was recorded in the period, from every part of CareerOS. A month also says how it compares with the one before; a week has its first two numbers above. */
+function Activity({ a, compare }: { a: any; compare?: Record<string, string> }) {
+  const p = a.private;
+  const own: Array<[string, string, string]> = p ? [['Journal entries', String(p.journalEntries), '/journal'], ['Meetings noted', String(p.meetings), '/journal?tab=meetings'], ['Client hours', String(p.clientHours), '/freelance'], ...p.money.flatMap((m: any): Array<[string, string, string]> => [[`Invoiced (${m.currency})`, formatAmount(m.invoiced, m.currency), '/freelance'], [`Received (${m.currency})`, formatAmount(m.received, m.currency), '/freelance']])] : [];
+  return (
+    <Card title="What you recorded">
+      <table className="w-full text-sm">
+        <tbody className="divide-y divide-line">
+          {(compare ? ROWS : ROWS.slice(2)).map(([k, label, href]) => <tr key={k}><td className="py-1.5"><Link href={href} className="hover:text-brand-2">{label}</Link></td><td className="text-right font-semibold tabular-nums">{a[k].toLocaleString('en-US')}</td>{compare && <td className="w-2/5 py-1.5 pl-4 text-xs text-muted">{compare[k]}</td>}</tr>)}
+          {own.map(([label, value, href]) => <tr key={label}><td className="py-1.5"><Link href={href} className="hover:text-brand-2">{label}</Link></td><td className="whitespace-nowrap text-right font-semibold tabular-nums">{value}</td>{compare && <td />}</tr>)}
+        </tbody>
+      </table>
+      {own.length > 0 && <p className="mt-2 text-xs text-muted">Journal, client hours and money stay in CareerOS. Tools connected with an access token do not get them.</p>}
+    </Card>
+  );
+}
+
 function ReportView({ r }: { r: any }) {
   const tierLabel = useLocationLabels();
   return (
     <div className="space-y-4">
-      <div className="text-xs text-muted">{fmtDateTime(r.periodStart)} → {fmtDateTime(r.periodEnd)}</div>
-      <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+      <div className="text-xs text-muted">{r.type === 'monthly' ? `${r.label}, the last complete month` : `${fmtDateTime(r.periodStart)} to ${fmtDateTime(r.periodEnd)}`}</div>
+      {r.type !== 'monthly' && <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
         <Stat label="New jobs" value={r.newJobs} href="/jobs" />
         <Stat label="Applications sent" value={r.applied} href="/applications" />
         <Stat label="Interviews next 7 days" value={r.upcomingInterviews} href="/interviews" />
         <Stat label="Follow-ups due" value={r.followUpsDue} href="/applications" />
-      </div>
+      </div>}
       {r.scanSummary && <ScanSummary s={r.scanSummary} />}
-      {r.funnel && <Notice>Week funnel: {r.funnel.applied} applied · {r.funnel.responded} responded · {r.funnel.interviewed} interviews · {r.funnel.offers} offers</Notice>}
+      {r.funnel && r.funnel.applied > 0 && <Notice>Of {r.funnel.applied} sent in {r.label}: {r.funnel.responded} answered, {r.funnel.interviewed} led to an interview, {r.funnel.offers} to an offer{r.funnel.waiting ? `, ${r.funnel.waiting} still waiting` : ''}.</Notice>}
+      {r.activity && <Activity a={r.activity} compare={r.compare} />}
       {r.search && <Notice tone={r.search.status === 'completed' ? 'brand' : 'amber'}>Research run: {r.search.status} · {r.search.totals?.fetched ?? 0} fetched · {r.search.totals?.created ?? 0} new</Notice>}
       {r.sourceFailures?.length > 0 && <Notice tone="red">Sources that failed in this period: {r.sourceFailures.map((f: any) => `${f.label ?? r.scanSummary?.sources?.[f._id]?.label ?? f._id} (${f.n}×)`).join(', ')}. See Integrations → Run history.</Notice>}
       <div className="grid gap-4 lg:grid-cols-3">
@@ -67,7 +91,7 @@ function ReportView({ r }: { r: any }) {
             </ul>
           )}
         </Card>
-        <Card title="Skill gaps to work on">
+        <Card title="Skill gaps in your matches now">
           {!r.topSkillGaps?.length ? <p className="text-sm text-muted">None yet.</p> : <div className="flex flex-wrap gap-1.5">{r.topSkillGaps.map((g: any) => <Badge key={g.skill} tone="red">{g.skill} · {g.jobs}{g.of ? ` of ${g.of}` : ''} jobs</Badge>)}</div>}
         </Card>
       </div>
@@ -75,22 +99,26 @@ function ReportView({ r }: { r: any }) {
   );
 }
 
-export default function Reports() {
-  const [tab, setTab] = useState<'daily' | 'weekly' | 'history'>('daily');
+type Tab = 'daily' | 'weekly' | 'monthly' | 'history';
+const NAMES: Record<string, string> = { daily: 'Daily', weekly: 'Weekly', monthly: 'Monthly' };
+
+function Inner() {
+  const wanted = useSearchParams().get('tab') as Tab;
+  const [tab, setTab] = useState<Tab>(['daily', 'weekly', 'monthly', 'history'].includes(wanted) ? wanted : 'daily');
   const live = useApi<any>(['report-preview', tab], tab === 'history' ? null : `/reports/preview?type=${tab}`);
   const list = useApi<any[]>(['reports'], '/reports');
   const [open, setOpen] = useState<string | null>(null);
   return (
     <>
-      <PageHeader title="Reports" subtitle="Daily and weekly summaries. Live views are computed now; saved reports come from your automation rules." />
-      <Tabs value={tab} onChange={setTab} items={[{ value: 'daily', label: 'Today (live)' }, { value: 'weekly', label: 'This week (live)' }, { value: 'history', label: `Saved (${list.data?.length ?? 0})` }]} />
+      <PageHeader title="Reports" subtitle="The first three are worked out now. Saved reports come from your automation rules." actions={<Link href="/analytics"><Button>Analytics</Button></Link>} />
+      <Tabs value={tab} onChange={setTab} items={[{ value: 'daily', label: 'Last 24 hours' }, { value: 'weekly', label: 'Last 7 days' }, { value: 'monthly', label: 'Last month' }, { value: 'history', label: `Saved (${list.data?.length ?? 0})` }]} />
       <div className="mt-4">
-        {tab !== 'history' ? (live.isLoading ? <Loading /> : live.data && <ReportView r={live.data} />) : list.isLoading ? <Loading /> : !list.data?.length ? (
-          <Empty title="No saved reports yet" body={<>Create a <Link className="text-brand-2" href="/automation">“Daily report” or “Weekly report”</Link> automation rule to save them on a schedule.</>} />
+        {tab !== 'history' ? (live.isLoading ? <Loading /> : live.isError ? <ErrorBox error={live.error} retry={() => live.refetch()} /> : live.data && <ReportView r={live.data} />) : list.isLoading ? <Loading /> : !list.data?.length ? (
+          <Empty title="No saved reports yet" body={<>The daily, weekly and monthly report rules in <Link className="text-brand-2" href="/automation">Automation</Link> save them on a schedule.</>} />
         ) : (
           <div className="space-y-2">
             {list.data.map((r) => (
-              <Card key={r._id} title={<button className="text-left" onClick={() => setOpen(open === r._id ? null : r._id)}>{r.type === 'weekly' ? 'Weekly' : 'Daily'} report · {fmtDate(r.periodEnd)} <span className="text-xs font-normal text-muted">({r.data?.newJobs ?? 0} new jobs, {r.data?.applied ?? 0} applied)</span></button>}>
+              <Card key={r._id} title={<button className="text-left" aria-expanded={open === r._id} onClick={() => setOpen(open === r._id ? null : r._id)}>{NAMES[r.type]} report · {r.type === 'monthly' ? r.data?.label : fmtDate(r.periodEnd)} <span className="text-xs font-normal text-muted">({r.data?.newJobs ?? 0} new jobs, {r.data?.applied ?? 0} applied)</span></button>}>
                 {open === r._id ? <ReportView r={r.data} /> : null}
               </Card>
             ))}
@@ -99,4 +127,8 @@ export default function Reports() {
       </div>
     </>
   );
+}
+
+export default function Reports() {
+  return <Suspense fallback={<Loading />}><Inner /></Suspense>;
 }

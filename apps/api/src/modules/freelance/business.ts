@@ -15,6 +15,7 @@ import {
   CLIENT_PROJECT_STATUSES,
   clientProjectSchema,
   clientProjectUpdateSchema,
+  dayIn,
   estimateTotal,
   formatAmount,
   INVOICE_STATE_LABELS,
@@ -39,15 +40,12 @@ import type { Response } from 'express';
 import { z } from 'zod';
 import { AgentTask } from '../../common/agent-run';
 import { AuthUser, CurrentUser, ObjectIdPipe, TokenScope, ZodPipe } from '../../common/common';
-import { config } from '../../config';
 import { AuditService } from '../../database/audit.service';
 import { DbService } from '../../database/database.module';
 import { AiService } from '../ai/ai';
 import { NotificationsService } from '../notifications/notifications';
 
 const DAY = 86400_000;
-/** Today in the user's time zone, as YYYY-MM-DD. */
-const todayIn = (at = new Date()) => new Intl.DateTimeFormat('en-CA', { timeZone: config().TZ_DEFAULT }).format(at);
 const LOG = { time: 'time', cost: 'costs', feedback: 'feedback' } as const;
 const MIME = { pdf: 'application/pdf', docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' } as const;
 const plainScope = (s: any) => ({ summary: s?.summary ?? null, inScope: s?.inScope ?? [], deliverables: s?.deliverables ?? [], outOfScope: s?.outOfScope ?? [], assumptions: s?.assumptions ?? [], acceptance: s?.acceptance ?? null, revisions: s?.revisions ?? null });
@@ -69,12 +67,17 @@ export class ClientWorkService {
     return p;
   }
 
-  private invoiceOut(i: any, today = todayIn()) {
+  /** Today, or the day of `at`, where the person is (YYYY-MM-DD). */
+  private async today(userId: string, at?: Date) {
+    return dayIn(await this.db.timeZone(userId), at);
+  }
+
+  private invoiceOut(i: any, today: string) {
     return { ...i, totals: invoiceTotals(i as InvoiceInput, today) };
   }
 
   /** Everything that follows from the records of one project. */
-  private derive(p: any, invoices: any[], today = todayIn()) {
+  private derive(p: any, invoices: any[], today: string) {
     const money = projectMoney({ currency: p.currency, pricing: p.pricing, price: p.price, hourlyRate: p.hourlyRate, time: p.time ?? [], costs: p.costs ?? [], invoices }, today);
     const estimate = estimateTotal(p.estimate ?? [], p.hourlyRate, p.currency);
     const overdueInvoices = invoices.filter((i) => invoiceTotals(i, today).state === 'overdue').map((i) => ({ number: i.number, dueDate: i.dueDate }));
@@ -100,7 +103,7 @@ export class ClientWorkService {
   /** All projects and invoices with totals per currency. */
   async overview(userId: string) {
     const [projects, invoices]: any[][] = await Promise.all([this.db.clientProjects.find({ userId }).select('-scopeVersions').sort({ updatedAt: -1 }).limit(500).lean(), this.db.invoices.find({ userId }).select('-from -billTo -notes').sort({ issueDate: -1, _id: -1 }).limit(2000).lean()]);
-    const today = todayIn();
+    const today = await this.today(userId);
     const by = new Map<string, any[]>();
     for (const i of invoices) by.set(String(i.projectId), [...(by.get(String(i.projectId)) ?? []), i]);
     const rows = projects.map((p) => {
@@ -135,12 +138,13 @@ export class ClientWorkService {
       p.contract?.documentId ? this.db.documents.findOne({ _id: p.contract.documentId, userId, deletedAt: null }).select('title').lean() : null,
     ]);
     const scope = plainScope(p.scope);
+    const today = await this.today(userId);
     return {
       ...p,
       scope,
       estimateLines: p.estimate ?? [],
-      ...this.derive(p, invoices),
-      invoices: invoices.map((i: any) => this.invoiceOut(i)),
+      ...this.derive(p, invoices, today),
+      invoices: invoices.map((i: any) => this.invoiceOut(i, today)),
       contact,
       lead,
       contractDocument: doc,
@@ -264,7 +268,7 @@ export class ClientWorkService {
     const p = await this.raw(userId, id);
     const s = plainScope(p.scope);
     if (!s.inScope.length && !s.deliverables.length) throw new BadRequestException('Write the scope first.');
-    if (input.on > todayIn()) throw new BadRequestException('The date is in the future.');
+    if (input.on > (await this.today(userId))) throw new BadRequestException('The date is in the future.');
     await this.db.clientProjects.updateOne({ _id: id, userId }, { $set: { scopeAgreed: { at: input.on, note: input.note ?? null } } });
     await this.audit.log({ userId, action: 'client_project.scope_agreed', entity: 'client_project', entityId: id, meta: { on: input.on } });
     return this.get(userId, id);
@@ -274,7 +278,7 @@ export class ClientWorkService {
     const p = await this.raw(userId, id);
     const { sections } = buildScope({ title: p.title, client: p.clientName, ...plainScope(p.scope) }, p);
     if (!sections.length) throw new BadRequestException('Write the scope first.');
-    const doc: PlainDocument = { title: `Scope of work: ${p.title}`, subtitle: [p.clientName ? `For ${p.clientName}` : null, todayIn()].filter(Boolean).join(' · '), blocks: markdownBlocks(scopeText(p.title, sections)).slice(1), footer: 'A summary of the agreed work. It is not a contract and not legal advice.' };
+    const doc: PlainDocument = { title: `Scope of work: ${p.title}`, subtitle: [p.clientName ? `For ${p.clientName}` : null, await this.today(userId)].filter(Boolean).join(' · '), blocks: markdownBlocks(scopeText(p.title, sections)).slice(1), footer: 'A summary of the agreed work. It is not a contract and not legal advice.' };
     return { buf: format === 'pdf' ? await renderDocPdf(doc) : await renderDocDocx(doc), name: `scope-${fileName(p.title)}.${format}`, mime: MIME[format] };
   }
 
@@ -291,7 +295,7 @@ export class ClientWorkService {
     const last: any[] = await this.db.invoices.find({ userId }).select('number').sort({ _id: -1 }).limit(500).lean();
     const taken = new Set(last.map((x) => x.number));
     const m = /^(.*?)(\d+)$/.exec(last[0]?.number ?? '');
-    const [prefix, width] = m ? [m[1], m[2].length] : [`${todayIn().slice(0, 4)}-`, 3];
+    const [prefix, width] = m ? [m[1], m[2].length] : [`${(await this.today(userId)).slice(0, 4)}-`, 3];
     for (let n = m ? Number(m[2]) + 1 : 1; ; n++) {
       const x = `${prefix}${String(n).padStart(width, '0')}`;
       if (!taken.has(x)) return x;
@@ -301,12 +305,12 @@ export class ClientWorkService {
   async createInvoice(userId: string, input: InvoiceFields) {
     const p = await this.raw(userId, input.projectId);
     const prev: any = await this.db.invoices.findOne({ userId }).sort({ _id: -1 }).select('from taxLabel').lean();
-    const issueDate = input.issueDate ?? todayIn();
+    const issueDate = input.issueDate ?? (await this.today(userId));
     if (input.dueDate && input.dueDate < issueDate) throw new BadRequestException('The due date is before the invoice date.');
     try {
       const doc = await this.db.invoices.create({ ...input, userId, projectId: p._id, currency: p.currency, number: input.number ?? (await this.nextNumber(userId)), issueDate, from: input.from ?? prev?.from ?? null, billTo: input.billTo ?? p.clientName ?? null, status: 'draft' });
       await this.audit.log({ userId, action: 'invoice.created', entity: 'invoice', entityId: String(doc._id) });
-      return this.invoiceOut(doc.toObject());
+      return this.invoiceOut(doc.toObject(), await this.today(userId));
     } catch (e) {
       if ((e as { code?: number }).code === 11000) throw new ConflictException('You already used this invoice number.');
       throw e;
@@ -326,17 +330,17 @@ export class ClientWorkService {
       if ((e as { code?: number }).code === 11000) throw new ConflictException('You already used this invoice number.');
       throw e;
     }
-    return this.invoiceOut(await this.invoice(userId, id));
+    return this.invoiceOut(await this.invoice(userId, id), await this.today(userId));
   }
 
   /** CareerOS does not send invoices. This records that the user did. */
   async invoiceSent(userId: string, id: string, on: string) {
     const i = await this.invoice(userId, id);
     if (i.status !== 'draft') throw new ConflictException(`This invoice is already ${i.status}.`);
-    if (on > todayIn()) throw new BadRequestException('The date is in the future.');
+    if (on > (await this.today(userId))) throw new BadRequestException('The date is in the future.');
     await this.db.invoices.updateOne({ _id: id, userId, status: 'draft' }, { $set: { status: 'sent', sentOn: on } });
     await this.audit.log({ userId, action: 'invoice.sent_by_user', entity: 'invoice', entityId: id, meta: { on } });
-    return this.invoiceOut(await this.invoice(userId, id));
+    return this.invoiceOut(await this.invoice(userId, id), await this.today(userId));
   }
 
   async cancelInvoice(userId: string, id: string) {
@@ -345,7 +349,7 @@ export class ClientWorkService {
     if (i.payments?.length) throw new ConflictException('Payments are recorded on this invoice. Remove them first if they were entered by mistake.');
     await this.db.invoices.updateOne({ _id: id, userId }, { $set: { status: 'cancelled' } });
     await this.audit.log({ userId, action: 'invoice.cancelled', entity: 'invoice', entityId: id });
-    return this.invoiceOut(await this.invoice(userId, id));
+    return this.invoiceOut(await this.invoice(userId, id), await this.today(userId));
   }
 
   async deleteInvoice(userId: string, id: string) {
@@ -358,24 +362,24 @@ export class ClientWorkService {
   async pay(userId: string, id: string, input: z.infer<typeof paymentSchema>) {
     const i = await this.invoice(userId, id);
     if (i.status !== 'sent') throw new ConflictException('Record the invoice as sent before you add a payment.');
-    const { due } = invoiceTotals(i as InvoiceInput, todayIn());
+    const { due } = invoiceTotals(i as InvoiceInput, await this.today(userId));
     if (input.amount > due) throw new BadRequestException(due ? `Only ${formatAmount(due, i.currency)} is open on this invoice.` : 'This invoice is already paid.');
-    if (input.date > todayIn()) throw new BadRequestException('The date is in the future.');
+    if (input.date > (await this.today(userId))) throw new BadRequestException('The date is in the future.');
     await this.db.invoices.updateOne({ _id: id, userId }, { $push: { payments: input } });
     await this.audit.log({ userId, action: 'invoice.payment', entity: 'invoice', entityId: id });
-    return this.invoiceOut(await this.invoice(userId, id));
+    return this.invoiceOut(await this.invoice(userId, id), await this.today(userId));
   }
 
   async unpay(userId: string, id: string, paymentId: string) {
     await this.invoice(userId, id);
     await this.db.invoices.updateOne({ _id: id, userId }, { $pull: { payments: { _id: paymentId } } });
     await this.audit.log({ userId, action: 'invoice.payment_removed', entity: 'invoice', entityId: id });
-    return this.invoiceOut(await this.invoice(userId, id));
+    return this.invoiceOut(await this.invoice(userId, id), await this.today(userId));
   }
 
   async exportInvoice(userId: string, id: string, format: 'pdf' | 'docx') {
     const i = await this.invoice(userId, id);
-    const t = invoiceTotals(i as InvoiceInput, todayIn());
+    const t = invoiceTotals(i as InvoiceInput, await this.today(userId));
     const m = (n: number) => formatAmount(n, i.currency);
     const doc: PlainDocument = {
       title: `Invoice ${i.number}`,
@@ -404,8 +408,8 @@ export class ClientWorkService {
 
   /** Overdue invoices, milestones due within two days, and proposals without an answer for a week. Once per date. */
   async remind(userId: string, now = new Date()) {
-    const today = todayIn(now);
-    const soon = todayIn(new Date(+now + 2 * DAY));
+    const today = await this.today(userId, now);
+    const soon = await this.today(userId, new Date(+now + 2 * DAY));
     const [invoices, projects, waiting]: any[][] = await Promise.all([
       this.db.invoices.find({ userId, status: 'sent', dueDate: { $ne: null, $lt: today } }).lean(),
       this.db.clientProjects.find({ userId, status: { $in: ['planned', 'active'] }, milestones: { $elemMatch: { dueDate: { $ne: null, $lte: soon }, doneAt: null } } }).select('title milestones').lean(),
@@ -422,7 +426,7 @@ export class ClientWorkService {
     for (const p of projects)
       for (const m of p.milestones ?? [])
         if (!m.doneAt && m.dueDate && m.dueDate <= soon) await tell('milestones', `${m.dueDate < today ? 'Late' : m.dueDate === today ? 'Due today' : 'Due soon'}: ${m.title}`, p.title, `/freelance?project=${p._id}`, `ms_due:${m._id}:${m.dueDate}`);
-    for (const l of waiting) await tell('proposals', `No answer yet: ${l.title}`, `You sent the proposal${l.client ? ` to ${l.client}` : ''} on ${todayIn(l.sentAt)}. Ask once, politely, or mark it as lost.`, `/freelance?lead=${l._id}`, `prop_wait:${l._id}`);
+    for (const l of waiting) await tell('proposals', `No answer yet: ${l.title}`, `You sent the proposal${l.client ? ` to ${l.client}` : ''} on ${await this.today(userId, l.sentAt)}. Ask once, politely, or mark it as lost.`, `/freelance?lead=${l._id}`, `prop_wait:${l._id}`);
     return sent;
   }
 }

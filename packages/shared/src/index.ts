@@ -1,5 +1,6 @@
 export * from './constants';
 export * from './text';
+export * from './time';
 export * from './location';
 export * from './skills';
 export * from './requirements';
@@ -24,3 +25,4 @@ export * from './journal';
 export * from './freelance';
 export * from './presence';
 export * from './portfolio-health';
+export * from './insights';

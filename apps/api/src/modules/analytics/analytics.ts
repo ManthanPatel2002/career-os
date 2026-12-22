@@ -1,15 +1,24 @@
 import { Controller, Get, Injectable, Module, Query } from '@nestjs/common';
 import { ADAPTER_MAP } from '@careeros/integrations';
 import { ApiTags } from '@nestjs/swagger';
-import { APPLICATION_STATUSES, MIN_SAMPLE, compareGroups, median, outcomeOf, rateOf, type ApplicationOutcome } from '@careeros/shared';
+import { APPLICATION_STATUSES, DEFAULT_JOB_TITLES, MIN_SAMPLE, byWeek, calendarDay, compareGroups, dayIn, median, monthBefore, outcomeOf, rateOf, shiftDay, tierLabels, versus, zonedTime, type ApplicationOutcome } from '@careeros/shared';
 import { z } from 'zod';
 import { AuthUser, CurrentUser, ZodPipe, oid, TokenScope } from '../../common/common';
-import { config } from '../../config';
 import { DbService } from '../../database/database.module';
+import { EvidenceModule } from '../evidence/evidence';
+import { FreelanceModule } from '../freelance/freelance';
+import { GrowthModule } from '../growth/growth';
+import { JournalModule } from '../journal/journal';
 import { MatchingModule, MatchingService } from '../matching/matching';
+import { PortfolioModule } from '../portfolio/portfolio';
 import { ProfileModule, ProfileService } from '../profile/profile';
+import { SkillIntelligenceModule, SkillIntelligenceService } from '../skills/skills';
+import { CareerInsightsService } from './career';
 
 /** Match-score bands, the same as the recommendation bands. */
+/** From here a listing counts as a strong match. The same as the default for alerts. */
+const STRONG = 75;
+const OPEN = { hidden: { $ne: true }, status: { $nin: ['expired', 'closed'] } };
 const BANDS: Array<[number, string]> = [[80, '80–100'], [65, '65–79'], [50, '50–64'], [0, 'Below 50']];
 
 @Injectable()
@@ -18,7 +27,23 @@ export class AnalyticsService {
     private readonly db: DbService,
     private readonly matching: MatchingService,
     private readonly profile: ProfileService,
+    private readonly skills: SkillIntelligenceService,
+    private readonly career: CareerInsightsService,
   ) {}
+
+  /** Strong matches among listings that are still open. */
+  private async strongMatches(userId: string) {
+    const good: any[] = await this.db.matches.find({ userId, score: { $gte: STRONG } }).select('jobId').lean();
+    return this.db.jobs.countDocuments({ userId, ...OPEN, _id: { $in: good.map((m) => m.jobId) } });
+  }
+
+  /** Answers, interviews and offers for the applications sent since a date. */
+  private async rates(userId: string, since: Date) {
+    const apps: any[] = await this.db.applications.find({ userId, deletedAt: null, appliedAt: { $gte: since } }).select('status appliedAt activity outcome').lean();
+    const o = apps.map(outcomeOf);
+    const k = (key: keyof ApplicationOutcome) => o.filter((x) => x[key]).length;
+    return { applied: apps.length, waiting: k('waiting'), response: rateOf(k('responded'), apps.length), interview: rateOf(k('interviewed'), apps.length), offer: rateOf(k('offer'), apps.length) };
+  }
 
   /** Dashboard summary: every number is a direct count from the database. */
   async dashboard(userId: string) {
@@ -26,10 +51,10 @@ export class AnalyticsService {
     const now = new Date();
     const dayAgo = new Date(now.getTime() - 86400_000);
     const weekAhead = new Date(now.getTime() + 7 * 86400_000);
-    const [jobsTotal, jobsNew24h, highMatches, apps, followUps, interviews, recruitersDue, lastSearch, completeness, unread, topMatches, freelance] = await Promise.all([
-      this.db.jobs.countDocuments({ userId, hidden: { $ne: true }, status: { $nin: ['expired', 'closed'] } }),
+    const [jobsTotal, jobsNew24h, highMatches, apps, followUps, interviews, recruitersDue, lastSearch, completeness, unread, topMatches, freelance, areas, year, me] = await Promise.all([
+      this.db.jobs.countDocuments({ userId, ...OPEN }),
       this.db.jobs.countDocuments({ userId, createdAt: { $gte: dayAgo } }),
-      this.db.matches.countDocuments({ userId, score: { $gte: 75 } }),
+      this.strongMatches(userId),
       this.db.applications.aggregate([{ $match: { userId: uid, deletedAt: null } }, { $group: { _id: '$status', n: { $sum: 1 } } }]),
       this.db.applications.find({ userId, deletedAt: null, followUpAt: { $lte: new Date(now.getTime() + 86400_000) }, status: { $in: ['applied', 'assessment', 'interview'] } }).select('title company followUpAt').sort({ followUpAt: 1 }).limit(10).lean(),
       this.db.interviews.find({ userId, scheduledAt: { $gte: now, $lte: weekAhead } }).sort({ scheduledAt: 1 }).limit(10).lean(),
@@ -38,43 +63,52 @@ export class AnalyticsService {
       this.profile.completeness(userId),
       this.db.notifications.countDocuments({ userId, readAt: null }),
       this.matching.list(userId, { page: 1, limit: 8, minScore: 0 }),
-      this.db.jobs.countDocuments({ userId, kind: 'freelance', hidden: { $ne: true }, status: { $nin: ['expired', 'closed'] } }),
+      this.db.jobs.countDocuments({ userId, kind: 'freelance', ...OPEN }),
+      this.career.areas(userId),
+      this.rates(userId, new Date(+now - 365 * 86400_000)),
+      this.profile.get(userId),
     ]);
     const byStatus = Object.fromEntries(APPLICATION_STATUSES.map((s) => [s, 0]));
     for (const r of apps as any[]) byStatus[r._id] = r.n;
-    return { jobsTotal, jobsNew24h, highMatches, freelance, applicationsByStatus: byStatus, followUps, interviews, recruitersDue, lastSearch, profileCompleteness: completeness.percent, unverifiedItems: completeness.unverifiedCount, unreadNotifications: unread, topMatches: topMatches.items };
+    const prefs = (me as any).preferences;
+    // Nobody chose these yet: a new account starts with a set of roles and places that may not fit the person at all.
+    const startingPreferences = !prefs?.locations && (prefs?.jobTitles ?? []).join('|') === DEFAULT_JOB_TITLES.join('|');
+    return { startingPreferences, jobsTotal, jobsNew24h, highMatches, freelance, applicationsByStatus: byStatus, followUps, interviews, recruitersDue, lastSearch, profileCompleteness: completeness.percent, unverifiedItems: completeness.unverifiedCount, unreadNotifications: unread, topMatches: topMatches.items, areas, year };
   }
 
   async overview(userId: string, days: number) {
     const uid = oid(userId);
-    const since = new Date(Date.now() - days * 86400_000);
-    const tz = config().TZ_DEFAULT;
-    const [apps, perWeek, jobsPerDay, scoreDist, gaps, outreach, ai] = await Promise.all([
+    const tz = await this.db.timeZone(userId);
+    const today = dayIn(tz);
+    const from = shiftDay(today, -(days - 1));
+    const since = zonedTime(from, '00:00', tz);
+    const [apps, found, scoreDist, gaps, outreach, ai, roles, prefs] = await Promise.all([
       this.db.applications.find({ userId, deletedAt: null, appliedAt: { $gte: since } }).select('status source jobId appliedAt activity outcome resumeVersionId').lean() as Promise<any[]>,
-      this.db.applications.aggregate([
-        { $match: { userId: uid, deletedAt: null, appliedAt: { $gte: since } } },
-        { $group: { _id: { $dateToString: { format: '%G-W%V', date: '$appliedAt', timezone: tz } }, n: { $sum: 1 } } },
-        { $sort: { _id: 1 } },
-      ]),
       this.db.jobs.aggregate([
         { $match: { userId: uid, createdAt: { $gte: since } } },
         { $group: { _id: { $dateToString: { format: '%Y-%m-%d', date: '$createdAt', timezone: tz } }, n: { $sum: 1 } } },
-        { $sort: { _id: 1 } },
       ]),
       this.matching.distribution(userId),
       this.matching.skillGaps(userId),
       this.db.outreach.aggregate([{ $match: { userId: uid, createdAt: { $gte: since } } }, { $group: { _id: '$status', n: { $sum: 1 } } }]),
       this.db.aiUsage.aggregate([{ $match: { userId: uid, createdAt: { $gte: since } } }, { $group: { _id: '$providerId', calls: { $sum: 1 }, cost: { $sum: '$costUsd' }, failures: { $sum: { $cond: ['$ok', 0, 1] } } } }]),
+      this.skills.matchesByRole(userId, STRONG),
+      this.profile.locationPrefs(userId),
     ]);
-    const [snapshots, matches, resumes]: any[][] = await Promise.all([
+    const perDay = new Map((found as any[]).map((r) => [r._id as string, r.n as number]));
+    const jobIds = apps.map((a) => a.jobId).filter(Boolean);
+    const [snapshots, matches, resumes, places]: any[][] = await Promise.all([
       this.db.appVersions.find({ userId, applicationId: { $in: apps.map((a) => a._id) } }).select('applicationId version match.score').sort({ version: 1 }).lean(),
-      this.db.matches.find({ userId, jobId: { $in: apps.map((a) => a.jobId).filter(Boolean) } }).select('jobId score').lean(),
+      this.db.matches.find({ userId, jobId: { $in: jobIds } }).select('jobId score').lean(),
       this.db.resumes.find({ userId, _id: { $in: apps.map((a) => a.resumeVersionId).filter(Boolean) } }).select('name').lean(),
+      this.db.jobs.find({ userId, _id: { $in: jobIds } }).select('locationTier').lean(),
     ]);
     // The score as it was when you applied, or today's when no snapshot was kept.
     const now = new Map(matches.map((m) => [String(m.jobId), m.score as number]));
     const then = new Map<string, number>();
     for (const v of snapshots) if (v.match?.score != null && !then.has(String(v.applicationId))) then.set(String(v.applicationId), v.match.score);
+    const labels = tierLabels(prefs);
+    const place = new Map(places.map((j) => [String(j._id), labels[(j.locationTier ?? 0) as keyof typeof labels]]));
     const names = new Map(resumes.map((r) => [String(r._id), r.name as string]));
     const rows = apps.map((a) => ({ a, o: outcomeOf(a), score: then.get(String(a._id)) ?? now.get(String(a.jobId)) ?? null }));
     const count = (xs: typeof rows, k: keyof ApplicationOutcome) => xs.filter((x) => x.o[k]).length;
@@ -97,11 +131,20 @@ export class AnalyticsService {
       funnel: { applied, responded: count(rows, 'responded'), interviewed: count(rows, 'interviewed'), offers: count(rows, 'offer'), rejected: count(rows, 'rejected'), waiting: count(rows, 'waiting') },
       rates: { responseRate: rateOf(count(rows, 'responded'), applied), interviewRate: rateOf(count(rows, 'interviewed'), applied), offerRate: rateOf(count(rows, 'offer'), applied) },
       daysToResponse: { median: median(waits), n: waits.length },
-      applicationsPerWeek: (perWeek as any[]).map((r) => ({ week: r._id, count: r.n })),
+      applicationsPerWeek: byWeek(apps.map((a) => ({ day: calendarDay(a.appliedAt, tz) })), from, today),
       bySource: withVerdict(group((x) => ADAPTER_MAP.get(x.a.source)?.info.label ?? x.a.source ?? 'Added by you')),
       byScore: withVerdict(scoreGroups),
       byResume: withVerdict(group((x) => (x.a.resumeVersionId ? (names.get(String(x.a.resumeVersionId)) ?? 'Deleted resume') : null))),
-      jobsDiscoveredPerDay: (jobsPerDay as any[]).map((r) => ({ date: r._id, count: r.n })),
+      byLocation: withVerdict(group((x) => (x.a.jobId ? (place.get(String(x.a.jobId)) ?? null) : null))),
+      byRole: { minScore: STRONG, roles },
+      jobsFound: days <= 31 ? { unit: 'day', points: Array.from({ length: days }, (_, i) => shiftDay(from, i)).map((d) => ({ key: d, label: new Date(`${d}T00:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' }), value: perDay.get(d) ?? 0 })) } : { unit: 'week', points: byWeek([...perDay].map(([day, value]) => ({ day, value })), from, today) },
+      /** What the numbers above cannot show. */
+      quality: [
+        [apps.filter((a) => !a.jobId).length, 'not linked to a saved job, so they are missing under location'],
+        [apps.filter((a) => !a.resumeVersionId).length, 'without a named resume'],
+        [rows.filter((r) => r.o.responded && r.o.daysToResponse == null).length, 'answered without a recorded date'],
+        [rows.filter((r) => r.score != null && !then.has(String(r.a._id))).length, 'shown with today’s match score, because the score on the day you applied was not kept'],
+      ].filter(([n]) => n).map(([n, text]) => ({ n, text })),
       matchScoreDistribution: scoreDist,
       topSkillGaps: gaps,
       outreach: Object.fromEntries((outreach as any[]).map((r) => [r._id, r.n])),
@@ -110,28 +153,48 @@ export class AnalyticsService {
     };
   }
 
-  /** Data for daily / weekly reports (stored by the automation worker). */
-  async report(userId: string, type: 'daily' | 'weekly') {
-    const end = new Date();
-    const start = new Date(end.getTime() - (type === 'daily' ? 1 : 7) * 86400_000);
+  /** The numbers of a day, a week, or the last complete month. Stored by the automation worker, or shown live. */
+  async report(userId: string, type: ReportType) {
     const uid = oid(userId);
+    const now = new Date();
+    const tz = await this.db.timeZone(userId);
+    const month = type === 'monthly' ? monthBefore(dayIn(tz, now)) : null;
+    const end = month ? zonedTime(month.until, '00:00', tz) : now;
+    const start = month ? zonedTime(month.from, '00:00', tz) : new Date(+now - (type === 'daily' ? 1 : 7) * 86400_000);
+    const at = { $gte: start, $lt: end };
     const [newJobs, topNew, applied, interviews, followUps, gaps, failures] = await Promise.all([
-      this.db.jobs.countDocuments({ userId, createdAt: { $gte: start } }),
+      this.db.jobs.countDocuments({ userId, createdAt: at }),
       this.db.matches.aggregate([
-        { $match: { userId: uid, createdAt: { $gte: start } } },
+        { $match: { userId: uid, createdAt: at } },
         { $sort: { score: -1 } },
         { $limit: 10 },
         { $lookup: { from: 'jobs', localField: 'jobId', foreignField: '_id', as: 'job' } },
         { $unwind: '$job' },
         { $project: { score: 1, 'job._id': 1, 'job.title': 1, 'job.company': 1, 'job.location': 1, 'job.locationTier': 1, 'job.kind': 1 } },
       ]),
-      this.db.applications.countDocuments({ userId, appliedAt: { $gte: start } }),
-      this.db.interviews.countDocuments({ userId, scheduledAt: { $gte: end, $lte: new Date(end.getTime() + 7 * 86400_000) } }),
-      this.db.applications.countDocuments({ userId, deletedAt: null, followUpAt: { $lte: end }, status: { $in: ['applied', 'assessment', 'interview'] } }),
+      this.db.applications.countDocuments({ userId, deletedAt: null, appliedAt: at }),
+      this.db.interviews.countDocuments({ userId, outcome: { $ne: 'cancelled' }, scheduledAt: { $gte: now, $lte: new Date(+now + 7 * 86400_000) } }),
+      this.db.applications.countDocuments({ userId, deletedAt: null, followUpAt: { $lte: now }, status: { $in: ['applied', 'assessment', 'interview'] } }),
       this.matching.skillGaps(userId),
-      this.db.searches.aggregate([{ $match: { userId: uid, createdAt: { $gte: start } } }, { $unwind: '$perSource' }, { $match: { 'perSource.error': { $type: 'string' } } }, { $group: { _id: '$perSource.source', n: { $sum: 1 } } }]),
+      this.db.searches.aggregate([{ $match: { userId: uid, createdAt: at } }, { $unwind: '$perSource' }, { $match: { 'perSource.error': { $type: 'string' } } }, { $group: { _id: '$perSource.source', n: { $sum: 1 } } }]),
     ]);
-    return { type, periodStart: start, periodEnd: end, newJobs, topNew, applied, upcomingInterviews: interviews, followUpsDue: followUps, topSkillGaps: gaps.slice(0, 8), sourceFailures: (failures as any[]).map((f) => ({ ...f, label: ADAPTER_MAP.get(f._id)?.info.label ?? (String(f._id).startsWith('custom:') ? `Custom source (${String(f._id).slice(7)})` : f._id) })) };
+    const base = { type, periodStart: start, periodEnd: end, newJobs, topNew, applied, upcomingInterviews: interviews, followUpsDue: followUps, topSkillGaps: gaps.slice(0, 8), sourceFailures: (failures as any[]).map((f) => ({ ...f, label: ADAPTER_MAP.get(f._id)?.info.label ?? (String(f._id).startsWith('custom:') ? `Custom source (${String(f._id).slice(7)})` : f._id) })) };
+    if (type === 'daily') return base;
+    if (!month) {
+      const until = shiftDay(dayIn(tz, now), 1);
+      return { ...base, activity: await this.career.activity(userId, shiftDay(until, -7), until) };
+    }
+    const prior = monthBefore(month.from);
+    const [activity, before, sent] = await Promise.all([this.career.activity(userId, month.from, month.until), this.career.activity(userId, prior.from, prior.until), this.sentIn(userId, at)]);
+    const compare = Object.fromEntries((['jobs', 'applied', 'interviews', 'contacts', 'skillsConfirmed', 'achievements', 'learningMinutes', 'learningFinished', 'goalsAchieved', 'proposals'] as const).map((k) => [k, versus(activity[k], before[k], prior.label.split(' ')[0])]));
+    return { ...base, label: month.label, activity, compare, funnel: sent };
+  }
+
+  /** What has become of the applications sent in a period, as known today. */
+  private async sentIn(userId: string, at: { $gte: Date; $lt: Date }) {
+    const o = ((await this.db.applications.find({ userId, deletedAt: null, appliedAt: at }).select('status appliedAt activity outcome').lean()) as any[]).map(outcomeOf);
+    const k = (key: keyof ApplicationOutcome) => o.filter((x) => x[key]).length;
+    return { applied: o.length, responded: k('responded'), interviewed: k('interviewed'), offers: k('offer'), rejected: k('rejected'), waiting: k('waiting') };
   }
 
   reports(userId: string) {
@@ -139,32 +202,64 @@ export class AnalyticsService {
   }
 }
 
-const previewQ = z.object({ type: z.enum(['daily', 'weekly']).default('daily') });
+const previewQ = z.object({ type: z.enum(['daily', 'weekly', 'monthly']).default('daily') });
+type ReportType = z.infer<typeof previewQ>['type'];
+
+/** The journal and client money stay out of what an access token gets. */
+function forToken(r: any) {
+  if (!r?.activity) return r;
+  const { private: _p, ...activity } = r.activity;
+  return { ...r, activity };
+}
 const q = z.object({ days: z.coerce.number().int().min(7).max(365).default(30) });
 
 @ApiTags('analytics')
 @Controller()
 export class AnalyticsController {
-  constructor(private readonly svc: AnalyticsService) {}
+  constructor(
+    private readonly svc: AnalyticsService,
+    private readonly career: CareerInsightsService,
+  ) {}
   @Get('dashboard')
   dashboard(@CurrentUser() u: AuthUser) {
     return this.svc.dashboard(u.id);
+  }
+  /** Today's list. Work journal actions, invoices and client milestones only for the signed-in person. */
+  @TokenScope('read')
+  @Get('dashboard/briefing')
+  briefing(@CurrentUser() u: AuthUser) {
+    return this.career.briefing(u.id, { private: u.via !== 'token' });
   }
   @Get('analytics')
   overview(@CurrentUser() u: AuthUser, @Query(new ZodPipe(q)) query: z.infer<typeof q>) {
     return this.svc.overview(u.id, query.days);
   }
+  @Get('analytics/growth')
+  growth(@CurrentUser() u: AuthUser, @Query(new ZodPipe(q)) query: z.infer<typeof q>) {
+    return this.career.growth(u.id, query.days);
+  }
+  @Get('analytics/freelance')
+  business(@CurrentUser() u: AuthUser, @Query(new ZodPipe(q)) query: z.infer<typeof q>) {
+    return this.career.business(u.id, query.days);
+  }
   @TokenScope('read')
   @Get('reports/preview')
-  preview(@CurrentUser() u: AuthUser, @Query(new ZodPipe(previewQ)) query: z.infer<typeof previewQ>) {
-    return this.svc.report(u.id, query.type);
+  async preview(@CurrentUser() u: AuthUser, @Query(new ZodPipe(previewQ)) query: z.infer<typeof previewQ>) {
+    const r = await this.svc.report(u.id, query.type);
+    return u.via === 'token' ? forToken(r) : r;
   }
   @TokenScope('read')
   @Get('reports')
-  reports(@CurrentUser() u: AuthUser) {
-    return this.svc.reports(u.id);
+  async reports(@CurrentUser() u: AuthUser) {
+    const xs: any[] = await this.svc.reports(u.id);
+    return u.via === 'token' ? xs.map((r) => ({ ...r, data: forToken(r.data) })) : xs;
   }
 }
 
-@Module({ imports: [MatchingModule, ProfileModule], providers: [AnalyticsService], controllers: [AnalyticsController], exports: [AnalyticsService] })
+@Module({
+  imports: [MatchingModule, ProfileModule, EvidenceModule, SkillIntelligenceModule, GrowthModule, JournalModule, FreelanceModule, PortfolioModule],
+  providers: [AnalyticsService, CareerInsightsService],
+  controllers: [AnalyticsController],
+  exports: [AnalyticsService, CareerInsightsService],
+})
 export class AnalyticsModule {}

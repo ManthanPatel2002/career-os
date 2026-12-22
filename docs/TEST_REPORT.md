@@ -1,23 +1,23 @@
 # Test report (v2)
 
-_Run on 2026-12-21 in a Linux cloud container: Node 22.23.5, MongoDB 7 in Docker, Redis 7, Chromium via Playwright. Every number below comes from a run made that day; nothing is estimated._
+_Run in a Linux cloud container: Node 22.23.5, MongoDB 7 in Docker, Redis 7, Chromium via Playwright. The summary table is from 2026-12-22; the workflow and live tables below it are from 2026-12-21 unless a row says otherwise. Nothing is estimated._
 
 ## Summary
 
 | Suite | Command | Result |
 | --- | --- | --- |
 | `@careeros/config` | `pnpm --filter @careeros/config test` | **1 / 1** |
-| `@careeros/shared` | `pnpm --filter @careeros/shared test` | **165 / 165** |
+| `@careeros/shared` | `pnpm --filter @careeros/shared test` | **177 / 177** |
 | `@careeros/ai` (incl. messages, portfolio) | `pnpm --filter @careeros/ai test` | **58 / 58** |
 | `@careeros/document-engine` | `pnpm --filter @careeros/document-engine test` | **10 / 10** |
 | `@careeros/integrations` (adapters, apply, company research) | `pnpm --filter @careeros/integrations test` | **37 / 37** |
 | `@careeros/mcp-client` | `pnpm --filter @careeros/mcp-client test` | **4 / 4** |
 | `@careeros/mcp-servers` | `pnpm --filter @careeros/mcp-servers test` | **8 / 8** |
-| API unit + E2E (real MongoDB; the workflows file uses real Redis/BullMQ) | `cd apps/api && npx vitest run` | **125 / 125** |
-| Web component tests (Vitest + Testing Library, jsdom) | `cd apps/web && npx vitest run` | **14 / 14** |
-| Web browser E2E (Playwright Chromium, isolated API + DB) | `pnpm --filter @careeros/web test:e2e` | **39 / 39** |
+| API unit + E2E (real MongoDB; the workflows file uses real Redis/BullMQ) | `cd apps/api && npx vitest run` | **140 / 140** |
+| Web component tests (Vitest + Testing Library, jsdom) | `cd apps/web && npx vitest run` | **18 / 18** |
+| Web browser E2E (Playwright Chromium, isolated API + DB) | `pnpm --filter @careeros/web test:e2e` | **49 / 49** |
 | TypeScript / production builds | `tsc` (packages, API, web), `next build` | clean |
-| **Total automated tests** | | **461 / 461 passed** (re-run 2026-12-22 for V3-M8) |
+| **Total automated tests** | | **502 / 502 passed** (re-run 2026-12-22 for V3-M9) |
 
 Before the API E2E tests, rebuild with `pnpm -r --filter "./packages/*" run build && (cd apps/api && npx tsc -p tsconfig.build.json)`: those tests load `apps/api/dist`.
 
@@ -32,6 +32,32 @@ Before the API E2E tests, rebuild with `pnpm -r --filter "./packages/*" run buil
 - local MCP fixture servers in the MCP E2E tests.
 
 None of these is evidence of a live integration. The live checks are listed separately below.
+
+## By kind of test
+
+| Kind | Where | What it proves |
+| --- | --- | --- |
+| Unit | `packages/*`, `apps/web` | Rules and calculations: scores, rates, dates, invoices, checks for invented figures |
+| Integration | `apps/api/test` | The real API on a real MongoDB; `workflows.e2e` also on real Redis and BullMQ |
+| Mock provider | parts of the two above, listed above | How CareerOS behaves with an outside service. Not that the service works |
+| Live external | "Live verification" below | Real calls to job boards, Dice MCP and one company website |
+| End to end | `apps/web/e2e` | The built web app and API driven through Chromium |
+
+The last browser group follows one person through the whole product: a nurse in Boston signs up, sets roles, places and skills, imports a job, has a resume written from confirmed facts, reviews it, records the application, plans an interview, sees it on the daily list and in the weekly report. It also proves that this account cannot open the first account's jobs.
+
+## Response times and size (V3-M9)
+
+Measured on 754 jobs, 754 matches and 63 profile items, on the cloud container. Your PC will differ.
+
+| Request | Time |
+| --- | --- |
+| Dashboard | 0.18 s |
+| Job matches, 20 per page | 0.08 s |
+| Analytics, each tab | 0.04–0.07 s |
+| Reports | 0.02–0.03 s |
+| Other pages | under 0.1 s |
+
+The API process uses about 185 MB of memory. The main queries use an index; jobs by date found and applications by date sent got one in V3-M9. Lists come in pages. Scheduled jobs run one at a time, with three tries.
 
 ## The 22 end-to-end workflows
 

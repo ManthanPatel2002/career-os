@@ -20,8 +20,8 @@ A private, self-hosted workspace for one person's job search: research jobs from
 | Email | Gmail send-only OAuth; every message needs a preview and a single-use approval token |
 | Goals and learning | Goals with measurable criteria, a development plan from saved job posts, learning log, revision and certificate reminders ([docs/GROWTH.md](docs/GROWTH.md)) |
 | Interviews | Questions for any profession, mock rounds with a four-point rubric, weak areas, a page per interview |
-| AI assistant | 19 specialists with fixed tools, answers from your own records with sources, checks for invented sources and figures, an activity log and a switch per knowledge source |
-| Automation | 08:00 full scan, hourly incremental scans until 21:00 (Asia/Kolkata), cursors, pacing, circuit breakers, daily report; BullMQ with retries and dead-letter queue |
+| AI assistant | 20 agents with fixed tools, answers from your own records with sources, checks for invented sources and figures, an activity log and a switch per knowledge source |
+| Automation | 08:00 full scan, hourly incremental scans until 21:00 in your time zone, cursors, pacing, circuit breakers, daily, weekly and monthly reports, reminders for goals and certificates; BullMQ with retries and dead-letter queue |
 | Application Assistant | 10 steps per job: open check, evidence, method (official API → verified MCP → assisted fill on company ATS forms → manual), documents, answers, validation; you submit and confirm |
 | Message generator | 15 types in up to four versions from verified facts and your own records, checked for invented numbers, dates, links and names. Drafts, sent messages and emails share one history |
 | Freelance work | Leads and proposals, then client projects with scope, milestones, hours, costs, invoices and payments. You send everything yourself — [docs/FREELANCE.md](docs/FREELANCE.md) |
@@ -32,7 +32,7 @@ A private, self-hosted workspace for one person's job search: research jobs from
 | Skill Gap Analysis | What your target roles ask for, counted per employer from saved posts, next to what your confirmed work shows |
 | Job insights | Listing quality signals, questions to ask, a suggested approach, and what the post says about team and growth, quoted |
 | Work Journal | A private record of your work and meetings, and review drafts where every point names its record — [docs/WORK_JOURNAL.md](docs/WORK_JOURNAL.md) |
-| Analytics | Funnel, answers by source, score and resume with sample sizes and ranges, skill gaps, AI usage: all counted from your records |
+| Dashboard and analytics | A daily list of what is due. Applications by source, place, score and resume with sample sizes and ranges; jobs, skills, learning, goals and freelance work: all counted from your records |
 
 ## Quick start (development)
 

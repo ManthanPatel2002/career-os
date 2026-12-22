@@ -5,6 +5,7 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { Suspense, useEffect, useState } from 'react';
 import { Button, Field, Input, Notice } from '@/components/ui';
 import { api } from '@/lib/api';
+import { browserZone } from '@/lib/constants';
 
 function LoginForm() {
   const router = useRouter();
@@ -26,7 +27,7 @@ function LoginForm() {
     setBusy(true);
     setError('');
     try {
-      await api(`/auth/${mode}`, { body: mode === 'login' ? { email: form.email, password: form.password } : form });
+      await api(`/auth/${mode}`, { body: mode === 'login' ? { email: form.email, password: form.password } : { ...form, timeZone: browserZone() } });
       const next = params.get('next');
       router.replace(next && next.startsWith('/') && !next.startsWith('//') ? next : '/dashboard');
     } catch (err) {

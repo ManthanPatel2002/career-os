@@ -47,7 +47,7 @@ import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '@/lib/api';
-import { ago } from '@/lib/constants';
+import { ago, setTimeZone } from '@/lib/constants';
 import { useApi, useLocationLabels } from '@/lib/hooks';
 import { Badge, cn, Input } from './ui';
 
@@ -255,7 +255,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     setClosed(next);
     localStorage.setItem('cos_nav_closed', JSON.stringify(next));
   };
-  const me = useApi<{ name: string; email: string }>(['me'], '/auth/me');
+  const me = useApi<{ name: string; email: string; timeZone: string }>(['me'], '/auth/me');
+  // Before any page renders, so every date on it is in the person's own time zone.
+  setTimeZone(me.data?.timeZone);
   const health = useApi<any>(['health'], '/health', { refetchInterval: 120_000 });
   const labels = useLocationLabels();
   useEffect(() => {

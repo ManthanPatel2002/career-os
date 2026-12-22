@@ -585,9 +585,25 @@ const notify: ToolDef[] = [
     tier: 'prepare',
     input: { applicationId: id, date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'YYYY-MM-DD') },
     run: async (c, a) => {
-      const x = await c.patch(`/applications/${a.applicationId}`, { followUpAt: new Date(`${a.date}T09:00:00+05:30`).toISOString() });
+      const x = await c.patch(`/applications/${a.applicationId}`, { followUpAt: a.date });
       return { applicationId: x._id, followUpAt: x.followUpAt };
     },
+  },
+  {
+    name: 'get_daily_briefing',
+    title: 'What needs attention today',
+    description: 'Interviews, follow-ups, approvals, goals and revisions that are due, most pressing first. Work journal actions and client work are left out.',
+    tier: 'read',
+    input: {},
+    run: (c) => c.get('/dashboard/briefing'),
+  },
+  {
+    name: 'get_career_report',
+    title: 'Weekly or monthly report',
+    description: 'Counts from the user’s records for the last seven days, or for the last complete month compared with the month before. Work journal and client money are left out.',
+    tier: 'read',
+    input: { period: z.enum(['weekly', 'monthly']).default('weekly') },
+    run: (c, a) => c.get(`/reports/preview?type=${a.period}`),
   },
   {
     name: 'generate_daily_report',

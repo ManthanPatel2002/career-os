@@ -20,10 +20,10 @@ They are thin clients of the CareerOS REST API. Every call goes through the same
 | | create_application, prepare_application, validate_application, generate_tailored_resume, generate_cover_letter, generate_application_answers, update_application_status, submit_application_if_authorized | prepare |
 | `outreach` | draft_recruiter_message, draft_connection_note, draft_follow_up, draft_message (any of the 15 types), create_email_draft | prepare |
 | | send_approved_email | send_approved, plus a one-time approval code |
-| `notify` | generate_daily_report | read |
+| `notify` | get_daily_briefing, get_career_report (weekly or monthly), generate_daily_report | read |
 | | create_notification, schedule_follow_up | prepare |
 
-That is 44 tools. Run `careeros-mcp all` to expose every server at once.
+That is 46 tools. Run `careeros-mcp all` to expose every server at once.
 
 ### What these tools never do
 

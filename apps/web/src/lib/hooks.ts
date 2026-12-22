@@ -1,11 +1,11 @@
 'use client';
 
-import { useMutation, useQuery, useQueryClient, type QueryKey } from '@tanstack/react-query';
+import { keepPreviousData, useMutation, useQuery, useQueryClient, type QueryKey } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { api } from './api';
 
-export function useApi<T = any>(key: QueryKey, path: string | null, opts: { refetchInterval?: number } = {}) {
-  return useQuery<T>({ queryKey: key, queryFn: () => api<T>(path!), enabled: !!path, ...opts });
+export function useApi<T = any>(key: QueryKey, path: string | null, { keep, ...opts }: { refetchInterval?: number; /** Show the last answer while a new one loads, for example after another period is chosen. */ keep?: boolean } = {}) {
+  return useQuery<T>({ queryKey: key, queryFn: () => api<T>(path!), enabled: !!path, ...opts, ...(keep ? { placeholderData: keepPreviousData } : {}) });
 }
 
 /** Mutation helper: toast on success/error and invalidate related queries. */
@@ -15,7 +15,8 @@ export function useAction<V = any, R = any>(fn: (v: V) => Promise<R>, opts: { su
     mutationFn: fn,
     onSuccess: (r) => {
       if (opts.success) toast.success(typeof opts.success === 'function' ? opts.success(r) : opts.success);
-      for (const k of opts.invalidate ?? []) qc.invalidateQueries({ queryKey: k });
+      // The dashboard adds up every part of CareerOS, so any change can alter it.
+      for (const k of [...(opts.invalidate ?? []), ['dashboard'], ['briefing']]) qc.invalidateQueries({ queryKey: k });
       opts.onSuccess?.(r);
     },
     onError: (e) => toast.error(e.message),

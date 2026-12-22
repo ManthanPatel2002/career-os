@@ -77,6 +77,21 @@ curl -b jar http://127.0.0.1:4000/api/v1/job-matches/<jobId>
 
 The approval for an email lists its attachments by name.
 
+## Added in V3-M9
+
+| Method | Path | Notes |
+| --- | --- | --- |
+| GET | `/dashboard/briefing` | What is due today and in the next seven days, most pressing first. With a token, journal actions and client work are left out |
+| GET | `/dashboard` | Now also `areas` (contacts, freelance, growth, presence), `year` (rates over the last 365 days) and `startingPreferences` (true while the target roles and places are the ones a new account starts with) |
+| GET | `/analytics/growth?days=` | Skills, learning time, goals, interviews and practice. Session only |
+| GET | `/analytics/freelance?days=` | Leads, proposals, hours and invoices per currency. Session only |
+| GET | `/analytics?days=` | Adds `byLocation`, `byRole`, `jobsFound` and `quality`. **Changed:** `applicationsPerWeek` is `[{key, label, value}]`, and `jobsFound` replaces `jobsDiscoveredPerDay` |
+| GET | `/reports/preview?type=monthly` | The last complete month, with `compare` and `funnel`. Weekly and monthly reports carry `activity`; its `private` part is never given to a token |
+| GET, PUT | `/automation/time-zone` | `{timeZone}`. Moves the rules that used the old zone |
+| GET | `/automation/runs` | Adds `ruleName` and `nextRunAt` |
+
+`followUpAt` on an application also takes a plain date (`2027-01-05`), which means 09:00 that day in your zone.
+
 ## Added in V3-M8
 
 | Method | Path | Notes |
@@ -197,7 +212,10 @@ _modules/analytics/analytics.ts_
 | --- | --- | --- |
 | `ANY` | `/` | session |
 | `GET` | `/dashboard` | session |
+| `GET` | `/dashboard/briefing` | session, or a token with `read` |
 | `GET` | `/analytics` | session |
+| `GET` | `/analytics/growth` | session |
+| `GET` | `/analytics/freelance` | session |
 | `GET` | `/reports/preview` | session, or a token with `read` |
 | `GET` | `/reports` | session, or a token with `read` |
 
@@ -308,6 +326,8 @@ _modules/automation/automation.ts_
 | `POST` | `/automation/rules/:id/run` | session |
 | `GET` | `/automation/runs` | session |
 | `GET` | `/automation/status` | session |
+| `GET` | `/automation/time-zone` | session |
+| `PUT` | `/automation/time-zone` | session |
 
 ### Communications
 

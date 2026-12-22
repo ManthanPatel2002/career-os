@@ -9,7 +9,7 @@ import { CommHistory } from '@/components/comm-history';
 import { ContactForm } from '@/components/contact-form';
 import { Badge, Button, Card, ErrorBox, Field, Input, Loading, Modal, Notice, PageHeader, Select, Textarea } from '@/components/ui';
 import { api } from '@/lib/api';
-import { CONTACT_CATEGORY_LABELS, INTERACTION_CHANNELS, RECRUITER_STATUSES, fmtDate, fmtDateTime } from '@/lib/constants';
+import { CONTACT_CATEGORY_LABELS, INTERACTION_CHANNELS, RECRUITER_STATUSES, dayInput, fmtDate, fmtDateTime } from '@/lib/constants';
 import { useAction, useApi } from '@/lib/hooks';
 
 const LIMITS: Record<string, number> = { linkedin_connection: 300, linkedin_message: 1900, email: 20000, other: 5000 };
@@ -110,7 +110,7 @@ export function ContactDetail() {
               {x.phone && <div><dt className="inline text-muted">Phone: </dt><dd className="inline">{x.phone}</dd></div>}
               {x.linkedinUrl && <a href={x.linkedinUrl} target="_blank" rel="noopener noreferrer" className="block text-brand-2">LinkedIn profile ↗</a>}
               <div><dt className="inline text-muted">Last contact: </dt><dd className="inline">{fmtDate(x.lastContactedAt)}</dd></div>
-              <div className="flex items-center gap-2"><dt className="text-muted">Next follow-up:</dt><dd><Input type="date" className="h-8" value={x.nextFollowUpAt?.slice(0, 10) ?? ''} onChange={(e) => setField.mutate({ nextFollowUpAt: e.target.value ? new Date(`${e.target.value}T09:00:00+05:30`).toISOString() : null })} /></dd></div>
+              <div className="flex items-center gap-2"><dt className="text-muted">Next follow-up:</dt><dd><Input type="date" className="h-8" value={dayInput(x.nextFollowUpAt)} onChange={(e) => setField.mutate({ nextFollowUpAt: e.target.value ? new Date(`${e.target.value}T09:00:00+05:30`).toISOString() : null })} /></dd></div>
             </dl>
             {x.goal && <p className="mt-2 text-sm"><span className="text-muted">Goal: </span>{x.goal}</p>}
             {x.tags?.length > 0 && <div className="mt-2 flex flex-wrap gap-1">{x.tags.map((t: string) => <Badge key={t}>{t}</Badge>)}</div>}

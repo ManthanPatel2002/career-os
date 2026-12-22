@@ -212,7 +212,10 @@ export class MatchingService {
       { $bucket: { groupBy: '$score', boundaries: [0, 40, 50, 60, 70, 80, 90, 101], default: 'other', output: { count: { $sum: 1 } } } },
     ]);
     const labels: Record<string, string> = { '0': '0-39', '40': '40-49', '50': '50-59', '60': '60-69', '70': '70-79', '80': '80-89', '90': '90-100' };
-    return rows.map((r: any) => ({ range: labels[String(r._id)] ?? String(r._id), count: r.count }));
+    if (!rows.length) return [];
+    // Ranges without a job are there with 0, so a gap is visible.
+    const by = new Map(rows.map((r: any) => [String(r._id), r.count as number]));
+    return Object.entries(labels).map(([k, range]) => ({ range, count: by.get(k) ?? 0 }));
   }
 
   /** Skills missing most often across good-fit jobs; `of` is how many jobs were counted. */
