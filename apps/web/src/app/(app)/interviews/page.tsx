@@ -12,14 +12,14 @@ import { api } from '@/lib/api';
 import { INTERVIEW_STAGE_LABELS, fmtDateTime, interviewLabel } from '@/lib/constants';
 import { useAction, useApi } from '@/lib/hooks';
 
-function Practice({ first }: { first: string | null }) {
+function Practice({ first, jobId }: { first: string | null; jobId?: string }) {
   const preps = useApi<any[]>(['preps'], '/interviews/preps');
   const weak = useApi<any[]>(['weak-areas'], '/interviews/weak-areas');
   const [open, setOpen] = useState<string | null>(first);
   if (open) return <Round id={open} onBack={() => setOpen(null)} />;
   return (
     <div className="grid items-start gap-4 lg:grid-cols-3">
-      <Card title="New round"><StartRound onStart={setOpen} /></Card>
+      <Card title="New round"><StartRound jobId={jobId} onStart={setOpen} /></Card>
       <Card title="Your rounds" className="min-w-0">
         {preps.isLoading ? <Loading /> : preps.isError ? <ErrorBox error={preps.error} retry={() => preps.refetch()} /> : preps.data!.length ? <RoundList rounds={preps.data!} onOpen={setOpen} /> : <p className="text-sm text-muted">None yet.</p>}
       </Card>
@@ -64,7 +64,7 @@ function InterviewsInner() {
   return (
     <>
       <PageHeader title="Interview Prep" subtitle="Practice works offline for any profession. An AI provider, when you allow one, adds job-specific questions and coaching." actions={<Tabs value={tab} onChange={setTab} items={[{ value: 'practice', label: 'Practice' }, { value: 'schedule', label: 'Scheduled interviews' }]} />} />
-      {tab === 'practice' ? <Practice first={params.get('round')} /> : <Schedule applicationId={applicationId} />}
+      {tab === 'practice' ? <Practice first={params.get('round')} jobId={params.get('jobId') ?? undefined} /> : <Schedule applicationId={applicationId} />}
     </>
   );
 }

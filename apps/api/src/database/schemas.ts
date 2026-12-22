@@ -540,6 +540,10 @@ export const RecruiterSchema = new Schema(
     jobIds: [{ type: ObjectId, ref: 'Job' }],
     /** emailId / outreachId: set when the entry was written by a send, so one message is never listed twice. */
     communications: [{ channel: String, direction: String, summary: String, occurredAt: Date, emailId: ObjectId, outreachId: ObjectId }],
+    /** Contacts the user said are someone else, so the pair is not offered again. */
+    apartFrom: { type: [ObjectId], default: undefined },
+    /** Set on a record that was merged into another one. It stays here, so the merge can be undone. */
+    mergedInto: ObjectId,
     deletedAt: Date,
   },
   { ...opts, collection: 'recruiters' },
@@ -549,6 +553,26 @@ RecruiterSchema.index({ userId: 1, email: 1 });
 RecruiterSchema.index({ userId: 1, linkedinNorm: 1 });
 RecruiterSchema.index({ userId: 1, nextFollowUpAt: 1 });
 RecruiterSchema.index({ userId: 1, companyNorm: 1 });
+
+/** What a merge of two contacts changed, so that it can be taken back exactly. */
+export const ContactMergeSchema = new Schema(
+  {
+    userId: uid,
+    keptId: { type: ObjectId, required: true },
+    otherId: { type: ObjectId, required: true },
+    keptName: String,
+    otherName: String,
+    /** Fields of the kept record before and after. */
+    before: Mixed,
+    after: Mixed,
+    added: { tags: [String], jobIds: [ObjectId], communications: [ObjectId] },
+    /** Records that pointed at the other contact. `shared`: applications that already had both. */
+    moved: { applications: [ObjectId], shared: [ObjectId], outreach: [ObjectId], emails: [ObjectId], leads: [ObjectId], projects: [ObjectId] },
+    undoneAt: Date,
+  },
+  { ...opts, collection: 'contact_merges' },
+);
+ContactMergeSchema.index({ userId: 1, keptId: 1, createdAt: -1 });
 
 export const OutreachSchema = new Schema(
   {
@@ -565,6 +589,8 @@ export const OutreachSchema = new Schema(
     jobId: { type: ObjectId, ref: 'Job' },
     applicationId: { type: ObjectId, ref: 'Application' },
     interviewId: { type: ObjectId, ref: 'Interview' },
+    /** The freelance lead a proposal belongs to. */
+    leadId: { type: ObjectId, ref: 'FreelanceProposal' },
     recipient: String,
     recipientName: String,
     subject: String,
@@ -592,6 +618,7 @@ export const OutreachSchema = new Schema(
 OutreachSchema.index({ userId: 1, recruiterId: 1, createdAt: -1 });
 OutreachSchema.index({ userId: 1, applicationId: 1 });
 OutreachSchema.index({ userId: 1, interviewId: 1 });
+OutreachSchema.index({ userId: 1, leadId: 1 }, { partialFilterExpression: { leadId: { $type: 'objectId' } } });
 
 /** The user's own message templates. The built-in ones live in packages/ai/src/templates.ts. */
 export const MessageTemplateSchema = new Schema(
@@ -1140,6 +1167,7 @@ export const PortfolioItemSchema = new Schema(
 );
 PortfolioItemSchema.index({ userId: 1, updatedAt: -1 });
 
+const ScopeFieldsSchema = new Schema({ summary: String, inScope: [String], deliverables: [String], outOfScope: [String], assumptions: [String], acceptance: String, revisions: Number }, { _id: false });
 export const FreelanceProposalSchema = new Schema(
   {
     userId: uid,
@@ -1157,6 +1185,15 @@ export const FreelanceProposalSchema = new Schema(
     deadline: Date,
     status: { type: String, enum: FREELANCE_STATUSES, default: 'discovered' },
     proposal: String,
+    /** Scope, milestones and price of the proposal, as the user wrote them. */
+    plan: { type: new Schema({ scope: ScopeFieldsSchema, milestones: [{ _id: false, title: String, week: Number, sharePct: Number }], currency: { type: String, enum: [...CURRENCIES, null] }, total: Number }, { _id: false }) },
+    /** Counts up with every saved change of the text or the plan. The last 30 stay readable. */
+    version: { type: Number, default: 0 },
+    versions: [{ _id: false, v: Number, at: Date, text: String, plan: Mixed }],
+    /** The version that went to the client. */
+    sentVersion: Number,
+    /** What the user planned next, for example a call. */
+    nextStep: { type: new Schema({ text: String, at: Date }, { _id: false }) },
     rate: String,
     notes: String,
     sentAt: Date,
@@ -1402,6 +1439,7 @@ export const MODELS = [
   { name: 'ApplicationVersion', schema: ApplicationVersionSchema },
   { name: 'ApplicationDocument', schema: ApplicationDocumentSchema },
   { name: 'Recruiter', schema: RecruiterSchema },
+  { name: 'ContactMerge', schema: ContactMergeSchema },
   { name: 'Outreach', schema: OutreachSchema },
   { name: 'MessageTemplate', schema: MessageTemplateSchema },
   { name: 'ScheduledMessage', schema: ScheduledMessageSchema },

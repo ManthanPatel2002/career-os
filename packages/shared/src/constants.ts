@@ -339,6 +339,18 @@ export const FREELANCE_STATUS_LABELS: Record<FreelanceStatus, string> = {
   archived: 'Archived',
 };
 
+/** The columns of the freelance board. Every status belongs to one of them; lost and archived leads stand below it. */
+export const LEAD_STAGES = [
+  { key: 'lead', label: 'Lead', statuses: ['discovered', 'interested'] },
+  { key: 'contacted', label: 'Contacted', statuses: ['contacted'] },
+  { key: 'discussion', label: 'Discussion', statuses: ['discussion'] },
+  { key: 'proposal', label: 'Proposal', statuses: ['proposal_preparing', 'proposal_ready', 'proposal_sent'] },
+  { key: 'negotiation', label: 'Negotiation', statuses: ['negotiation'] },
+  { key: 'won', label: 'Won / in progress', statuses: ['won', 'in_progress'] },
+  { key: 'completed', label: 'Completed', statuses: ['completed'] },
+] as const satisfies ReadonlyArray<{ key: string; label: string; statuses: readonly FreelanceStatus[] }>;
+export const CLOSED_LEADS: readonly FreelanceStatus[] = ['lost', 'archived'];
+
 export const CLIENT_PROJECT_STATUSES = { planned: 'Planned', active: 'Active', on_hold: 'On hold', completed: 'Completed', cancelled: 'Cancelled' } as const;
 export type ClientProjectStatus = keyof typeof CLIENT_PROJECT_STATUSES;
 export const PRICING_LABELS = { fixed: 'Fixed price', hourly: 'By the hour' } as const;

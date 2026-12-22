@@ -46,6 +46,7 @@ export class DbService implements OnModuleInit {
   get appDocs() { return this.m('ApplicationDocument'); }
   /** All professional contacts; the name is kept from when they were only recruiters. */
   get recruiters() { return this.m('Recruiter'); }
+  get contactMerges() { return this.m('ContactMerge'); }
   get outreach() { return this.m('Outreach'); }
   get templates() { return this.m('MessageTemplate'); }
   get scheduled() { return this.m('ScheduledMessage'); }

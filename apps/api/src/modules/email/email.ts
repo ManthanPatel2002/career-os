@@ -12,6 +12,7 @@ import { DbService } from '../../database/database.module';
 import { AuditService } from '../../database/audit.service';
 import { config } from '../../config';
 import { DocumentsModule, DocumentsService } from '../documents/documents';
+import { loadProposal, proposalFile } from '../freelance/proposal-doc';
 import { ResumeModule, ResumeService } from '../resume/resume';
 import { ApprovalsModule, ApprovalsService, payloadHash as approvalHash } from '../approvals/approvals';
 import { CommunicationsModule, CommunicationsService } from '../communications/communications';
@@ -219,10 +220,11 @@ export class EmailService {
   private async validateRefs(userId: string, p: PreviewInput): Promise<string[]> {
     const names: string[] = [];
     for (const a of p.attachmentIds ?? []) {
-      const [kind, id] = a.split(':');
+      const [kind, id, v] = a.split(':');
       if (!/^[a-f0-9]{24}$/.test(id ?? '')) throw new BadRequestException(`Invalid attachment ${a}`);
       if (kind === 'resume') names.push(`Resume: ${((await this.resumes.get(userId, id)) as any).name}`);
       else if (kind === 'doc') names.push(((await this.docs.get(userId, id)) as any).title);
+      else if (kind === 'proposal' && /^\d+$/.test(v ?? '')) names.push(`Proposal v${v}: ${(await loadProposal(this.db, userId, id!, Number(v))).x.title}`);
       else throw new BadRequestException(`Unknown attachment type ${kind}`);
     }
     const rec: any = p.recruiterId ? await this.db.recruiters.findOne({ _id: p.recruiterId, userId }).lean() : null;
@@ -254,7 +256,11 @@ export class EmailService {
   private async attachmentHash(userId: string, ids: string[]): Promise<string> {
     const parts = await Promise.all(
       [...ids].sort().map(async (a) => {
-        const [kind, id] = a.split(':') as [string, string];
+        const [kind, id, v] = a.split(':') as [string, string, string?];
+        if (kind === 'proposal') {
+          const { x, version } = await loadProposal(this.db, userId, id, Number(v));
+          return [a, x.title, x.client, version.text, version.plan];
+        }
         const r: any = kind === 'resume' ? await this.resumes.get(userId, id) : await this.docs.get(userId, id);
         return [a, kind === 'resume' ? await this.resumes.buildDocument(userId, r.content) : r.content];
       }),
@@ -378,7 +384,12 @@ export class EmailService {
     try {
       const attachments = await Promise.all(
         (msg.attachmentIds ?? []).map(async (a: string) => {
-          const [kind, id] = a.split(':');
+          const [kind, id, v] = a.split(':') as [string, string, string?];
+          if (kind === 'proposal') {
+            const { x, version } = await loadProposal(this.db, userId, id, Number(v));
+            const me: any = await this.db.profiles.findOne({ userId }).select('fullName').lean();
+            return proposalFile(x, version, 'pdf', me?.fullName);
+          }
           return kind === 'resume' ? this.resumes.export(userId, id, 'pdf') : this.docs.export(userId, id, 'pdf');
         }),
       );

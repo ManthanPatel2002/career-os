@@ -24,11 +24,13 @@ import {
   invoiceUpdateSchema,
   NOT_ADVICE,
   paymentSchema,
+  planFigures,
   projectLogSchema,
   projectMoney,
   projectRisks,
   scopeFromBrief,
   scopeText,
+  shiftDay,
   sumByCurrency,
   type ClientProjectInput,
   type ClientProjectStatus,
@@ -44,6 +46,7 @@ import { AuditService } from '../../database/audit.service';
 import { DbService } from '../../database/database.module';
 import { AiService } from '../ai/ai';
 import { NotificationsService } from '../notifications/notifications';
+import { planOf } from './proposal-doc';
 
 const DAY = 86400_000;
 const LOG = { time: 'time', cost: 'costs', feedback: 'feedback' } as const;
@@ -108,7 +111,7 @@ export class ClientWorkService {
     for (const i of invoices) by.set(String(i.projectId), [...(by.get(String(i.projectId)) ?? []), i]);
     const rows = projects.map((p) => {
       const d = this.derive(p, by.get(String(p._id)) ?? [], today);
-      return { _id: p._id, title: p.title, clientName: p.clientName, contactId: p.contactId, status: p.status as ClientProjectStatus, currency: p.currency, pricing: p.pricing, deadline: p.deadline, ...d };
+      return { _id: p._id, title: p.title, clientName: p.clientName, contactId: p.contactId, leadId: p.leadId ?? null, updatedAt: p.updatedAt, status: p.status as ClientProjectStatus, currency: p.currency, pricing: p.pricing, deadline: p.deadline, ...d };
     });
     const title = new Map(projects.map((p) => [String(p._id), p.title]));
     const clients = new Map<string, { name: string; contactId: string | null; projects: number; open: number }>();
@@ -127,6 +130,15 @@ export class ClientWorkService {
       clients: [...clients.values()].sort((a, b) => b.open - a.open || b.projects - a.projects),
       note: NOT_ADVICE,
     };
+  }
+
+  /** Hours and milestones of the project that grew out of each lead, for the board. */
+  async progressByLead(userId: string) {
+    const ps: any[] = await this.db.clientProjects.find({ userId, leadId: { $ne: null } }).select('title leadId status time.hours estimate milestones.doneAt').lean();
+    return new Map(ps.map((p) => {
+      const ms = p.milestones ?? [];
+      return [String(p.leadId), { id: String(p._id), title: p.title, status: p.status as ClientProjectStatus, hours: Math.round((p.time ?? []).reduce((n: number, t: any) => n + t.hours, 0) * 100) / 100, highHours: (p.estimate ?? []).reduce((n: number, e: any) => n + (e.highHours ?? 0), 0) || null, done: ms.filter((m: any) => m.doneAt).length, of: ms.length }];
+    }));
   }
 
   async get(userId: string, id: string) {
@@ -172,9 +184,16 @@ export class ClientWorkService {
       const claimed = await this.moveLead(userId, input.leadId, 'won', 'in_progress', 'Project started');
       if (!claimed.modifiedCount) throw new BadRequestException(['in_progress', 'completed'].includes(lead.status) ? 'This lead already has a project.' : 'Mark the lead as won first.');
       const job: any = lead.brief ? null : lead.jobId ? await this.db.jobs.findOne({ _id: lead.jobId, userId }).select('description').lean() : null;
-      base = { clientName: lead.client ?? null, contactId: lead.contactId ?? null, brief: lead.brief || job?.description?.slice(0, 40000) || null };
+      const plan = planOf(lead);
+      const start = input.startDate ?? (await this.today(userId));
+      const priced = input.pricing === 'fixed' && input.price != null ? planFigures({ ...plan, total: input.price, currency: input.currency }).amounts : [];
+      base = {
+        clientName: lead.client ?? null, contactId: lead.contactId ?? null, brief: lead.brief || job?.description?.slice(0, 40000) || null,
+        // What the proposal said becomes the plan of the project: weeks turn into days, shares into amounts of the agreed price.
+        ...(lead.plan ? { scope: plan.scope, milestones: plan.milestones.map((m, i) => ({ title: m.title, dueDate: m.week ? shiftDay(start, m.week * 7) : null, amount: priced[i] ?? null })) } : {}),
+      };
     }
-    const own = Object.fromEntries(Object.entries(input).filter(([, v]) => v !== null && v !== undefined));
+    const own = Object.fromEntries(Object.entries(input).filter(([, v]) => v !== null && v !== undefined && !(Array.isArray(v) && !v.length)));
     const doc = await this.db.clientProjects.create({ userId, ...base, ...own });
     await this.audit.log({ userId, action: 'client_project.created', entity: 'client_project', entityId: String(doc._id), meta: { fromLead: !!input.leadId } });
     return this.get(userId, String(doc._id));
@@ -244,8 +263,12 @@ export class ClientWorkService {
    */
   async suggestScope(userId: string, id: string, useAi: boolean) {
     const p = await this.raw(userId, id);
+    return this.scopeOf(userId, { title: p.title, client: p.clientName, brief: p.brief }, useAi);
+  }
+
+  async scopeOf(userId: string, p: { title: string; client: string | null; brief?: string | null }, useAi: boolean) {
     if (!p.brief?.trim()) throw new BadRequestException('Paste the client’s brief first.');
-    const { title: _t, client: _c, ...rules } = scopeFromBrief(p.title, p.clientName, p.brief);
+    const { title: _t, client: _c, ...rules } = scopeFromBrief(p.title, p.client, p.brief);
     if (!useAi) return { scope: rules, milestones: [] as string[], generatedBy: 'rules', notice: null as string | null };
     if (!(await this.ai.canRun(userId, true))) return { scope: rules, milestones: [], generatedBy: 'rules', notice: 'No AI provider may read personal data, so this uses the client’s own lines.' };
     try {
@@ -406,16 +429,17 @@ export class ClientWorkService {
 
   // ---------- reminders ----------
 
-  /** Overdue invoices, milestones due within two days, and proposals without an answer for a week. Once per date. */
+  /** Overdue invoices, milestones due within two days, next steps you planned, and proposals without an answer for a week. Once per date. */
   async remind(userId: string, now = new Date()) {
     const today = await this.today(userId, now);
     const soon = await this.today(userId, new Date(+now + 2 * DAY));
-    const [invoices, projects, waiting]: any[][] = await Promise.all([
+    const [invoices, projects, waiting, planned]: any[][] = await Promise.all([
       this.db.invoices.find({ userId, status: 'sent', dueDate: { $ne: null, $lt: today } }).lean(),
       this.db.clientProjects.find({ userId, status: { $in: ['planned', 'active'] }, milestones: { $elemMatch: { dueDate: { $ne: null, $lte: soon }, doneAt: null } } }).select('title milestones').lean(),
       this.db.freelance.find({ userId, status: 'proposal_sent', sentAt: { $lte: new Date(+now - 7 * DAY), $gte: new Date(+now - 45 * DAY) } }).select('title client sentAt').lean(),
+      this.db.freelance.find({ userId, status: { $nin: ['lost', 'archived', 'completed'] }, 'nextStep.at': { $gte: new Date(+now - 7 * DAY), $lte: new Date(+now + DAY) } }).select('title nextStep').lean(),
     ]);
-    const sent = { invoices: 0, milestones: 0, proposals: 0 };
+    const sent = { invoices: 0, milestones: 0, proposals: 0, nextSteps: 0 };
     const tell = async (what: keyof typeof sent, title: string, body: string, link: string, dedupeKey: string) => {
       if (await this.notifications.notify(userId, { type: 'freelance', title, body, link, dedupeKey })) sent[what]++;
     };
@@ -426,6 +450,10 @@ export class ClientWorkService {
     for (const p of projects)
       for (const m of p.milestones ?? [])
         if (!m.doneAt && m.dueDate && m.dueDate <= soon) await tell('milestones', `${m.dueDate < today ? 'Late' : m.dueDate === today ? 'Due today' : 'Due soon'}: ${m.title}`, p.title, `/freelance?project=${p._id}`, `ms_due:${m._id}:${m.dueDate}`);
+    for (const l of planned) {
+      const day = await this.today(userId, l.nextStep.at);
+      await tell('nextSteps', `${day < today ? 'Still open' : day === today ? 'Today' : 'Tomorrow'}: ${l.nextStep.text}`, l.title, `/freelance?lead=${l._id}`, `lead_next:${l._id}:${+new Date(l.nextStep.at)}`);
+    }
     for (const l of waiting) await tell('proposals', `No answer yet: ${l.title}`, `You sent the proposal${l.client ? ` to ${l.client}` : ''} on ${await this.today(userId, l.sentAt)}. Ask once, politely, or mark it as lost.`, `/freelance?lead=${l._id}`, `prop_wait:${l._id}`);
     return sent;
   }

@@ -8,11 +8,10 @@ import { api, download } from '@/lib/api';
 import { BRIEF_PARTS, CLIENT_PROJECT_STATUSES, CURRENCIES, fmtDay, formatAmount, localDay, PRICING_LABELS, type BriefPart, type Pricing } from '@/lib/constants';
 import { useAction, useApi } from '@/lib/hooks';
 import { ProjectInvoices, WORK_KEYS } from './client-invoices';
+import { ScopeFields, numOr, scopeBody, scopeForm } from './scope-fields';
 import { Badge, Button, Card, ErrorBox, Field, Input, Loading, Modal, Notice, Progress, Select, Textarea } from './ui';
 
 const LINK = 'text-brand-2 hover:underline';
-const toLines = (s: string) => s.split('\n').map((x) => x.replace(/^\s*[-*•]\s+/, '').trim()).filter((x) => x.length > 1);
-const numOr = (s: string) => (s.trim() === '' ? null : Number(s));
 
 /** The client's own words, sorted, with what is missing and what to watch. Used for leads and for projects. */
 export function BriefAnalysis({ a }: { a: any }) {
@@ -29,16 +28,16 @@ export function BriefAnalysis({ a }: { a: any }) {
 }
 
 export function NewProject({ lead, onClose, onCreated }: { lead?: any; onClose: () => void; onCreated: (id: string) => void }) {
-  const [f, setF] = useState({ title: lead?.title ?? '', clientName: lead?.client ?? '', pricing: 'fixed' as Pricing, currency: 'USD', price: '', hourlyRate: '', deadline: lead?.deadline ? String(lead.deadline).slice(0, 10) : '' });
+  const [f, setF] = useState({ title: lead?.title ?? '', clientName: lead?.client ?? '', pricing: 'fixed' as Pricing, currency: lead?.plan?.currency ?? 'USD', price: lead?.plan?.total != null ? String(lead.plan.total) : '', hourlyRate: '', startDate: localDay(), deadline: lead?.deadline ? String(lead.deadline).slice(0, 10) : '' });
   const set = (k: keyof typeof f) => (e: { target: { value: string } }) => setF({ ...f, [k]: e.target.value } as typeof f);
   const save = useAction(
-    () => api<any>('/freelance/projects', { body: { title: f.title, clientName: f.clientName || null, leadId: lead?._id, pricing: f.pricing, currency: f.currency, price: f.pricing === 'fixed' ? numOr(f.price) : null, hourlyRate: numOr(f.hourlyRate), deadline: f.deadline || null, status: 'active' } }),
+    () => api<any>('/freelance/projects', { body: { title: f.title, clientName: f.clientName || null, leadId: lead?._id, pricing: f.pricing, currency: f.currency, price: f.pricing === 'fixed' ? numOr(f.price) : null, hourlyRate: numOr(f.hourlyRate), startDate: f.startDate || null, deadline: f.deadline || null, status: 'active' } }),
     { success: 'Project started', invalidate: WORK_KEYS, onSuccess: (p) => onCreated(p._id) },
   );
   return (
     <Modal open onClose={onClose} title="Start a client project">
       <div className="space-y-3">
-        {lead && <Notice>The client’s brief{lead.proposal ? ' and your proposal stay' : ' stays'} linked. Fill in what you agreed.</Notice>}
+        {lead && <Notice>The client’s brief{lead.proposal ? ' and your proposal stay' : ' stays'} linked. Fill in what you agreed.{lead.plan?.milestones?.length ? ' The scope and the milestones come from your proposal; their dates count from the start date.' : ''}</Notice>}
         <Field label="Project"><Input autoFocus value={f.title} onChange={set('title')} maxLength={300} /></Field>
         <Field label="Client"><Input value={f.clientName} onChange={set('clientName')} /></Field>
         <div className="grid gap-3 sm:grid-cols-2">
@@ -46,6 +45,7 @@ export function NewProject({ lead, onClose, onCreated }: { lead?: any; onClose: 
           <Field label="Currency"><Select value={f.currency} onChange={set('currency')}>{CURRENCIES.map((c) => <option key={c}>{c}</option>)}</Select></Field>
           {f.pricing === 'fixed' && <Field label="Agreed price" hint="without tax"><Input type="number" min="0" step="any" value={f.price} onChange={set('price')} /></Field>}
           <Field label="Hourly rate" hint={f.pricing === 'fixed' ? 'optional, for your estimate' : undefined}><Input type="number" min="0" step="any" value={f.hourlyRate} onChange={set('hourlyRate')} /></Field>
+          <Field label="Start"><Input type="date" value={f.startDate} onChange={set('startDate')} /></Field>
           <Field label="Finish date"><Input type="date" value={f.deadline} onChange={set('deadline')} /></Field>
         </div>
         <div className="flex justify-end gap-2"><Button variant="ghost" onClick={onClose}>Cancel</Button><Button variant="primary" disabled={f.title.trim().length < 2} loading={save.isPending} onClick={() => save.mutate(undefined)}>Start project</Button></div>
@@ -113,16 +113,13 @@ function Details({ p }: { p: any }) {
   );
 }
 
-const SCOPE_LISTS = [['inScope', 'Included'], ['deliverables', 'What you hand over'], ['outOfScope', 'Not included'], ['assumptions', 'Assumptions']] as const;
-
 function Scope({ p }: { p: any }) {
-  const from = (s: any) => ({ summary: s.summary ?? '', inScope: s.inScope.join('\n'), deliverables: s.deliverables.join('\n'), outOfScope: s.outOfScope.join('\n'), assumptions: s.assumptions.join('\n'), acceptance: s.acceptance ?? '', revisions: s.revisions != null ? String(s.revisions) : '' });
+  const from = scopeForm;
   const saved = from(p.scope);
   const [f, setF] = useState(saved);
   const [brief, setBrief] = useState<string>(p.brief ?? '');
   const [suggested, setSuggested] = useState<any>(null);
   const [agreeOn, setAgreeOn] = useState<string | null>(null);
-  const set = (k: keyof typeof f) => (e: { target: { value: string } }) => setF({ ...f, [k]: e.target.value });
   const save = useSave(p._id);
   const suggest = useAction<boolean, any>((useAi) => api(`/freelance/projects/${p._id}/scope/suggest`, { body: { useAi } }), { onSuccess: (r) => { setSuggested(r); setF({ ...from(r.scope), acceptance: r.scope.acceptance ?? f.acceptance, revisions: r.scope.revisions != null ? String(r.scope.revisions) : f.revisions }); } });
   const agree = useAction(() => api(`/freelance/projects/${p._id}/scope/agreed`, { body: { on: agreeOn, confirmAgreedByClient: true } }), { success: 'Recorded', invalidate: WORK_KEYS, onSuccess: () => setAgreeOn(null) });
@@ -137,14 +134,9 @@ function Scope({ p }: { p: any }) {
         {p.analysis && <details><summary className="cursor-pointer text-sm text-muted">What the brief says, what to ask, what to watch</summary><div className="mt-3"><BriefAnalysis a={p.analysis} /></div></details>}
         {suggested && dirty && <Notice>{suggested.notice ?? (suggested.generatedBy === 'rules' ? 'These are the client’s own lines, sorted.' : 'Every line under “Included” and “What you hand over” quotes the brief.')} Check it, then save. Nothing is stored yet.</Notice>}
         {milestones.length > 0 && <div className="text-sm">Suggested milestones: {milestones.join(' · ')} <Button size="sm" loading={save.isPending} onClick={() => save.mutate({ milestones: [...p.milestones.map(toMilestone), ...milestones.map((title) => ({ title }))] })}>Add them</Button></div>}
-        <Field label="What this is about"><Textarea rows={2} value={f.summary} onChange={set('summary')} /></Field>
-        <div className="grid gap-3 md:grid-cols-2">
-          {SCOPE_LISTS.map(([k, label]) => <Field key={k} label={label} hint="one per line"><Textarea rows={4} value={f[k]} onChange={set(k)} /></Field>)}
-          <Field label="Done when" hint="how the client checks it"><Textarea rows={2} value={f.acceptance} onChange={set('acceptance')} /></Field>
-          <Field label="Rounds of changes included"><Input type="number" min="0" max="50" value={f.revisions} onChange={set('revisions')} /></Field>
-        </div>
+        <ScopeFields f={f} onChange={setF} />
         <div className="flex flex-wrap items-center gap-2">
-          <Button variant="primary" disabled={!dirty} loading={save.isPending} onClick={() => save.mutate({ scope: { summary: f.summary || null, inScope: toLines(f.inScope), deliverables: toLines(f.deliverables), outOfScope: toLines(f.outOfScope), assumptions: toLines(f.assumptions), acceptance: f.acceptance || null, revisions: numOr(f.revisions) } }, { onSuccess: (r: any) => { setF(from(r.scope)); } })}>Save scope</Button>
+          <Button variant="primary" disabled={!dirty} loading={save.isPending} onClick={() => save.mutate({ scope: scopeBody(f) }, { onSuccess: (r: any) => { setF(from(r.scope)); } })}>Save scope</Button>
           {!dirty && p.scopeDoc.sections.length > 0 && (
             <>
               <Button size="sm" onClick={() => download(`/freelance/projects/${p._id}/scope/export?format=pdf`, 'scope.pdf')}><Download className="size-3.5" /> PDF</Button>

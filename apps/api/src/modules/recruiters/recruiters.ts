@@ -1,16 +1,18 @@
 import { Body, ConflictException, Controller, Delete, Get, Injectable, Module, NotFoundException, Param, Patch, Post, Query } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
-import { CONTACT_CATEGORIES, RECRUITER_STATUSES, communicationSchema, normalizeCompany, paginationSchema, recruiterSchema, recruiterUpdateSchema } from '@careeros/shared';
+import { CONTACT_CATEGORIES, RECRUITER_STATUSES, communicationSchema, contactName, dayIn, linkedinKey, normalizeCompany, paginationSchema, recruiterSchema, recruiterUpdateSchema, shiftDay, zonedTime } from '@careeros/shared';
 import { z } from 'zod';
-import { AuthUser, CurrentUser, ObjectIdPipe, ZodPipe, escapeRegex, paged, parseSort, toDate } from '../../common/common';
+import { AuthUser, CurrentUser, ObjectIdPipe, ZodPipe, escapeRegex, oid, paged, parseSort, toDate } from '../../common/common';
+import { oneAtATime } from '../../common/one-at-a-time';
 import { markAnswered } from '../../common/sent-log';
 import { DbService } from '../../database/database.module';
 import { AuditService } from '../../database/audit.service';
 import { KnowledgeModule, KnowledgeService } from '../knowledge/knowledge';
+import { ContactMergeController, ContactMergeService } from './merge';
 
 type RecruiterInput = z.infer<typeof recruiterSchema>;
-const normName = (s: string) => s.toLowerCase().replace(/[^a-z0-9 ]/g, '').replace(/\s+/g, ' ').trim();
-const normLinkedin = (u?: string | null) => (u ? u.toLowerCase().replace(/^https?:\/\/(www\.|in\.)?/, '').replace(/\/+$/, '').split('?')[0] : null);
+/** How names were stored before other scripts were kept. Such a value may be empty, and an empty one says nothing. */
+const oldName = (s: string) => s.toLowerCase().replace(/[^a-z0-9 ]/g, '').replace(/\s+/g, ' ').trim();
 
 @Injectable()
 export class RecruitersService {
@@ -23,23 +25,29 @@ export class RecruitersService {
   async findDuplicates(userId: string, r: Partial<RecruiterInput>, excludeId?: string) {
     const or: any[] = [];
     if (r.email) or.push({ email: r.email.toLowerCase() });
-    if (r.linkedinUrl) or.push({ linkedinNorm: normLinkedin(r.linkedinUrl) });
-    if (r.name && r.company) or.push({ nameNorm: normName(r.name), companyNorm: normalizeCompany(r.company) });
+    if (r.linkedinUrl) or.push({ linkedinNorm: linkedinKey(r.linkedinUrl) });
+    if (r.name && r.company) or.push({ nameNorm: { $in: [contactName(r.name), oldName(r.name)].filter(Boolean) }, companyNorm: normalizeCompany(r.company) });
     if (!or.length) return [];
     return this.db.recruiters.find({ userId, deletedAt: null, $or: or, ...(excludeId ? { _id: { $ne: excludeId } } : {}) }).select('name company email linkedinUrl').limit(5).lean();
   }
 
-  private derived(r: Partial<RecruiterInput>) {
+  /** The fields worked out from others, for a save. */
+  derived(r: Partial<RecruiterInput>) {
     const d: Record<string, unknown> = {};
-    if (r.name) d.nameNorm = normName(r.name);
+    if (r.name) d.nameNorm = contactName(r.name);
     if (r.company !== undefined) d.companyNorm = r.company ? normalizeCompany(r.company) : null;
     if (r.email !== undefined) d.email = r.email ? r.email.toLowerCase() : null;
-    if (r.linkedinUrl !== undefined) d.linkedinNorm = normLinkedin(r.linkedinUrl);
+    if (r.linkedinUrl !== undefined) d.linkedinNorm = linkedinKey(r.linkedinUrl);
     if (r.nextFollowUpAt !== undefined) d.nextFollowUpAt = toDate(r.nextFollowUpAt);
     return d;
   }
 
-  async create(userId: string, input: RecruiterInput, force = false) {
+  /** One at a time: a double click must not add the same person twice. */
+  create(userId: string, input: RecruiterInput, force = false) {
+    return oneAtATime(`contacts:${userId}`, () => this.add(userId, input, force));
+  }
+
+  private async add(userId: string, input: RecruiterInput, force: boolean) {
     const dups = await this.findDuplicates(userId, input);
     if (dups.length && !force) throw new ConflictException({ message: 'A matching contact already exists.', code: 'DUPLICATE_RECRUITER', duplicates: dups });
     const doc = await this.db.recruiters.create({ userId, ...input, ...this.derived(input) });
@@ -58,21 +66,67 @@ export class RecruitersService {
       const rx = new RegExp(escapeRegex(q.q), 'i');
       f.$or = [{ name: rx }, { company: rx }, { role: rx }, { email: rx }, { tags: rx }];
     }
-    if (q.followUpDue === 'true') f.nextFollowUpAt = { $lte: new Date() };
+    if (q.followUpDue === 'true') Object.assign(f, await this.due(userId), q.status ? { status: q.status } : {});
     const sort = parseSort(q.sort, ['updatedAt', 'name', 'company', 'nextFollowUpAt', 'lastContactedAt'], { updatedAt: -1 });
-    const [items, total] = await Promise.all([this.db.recruiters.find(f).select('-communications').sort(sort).skip((q.page - 1) * q.limit).limit(q.limit).lean(), this.db.recruiters.countDocuments(f)]);
-    return paged(items, total, q.page, q.limit);
+    const [items, total] = await Promise.all([this.db.recruiters.find(f).select({ communications: { $slice: -5 } }).sort(sort).skip((q.page - 1) * q.limit).limit(q.limit).lean(), this.db.recruiters.countDocuments(f)]);
+    const linked = await this.linked(userId, items.map((x: any) => x._id));
+    const rows = items.map(({ communications, ...x }: any) => {
+      const last = (communications ?? []).reduce((a: any, c: any) => (!a || c.occurredAt > a.occurredAt ? c : a), null);
+      return { ...x, lastChannel: last?.channel ?? null, lastDirection: last?.direction ?? null, linked: linked.get(String(x._id)) ?? { applications: 0, leads: 0, projects: 0 } };
+    });
+    return paged(rows, total, q.page, q.limit);
+  }
+
+  /** A follow-up planned for today counts as due the whole day, wherever the user is. */
+  async due(userId: string) {
+    const tz = await this.db.timeZone(userId);
+    return { status: { $ne: 'do_not_contact' }, nextFollowUpAt: { $ne: null, $lt: zonedTime(shiftDay(dayIn(tz), 1), '00:00', tz) } };
+  }
+
+  /** How many applications, leads and client projects name each contact. */
+  private async linked(userId: string, ids: unknown[]) {
+    const out = new Map<string, { applications: number; leads: number; projects: number }>();
+    if (!ids.length) return out;
+    const [apps, leads, projects]: any[][] = await Promise.all([
+      this.db.applications.find({ userId, deletedAt: null, recruiterIds: { $in: ids } }).select('recruiterIds').lean(),
+      this.db.freelance.find({ userId, contactId: { $in: ids } }).select('contactId').lean(),
+      this.db.clientProjects.find({ userId, contactId: { $in: ids } }).select('contactId').lean(),
+    ]);
+    const add = (id: unknown, k: 'applications' | 'leads' | 'projects') => {
+      const e = out.get(String(id)) ?? { applications: 0, leads: 0, projects: 0 };
+      e[k]++;
+      out.set(String(id), e);
+    };
+    for (const a of apps) for (const r of a.recruiterIds) add(r, 'applications');
+    for (const l of leads) add(l.contactId, 'leads');
+    for (const p of projects) add(p.contactId, 'projects');
+    return out;
+  }
+
+  /** Figures for the filter buttons. */
+  async summary(userId: string) {
+    const [groups, due]: any[] = await Promise.all([
+      this.db.recruiters.aggregate([{ $match: { userId: oid(userId), deletedAt: null } }, { $group: { _id: '$category', n: { $sum: 1 } } }]),
+      this.db.recruiters.countDocuments({ userId, deletedAt: null, ...(await this.due(userId)) }),
+    ]);
+    const categories = Object.fromEntries(CONTACT_CATEGORIES.map((c) => [c, groups.find((g: any) => g._id === c)?.n ?? 0]));
+    return { total: groups.reduce((n: number, g: any) => n + g.n, 0), categories, due };
   }
 
   async get(userId: string, id: string) {
     const r: any = await this.db.recruiters.findOne({ _id: id, userId, deletedAt: null }).lean();
-    if (!r) throw new NotFoundException('Contact not found');
-    const [jobs, outreach, applications] = await Promise.all([
+    if (!r) {
+      const gone: any = await this.db.recruiters.findOne({ _id: id, userId, mergedInto: { $ne: null } }).select('mergedInto').lean();
+      throw new NotFoundException(gone ? { message: 'This contact was merged into another one.', code: 'CONTACT_MERGED', into: String(gone.mergedInto) } : 'Contact not found');
+    }
+    const [jobs, outreach, applications, leads, projects] = await Promise.all([
       this.db.jobs.find({ userId, _id: { $in: r.jobIds ?? [] } }).select('title company status').lean(),
       this.db.outreach.find({ userId, recruiterId: r._id }).sort({ createdAt: -1 }).limit(50).lean(),
-      this.db.applications.find({ userId, deletedAt: null, recruiterIds: r._id }).select('title company status').lean(),
+      this.db.applications.find({ userId, deletedAt: null, recruiterIds: r._id }).select('title company status appliedAt').lean(),
+      this.db.freelance.find({ userId, contactId: r._id }).select('title status').lean(),
+      this.db.clientProjects.find({ userId, contactId: r._id }).select('title status').lean(),
     ]);
-    return { ...r, jobs, outreach, applications };
+    return { ...r, jobs, outreach, applications, leads, projects };
   }
 
   async update(userId: string, id: string, input: Partial<RecruiterInput>) {
@@ -116,6 +170,10 @@ export class RecruitersController {
   list(@CurrentUser() u: AuthUser, @Query(new ZodPipe(listQuery)) q: z.infer<typeof listQuery>) {
     return this.svc.list(u.id, q);
   }
+  @Get('summary')
+  summary(@CurrentUser() u: AuthUser) {
+    return this.svc.summary(u.id);
+  }
   @Get('follow-ups')
   followUps(@CurrentUser() u: AuthUser) {
     return this.svc.followUpsDue(u.id);
@@ -146,5 +204,5 @@ export class RecruitersController {
   }
 }
 
-@Module({ imports: [KnowledgeModule], providers: [RecruitersService], controllers: [RecruitersController], exports: [RecruitersService] })
+@Module({ imports: [KnowledgeModule], providers: [RecruitersService, ContactMergeService], controllers: [ContactMergeController, RecruitersController], exports: [RecruitersService] })
 export class RecruitersModule {}

@@ -155,16 +155,17 @@ export function RoundList({ rounds, onOpen }: { rounds: any[]; onOpen: (id: stri
 }
 
 /** Start a round, for a job, an interview, or chosen topics. */
-export function StartRound({ interviewId, onStart }: { interviewId?: string; onStart: (id: string) => void }) {
+export function StartRound({ interviewId, jobId, onStart }: { interviewId?: string; /** Chosen on the page you came from. */ jobId?: string; onStart: (id: string) => void }) {
   const topics = useApi<string[]>(['interview-topics'], '/interviews/topics');
   const jobs = useApi<any>(['jobs', 'prep'], interviewId ? null : '/jobs?limit=50&sort=score');
-  const [f, setF] = useState<{ mode: 'mock' | 'practice'; jobId: string; topics: string[]; own: string; difficulty: MockLevel; count: number }>({ mode: 'mock', jobId: '', topics: [], own: '', difficulty: 'mixed', count: 8 });
+  const chosen = useApi<any>(['job', jobId], jobId ? `/jobs/${jobId}` : null);
+  const [f, setF] = useState<{ mode: 'mock' | 'practice'; jobId: string; topics: string[]; own: string; difficulty: MockLevel; count: number }>({ mode: 'mock', jobId: jobId ?? '', topics: [], own: '', difficulty: 'mixed', count: 8 });
   const start = useAction(() => api<any>('/interviews/preps', { body: { mode: f.mode, difficulty: f.difficulty, count: f.count, interviewId: interviewId ?? null, jobId: f.jobId || null, topics: [...f.topics, ...f.own.split(',').map((s) => s.trim()).filter(Boolean)] } }), { invalidate: [['preps'], ['interview']], onSuccess: (r) => onStart(r._id) });
   return (
     <div className="space-y-3">
       <Tabs value={f.mode} onChange={(mode) => setF({ ...f, mode })} items={[{ value: 'mock', label: 'Mock interview' }, { value: 'practice', label: 'Practice freely' }]} />
       <p className="text-xs text-muted">{f.mode === 'mock' ? 'One question at a time. You see what a strong answer covers after you have given yours.' : 'All questions at once, with their key points when you want them.'}</p>
-      {!interviewId && <Field label="For a job" hint="optional"><Select value={f.jobId} onChange={(e) => setF({ ...f, jobId: e.target.value })}><option value="">From my own skills</option>{jobs.data?.items?.map((j: any) => <option key={j._id} value={j._id}>{j.title} @ {j.company ?? '?'}</option>)}</Select></Field>}
+      {!interviewId && <Field label="For a job" hint="optional"><Select value={f.jobId} onChange={(e) => setF({ ...f, jobId: e.target.value })}><option value="">From my own skills</option>{chosen.data && !jobs.data?.items?.some((j: any) => j._id === jobId) && <option value={jobId}>{chosen.data.title} @ {chosen.data.company}</option>}{jobs.data?.items?.map((j: any) => <option key={j._id} value={j._id}>{j.title} @ {j.company ?? '?'}</option>)}</Select></Field>}
       <div className="grid grid-cols-2 gap-3">
         <Field label="Difficulty"><Select value={f.difficulty} onChange={(e) => setF({ ...f, difficulty: e.target.value as MockLevel })}>{Object.entries(MOCK_LEVELS).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</Select></Field>
         <Field label="Questions"><Input type="number" min={3} max={40} value={f.count} onChange={(e) => setF({ ...f, count: Number(e.target.value) })} /></Field>

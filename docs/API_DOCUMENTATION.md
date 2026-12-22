@@ -486,6 +486,10 @@ _modules/freelance/freelance.ts_
 | `PATCH` | `/freelance/:id` | session |
 | `POST` | `/freelance/:id/proposal` | session |
 | `POST` | `/freelance/:id/check` | session |
+| `GET` | `/freelance/:id/proposal/compare` | session |
+| `GET` | `/freelance/:id/proposal/export` | session |
+| `POST` | `/freelance/:id/plan/suggest` | session |
+| `POST` | `/freelance/:id/proposal/send` | session |
 | `POST` | `/freelance/:id/mark-sent` | session |
 | `DELETE` | `/freelance/:id` | session |
 
@@ -815,6 +819,20 @@ _modules/profile/profile.ts_
 | `POST` | `/profile/items/verify` | session |
 | `POST` | `/profile/items/reorder` | session |
 
+### ContactMerge
+
+_modules/recruiters/merge.ts_
+
+| Method | Path | Auth |
+| --- | --- | --- |
+| `ANY` | `/contacts/contacts` | session |
+| `GET` | `/contacts/duplicates` | session |
+| `POST` | `/contacts/apart` | session |
+| `GET` | `/contacts/merge-preview` | session |
+| `POST` | `/contacts/merges/:id/undo` | session |
+| `GET` | `/contacts/:id/merges` | session |
+| `POST` | `/contacts/:id/merge` | session |
+
 ### Recruiters
 
 _modules/recruiters/recruiters.ts_. Also under `/recruiters`.
@@ -824,6 +842,7 @@ _modules/recruiters/recruiters.ts_. Also under `/recruiters`.
 | `ANY` | `/contacts/contacts` | session |
 | `ANY` | `/contacts/recruiters` | session |
 | `GET` | `/contacts` | session |
+| `GET` | `/contacts/summary` | session |
 | `GET` | `/contacts/follow-ups` | session |
 | `POST` | `/contacts/check-duplicates` | session |
 | `POST` | `/contacts` | session |

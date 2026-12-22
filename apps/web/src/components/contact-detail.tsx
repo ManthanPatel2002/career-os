@@ -1,15 +1,14 @@
 'use client';
 
-import { Copy, Mail, Pencil } from 'lucide-react';
+import { Copy, Mail } from 'lucide-react';
 import Link from 'next/link';
-import { useParams } from 'next/navigation';
-import { useState } from 'react';
+import { useParams, useRouter } from 'next/navigation';
+import { useEffect, useState } from 'react';
 import { toast } from 'sonner';
-import { CommHistory } from '@/components/comm-history';
-import { ContactForm } from '@/components/contact-form';
-import { Badge, Button, Card, ErrorBox, Field, Input, Loading, Modal, Notice, PageHeader, Select, Textarea, LinkButton } from '@/components/ui';
-import { api } from '@/lib/api';
-import { CONTACT_CATEGORY_LABELS, INTERACTION_CHANNELS, RECRUITER_STATUSES, dayInput, fmtDate, fmtDateTime } from '@/lib/constants';
+import { ContactPanel } from '@/components/contact-panel';
+import { Badge, Button, Card, ErrorBox, Input, Loading, PageHeader, Textarea, LinkButton } from '@/components/ui';
+import { ApiError, api } from '@/lib/api';
+import { CONTACT_CATEGORY_LABELS, fmtDateTime } from '@/lib/constants';
 import { useAction, useApi } from '@/lib/hooks';
 
 const LIMITS: Record<string, number> = { linkedin_connection: 300, linkedin_message: 1900, email: 20000, other: 5000 };
@@ -24,7 +23,7 @@ function OutreachDraft({ m, recruiterId }: { m: any; recruiterId: string }) {
   const over = body.length > LIMITS[m.channel];
   const copy = async () => {
     await navigator.clipboard.writeText(subject ? `${subject}\n\n${body}` : body);
-    toast.success('Copied — paste it into LinkedIn yourself');
+    toast.success('Copied. Paste and send it yourself.');
   };
   return (
     <div className="rounded-lg border border-line bg-panel-2 p-3">
@@ -53,91 +52,55 @@ function OutreachDraft({ m, recruiterId }: { m: any; recruiterId: string }) {
 
 export function ContactDetail() {
   const { id } = useParams<{ id: string }>();
+  const router = useRouter();
   const r = useApi<any>(['recruiter', id], `/contacts/${id}`);
   const meta = useApi<any>(['messages', 'types'], '/messages/types');
-  const [edit, setEdit] = useState(false);
-  const [comm, setComm] = useState({ channel: 'linkedin_message', direction: 'inbound', summary: '', nextFollowUpAt: '' });
-  const inv = [['recruiter', id], ['recruiters'], ['communications']];
-  const addComm = useAction(() => api(`/contacts/${id}/communications`, { body: { ...comm, nextFollowUpAt: comm.nextFollowUpAt ? new Date(`${comm.nextFollowUpAt}T09:00:00`).toISOString() : undefined } }), { invalidate: inv, success: 'Logged', onSuccess: () => setComm({ ...comm, summary: '', nextFollowUpAt: '' }) });
-  const setField = useAction((b: any) => api(`/contacts/${id}`, { method: 'PATCH', body: b }), { invalidate: inv, success: 'Updated' });
-  if (r.isLoading) return <Loading rows={5} />;
-  if (r.isError) return <ErrorBox error={r.error} />;
+  // An old link to a record that was joined with another one leads to the one that stayed.
+  const into = r.error instanceof ApiError && r.error.body?.code === 'CONTACT_MERGED' ? String(r.error.body.into) : null;
+  useEffect(() => { if (into) router.replace(`/contacts/${into}`); }, [into, router]);
+  if (r.isLoading || into) return <Loading rows={5} />;
+  if (r.isError) return <ErrorBox error={r.error} retry={() => r.refetch()} />;
   const x = r.data;
   // The types that usually fit this kind of contact; a follow-up needs something on record first.
   const keys: string[] = meta.data?.forContact?.[x.category] ?? meta.data?.forContact?.professional ?? [];
   const suggested = keys.filter((k) => !['follow_up', 'thank_you'].includes(k) || x.communications?.length).map((k) => meta.data.types.find((t: any) => t.key === k)).filter(Boolean);
+  const drafts = (x.outreach ?? []).filter((m: any) => m.status !== 'discarded');
+  const links: Array<[string, string, string]> = [
+    ...(x.applications ?? []).map((a: any) => [`/applications/${a._id}`, `${a.title} @ ${a.company}`, 'Application']),
+    ...(x.leads ?? []).map((l: any) => [`/freelance?lead=${l._id}`, l.title, 'Freelance lead']),
+    ...(x.projects ?? []).map((p: any) => [`/freelance?project=${p._id}`, p.title, 'Client project']),
+    ...(x.jobs ?? []).map((j: any) => [`/job/${j._id}`, j.title, 'Job']),
+  ];
   return (
     <>
-      <PageHeader
-        title={x.name}
-        subtitle={[CONTACT_CATEGORY_LABELS[x.category as 'recruiter'], x.role, x.company].filter(Boolean).join(' · ') || undefined}
-        actions={
-          <>
-            <Select value={x.status} onChange={(e) => setField.mutate({ status: e.target.value })} className="w-44" aria-label="Status">
-              {RECRUITER_STATUSES.map((s) => <option key={s} value={s}>{s.replace(/_/g, ' ')}</option>)}
-            </Select>
-            <Button onClick={() => setEdit(true)}><Pencil className="size-4" /> Edit</Button>
-          </>
-        }
-      />
-      {x.status === 'do_not_contact' && <div className="mb-4"><Notice tone="red">Marked Do Not Contact: outreach is blocked.</Notice></div>}
-      <div className="grid gap-4 lg:grid-cols-3">
-        <div className="space-y-4 lg:col-span-2">
+      <PageHeader back={{ href: '/contacts', label: 'Contacts' }} title={x.name} subtitle={[CONTACT_CATEGORY_LABELS[x.category as 'recruiter'], x.role, x.company].filter(Boolean).join(' · ') || undefined} />
+      <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_360px]">
+        <div className="min-w-0 space-y-4 max-lg:order-2">
           <Card title="Write to them">
             {x.status === 'do_not_contact' ? <p className="text-sm text-muted">Outreach is blocked while this contact is marked Do Not Contact.</p> : (
               <>
-                <p className="mb-3 text-sm text-muted">Opens the message generator with {x.name} filled in. You review and send every message yourself.</p>
-                <div className="grid gap-2 sm:grid-cols-2">
+                <p className="mb-3 text-sm text-soft">Opens the message generator with {x.name} filled in. You review and send every message yourself.</p>
+                <div className="grid gap-2.5 sm:grid-cols-2">
                   {suggested.map((t: any) => (
-                    <Link key={t.key} href={`/messages?type=${t.key}&recruiterId=${id}`} className="rounded-lg border border-line p-3 hover:border-brand/50">
-                      <div className="text-sm font-medium">{t.label}</div>
+                    <Link key={t.key} href={`/messages?type=${t.key}&recruiterId=${id}`} className="rounded-lg border border-line p-3 transition hover:border-brand/50">
+                      <div className="text-sm font-semibold">{t.label}</div>
                       <div className="mt-0.5 text-xs text-muted">{t.description}</div>
                     </Link>
                   ))}
                 </div>
-                <Link href={`/messages?recruiterId=${id}`} className="mt-3 inline-block text-xs text-brand-2">All message types →</Link>
+                <Link href={`/messages?recruiterId=${id}`} className="mt-3 inline-block text-[13px] font-semibold text-brand-2 hover:underline">All message types →</Link>
               </>
             )}
           </Card>
           <Card title="Messages">
-            {x.outreach?.filter((m: any) => m.status !== 'discarded').length ? <div className="space-y-3">{x.outreach.filter((m: any) => m.status !== 'discarded').map((m: any) => <OutreachDraft key={m._id} m={m} recruiterId={id} />)}</div> : <p className="text-sm text-muted">No drafts yet.</p>}
-          </Card>
-        </div>
-        <div className="space-y-4">
-          <Card title="Contact">
-            <dl className="space-y-1 text-sm">
-              {x.email && <div><dt className="inline text-muted">Email: </dt><dd className="inline">{x.email}</dd></div>}
-              {x.phone && <div><dt className="inline text-muted">Phone: </dt><dd className="inline">{x.phone}</dd></div>}
-              {x.linkedinUrl && <a href={x.linkedinUrl} target="_blank" rel="noopener noreferrer" className="block text-brand-2">LinkedIn profile ↗</a>}
-              <div><dt className="inline text-muted">Last contact: </dt><dd className="inline">{fmtDate(x.lastContactedAt)}</dd></div>
-              <div className="flex items-center gap-2"><dt className="text-muted">Next follow-up:</dt><dd><Input type="date" className="h-8" value={dayInput(x.nextFollowUpAt)} onChange={(e) => setField.mutate({ nextFollowUpAt: e.target.value ? new Date(`${e.target.value}T09:00:00+05:30`).toISOString() : null })} /></dd></div>
-            </dl>
-            {x.goal && <p className="mt-2 text-sm"><span className="text-muted">Goal: </span>{x.goal}</p>}
-            {x.tags?.length > 0 && <div className="mt-2 flex flex-wrap gap-1">{x.tags.map((t: string) => <Badge key={t}>{t}</Badge>)}</div>}
-            {x.publicInfo && <p className="mt-2 text-xs text-muted">{x.publicInfo}</p>}
-          </Card>
-          <Card title="Conversation log">
-            <div className="mb-3 space-y-2">
-              <div className="flex gap-2">
-                <Select value={comm.direction} onChange={(e) => setComm({ ...comm, direction: e.target.value })} className="h-8 text-xs"><option value="inbound">They reached out</option><option value="outbound">I reached out</option></Select>
-                <Select value={comm.channel} onChange={(e) => setComm({ ...comm, channel: e.target.value })} className="h-8 text-xs">{INTERACTION_CHANNELS.map((c) => <option key={c} value={c}>{c.replace(/_/g, ' ')}</option>)}</Select>
-              </div>
-              <Textarea rows={2} value={comm.summary} onChange={(e) => setComm({ ...comm, summary: e.target.value })} placeholder="Summary of the message or call" />
-              <Field label="Next follow-up" hint="optional"><Input type="date" className="h-8" value={comm.nextFollowUpAt} onChange={(e) => setComm({ ...comm, nextFollowUpAt: e.target.value })} /></Field>
-              <Button size="sm" onClick={() => addComm.mutate(undefined)} disabled={!comm.summary}>Log</Button>
-            </div>
-            <CommHistory of={`contactId=${id}`} hide="contact" />
+            {drafts.length ? <div className="space-y-3">{drafts.map((m: any) => <OutreachDraft key={m._id} m={m} recruiterId={id} />)}</div> : <p className="text-sm text-muted">No drafts yet.</p>}
           </Card>
           <Card title="Linked">
-            {x.applications?.map((a: any) => <Link key={a._id} href={`/applications/${a._id}`} className="block text-sm hover:text-brand-2">{a.title} @ {a.company}</Link>)}
-            {x.jobs?.map((j: any) => <Link key={j._id} href={`/job/${j._id}`} className="block text-sm hover:text-brand-2">{j.title}</Link>)}
-            {!x.applications?.length && !x.jobs?.length && <p className="text-sm text-muted">Nothing linked.</p>}
+            {links.length ? <ul className="divide-y divide-line-soft">{links.map(([href, label, kind]) => <li key={href} className="flex items-center justify-between gap-3 py-2 text-sm"><Link href={href} className="min-w-0 break-words font-medium hover:text-brand-2">{label}</Link><Badge>{kind}</Badge></li>)}</ul> : <p className="text-sm text-muted">Nothing linked.</p>}
           </Card>
         </div>
+        <ContactPanel id={id} full onMerged={(kept) => router.replace(`/contacts/${kept}`)} />
       </div>
-      <Modal open={edit} onClose={() => setEdit(false)} title="Edit contact" wide>
-        <ContactForm id={id} initial={x} onDone={() => setEdit(false)} />
-      </Modal>
     </>
   );
 }

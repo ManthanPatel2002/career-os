@@ -55,7 +55,7 @@ You write what your employer expects at the next level and link records that sho
 
 ## Talking points for a 1:1
 
-Up to five points from your own records of the last five weeks: results to bring up, what blocks you, expectations without an example. Sensitive entries are left out.
+A few points from your own records of the last five weeks: results to bring up, what blocks you, expectations without an example. Sensitive entries are left out.
 
 ## Who can read it
 

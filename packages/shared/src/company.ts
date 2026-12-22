@@ -1,7 +1,8 @@
 /** Target companies: pipeline rules and figures counted from the user's own records. */
 import { COMPANY_STAGES, type CompanyStage } from './constants';
 import { normalizeCompany } from './text';
-import { skillKey } from './skills';
+import { skillEvidence, type EvidenceKind, type EvidenceSource } from './evidence';
+import { extractSkills, skillKey } from './skills';
 
 /** The key that ties a company to its jobs, applications and contacts. "Tech Labs" would normalise to nothing, so it keeps its own name. */
 export const companyKey = (name: string) => normalizeCompany(name) || name.toLowerCase().replace(/\s+/g, ' ').trim();
@@ -89,4 +90,101 @@ export function companyIntro(name: string, posts: Array<{ text: string; url?: st
     }
   }
   return [...n.values()].sort((a, b) => b.posts - a.posts || b.quote.length - a.quote.length)[0] ?? null;
+}
+
+// ---------- what to do next, and what to talk about ----------
+
+export interface CompanyNextStep {
+  kind: 'interview' | 'follow_up' | 'findings' | 'apply' | 'research' | 'people' | 'board' | 'wait';
+  text: string;
+  /** The day it belongs to, when there is one. */
+  at: string | null;
+  href: string;
+}
+export interface NextStepInput {
+  id: string;
+  stage: CompanyStage;
+  interviews: Array<{ id: string; name: string; at: Date | string }>;
+  followUps: Array<{ who: string; at: Date | string; href: string }>;
+  newFindings: number;
+  /** The best open role that fits and that you did not apply to. */
+  role: { id: string; title: string } | null;
+  researched: boolean;
+  contacts: number;
+  boardFollowed: boolean;
+  /** An application is out and nothing else is due. */
+  applied: boolean;
+}
+const isoOf = (d: Date | string) => new Date(d).toISOString();
+/** The most useful thing to do at a company, from your own records. Null once you ruled it out. */
+export function companyNextStep(c: NextStepInput, now = new Date()): CompanyNextStep | null {
+  if (c.stage === 'not_interested') return null;
+  const page = `/companies/${c.id}`;
+  const first = <T extends { at: Date | string }>(xs: T[]) => [...xs].sort((a, b) => +new Date(a.at) - +new Date(b.at))[0];
+  const iv = first(c.interviews.filter((i) => +new Date(i.at) > +now));
+  if (iv) return { kind: 'interview', text: `Prepare: ${iv.name}`, at: isoOf(iv.at), href: `/interviews/${iv.id}` };
+  const fu = first(c.followUps);
+  if (fu && +new Date(fu.at) <= +now + 7 * 86400_000) return { kind: 'follow_up', text: `Follow up: ${fu.who}`, at: isoOf(fu.at), href: fu.href };
+  if (c.newFindings) return { kind: 'findings', text: `Look at ${c.newFindings} research ${c.newFindings === 1 ? 'finding' : 'findings'}`, at: null, href: page };
+  if (c.role) return { kind: 'apply', text: `Look at “${c.role.title}”`, at: null, href: `/job/${c.role.id}` };
+  if (fu) return { kind: 'follow_up', text: `Follow up: ${fu.who}`, at: isoOf(fu.at), href: fu.href };
+  if (!c.researched) return { kind: 'research', text: 'Research this company', at: null, href: page };
+  if (!c.contacts) return { kind: 'people', text: 'Add someone you know there', at: null, href: page };
+  if (c.applied) return { kind: 'wait', text: 'Wait for an answer', at: null, href: page };
+  if (!c.boardFollowed) return { kind: 'board', text: 'Follow its job board', at: null, href: '/integrations?tab=boards' };
+  return { kind: 'wait', text: 'Nothing due. You hear about new roles', at: null, href: page };
+}
+
+export interface AnglePoint {
+  kind: 'show' | 'prepare' | 'ask';
+  text: string;
+  /** What it rests on, in a few words. */
+  basis: string;
+  ref?: { kind: EvidenceKind; id: string; label: string };
+  url?: string | null;
+}
+export interface AngleInput {
+  /** Research you kept. */
+  notes: Array<{ topic: string; text: string; sourceUrl?: string | null }>;
+  postsSeen: number;
+  tech: Array<{ skill: string; posts: number; mine: boolean }>;
+  /** Your confirmed records. */
+  sources: EvidenceSource[];
+}
+const WORK_KINDS: EvidenceKind[] = ['achievement', 'project', 'experience', 'github'];
+const ASK_TOPICS = ['technology', 'product', 'team', 'news', 'culture'];
+/** Points for an interview: your own work that fits, what to be ready for, and what to ask. Rests only on kept notes, seen posts and confirmed records. */
+export function interviewAngle(a: AngleInput): AnglePoint[] {
+  const inNotes = new Map<string, string>();
+  for (const n of a.notes) for (const s of extractSkills(n.text)) if (!inNotes.has(skillKey(s))) inNotes.set(skillKey(s), s);
+  const named = [...a.tech.map((t) => ({ skill: t.skill, posts: t.posts })), ...[...inNotes.entries()].filter(([k]) => !a.tech.some((t) => skillKey(t.skill) === k)).map(([, skill]) => ({ skill, posts: 0 }))].slice(0, 25);
+  const works = new Map<string, { ref: NonNullable<AnglePoint['ref']>; skills: string[] }>();
+  const shown = new Set<string>();
+  for (const t of named) {
+    const refs = skillEvidence(t.skill, a.sources).refs.filter((r) => WORK_KINDS.includes(r.kind));
+    if (!refs.length) continue;
+    shown.add(skillKey(t.skill));
+    for (const r of refs) {
+      const w = works.get(`${r.kind}:${r.id}`) ?? { ref: r, skills: [] };
+      w.skills.push(t.skill);
+      works.set(`${r.kind}:${r.id}`, w);
+    }
+  }
+  const list = (xs: string[]) => (xs.length < 2 ? (xs[0] ?? '') : `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}`);
+  const out: AnglePoint[] = [];
+  const covered = new Set<string>();
+  // Each point adds something new: work that shows only what an earlier point already shows is left out.
+  for (const w of [...works.values()].sort((x, y) => y.skills.length - x.skills.length || WORK_KINDS.indexOf(x.ref.kind) - WORK_KINDS.indexOf(y.ref.kind))) {
+    const fresh = w.skills.filter((s) => !covered.has(skillKey(s)));
+    if (!fresh.length || out.length >= 3) continue;
+    fresh.forEach((s) => covered.add(skillKey(s)));
+    out.push({ kind: 'show', text: `Bring “${w.ref.label}”: it shows ${list(w.skills.slice(0, 4))}.`, basis: a.postsSeen ? 'named in their job posts or your research' : 'named in your research', ref: w.ref });
+  }
+  for (const t of named.filter((x) => x.posts > 0 && !shown.has(skillKey(x.skill)) && !a.tech.find((y) => y.skill === x.skill)?.mine).slice(0, 2))
+    out.push({ kind: 'prepare', text: `Be ready for a question about ${t.skill}. It is not in your confirmed records.`, basis: `named in ${t.posts} of ${a.postsSeen} ${a.postsSeen === 1 ? 'post' : 'posts'} seen` });
+  for (const n of a.notes.filter((x) => x.sourceUrl && ASK_TOPICS.includes(x.topic)).slice(-2).reverse()) {
+    const s = (n.text.split(/(?<=[.!?])\s+/)[0] ?? n.text).trim();
+    out.push({ kind: 'ask', text: `Ask about this: “${s.length > 160 ? `${s.slice(0, 159).trimEnd()}…` : s}”`, basis: 'from research you kept', url: n.sourceUrl });
+  }
+  return out;
 }

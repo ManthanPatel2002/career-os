@@ -32,6 +32,12 @@ export async function recordSent(db: DbService, userId: string, m: SentMessage) 
     const where = m.channel === 'email' ? 'Email' : m.channel.startsWith('linkedin') ? 'LinkedIn message' : 'Message';
     await db.applications.updateOne({ _id: m.applicationId as any, userId }, { $push: { activity: { at: m.at, type: m.channel === 'email' ? 'email' : 'message', note: `${where} sent${m.to ? ` to ${m.to}` : ''}: ${m.summary.slice(0, 160)}` } } });
   }
+  // A proposal that went out by email. An edit ends the request, so the current version is the one that was sent.
+  if (m.outreachId) {
+    const o: any = await db.outreach.findOne({ _id: m.outreachId as any, userId, leadId: { $ne: null } }).select('leadId').lean();
+    const lead: any = o && (await db.freelance.findOne({ _id: o.leadId, userId, sentAt: null }).select('version').lean());
+    if (lead) await db.freelance.updateOne({ _id: lead._id, userId, sentAt: null }, { $set: { status: 'proposal_sent', sentAt: m.at, sentVersion: lead.version ?? 0 }, $push: { history: { status: 'proposal_sent', at: m.at, note: `Sent by email${m.to ? ` to ${m.to}` : ''} after your approval` } } });
+  }
   // A sent reply to a freelance lead moves its record on, so the pipeline and the list of leads say the same.
   if (m.outreachId) {
     const o: any = await db.outreach.findOne({ _id: m.outreachId as any, userId, messageType: { $in: ['lead_dm', 'freelance_proposal'] }, jobId: { $ne: null } }).select('jobId').lean();

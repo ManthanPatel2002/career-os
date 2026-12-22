@@ -338,7 +338,17 @@ export function Progress({ pct, label, bare }: { pct: number; label: string; /**
 }
 
 /** A list with the chosen item beside it. On a phone one of the two is shown: the item once it is opened, with a way back. */
-export function Split({ list, detail, open, onBack, back, wide }: { list: ReactNode; detail: ReactNode; open: boolean; onBack: () => void; back: string; wide?: boolean }) {
+export function Split({ list, detail, open, onBack, back, wide, side }: { list: ReactNode; detail: ReactNode; open: boolean; onBack: () => void; back: string; wide?: boolean; /** A wide list with a narrow panel at its side. */ side?: boolean }) {
+  if (side)
+    return (
+      <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_360px]">
+        <div className={cn('min-w-0', open && 'max-xl:hidden')}>{list}</div>
+        <div className={cn('min-w-0', !open && 'max-xl:hidden')}>
+          <button type="button" onClick={onBack} className="mb-3 text-[13px] font-semibold text-brand-2 hover:underline xl:hidden">← {back}</button>
+          {detail}
+        </div>
+      </div>
+    );
   return (
     <div className={cn('grid items-start gap-5', wide ? 'lg:grid-cols-[minmax(0,1fr)_minmax(0,1.6fr)]' : 'lg:grid-cols-[340px_minmax(0,1fr)]')}>
       <div className={cn('min-w-0', open && 'max-lg:hidden')}>{list}</div>

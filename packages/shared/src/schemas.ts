@@ -682,6 +682,15 @@ const lines = (max: number) => z.array(z.string().trim().min(2).max(500)).max(ma
 export const scopeSchema = z.object({ summary: optStr(2000), inScope: lines(60), deliverables: lines(40), outOfScope: lines(40), assumptions: lines(40), acceptance: optStr(1000), revisions: z.number().int().min(0).max(50).optional().nullable() });
 export type ScopeFields = z.infer<typeof scopeSchema>;
 
+/** The structured part of a freelance proposal. The price is what the user asks for; nothing fills it in. */
+export const proposalPlanSchema = z.object({
+  scope: scopeSchema,
+  milestones: z.array(z.object({ title: z.string().trim().min(2).max(300), week: z.number().int().min(1).max(260).optional().nullable(), sharePct: z.number().min(0).max(100).optional().nullable() })).max(40).default([]),
+  currency: z.enum(CURRENCIES).optional().nullable(),
+  total: money.optional().nullable(),
+});
+export type ProposalPlanInput = z.infer<typeof proposalPlanSchema>;
+
 export const clientProjectSchema = z.object({
   title: z.string().trim().min(2).max(300),
   clientName: optStr(200),

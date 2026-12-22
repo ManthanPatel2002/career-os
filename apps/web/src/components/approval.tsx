@@ -56,6 +56,9 @@ export function ApprovalFacts({ approval }: { approval: Approval }) {
   );
 }
 
+/** Every page that shows a request or what came of it, whether it was approved or rejected. */
+const TOUCHED = [['approvals'], ['apply'], ['apply-session'], ['apply-sessions'], ['inbox'], ['scheduled'], ['app-board'], ['apps'], ['outreach'], ['freelance'], ['recruiter'], ['recruiters'], ['communications']];
+
 /**
  * The confirmation screen for one external action. Approving returns a one-time token to the
  * caller, which then runs the action with exactly this payload.
@@ -65,7 +68,7 @@ export function ApprovalDialog({ approval, onClose, onApproved }: { approval: { 
   const q = useApi<Approval>(['approvals', 'one', id], `/approvals/${id}`);
   const a = q.data ?? (approval as Approval);
   const decide = useAction((approve: boolean) => api<any>(`/approvals/${id}/decision`, { body: { approve } }), {
-    invalidate: [['approvals']],
+    invalidate: TOUCHED,
     onSuccess: (r) => {
       if (r.status === 'approved') onApproved(r.approvalToken, a);
       else onClose();
@@ -95,7 +98,7 @@ export function ApprovalDialog({ approval, onClose, onApproved }: { approval: { 
 export function ApproveAndRun({ id, onClose, onDone }: { id: string; onClose: () => void; onDone: (result: any) => void }) {
   const run = useAction((v: { token: string; approval: Approval }) => runApproval(v.approval, v.token), {
     success: (r) => r.message,
-    invalidate: [['approvals'], ['apply'], ['apply-session'], ['apply-sessions'], ['inbox'], ['scheduled'], ['app-board'], ['apps'], ['outreach']],
+    invalidate: TOUCHED,
     onSuccess: (r) => onDone(r.result),
   });
   if (run.isPending) return <Modal open onClose={() => {}} title="Working…"><p className="text-sm text-soft">Running exactly what you approved.</p></Modal>;

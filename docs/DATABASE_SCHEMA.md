@@ -16,6 +16,7 @@ Conventions:
 - **`outreach_messages`** (v3-M5) adds `purposeText`, `applicationId`, `interviewId` and `revisions`; **`email_messages`** adds `attachmentNames`; a contact's `communications` point to the email or message they came from. No data is moved.
 - **`agent_runs`** (v3-M4): one entry per chat or draft: agents, tools, model, prompt version, result. No question or answer text. Deleted after 180 days. Also new: `findings`, `dismissedFindings`, `researchRun` and `brief` on **`companies`**; `prompt` on **`ai_usage`**; `warnings` on conversation messages; `knowledge` on **`settings`**; source types `application`, `company` and `contact` in **`knowledge_chunks`**. On start, saved posts with broken characters are repaired.
 - **`companies`** (v3), and `category`, `tags`, `goal` on **`recruiters`**; `qualityChecks` on **`applications`**. On start, contacts without a category become `recruiter`, and match weights still equal to the old defaults move to the new ones; customised weights stay. Nothing is deleted.
+- **Redesign step R5:** **`contact_merges`** is new: a full copy of the joined contact, so that joining two records can be undone. **`recruiters`** adds `apartFrom` and `mergedInto`; **`outreach_messages`** adds `leadId`; **`freelance_proposals`** adds `plan`, `version`, `versions`, `sentVersion` and `nextStep`. A proposal written earlier counts as version 1. No data is moved.
 - **`jobs`** (v3) adds `wordingWarnings` (kinds of request worth checking) and `requirements.version`. Older jobs are read again when they are next scored; requirements refined by AI are kept. Skill gaps, listing quality and rates are worked out on read and not stored.
 
 - **`goals`** and **`learning_items`** (v3-M6) are new. **`interviews`** adds `stage`, `questions`, `feedback`, `nextSteps` and `followUpAt`; **`interview_preps`** adds `interviewId`, `mode`, `difficulty`, `finishedAt`, and `rubric`, `note` and `seconds` per answer. Progress and skill states are never stored. No data is moved.
@@ -482,9 +483,35 @@ Indexes: `{"userId":1}`; `{"userId":1,"jobId":1,"type":1}`
 | `notes` | String |
 | `jobIds` | [ObjectId] |
 | `communications` | [channel, direction, summary, occurredAt, emailId, outreachId] |
+| `apartFrom` | [ObjectId] |
+| `mergedInto` | ObjectId |
 | `deletedAt` | Date |
 
 Indexes: `{"userId":1}`; `{"userId":1,"nameNorm":1,"companyNorm":1}`; `{"userId":1,"email":1}`; `{"userId":1,"linkedinNorm":1}`; `{"userId":1,"nextFollowUpAt":1}`; `{"userId":1,"companyNorm":1}`
+
+## `contact_merges` (ContactMerge)
+
+| Field | Type |
+| --- | --- |
+| `userId` | ObjectId → User, required |
+| `keptId` | ObjectId, required |
+| `otherId` | ObjectId, required |
+| `keptName` | String |
+| `otherName` | String |
+| `before` | Mixed |
+| `after` | Mixed |
+| `added.tags` | [String] |
+| `added.jobIds` | [ObjectId] |
+| `added.communications` | [ObjectId] |
+| `moved.applications` | [ObjectId] |
+| `moved.shared` | [ObjectId] |
+| `moved.outreach` | [ObjectId] |
+| `moved.emails` | [ObjectId] |
+| `moved.leads` | [ObjectId] |
+| `moved.projects` | [ObjectId] |
+| `undoneAt` | Date |
+
+Indexes: `{"userId":1}`; `{"userId":1,"keptId":1,"createdAt":-1}`
 
 ## `outreach_messages` (Outreach)
 
@@ -501,6 +528,7 @@ Indexes: `{"userId":1}`; `{"userId":1,"nameNorm":1,"companyNorm":1}`; `{"userId"
 | `jobId` | ObjectId → Job |
 | `applicationId` | ObjectId → Application |
 | `interviewId` | ObjectId → Interview |
+| `leadId` | ObjectId → FreelanceProposal |
 | `recipient` | String |
 | `recipientName` | String |
 | `subject` | String |
@@ -518,7 +546,7 @@ Indexes: `{"userId":1}`; `{"userId":1,"nameNorm":1,"companyNorm":1}`; `{"userId"
 | `repliedAt` | Date |
 | `revisions` | [at, subject, body] |
 
-Indexes: `{"userId":1}`; `{"userId":1,"recruiterId":1,"createdAt":-1}`; `{"userId":1,"applicationId":1}`; `{"userId":1,"interviewId":1}`
+Indexes: `{"userId":1}`; `{"userId":1,"recruiterId":1,"createdAt":-1}`; `{"userId":1,"applicationId":1}`; `{"userId":1,"interviewId":1}`; `{"userId":1,"leadId":1}`
 
 ## `message_templates` (MessageTemplate)
 
@@ -1061,6 +1089,11 @@ Indexes: `{"userId":1}`; `{"userId":1,"updatedAt":-1}`
 | `deadline` | Date |
 | `status` | String (discovered \| interested \| contacted \| proposal_preparing \| proposal_ready \| proposal_sent \| discussion \| negotiation \| won \| in_progress \| completed \| lost \| archived) |
 | `proposal` | String |
+| `plan` | Embedded |
+| `version` | Number |
+| `versions` | [v, at, text, plan] |
+| `sentVersion` | Number |
+| `nextStep` | Embedded |
 | `rate` | String |
 | `notes` | String |
 | `sentAt` | Date |

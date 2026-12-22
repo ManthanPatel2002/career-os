@@ -1,19 +1,20 @@
 # Freelance work and Upwork
 
-`/freelance` holds your work for clients on three tabs: **Leads**, **Projects** and **Invoices**. CareerOS writes drafts and keeps the numbers. It never sends a proposal, scope, invoice or reminder; you send it and record that you did. Nothing here is legal, tax or accounting advice, and the exported files say so.
+`/freelance` holds your work for clients on one page: the board, the proposal of the chosen lead, and beside it the running projects and the latest invoices. **All projects** and **All invoices** open the full lists. CareerOS writes drafts and keeps the numbers. It never sends a scope, invoice or reminder. A proposal leaves CareerOS only as an email you approved; on a platform you send it yourself and record that you did. Nothing here is legal, tax or accounting advice, and the exported files say so where it matters.
 
 ## Leads
 
-The board has five columns: New, Proposal, Talking, Won and Closed.
+The board has seven columns: Lead, Contacted, Discussion, Proposal, Negotiation, Won / in progress and Completed. Lost and archived leads stand below it under *Closed*. Projects that never were a lead have a card too. A card shows the next step you set, else the hours, else the state of the proposal.
 
 New lead → Researching → Contacted → Writing proposal → Proposal ready → **Proposal sent** → In discussion → Negotiating → Won → **In progress** → **Completed**, or Lost → Archived.
 
 - Only the next sensible moves are offered; skips such as New lead → Won are refused.
 - **Proposal ready** needs a proposal with no must-fix issues.
-- **Proposal sent** is reached only through **I submitted this proposal → Yes, I submitted it**, after you submitted it yourself. A sent proposal is locked.
+- **Proposal sent** is reached when the email you approved went out, or through **I submitted this proposal** after you sent it yourself. A sent proposal is locked.
 - **In progress** and **Completed** follow the client project. They cannot be set by hand.
 - A lost or archived lead can be opened again. The earlier proposal is kept and you can write a new one.
 - Every move is kept in the lead's history.
+- A **next step** with a day and time stands on the card and reminds you once.
 
 ### Reading the brief
 
@@ -21,7 +22,7 @@ Paste what the client wrote. CareerOS sorts their own sentences into what they a
 
 ## Client projects
 
-Start a project from a won lead, or add work you already have.
+Start a project from a won lead, or add work you already have. From a lead it takes over the scope and the milestones of the proposal: weeks become dates from the start date, shares become amounts of the agreed price.
 
 | Part | What it does |
 | --- | --- |
@@ -55,9 +56,16 @@ The daily *Follow-up reminders* task tells you once about an overdue invoice, a 
 
 ## Proposals
 
-**Write 3 versions** uses message type E from the [message generator](MESSAGE_GENERATOR.md). Proposals use only verified skills, projects and links, ask for what is needed to estimate, and **never contain a price or timeline**. Add your own rate if you want to.
+A proposal has a message to the client, a scope, milestones (week and share of the payment) and a price.
 
-Edits are checked as you type for invented numbers, links and placeholders.
+- **Write a proposal** uses message type E from the [message generator](MESSAGE_GENERATOR.md). It uses only verified skills, projects and links, asks for what is needed to estimate, and **never contains a price or timeline**.
+- **Start from the brief** sorts the client's own lines into the scope. **Sort it with AI** does the same with your AI model; a line that does not quote the brief is dropped.
+- Price, weeks and shares are yours. CareerOS works out the amounts and says when the shares do not add up to 100%.
+- **Risks spotted** quotes the brief or names what is missing, such as nothing listed as not included, or most of the money at the end.
+- Every save is a version (the last 30 are kept). Two versions can be compared line by line, and each one can be exported as PDF or Word.
+- If the proposal was changed in another tab, the page says so and lets you decide. No text is lost.
+- **Send for my approval** prepares an email to the client's contact, with the PDF attached if you want it. You see it once more and approve or reject it. Any edit ends an open request. The address comes only from your contacts.
+- Edits are checked as you type for invented numbers, links and placeholders.
 
 ## Upwork (official MCP)
 
@@ -82,3 +90,5 @@ The OAuth redirect goes to the CareerOS instance you are using (`MCP_OAUTH_REDIR
 See [API_DOCUMENTATION.md](API_DOCUMENTATION.md#added-in-v3-m8) for client projects and invoices.
 
 Leads: `GET /freelance` (items, counts, allowed next statuses) · `POST /freelance` · `GET/PATCH/DELETE /freelance/:id` · `POST /freelance/:id/proposal` · `POST /freelance/:id/check` · `POST /freelance/:id/mark-sent` · `GET /freelance/upwork`.
+
+Proposals: `POST /freelance/:id/plan/suggest` · `GET /freelance/:id/proposal/compare?from=&to=` · `GET /freelance/:id/proposal/export?format=pdf|docx&v=` · `POST /freelance/:id/proposal/send` (makes an approval, sends nothing).

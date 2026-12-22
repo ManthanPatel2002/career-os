@@ -47,7 +47,7 @@ Cross-cutting: global `AuthGuard` (session cookie + CSRF on writes), `ThrottlerG
 
 **Agents.** `common/agent-run.ts` opens a run (AsyncLocalStorage) for a chat or an `@AgentTask` endpoint and collects tool steps and model calls into `agent_runs`. `modules/agents/tools.ts` is the only place agents reach other modules. `modules/companies/research.ts` reads public pages through `common/public-fetch.ts` (https only, public addresses only, robots.txt). See [AI_AGENT_ARCHITECTURE.md](AI_AGENT_ARCHITECTURE.md).
 
-**Companies and contacts.** `companies` holds the ones you chose. Open roles, contacts, applications, skills and pay are counted on read by normalised name plus your aliases; nothing is stored twice. A stage move is suggested from your records and made only when you click. Contacts of every category share one collection (`recruiters`), served at `/contacts` and `/recruiters`.
+**Companies and contacts.** `companies` holds the ones you chose. Open roles, contacts, applications, skills and pay are counted on read by normalised name plus your aliases; nothing is stored twice. A stage move is suggested from your records and made only when you click. Contacts of every category share one collection (`recruiters`), served at `/contacts` and `/recruiters`. Joining two contacts moves their history and links to the one you keep and stores a copy of the other in `contact_merges`, from which it can be undone.
 
 **Growth.** `growth.ts`, `competencies.ts` and `rubric.ts` in `@careeros/shared` hold the rules for progress, pace, plans, revision and answer scoring as pure functions. `modules/growth` reads and stores; progress and skill states are worked out on read, so a goal moves as soon as work is confirmed. See [GROWTH.md](GROWTH.md).
 

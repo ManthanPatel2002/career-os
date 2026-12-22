@@ -8,11 +8,11 @@ import { useAction } from '@/lib/hooks';
 
 const BLANK = { category: 'recruiter', goal: '', name: '', company: '', role: '', email: '', linkedinUrl: '', phone: '', sourceUrl: '', publicInfo: '', notes: '' };
 
-export function ContactForm({ initial, onDone, id }: { initial?: any; onDone: () => void; id?: string }) {
+export function ContactForm({ initial, onDone, id }: { initial?: any; onDone: (contact?: any) => void; id?: string }) {
   const [f, setF] = useState<any>({ ...BLANK, ...initial });
   const [tags, setTags] = useState<string>((initial?.tags ?? []).join(', '));
   const body = () => ({ ...Object.fromEntries(Object.entries(f).filter(([k]) => k in BLANK).map(([k, v]) => [k, v === '' ? null : v])), tags: tags.split(',').map((t) => t.trim()).filter(Boolean) });
-  const save = useAction((force: boolean) => (id ? api(`/contacts/${id}`, { method: 'PATCH', body: body() }) : api(`/contacts${force ? '?force=true' : ''}`, { body: body() })), { success: 'Saved', invalidate: [['recruiters'], ['recruiter', id], ['company']], onSuccess: onDone });
+  const save = useAction((force: boolean) => (id ? api(`/contacts/${id}`, { method: 'PATCH', body: body() }) : api(`/contacts${force ? '?force=true' : ''}`, { body: body() })), { success: 'Saved', invalidate: [['recruiters'], ['recruiter', id], ['contact-pairs'], ['company'], ['companies'], ['freelance']], onSuccess: onDone });
   const set = (k: string, v: string) => setF({ ...f, [k]: v });
   return (
     <div className="space-y-3">

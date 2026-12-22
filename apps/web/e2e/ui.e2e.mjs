@@ -112,7 +112,7 @@ describe('CareerOS UI', () => {
     await page.getByLabel('What you found').fill('Builds scheduling software for clinics.');
     await page.getByLabel(/^Source link/).fill('https://labs.example.com/about');
     await page.getByRole('button', { name: 'Save research' }).click();
-    await page.getByRole('link', { name: 'labs.example.com' }).waitFor();
+    await page.getByRole('link', { name: 'labs.example.com' }).first().waitFor();
     await page.getByLabel('What you found').fill('A friend says the team is small.');
     await page.getByRole('button', { name: 'Save research' }).click();
     await page.getByText('Your note, no source').waitFor();
@@ -127,7 +127,7 @@ describe('CareerOS UI', () => {
     await page.goto(`${WEB}/contacts`);
     await page.getByRole('row', { name: /E2E Mentor.*Example Labs.*Mentor/ }).waitFor();
     await page.goto(`${WEB}/recruiters`);
-    await page.getByRole('heading', { name: 'Recruiter CRM' }).waitFor();
+    await page.getByRole('heading', { name: 'Recruiters', exact: true }).waitFor();
     await page.getByText('No recruiters yet').waitFor();
     assert.equal(await page.getByText('E2E Mentor').count(), 0);
   });
@@ -474,29 +474,35 @@ describe('CareerOS UI', () => {
     await page.getByLabel(/^Budget/).fill('$300 fixed');
     await page.getByRole('button', { name: 'Add', exact: true }).click();
     await toast('Added').waitFor();
-    await page.getByRole('button', { name: /FIXTURE Landing page with AI chat/ }).click();
-    // Not ready yet: "submitted" is not offered until the proposal passes its checks.
-    assert.equal(await page.getByRole('button', { name: 'I submitted this proposal' }).count(), 0);
+    await page.waitForURL(/lead=/);
+    await page.getByRole('button', { name: 'Write the proposal' }).click();
     await page.getByRole('button', { name: 'Write a proposal' }).click();
     await page.getByRole('button', { name: /^recommended/ }).click();
     assert.match(await page.getByLabel('Proposal text').inputValue(), /FIXTURE Landing page with AI chat/);
+    await page.getByRole('button', { name: 'Save proposal' }).click();
+    await page.getByText('Draft · v1', { exact: true }).waitFor();
+    // "Submitted" is offered only once the proposal passed its checks.
+    await page.getByRole('button', { name: 'Send for my approval' }).click();
+    assert.equal(await page.getByRole('button', { name: 'I submitted this proposal' }).count(), 0);
+    await page.keyboard.press('Escape');
     await page.getByRole('button', { name: 'Proposal ready', exact: true }).click();
+    await page.getByText('Ready · v1', { exact: true }).waitFor();
+    await page.getByRole('button', { name: 'Send for my approval' }).click();
     await page.getByRole('button', { name: 'I submitted this proposal' }).click();
-    await page.getByRole('button', { name: 'Yes, I submitted it' }).click();
     await toast('Recorded as submitted by you').waitFor();
-    await page.locator('textarea[aria-label="Proposal text"][disabled]').waitFor();
-    await page.getByText('Sent proposals are locked.').waitFor();
+    await page.getByText(/A sent proposal is locked/).waitFor();
   });
 
   test('client project: started from a won lead, scope from the brief, agreed by the client, open again after a change', async () => {
-    const dialog = page.getByRole('dialog', { name: 'FIXTURE Landing page with AI chat' });
-    await dialog.getByLabel('Client’s brief').fill('We need a landing page with a chat window. You will deliver the source code. We need it asap.');
-    await dialog.getByLabel('Your rate (optional)').click(); // leaving the field saves it
-    await dialog.getByText('“You will deliver the source code.”').waitFor();
-    await dialog.getByText('Watch out for').waitFor();
-    await dialog.getByRole('button', { name: 'In discussion', exact: true }).click();
-    await dialog.getByRole('button', { name: 'Won', exact: true }).click();
-    await dialog.getByRole('button', { name: 'Start project' }).click();
+    const main = page.locator('main');
+    await main.getByLabel(/^Client’s brief/).fill('We need a landing page with a chat window. You will deliver the source code. We need it asap.');
+    await main.getByLabel(/^Your rate/).click(); // leaving the field saves it
+    await main.getByText('What the brief says, what to ask, what to watch').click();
+    await main.getByText('“You will deliver the source code.”').waitFor();
+    await main.getByText('Watch out for').waitFor();
+    await main.getByRole('button', { name: 'In discussion', exact: true }).click();
+    await main.getByRole('button', { name: 'Won', exact: true }).click();
+    await main.getByRole('button', { name: 'Start project' }).click();
     const form = page.getByRole('dialog', { name: 'Start a client project' });
     assert.equal(await form.getByLabel('Client', { exact: true }).inputValue(), 'FIXTURE Client');
     await form.getByLabel('Agreed price').fill('300');
@@ -548,9 +554,9 @@ describe('CareerOS UI', () => {
     const figure = (label) => page.locator('dl > div', { has: page.getByText(label, { exact: true }) }).locator('dd').first();
     assert.equal(await figure('Earned so far').innerText(), 'USD 150.00'); // half of 300, tax left out
     assert.equal(await figure('Earned per hour').innerText(), 'USD 75.00');
-    await page.getByRole('tab', { name: 'Invoices (1)' }).click();
+    await page.goto(`${WEB}/freelance?tab=invoices`);
     await page.getByText('USD 165.00 open').waitFor();
-    await page.getByRole('tab', { name: 'Projects (1)' }).click();
+    await page.goto(`${WEB}/freelance?tab=projects`);
     await page.getByRole('cell', { name: '150.00' }).waitFor();
     await page.getByText(/not legal, tax or accounting advice/).waitFor();
   });

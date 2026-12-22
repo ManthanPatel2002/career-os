@@ -241,7 +241,7 @@ export class AutomationRunner {
     for (const i of chosen) await this.notifications.notify(userId, { type: 'follow_up', title: `Follow up on your interview${i.company ? ` with ${i.company}` : ''}`, body: 'You chose this date.', link: `/interviews/${i._id}`, dedupeKey: `iv_fu:${i._id}:${i.followUpAt.toISOString().slice(0, 10)}` });
     const journal = await this.journal.remind(userId);
     const client = await this.clientWork.remind(userId);
-    return { applications: apps.length, recruiters: recs.length, interviews: interviews.length, interviewFollowUps: chosen.length, ...after, meetingActions: journal.actions, meetingFollowUps: journal.meetings, overdueInvoices: client.invoices, clientMilestones: client.milestones, unansweredProposals: client.proposals };
+    return { applications: apps.length, recruiters: recs.length, interviews: interviews.length, interviewFollowUps: chosen.length, ...after, meetingActions: journal.actions, meetingFollowUps: journal.meetings, leadNextSteps: client.nextSteps, overdueInvoices: client.invoices, clientMilestones: client.milestones, unansweredProposals: client.proposals };
   }
 
   /** A day and an hour before an interview. Each once: moving the interview to another time starts again. */
