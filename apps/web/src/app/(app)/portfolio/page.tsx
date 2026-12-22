@@ -71,7 +71,7 @@ function EntryEditor({ item, onClose }: { item: any; onClose: () => void }) {
         {locked && <Notice tone="amber">Locked while it is {STATUS_LABEL[item.status]}. {item.prUrl && <a className="underline" href={item.prUrl} target="_blank" rel="noopener noreferrer">Open the pull request</a>}</Notice>}
         <Field label="Title"><Input value={f.title} disabled={locked} onChange={(e) => setF({ ...f, title: e.target.value })} /></Field>
         <Field label="Summary"><Textarea rows={3} value={f.summary} disabled={locked} onChange={(e) => setF({ ...f, summary: e.target.value })} /></Field>
-        <Field label="Highlights" hint="one per line; no numbers the repository or profile does not show"><Textarea rows={4} value={f.highlights} disabled={locked} onChange={(e) => setF({ ...f, highlights: e.target.value })} /></Field>
+        <Field label="Highlights" hint="one per line; no numbers the repository or profile does not show. If your site gives each highlight a title, write: Title: description"><Textarea rows={4} value={f.highlights} disabled={locked} onChange={(e) => setF({ ...f, highlights: e.target.value })} /></Field>
         <Field label="Tech stack" hint="comma separated"><Input value={f.techStack} disabled={locked} onChange={(e) => setF({ ...f, techStack: e.target.value })} /></Field>
         <Field label="Links" hint="one per line: Label | https://… (this repository, its homepage, or links in your profile)"><Textarea rows={2} value={f.links} disabled={locked} onChange={(e) => setF({ ...f, links: e.target.value })} /></Field>
         {issues.length > 0 && (

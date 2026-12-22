@@ -69,21 +69,46 @@ export interface MatchResult {
 
 export type SimilarityFn = (a: string, b: string) => number;
 
-export const MATCH_ALGORITHM_VERSION = 'v2-deterministic';
+export const MATCH_ALGORITHM_VERSION = 'v3-deterministic';
 
 const TECH_ROLE = /\b(develop(er|ment)|engineer(ing)?|software|programmer|coder|full[- ]?stack|front[- ]?end|back[- ]?end|web|mobile|android|ios|devops|sre|cloud|data|machine learning|ml|ai|llm|architect|sde|qa|test automation|mern|mean|react|node|python|java|typescript|javascript|php|golang|\.net|technical lead|tech lead|cto)\b/i;
 const TITLE_STOP = new Set(['senior', 'junior', 'jr', 'sr', 'lead', 'principal', 'staff', 'associate', 'intern', 'remote', 'the', 'and', 'of', 'for', 'with', 'in', 'a', 'mid', 'level', 'i', 'ii', 'iii', 'f', 'm', 'd', 'w', 'x']);
 const titleTokens = (t: string) => t.toLowerCase().split(/[^a-z0-9.+#]+/).filter((w) => w.length > 1 && !TITLE_STOP.has(w));
 
 /**
- * Role fit (0.3–1): is this job in the same field as the roles you target? Deterministic:
- * shared title words with your target titles, a recognised technical role, or strong skill overlap.
+ * Engineering specialisations. A job title in one of these only counts as "your field" when your target titles or your skills show the
+ * same specialisation; otherwise "Android Engineer" or "Technical Support Engineer" would pass as a match for a full-stack developer.
  */
-export function roleFit(jobTitle: string, targetTitles: string[], matchedSkillCount: number): { fit: number; detail: string } {
+const SPECIALISATIONS: Array<{ label: string; title: RegExp; mine: RegExp }> = [
+  { label: 'mobile development', title: /\b(android|ios|mobile|react native|flutter|swift|kotlin)\b/i, mine: /\b(android|ios|mobile|react native|flutter|swift|kotlin)\b/i },
+  { label: 'security', title: /\b(secops|devsecops|security|appsec|infosec|penetration|soc|threat|vulnerability|malware|detection engineer)\b/i, mine: /\b(secops|security|appsec|infosec|penetration|soc)\b/i },
+  { label: 'technical support', title: /\b(support|help ?desk|customer success|customer engineer|customer experience|technical services|implementation|escalation)\b/i, mine: /\b(support|help ?desk|customer success)\b/i },
+  { label: 'sales or solutions engineering', title: /\b(sales|solutions?|pre-?sales|compensation|revenue|account executive)\b/i, mine: /\b(sales|solutions?|pre-?sales)\b/i },
+  { label: 'Salesforce development', title: /\bsalesforce\b/i, mine: /\bsalesforce\b/i },
+  { label: 'testing / QA', title: /\b(qa|sdet|in test|test engineer|test automation|quality assurance|quality engineer)\b/i, mine: /\b(qa|sdet|selenium|cypress|playwright|test automation|quality assurance)\b/i },
+  { label: 'DevOps / SRE / infrastructure', title: /\b(devops|sre|site reliability|infrastructure|platform engineer|cloud engineer|network engineer|systems engineer)\b/i, mine: /\b(devops|sre|site reliability|kubernetes|terraform|infrastructure)\b/i },
+  { label: 'data / machine learning', title: /\b(data scientist|data engineer|machine learning|deep learning|ml engineer|mlops|analytics engineer|data analyst|research scientist|research engineer|computer vision|nlp)\b/i, mine: /\b(data scientist|data engineer|machine learning|ml engineer|mlops|pytorch|tensorflow|spark|airflow)\b/i },
+  { label: 'product or project management', title: /\b(product manager|project manager|program manager|product owner|scrum master|delivery manager)\b/i, mine: /\b(product manager|project manager|program manager|product owner|scrum master|product management)\b/i },
+  { label: 'compliance or consulting', title: /\b(compliance|governance|risk|consulting|consultant|auditor)\b/i, mine: /\b(compliance|governance|consulting|consultant)\b/i },
+  { label: 'hardware / embedded', title: /\b(hardware|embedded|firmware|kernel|fpga|asic|mechanical|electrical|civil|chemical|rf)\b/i, mine: /\b(hardware|embedded|firmware|kernel|fpga|asic|verilog|vhdl)\b/i },
+];
+
+/**
+ * Role fit (0.3–1): is this job in the same field as the roles you target? Deterministic:
+ * shared title words with your target titles, a recognised technical role in your specialisation, or strong skill overlap.
+ */
+export function roleFit(jobTitle: string, targetTitles: string[], matchedSkillCount: number, mySkills: string[] = []): { fit: number; detail: string } {
   const jt = new Set(titleTokens(jobTitle));
   const targets = targetTitles.filter(Boolean);
   const best = targets.reduce((m, t) => Math.max(m, titleTokens(t).filter((w) => jt.has(w)).length), 0);
   const targetsAreTech = !targets.length || targets.some((t) => TECH_ROLE.test(t));
+  const myText = [...targets, ...mySkills].join(' | ');
+  const other = SPECIALISATIONS.find((s) => s.title.test(jobTitle) && !s.mine.test(myText));
+  if (other) {
+    return matchedSkillCount >= 4
+      ? { fit: 0.6, detail: `Specialised in ${other.label}, which your target roles and skills do not show, though some skills overlap` }
+      : { fit: 0.45, detail: `Specialised in ${other.label}, which your target roles and skills do not show` };
+  }
   if (best >= 2) return { fit: 1, detail: 'Title matches your target roles' };
   if (targetsAreTech && TECH_ROLE.test(jobTitle)) return { fit: best >= 1 ? 1 : 0.9, detail: 'Technical role in your field' };
   if (best === 1) return { fit: 0.75, detail: 'Title partly matches your target roles' };
@@ -148,7 +173,9 @@ export function computeMatch(
     const evidence = Math.min(1, (req.requiredSkills.length + req.preferredSkills.length) / 4);
     skillScore = rawSkill * evidence + 0.3 * (1 - evidence);
   }
-  const role = roleFit(job.title, profile.targetTitles ?? [], matchedSkills.length + matchedPreferred.length);
+  const role = roleFit(job.title, profile.targetTitles ?? [], matchedSkills.length + matchedPreferred.length, profile.skills.map((s) => s.name));
+  // Skills that also appear in an off-field posting (SQL in a sales role) say less about fit.
+  if (role.fit < 0.75) skillScore *= 0.5 + role.fit / 2;
 
   // --- Experience years ---
   let expScore = 0.7;

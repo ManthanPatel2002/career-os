@@ -64,6 +64,14 @@ Set this in *Where entries are published*:
 
 JSON entry: `{ slug, title, summary, highlights[], techStack[], links[{label,url}], repo? }`. Your site reads the file at build time.
 
+**Sites with their own schema.** If the file's entries use a `stack` list or highlights as `{ title, description }` objects (many portfolio sites validate this strictly), CareerOS writes entries in that same shape:
+- only keys the file already uses are written, so `techStack` becomes `stack` and `links` is left out;
+- each highlight must be written as `Title: description`;
+- a project already on the site under a different slug (`crm-2` for "CRM 2.0") is matched by title, and the site's slug is kept;
+- a project that is new to such a file is refused if the file's entries all carry fields CareerOS does not have (for example `category`, `startDate`, `introduction`). Add it on the site first; CareerOS can then update it.
+
+Short lists and flat objects that the file writes on one line stay on one line, so a pull request shows only real changes. A round trip of an unchanged file is byte-identical and is refused as "nothing to publish".
+
 ## GitHub token
 
 Publishing uses only the token **you** saved on the GitHub page, stored encrypted. The server's fallback `GITHUB_TOKEN` is never used for writes.

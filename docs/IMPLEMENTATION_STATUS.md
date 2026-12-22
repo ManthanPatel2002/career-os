@@ -58,7 +58,8 @@ _Last updated: 2026-12-21. Plan: [PLAN_V2.md](PLAN_V2.md); all milestones M1–M
   - weekly report on Sundays at 18:20 (Asia/Kolkata).
 - **MCP:** Dice connected; Indeed and Upwork registered and waiting for your sign-in.
 - No applications, recruiters or MCP tokens yet.
-- **Known matching weakness:** some off-field roles still score in the mid-70s, for example Android, SecOps or sales-compensation engineering. Role fit needs tightening for engineering sub-fields.
+- **Matching v3 (fixed 2026-12-22):** role fit now checks engineering specialisations (mobile, security, support, sales/solutions, Salesforce, QA, DevOps/SRE, data/ML, hardware, product management, compliance/consulting). A specialised title counts as your field only if your target titles or skills show that specialisation. The top India matches are now all software-engineering roles.
+- **Portfolio target saved:** `ManthanPatel2002/manthan-portfolio`, `content/portfolio.json`, branch `main`, JSON. CareerOS now writes in that file's strict shape; a round trip of the real file is byte-identical and passes the site's own schema. Publishing still needs your fine-grained GitHub token.
 
 ## Known limitations
 

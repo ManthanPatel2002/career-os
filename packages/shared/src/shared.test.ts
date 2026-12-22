@@ -162,6 +162,15 @@ describe('matching engine', () => {
     expect(computeMatch(p2, dev).score).toBeGreaterThan(a.score + 25);
     expect(roleFit('Senior Backend Engineer', ['Full Stack AI Engineer'], 0).fit).toBeGreaterThanOrEqual(0.9);
     expect(roleFit('Payments Operations Specialist', ['Full Stack AI Engineer'], 0).fit).toBe(0.3);
+    // Engineering in another specialisation is not "your field" unless your targets or skills show it.
+    const mine = ['React.js', 'Node.js', 'PostgreSQL', 'Docker'];
+    for (const t of ['Android Engineer (APAC Remote)', 'SecOps Engineer', 'Technical Support Engineer 2', 'Senior Sales Compensation Engineer', 'Salesforce Developer III', 'Software Development Engineer in Test II', 'DevOps Engineer II', 'Threat Research Engineer', 'Deep Learning Research Engineer', 'Customer Experience Engineer', 'Technical Services Engineer', 'DevSecOps Engineer II', 'Ubuntu Linux Kernel Test Engineer', 'Product Manager II - AI', 'Senior Compliance Engineer', 'Senior Consulting Engineer']) {
+      expect(roleFit(t, ['Full Stack Engineer'], 0, mine).fit, t).toBeLessThan(0.75);
+    }
+    expect(roleFit('Senior Backend Engineer', ['Full Stack Engineer'], 0, mine).fit).toBeGreaterThanOrEqual(0.9);
+    expect(roleFit('Forward Deployed Engineer', ['Full Stack Engineer'], 0, mine).fit).toBeGreaterThanOrEqual(0.9);
+    expect(roleFit('React Native Engineer', ['Full Stack Engineer'], 0, [...mine, 'React Native']).fit).toBeGreaterThanOrEqual(0.9); // a skill shows the specialisation
+    expect(roleFit('DevOps Engineer', ['DevOps Engineer'], 0, mine).fit).toBe(1);
   });
   it('normalizes custom weights to 100', () => {
     const w = normalizeWeights({ skills: 60, experience: 0, projects: 0, responsibilities: 0, seniority: 0, location: 0, other: 0 });

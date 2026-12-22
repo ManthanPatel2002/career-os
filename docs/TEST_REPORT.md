@@ -8,7 +8,7 @@ _Run on 2026-12-21 in a Linux cloud container: Node 22.23.5, MongoDB 7 in Docker
 | --- | --- | --- |
 | `@careeros/config` | `pnpm --filter @careeros/config test` | **1 / 1** |
 | `@careeros/shared` | `pnpm --filter @careeros/shared test` | **17 / 17** |
-| `@careeros/ai` (incl. messages, portfolio) | `pnpm --filter @careeros/ai test` | **28 / 28** |
+| `@careeros/ai` (incl. messages, portfolio) | `pnpm --filter @careeros/ai test` | **30 / 30** |
 | `@careeros/document-engine` | `pnpm --filter @careeros/document-engine test` | **8 / 8** |
 | `@careeros/integrations` (adapters, apply) | `pnpm --filter @careeros/integrations test` | **27 / 27** |
 | `@careeros/mcp-client` | `pnpm --filter @careeros/mcp-client test` | **4 / 4** |
@@ -17,7 +17,7 @@ _Run on 2026-12-21 in a Linux cloud container: Node 22.23.5, MongoDB 7 in Docker
 | Web component tests (Vitest + Testing Library, jsdom) | `cd apps/web && npx vitest run` | **10 / 10** |
 | Web browser E2E (Playwright Chromium, isolated API + DB) | `pnpm --filter @careeros/web test:e2e` | **17 / 17** |
 | TypeScript / production builds | `tsc` (packages, API, web), `next build` | clean |
-| **Total automated tests** | | **168 / 168 passed** |
+| **Total automated tests** | | **170 / 170 passed** (re-run 2026-12-22 after the portfolio-shape and role-fit changes) |
 
 Before the API E2E tests, rebuild with `pnpm -r --filter "./packages/*" run build && (cd apps/api && npx tsc -p tsconfig.build.json)`: those tests load `apps/api/dist`.
 

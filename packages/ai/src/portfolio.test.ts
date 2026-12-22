@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { MD_END, MD_START, checkPortfolioEntry, entryFromRepo, humanizeRepoName, portfolioPrBody, readmeSentence, renderPortfolioFile, repoEvidenceText } from './portfolio';
+import { MD_END, MD_START, checkPortfolioEntry, entryFromRepo, humanizeRepoName, portfolioPrBody, readmeSentence, renderPortfolioFile, repoEvidenceText, stringifyLike } from './portfolio';
 
 const repo = {
   name: 'fixture-hospital_app',
@@ -79,6 +79,33 @@ describe('portfolio file rendering', () => {
     const wrapped = JSON.parse(renderPortfolioFile('json', JSON.stringify({ title: 'My site', projects: [] }), [a]).content);
     expect(wrapped.title).toBe('My site');
     expect(wrapped.projects).toHaveLength(1);
+  });
+
+  it('json: keeps the shape of a strictly validated site file (stack list, highlights as title and description)', () => {
+    const site = {
+      profile: { name: 'Fixture Person' },
+      projects: [{ slug: 'a', title: 'Old', category: 'Tools', startDate: '2024-01', endDate: null, summary: 'Old summary.', introduction: 'Intro.', stack: ['Go'], highlights: [{ title: 'Old', description: 'Old text.' }] }],
+    };
+    const upd = { ...a, title: 'A project v2', highlights: ['Search: Finds records quickly.', 'Exports: Writes CSV files.'], techStack: ['TypeScript'] };
+    const r = renderPortfolioFile('json', JSON.stringify(site), [upd]);
+    const out = JSON.parse(r.content);
+    expect(out.profile).toEqual(site.profile);
+    expect(Object.keys(out.projects[0]).sort()).toEqual(Object.keys(site.projects[0]).sort()); // no new keys such as techStack or links
+    expect(out.projects[0]).toMatchObject({ title: 'A project v2', category: 'Tools', introduction: 'Intro.', stack: ['TypeScript'], highlights: [{ title: 'Search', description: 'Finds records quickly.' }, { title: 'Exports', description: 'Writes CSV files.' }] });
+    expect(() => renderPortfolioFile('json', JSON.stringify(site), [{ ...upd, highlights: ['No title here'] }])).toThrow(/Title: description/);
+    // Same project under the site's own slug: matched by title, the site's slug is kept.
+    const byTitle = renderPortfolioFile('json', JSON.stringify(site), [{ ...upd, slug: 'old-2-0', title: 'OLD' }]);
+    expect(byTitle.updated).toEqual(['a']);
+    expect(JSON.parse(byTitle.content).projects).toHaveLength(1);
+    expect(JSON.parse(byTitle.content).projects[0].slug).toBe('a');
+    expect(() => renderPortfolioFile('json', JSON.stringify(site), [{ ...b, highlights: ['Search: Finds records.'] }])).toThrow(/category, startDate, endDate, introduction/);
+  });
+
+  it('json: keeps one-line lists of plain values when the file writes them that way, so unchanged lines stay unchanged', () => {
+    const file = '{\n  "projects": [\n    {\n      "slug": "a",\n      "stack": ["Go", "SQL"],\n      "highlights": [\n        { "title": "T", "description": "D" }\n      ]\n    }\n  ]\n}\n';
+    const parsed = JSON.parse(file);
+    expect(stringifyLike(file, parsed)).toBe(file.trimEnd());
+    expect(stringifyLike('[\n  1\n]', [1, 2])).toBe(JSON.stringify([1, 2], null, 2)); // no one-line lists in the file: plain 2-space JSON
   });
 
   it('json: refuses files it cannot edit safely', () => {

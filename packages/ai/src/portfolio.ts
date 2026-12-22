@@ -170,6 +170,88 @@ export interface RenderResult {
  *  - markdown: only the block between the CareerOS markers is changed (it is appended if absent).
  * Throws when the existing file is not in a shape CareerOS can safely edit.
  */
+/** Keys and conventions of the entries already in a JSON projects list, so CareerOS writes the same shape (sites often validate it strictly). */
+interface JsonShape {
+  keys: Set<string>;
+  required: Set<string>;
+  stackKey: 'stack' | 'techStack' | null;
+  objectHighlights: boolean;
+}
+
+/**
+ * Only files whose entries follow a different convention (a `stack` list, or highlights as objects) are written in their own shape;
+ * any other list keeps CareerOS's native fields, plus whatever extra fields its entries already have.
+ */
+function jsonShape(list: any[]): JsonShape | null {
+  const objs = list.filter((x) => x && typeof x === 'object' && !Array.isArray(x));
+  const objectHighlights = objs.some((o) => Array.isArray(o.highlights) && o.highlights.some((h: unknown) => h && typeof h === 'object'));
+  const usesStack = objs.some((o) => 'stack' in o);
+  if (!objs.length || (!objectHighlights && !usesStack)) return null;
+  const keys = new Set<string>();
+  for (const o of objs) for (const k of Object.keys(o)) keys.add(k);
+  const required = new Set([...keys].filter((k) => objs.every((o) => k in o)));
+  return { keys, required, stackKey: usesStack ? 'stack' : keys.has('techStack') ? 'techStack' : null, objectHighlights };
+}
+
+function shapedEntry(e: PortfolioEntry, shape: JsonShape, isNew: boolean) {
+  const obj: Record<string, unknown> = {};
+  if (shape.keys.has('slug')) obj.slug = e.slug;
+  if (shape.keys.has('title')) obj.title = e.title;
+  if (shape.keys.has('summary')) obj.summary = e.summary;
+  if (shape.stackKey) obj[shape.stackKey] = e.techStack;
+  if (shape.keys.has('highlights')) {
+    if (shape.objectHighlights) {
+      obj.highlights = e.highlights.map((h) => {
+        const m = /^\s*([^:]{2,80}):\s+(.+)$/.exec(h);
+        if (!m) throw new Error(`This file stores highlights as a title and a description. Write each highlight as "Title: description" (for example "Audit logs: Tracked logins and record changes."). Not in that form: "${h.slice(0, 60)}"`);
+        return { title: m[1]!.trim(), description: m[2]!.trim() };
+      });
+    } else obj.highlights = e.highlights;
+  }
+  if (shape.keys.has('links')) obj.links = e.links;
+  if (shape.keys.has('repo') && e.repo) obj.repo = e.repo;
+  if (isNew) {
+    const missing = [...shape.required].filter((k) => !(k in obj));
+    if (missing.length) throw new Error(`"${e.title}" is new in this file, and every entry here also needs: ${missing.join(', ')}. CareerOS does not invent those. Add the project on your site first (with those fields), then CareerOS can update its title, summary, stack and highlights.`);
+  }
+  return obj;
+}
+
+/**
+ * JSON.stringify with 2-space indents, except that lists of plain values (and flat objects) stay on one line when the existing file writes them that way
+ * (formatters such as Prettier do), so a pull request changes only the lines whose content changed.
+ */
+export function stringifyLike(existing: string | null, value: unknown): string {
+  const inline = (existing ?? '').split('\n').filter((l) => /^\s*(?:"[^"]*":\s*)?\[(?:\s*(?:"(?:[^"\\]|\\.)*"|-?\d[\d.eE+-]*|true|false|null)\s*,?)+\]\s*,?\s*$/.test(l));
+  const inlineObjects = (existing ?? '').split('\n').filter((l) => /^\s*(?:"[^"]*":\s*)?\{\s*"[^"]*":.*\}\s*,?\s*$/.test(l));
+  if (!inline.length && !inlineObjects.length) return JSON.stringify(value, null, 2);
+  const width = Math.max(80, ...[...inline, ...inlineObjects].map((l) => l.length));
+  const walk = (v: unknown, indent: string, prefix: string): string => {
+    if (Array.isArray(v)) {
+      if (!v.length) return '[]';
+      if (v.every((x) => x === null || typeof x !== 'object')) {
+        const one = `[${v.map((x) => JSON.stringify(x)).join(', ')}]`;
+        if (indent.length + prefix.length + one.length + 1 <= width) return one;
+      }
+      const inner = indent + '  ';
+      return `[\n${v.map((x) => inner + walk(x, inner, '')).join(',\n')}\n${indent}]`;
+    }
+    if (v && typeof v === 'object') {
+      const entries = Object.entries(v as Record<string, unknown>).filter(([, x]) => x !== undefined);
+      if (!entries.length) return '{}';
+      const flat = (x: unknown) => x === null || typeof x !== 'object' || (Array.isArray(x) && x.every((y) => y === null || typeof y !== 'object'));
+      if (inlineObjects.length && entries.every(([, x]) => flat(x))) {
+        const one = `{ ${entries.map(([k, x]) => `${JSON.stringify(k)}: ${Array.isArray(x) ? `[${x.map((y) => JSON.stringify(y)).join(', ')}]` : JSON.stringify(x)}`).join(', ')} }`;
+        if (indent.length + prefix.length + one.length + 1 <= width) return one;
+      }
+      const inner = indent + '  ';
+      return `{\n${entries.map(([k, x]) => { const key = `${JSON.stringify(k)}: `; return inner + key + walk(x, inner, key); }).join(',\n')}\n${indent}}`;
+    }
+    return JSON.stringify(v);
+  };
+  return walk(value, '', '');
+}
+
 export function renderPortfolioFile(format: PortfolioFormat, existing: string | null, entries: PortfolioEntry[]): RenderResult {
   const added: string[] = [];
   const updated: string[] = [];
@@ -184,19 +266,24 @@ export function renderPortfolioFile(format: PortfolioFormat, existing: string | 
     }
     const list: any[] = doc === null ? [] : Array.isArray(doc) ? doc : Array.isArray(doc?.projects) ? doc.projects : null as any;
     if (!list) throw new Error('The existing JSON file is neither a list nor an object with a "projects" list. Choose another path.');
+    const shape = jsonShape(list);
     for (const e of entries) {
-      const obj = { slug: e.slug, title: e.title, summary: e.summary, highlights: e.highlights, techStack: e.techStack, links: e.links, ...(e.repo ? { repo: e.repo } : {}) };
-      const i = list.findIndex((x) => x && typeof x === 'object' && x.slug === e.slug);
+      const norm = (t: unknown) => String(t ?? '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+      let i = list.findIndex((x) => x && typeof x === 'object' && x.slug === e.slug);
+      // The site may already list this project under its own slug: match the title, and keep the site's slug.
+      if (i < 0) i = list.findIndex((x) => x && typeof x === 'object' && norm(x.title) && norm(x.title) === norm(e.title));
+      const obj: Record<string, unknown> = shape ? shapedEntry(e, shape, i < 0) : { slug: e.slug, title: e.title, summary: e.summary, highlights: e.highlights, techStack: e.techStack, links: e.links, ...(e.repo ? { repo: e.repo } : {}) };
+      if (i >= 0 && typeof list[i].slug === 'string') obj.slug = list[i].slug;
       if (i >= 0) {
         list[i] = { ...list[i], ...obj };
-        updated.push(e.slug);
+        updated.push(String(obj.slug ?? e.slug));
       } else {
         list.push(obj);
         added.push(e.slug);
       }
     }
     const out = doc === null || Array.isArray(doc) ? list : { ...doc, projects: list };
-    return { content: `${JSON.stringify(out, null, 2)}\n`, added, updated };
+    return { content: `${stringifyLike(existing, out)}\n`, added, updated };
   }
   const text = existing ?? '';
   const s = text.indexOf(MD_START);
