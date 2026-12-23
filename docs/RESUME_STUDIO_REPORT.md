@@ -2,7 +2,7 @@
 
 Branch `feature/resume-studio`, 2026-12-23. Plan: [RESUME_STUDIO_PLAN.md](RESUME_STUDIO_PLAN.md).
 
-**In short.** All eleven steps of the plan (CV0 to CV10) are built. All 1,265 automated tests pass. The files were made for real, read back by CareerOS itself and by two other programs, and looked at as pages. Gmail and AI models were tested with fakes only. Nothing was sent to anyone, `main` was not changed, and your PC was not touched.
+**In short.** All eleven steps of the plan (CV0 to CV10) are built. All 1,265 automated tests pass. The files were made for real, read back by CareerOS itself and by two other programs, and looked at as pages. Gmail and AI models were tested with fakes only. Nothing was sent to anyone, and your PC was not touched. Merged into `main` on 2026-12-23 with the owner's approval.
 
 | How sure | What |
 | --- | --- |
