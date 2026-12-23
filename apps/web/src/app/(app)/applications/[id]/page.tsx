@@ -9,6 +9,7 @@ import { ResumeText } from '@/components/resume-text';
 import { QualityCard, QualityList } from '@/components/quality-card';
 import { ConfirmAppliedModal, type SubmissionEvidence } from '@/components/status-modal';
 import { Badge, Button, Card, ErrorBox, Field, Input, Loading, Modal, Notice, PageHeader, Select, Textarea, LinkButton } from '@/components/ui';
+import { ReplaceResume } from '@/components/resume/connections';
 import { api } from '@/lib/api';
 import { APPLICATION_STATUSES, APPLICATION_STATUS_LABELS, dayInput, fmtDate, fmtDateTime, interviewLabel } from '@/lib/constants';
 import { useDraft } from '@/lib/draft';
@@ -21,12 +22,14 @@ export default function ApplicationDetail() {
   const kit = useApi<any>(['apply-kit', id], `/applications/${id}/apply-kit`);
   const versions = useApi<any[]>(['resume-versions'], '/resumes?kind=version');
   const [confirmOpen, setConfirmOpen] = useState(false);
+  const [swap, setSwap] = useState<any>(null);
+  const newest = useAction(() => api(`/applications/${id}`, { method: 'PATCH', body: { newestVersion: true, confirmReplace: true } }), { success: 'The newest version is attached', invalidate: [['application', id]] });
   const [note, setNote] = useState('');
   const [snapshot, setSnapshot] = useState<number | null>(null);
   const [f, setF, saved] = useDraft<any, any>(app.data, (d) => ({ followUpAt: dayInput(d.followUpAt), notes: d.notes ?? '', salary: d.salary ?? '', resumeVersionId: d.resumeVersionId ?? '', mode: d.mode ?? 'assisted' }), id);
   const inv = [['application', id], ['apply-kit', id], ['app-board'], ['apps'], ['dashboard']];
   const setStatus = useAction(({ status, confirm, evidence }: { status: string; confirm?: boolean; evidence?: SubmissionEvidence }) => api(`/applications/${id}/status`, { body: { status, confirmSubmittedByUser: confirm, ...evidence } }), { success: 'Status updated', invalidate: inv });
-  const save = useAction((v: any) => api(`/applications/${id}`, { method: 'PATCH', body: { followUpAt: v.followUpAt || null, notes: v.notes || null, salary: v.salary || null, resumeVersionId: v.resumeVersionId || null, mode: v.mode } }), { success: 'Saved', invalidate: inv, onSuccess: (_, v) => saved(v) });
+  const save = useAction((v: any) => api(`/applications/${id}`, { method: 'PATCH', body: { followUpAt: v.followUpAt || null, notes: v.notes || null, salary: v.salary || null, resumeVersionId: v.resumeVersionId || null, mode: v.mode, ...(v.confirmReplace ? { confirmReplace: true } : {}) } }), { success: 'Saved', invalidate: inv, onSuccess: (_, v) => saved(v) });
   const addNote = useAction(() => api(`/applications/${id}/notes`, { body: { note } }), { success: 'Note added', invalidate: inv, onSuccess: () => setNote('') });
   const remove = useAction(() => api(`/applications/${id}`, { method: 'DELETE' }), { success: 'Deleted', onSuccess: () => router.push('/applications') });
   if (app.isError) return <ErrorBox error={app.error} retry={() => app.refetch()} back={{ href: '/applications', label: 'All applications' }} />;
@@ -37,7 +40,7 @@ export default function ApplicationDetail() {
     <>
       <PageHeader
         title={a.title}
-        subtitle={<>{a.company}{a.job && <> · <Link className="text-brand-2" href={`/job/${a.job._id}`}>view job</Link></>}</>}
+        subtitle={<>{a.company}{a.job && <> · <Link className="text-brand-2 underline" href={`/job/${a.job._id}`}>view job</Link></>}</>}
         actions={
           <>
             <Select value={a.status} onChange={(e) => changeStatus(e.target.value)} className="w-48" aria-label="Status">
@@ -70,7 +73,7 @@ export default function ApplicationDetail() {
           {APPLICATION_STATUSES.indexOf(a.status) < APPLICATION_STATUSES.indexOf('applied') && <QualityCard applicationId={id} />}
           <Card title="Details">
             <div className="grid gap-3 sm:grid-cols-2">
-              <Field label="Resume version used">
+              <Field label="Resume version used" hint={a.resume?.held ? `version ${a.resume.held.number} is attached` : undefined}>
                 <Select value={f.resumeVersionId} onChange={(e) => setF({ ...f, resumeVersionId: e.target.value })}>
                   <option value="">—</option>
                   {versions.data?.map((v) => <option key={v._id} value={v._id}>{v.name} ({v.status})</option>)}
@@ -86,7 +89,9 @@ export default function ApplicationDetail() {
               <Field label="Salary discussed"><Input value={f.salary} onChange={(e) => setF({ ...f, salary: e.target.value })} /></Field>
             </div>
             <div className="mt-3"><Field label="Notes"><Textarea rows={4} value={f.notes} onChange={(e) => setF({ ...f, notes: e.target.value })} /></Field></div>
-            <div className="mt-3 flex justify-end"><Button variant="primary" onClick={() => save.mutate(f)} loading={save.isPending}>Save</Button></div>
+            {a.resume?.newest && !a.appliedAt && <div className="mt-3"><Notice>{a.resume.held ? `Version ${a.resume.held.number} of “${a.resume.name}” stays attached. You approved version ${a.resume.newest} since.` : `Version ${a.resume.newest} of “${a.resume.name}” is approved.`} <button type="button" className="font-semibold underline" disabled={newest.isPending} onClick={() => newest.mutate(undefined)}>Attach version {a.resume.newest}</button></Notice></div>}
+            {swap && <ReplaceResume name={a.resume?.name ?? 'The resume'} sent={!!a.appliedAt} busy={save.isPending} onClose={() => setSwap(null)} onYes={() => save.mutate({ ...swap, confirmReplace: true }, { onSettled: () => setSwap(null) })} />}
+            <div className="mt-3 flex justify-end"><Button variant="primary" onClick={() => (a.resumeVersionId && f.resumeVersionId !== a.resumeVersionId ? setSwap(f) : save.mutate(f))} loading={save.isPending}>Save</Button></div>
           </Card>
           <Card title="Activity">
             <div className="mb-3 flex gap-2">

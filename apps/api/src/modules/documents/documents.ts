@@ -191,14 +191,14 @@ export class DocumentsService {
     return d;
   }
 
-  async export(userId: string, id: string, format: 'pdf' | 'docx') {
+  async export(userId: string, id: string, format: 'pdf' | 'docx', usedFor?: 'email') {
     const d: any = await this.get(userId, id);
     if (d.type !== 'cover_letter') throw new BadRequestException('Only cover letters can be exported as files');
     const p: any = await this.profile.get(userId);
     const letter = { name: p.fullName ?? '', contact: [p.email, p.phone, p.location].filter(Boolean), contacts: [...(p.email ? [{ kind: 'email' as const, text: p.email, url: `mailto:${p.email}` }] : []), ...(p.phone ? [{ kind: 'phone' as const, text: p.phone, url: `tel:${p.phone.replace(/[^\d+]/g, '')}` }] : []), ...(p.location ? [{ kind: 'location' as const, text: p.location }] : [])], date: new Date().toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: await this.db.timeZone(userId) }), body: String(d.content) };
     const buf = format === 'pdf' ? await renderLetterPdf(letter) : await renderLetterDocx(letter);
     const name = `Cover_Letter_${(d.title ?? 'job').replace(/[^\w]+/g, '_').slice(0, 60)}.${format}`;
-    await this.exports.note(userId, { documentId: d._id, number: d.version, format, fileName: name, buf });
+    if (!usedFor) await this.exports.note(userId, { documentId: d._id, number: d.version, format, fileName: name, buf });
     return { buf, name, mime: format === 'pdf' ? 'application/pdf' : 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' };
   }
 

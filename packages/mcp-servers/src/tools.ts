@@ -329,16 +329,15 @@ const match: ToolDef[] = [
   {
     name: 'recommend_resume_version',
     title: 'Recommend a resume version',
-    description: 'Picks an approved resume version for a job: one tailored to that job first, then your default. Never recommends an unapproved version.',
+    description: 'Picks an approved resume version for a job: one tailored to that job first, then the one that shows most of the skills the job names. Gives the reasons. Never recommends an unapproved version.',
     tier: 'read',
     input: { jobId: id },
     run: async (c, a) => {
-      const r = await c.get('/resumes');
-      const list: any[] = (Array.isArray(r) ? r : (r.items ?? [])).filter((x: any) => x.kind === 'version');
-      const approved = list.filter((x) => x.status === 'approved');
-      const pick = approved.find((x) => String(x.jobId ?? '') === a.jobId) ?? approved.find((x) => x.isDefault) ?? approved[0];
-      if (!pick) return { recommended: null, reason: 'No approved resume version yet. Tailor one (careeros-apply generate_tailored_resume) and approve it in the web app.', drafts: list.filter((x) => x.status !== 'approved').map((x) => ({ id: x._id, name: x.name, status: x.status })) };
-      return { recommended: { id: pick._id, name: pick.name }, reason: String(pick.jobId ?? '') === a.jobId ? 'Approved and tailored to this job.' : pick.isDefault ? 'Your approved default version (none is tailored to this job yet).' : 'Most recent approved version.' };
+      const r = await c.get(`/jobs/${a.jobId}/recommended-resume`);
+      const all: any[] = [r.best, ...(r.others ?? [])].filter(Boolean);
+      const pick = all.find((x) => x.status === 'approved');
+      if (!pick) return { recommended: null, reason: 'No approved resume version yet. Tailor one (careeros-apply generate_tailored_resume) and approve it in the web app.', drafts: all.map((x) => ({ id: x.id, name: x.name, status: x.status })) };
+      return { recommended: { id: pick.id, name: pick.name, number: pick.number }, reason: pick.reasons.join('. '), notShown: pick.hidden, gaps: pick.gaps };
     },
   },
 ];

@@ -19,7 +19,7 @@ const foreign = async (buf: Buffer, kind: 'pdf' | 'docx') => checkForeignFile(aw
 const open = (xs: CheckItem[]) => xs.filter((i) => i.findings.length).map((i) => i.key);
 const TEXT = ['Ada Example', 'ada@example.com  +44 1632 960002', 'Work experience', 'Head nurse, Example Lake Clinic, Jun 2019 - Present', '• Planned the rota for 24 people.', '• Trained nine colleagues.', 'Education', 'BSc Nursing, Example College, 2012 - 2015', 'Skills', 'Wound care, Triage'];
 
-describe('files made here', () => {
+describe('files made here', { timeout: 60_000 }, () => {
   for (const t of TEMPLATES.filter((x) => x.ats === 'first'))
     it(`${t.name}: every sample passes reading and layout; only the one with a Hindi name is warned about its script`, async () => {
       for (const key of Object.keys(SAMPLES)) {

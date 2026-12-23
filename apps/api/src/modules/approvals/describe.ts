@@ -14,6 +14,8 @@ export interface ApprovalDetail {
   content: { subject: string | null; body: string } | null;
   shared: string[];
   attachments: string[];
+  /** The attached files themselves, to be opened before the decision. */
+  files?: Array<{ name: string; exportId: string; version: number | null }>;
   expected: string;
   /** The text can be changed before approving. The old request ends and a new one takes its place. */
   editable: boolean;
@@ -55,6 +57,7 @@ export function describeApproval(d: any, ctx: ApprovalContext): ApprovalDetail {
       content: { subject: p.subject ?? null, body: p.body ?? '' },
       shared: ['this text', ...personalDataIn(`${p.subject ?? ''}\n${p.body ?? ''}`, ctx.profile), ...(files.length ? ['the attached documents'] : [])],
       attachments: files,
+      files: (p.files ?? []).map((f: any) => ({ name: f.name, exportId: f.exportId, version: f.version ?? null })),
       expected: later ? 'It waits until then. If you change the draft, the attachments or the account, or CareerOS is off at that time, it is not sent and you are asked again.' : 'Gmail confirms the email as sent. It is filed under the contact and the application, with a follow-up a week later.',
       editable: true,
       blocked: !ctx.gmail ? 'Gmail is not connected, so this cannot be sent yet.' : later && ctx.gmail !== p.from ? `You are connected as ${ctx.gmail} now. Edit the email to prepare it for this account.` : null,

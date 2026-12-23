@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import { toast } from 'sonner';
+import { SentList } from '@/components/resume/connections';
 import { ContactPanel } from '@/components/contact-panel';
 import { Badge, Button, Card, ErrorBox, Input, Loading, PageHeader, Textarea, LinkButton } from '@/components/ui';
 import { ApiError, api } from '@/lib/api';
@@ -95,6 +96,7 @@ export function ContactDetail() {
           <Card title="Messages">
             {drafts.length ? <div className="space-y-3">{drafts.map((m: any) => <OutreachDraft key={m._id} m={m} recruiterId={id} />)}</div> : <p className="text-sm text-muted">No drafts yet.</p>}
           </Card>
+          <Card title="Resumes they got"><SentList contactId={id} /></Card>
           <Card title="Linked">
             {links.length ? <ul className="divide-y divide-line-soft">{links.map(([href, label, kind]) => <li key={href} className="flex items-center justify-between gap-3 py-2 text-sm"><Link href={href} className="min-w-0 break-words font-medium hover:text-brand-2">{label}</Link><Badge>{kind}</Badge></li>)}</ul> : <p className="text-sm text-muted">Nothing linked.</p>}
           </Card>

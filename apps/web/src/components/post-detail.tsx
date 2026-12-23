@@ -4,6 +4,7 @@ import { ExternalLink } from 'lucide-react';
 import Link from 'next/link';
 import { useState } from 'react';
 import { EditOpening, FactRow, KnownFacts, OpeningFactsList, OriginalText, PasteText, RiskBadge, RiskReasons } from '@/components/post-parts';
+import { ResumeForJob, useTailor } from '@/components/resume/connections';
 import { Badge, Button, Card, ErrorBox, LinkButton, Loading, MatchPill, Notice, Select } from '@/components/ui';
 import { api } from '@/lib/api';
 import { AUTHOR_TYPE_LABELS, CONTACT_WAY_LABELS, POST_KINDS, POST_KIND_LABELS, ago, fmtDate } from '@/lib/constants';
@@ -12,9 +13,9 @@ import { useAction, useApi } from '@/lib/hooks';
 const SAME: Record<string, string> = { same: 'You already have this opening', repost: 'Posted again: you already have this opening', update: 'A newer text of an opening you have', similar: 'This may be an opening you already have' };
 const SURE: Record<string, string> = { high: 'clear', medium: 'probably', low: 'not sure' };
 
-function Opening({ o, choice, onChoice, onEdit, onRemove, open, single }: { o: any; choice: string | null | undefined; onChoice: (v: string | null) => void; onEdit: () => void; onRemove: () => void; open: boolean; single: boolean }) {
+function Opening({ o, choice, onChoice, onEdit, onRemove, open, single, onTailor, tailoring }: { onTailor?: () => void; tailoring: boolean; o: any; choice: string | null | undefined; onChoice: (v: string | null) => void; onEdit: () => void; onRemove: () => void; open: boolean; single: boolean }) {
   return (
-    <Card title={o.title?.value ?? 'No role found'} actions={open && <><Button size="sm" onClick={onEdit}>Correct</Button>{!single && <Button size="sm" variant="ghost" onClick={onRemove} aria-label={`${o.title?.value ?? 'This'} is not an opening`}>Not an opening</Button>}</>}>
+    <Card title={o.title?.value ?? 'No role found'} actions={open && <>{onTailor && <Button size="sm" onClick={onTailor} loading={tailoring}>Create tailored resume</Button>}<Button size="sm" onClick={onEdit}>Correct</Button>{!single && <Button size="sm" variant="ghost" onClick={onRemove} aria-label={`${o.title?.value ?? 'This'} is not an opening`}>Not an opening</Button>}</>}>
       <div className="-mt-1 mb-3 flex flex-wrap items-center gap-2"><MatchPill score={o.score} /><RiskBadge level={o.trust?.level} /></div>
       <KnownFacts known={o.known} />
       {o.score == null && o.known && <p className="text-[13px] text-muted">Too little for a match number.</p>}
@@ -40,6 +41,7 @@ function Opening({ o, choice, onChoice, onEdit, onRemove, open, single }: { o: a
 export function PostDetail({ id, onDone }: { id: string; onDone: () => void }) {
   const q = useApi<any>(['posts', 'one', id], `/posts/${id}`);
   const lists = [['posts'], ['jobs'], ['recruiters'], ['contacts']];
+  const tailor = useTailor();
   const [editing, setEditing] = useState<string | null>(null);
   const [join, setJoin] = useState<Record<string, string | null>>({});
   const patch = useAction((body: object) => api<any>(`/posts/${id}`, { method: 'PATCH', body }), { invalidate: lists, success: 'Saved', wait: true, onSuccess: () => setEditing(null) });
@@ -85,6 +87,8 @@ export function PostDetail({ id, onDone }: { id: string; onDone: () => void }) {
         </Card>
       )}
 
+      {p.jobs.slice(0, 3).map((j: any) => <ResumeForJob key={j.id} jobId={j.id} title={p.jobs.length > 1 ? `Resume for ${j.title}` : undefined} />)}
+
       {!p.hasText && !p.textRemoved && <Card title="Paste the text"><p className="-mt-1 mb-3 text-sm text-muted">CareerOS may not open this page by itself. Open the post, copy its text and paste it here.</p><PasteText busy={patch.isPending} onSave={(text) => patch.mutate({ text })} /></Card>}
 
       {undecided && p.closes && <Notice tone="amber">This post says that the position is closed. It is about <Link href={`/job/${p.closes.jobId}`} className="font-semibold underline">{p.closes.title}{p.closes.company ? `, ${p.closes.company}` : ''}</Link> in your list ({p.closes.why.join(', ').toLowerCase()}).</Notice>}
@@ -92,7 +96,7 @@ export function PostDetail({ id, onDone }: { id: string; onDone: () => void }) {
       {p.kind !== 'closed' && p.openings.map((o: any) => editing === o.key ? (
         <Card key={o.key} title="Correct the details"><EditOpening o={o} busy={patch.isPending} onCancel={() => setEditing(null)} onSave={(e) => patch.mutate(o.key.startsWith('+') ? { added: [e] } : { openings: { [o.key]: e } })} /></Card>
       ) : (
-        <Opening key={o.key} o={o} open={undecided} single={p.openings.length === 1} choice={chosen(o)} onChoice={(v) => setJoin({ ...join, [o.key]: v })} onEdit={() => setEditing(o.key)} onRemove={() => patch.mutate({ openings: { [o.key]: { removed: true } } })} />
+        <Opening key={o.key} o={o} open={undecided} single={p.openings.length === 1} choice={chosen(o)} onChoice={(v) => setJoin({ ...join, [o.key]: v })} onEdit={() => setEditing(o.key)} onRemove={() => patch.mutate({ openings: { [o.key]: { removed: true } } })} tailoring={tailor.isPending} onTailor={o.title && p.text?.length >= 20 ? () => tailor.mutate({ job: { title: o.title.value, company: o.company?.value ?? null, description: p.text } }) : undefined} />
       ))}
       {editing === 'new' && <Card title="Add the opening yourself"><EditOpening o={null} isNew busy={patch.isPending} onCancel={() => setEditing(null)} onSave={(e) => patch.mutate({ kind: listed ? p.kind : 'opening', added: [e] })} /></Card>}
 

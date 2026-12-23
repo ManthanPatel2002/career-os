@@ -6,6 +6,7 @@ import { useState, type ReactNode } from 'react';
 import { toast } from 'sonner';
 import { ApprovalDialog } from '@/components/approval';
 import { Badge, Button, Card, ErrorBox, Field, Input, Loading, Notice, Select, Textarea } from '@/components/ui';
+import { ReplaceResume, useRecommended } from '@/components/resume/connections';
 import { api } from '@/lib/api';
 import { fmtDateTime } from '@/lib/constants';
 import { useDraft } from '@/lib/draft';
@@ -42,6 +43,9 @@ export function ApplySteps({ id }: { id: string }) {
   const inv = { invalidate: [key, ['apply-sessions'], ['apply', id], ['app-board'], ['apps']] };
   const refresh = useAction(() => api(`/apply/sessions/${id}/refresh`, { method: 'POST' }), inv);
   const resume = useAction((b: any) => api(`/apply/sessions/${id}/resume`, { body: b }), { ...inv, success: 'Resume set for this application' });
+  const best = useRecommended(s?.jobId ?? null).data?.best;
+  const [swap, setSwap] = useState<{ mode: 'use' | 'tailor'; resumeVersionId?: string } | null>(null);
+  const choose = (b: { mode: 'use' | 'tailor'; resumeVersionId?: string }) => (s?.resume ? setSwap(b) : resume.mutate(b));
   const approveResume = useAction((rid: string) => api(`/resumes/versions/${rid}/approve`, { method: 'POST' }), { ...inv, success: 'Resume approved' });
   const docs = useAction((b: any) => api(`/apply/sessions/${id}/documents`, { body: b }), inv);
   const approveDoc = useAction((did: string) => api(`/application-documents/${did}/approve`, { method: 'POST' }), { ...inv, success: 'Approved' });
@@ -137,15 +141,17 @@ export function ApplySteps({ id }: { id: string }) {
                 </div>
               )}
               {(s.resume?.groundingIssues ?? []).filter((g: any) => g.kind !== 'info').map((g: any, i: number) => <Notice key={i} tone="amber">{g.message}</Notice>)}
+              {best && String(best.id) !== String(s.resume?._id) && <Notice>“{best.name}” fits this job best: {best.reasons.join(', ').toLowerCase()}. <button type="button" className="font-semibold underline" onClick={() => choose({ mode: 'use', resumeVersionId: best.id })}>Use it</button></Notice>}
               <div className="flex flex-wrap items-end gap-2">
                 <Field label="Use an existing version">
-                  <Select aria-label="Resume version" defaultValue="" onChange={(e) => e.target.value && resume.mutate({ mode: 'use', resumeVersionId: e.target.value })}>
+                  <Select aria-label="Resume version" defaultValue="" onChange={(e) => { if (e.target.value && e.target.value !== s.resume?._id) choose({ mode: 'use', resumeVersionId: e.target.value }); e.target.value = ''; }}>
                     <option value="">Choose…</option>
                     {(s.resumeVersions ?? []).map((v: any) => <option key={v._id} value={v._id}>{v.name} ({v.status}{v.isDefault ? ', default' : ''})</option>)}
                   </Select>
                 </Field>
-                <Button onClick={() => resume.mutate({ mode: 'tailor' })} loading={resume.isPending}>Tailor a version for this job</Button>
+                <Button onClick={() => choose({ mode: 'tailor' })} loading={resume.isPending}>Tailor a version for this job</Button>
               </div>
+              {swap && s.resume && <ReplaceResume name={s.resume.name} busy={resume.isPending} onClose={() => setSwap(null)} onYes={() => resume.mutate({ ...swap, confirmReplace: true }, { onSettled: () => setSwap(null) })} />}
               <p className="text-xs text-muted">Tailoring makes a new resume and changes the order for this job. Better wording is only suggested, and you decide about each point.</p>
             </div>
           </Step>

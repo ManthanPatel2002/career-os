@@ -39,15 +39,24 @@ export class ApplicationsService {
     return v && /^\d{4}-\d{2}-\d{2}$/.test(v) ? zonedTime(v, '09:00', await this.db.timeZone(userId)) : toDate(v);
   }
 
+  /** The version an application holds on to. An approved one is held at once; a draft is written down when the application goes out. */
+  private async holdResume(userId: string, resumeId: string): Promise<{ resumeVersionId: string; resumeFixedId: unknown }> {
+    const r: any = await this.db.resumes.findOne({ _id: resumeId, userId, deletedAt: null }).select('kind status').lean();
+    if (!r) throw new BadRequestException('Resume not found');
+    return { resumeVersionId: resumeId, resumeFixedId: r.kind === 'version' && r.status === 'approved' ? ((await this.resumes.drafts.latest(userId, resumeId))?._id ?? null) : null };
+  }
+
   async create(userId: string, input: AppInput, force = false) {
     if (input.jobId && !(await this.db.jobs.exists({ _id: input.jobId, userId }))) throw new BadRequestException('Job not found');
     const dup: any = await this.findDuplicate(userId, input);
     if (dup && !force) throw new ConflictException({ message: `You already track an application for ${dup.title} at ${dup.company} (${dup.status}).`, code: 'DUPLICATE_APPLICATION', existingId: String(dup._id) });
     if (input.status === 'applied') throw new BadRequestException('Create the application first, then confirm submission with the status action.');
     if (input.appliedAt) throw new BadRequestException(APPLIED_NEEDS_CONFIRMATION);
+    const held = input.resumeVersionId ? await this.holdResume(userId, input.resumeVersionId) : {};
     const doc = await this.db.applications.create({
       userId,
       ...input,
+      ...held,
       appliedAt: toDate(input.appliedAt),
       followUpAt: await this.followUp(userId, input.followUpAt),
       companyNorm: normalizeCompany(input.company),
@@ -112,14 +121,22 @@ export class ApplicationsService {
       this.db.appDocs.find({ userId, deletedAt: null, $or: [{ applicationId: a._id }, ...(a.jobId ? [{ jobId: a.jobId }] : [])] }).sort({ updatedAt: -1 }).lean(),
       this.db.interviews.find({ userId, applicationId: a._id }).sort({ scheduledAt: 1 }).lean(),
       this.db.recruiters.find({ userId, _id: { $in: a.recruiterIds ?? [] } }).select('name company role email linkedinUrl').lean(),
-      a.resumeVersionId ? this.db.resumes.findOne({ _id: a.resumeVersionId, userId }).select('name status version').lean() : null,
+      a.resumeVersionId ? this.attachedResume(userId, a) : null,
       this.db.emails.find({ userId, applicationId: a._id }).sort({ createdAt: -1 }).limit(20).lean(),
       this.db.appVersions.find({ userId, applicationId: a._id }).select('version capturedAt confirmation contentHash resume.name coverLetter.version match.score').sort({ version: -1 }).lean(),
     ]);
     return { ...a, job, documents: docs, interviews, recruiters, resume, emails, versions };
   }
 
-  async update(userId: string, id: string, input: Partial<AppInput>) {
+  /** The attached resume: which version is held, and whether the resume has a newer one. */
+  private async attachedResume(userId: string, a: any) {
+    const r: any = await this.db.resumes.findOne({ _id: a.resumeVersionId, userId }).select('name status version kind deletedAt').lean();
+    if (!r) return null;
+    const [held, latest]: any[] = r.kind === 'version' ? await Promise.all([a.resumeFixedId ? this.db.resumeVersions.findOne({ _id: a.resumeFixedId, userId }).select('number name at createdAt').lean() : null, this.resumes.drafts.latest(userId, String(r._id))]) : [null, null];
+    return { _id: r._id, name: held?.name ?? r.name, status: r.status, version: r.version, kind: r.kind, deleted: !!r.deletedAt, held: held ? { id: String(held._id), number: held.number } : null, newest: latest && r.status === 'approved' && String(latest._id) !== String(held?._id) ? latest.number : null };
+  }
+
+  async update(userId: string, id: string, { confirmReplace, newestVersion, ...input }: Partial<AppInput> & { confirmReplace?: boolean; newestVersion?: boolean }) {
     const cur: any = await this.db.applications.findOne({ _id: id, userId, deletedAt: null }).lean();
     if (!cur) throw new NotFoundException('Application not found');
     if (input.status && input.status !== cur.status) throw new BadRequestException('Use the status endpoint to change status');
@@ -130,6 +147,15 @@ export class ApplicationsService {
     if (input.followUpAt !== undefined) set.followUpAt = await this.followUp(userId, input.followUpAt);
     if (input.company) set.companyNorm = normalizeCompany(input.company);
     if (input.title) set.titleNorm = normalizeTitle(input.title);
+    const other = input.resumeVersionId !== undefined && String(input.resumeVersionId ?? '') !== String(cur.resumeVersionId ?? '');
+    if (other || (newestVersion && cur.resumeVersionId)) {
+      if (cur.resumeVersionId && !confirmReplace) {
+        const had: any = await this.db.resumes.findOne({ _id: cur.resumeVersionId, userId }).select('name').lean();
+        throw new ConflictException({ message: `“${had?.name ?? 'A resume'}” is attached to this application${cur.appliedAt ? ', and it was sent with it' : ''}. Confirm that you want to change it.`, code: 'RESUME_ATTACHED' });
+      }
+      const next = other ? input.resumeVersionId : String(cur.resumeVersionId);
+      Object.assign(set, next ? await this.holdResume(userId, next) : { resumeVersionId: null, resumeFixedId: null });
+    }
     const changes = Object.keys(input).filter((k) => k !== 'notes');
     return this.db.applications.findOneAndUpdate({ _id: id, userId }, { $set: set, ...(changes.length ? { $push: { activity: { at: new Date(), type: 'updated', note: changes.join(', ') } } } : {}) }, { new: true }).lean();
   }
@@ -159,6 +185,8 @@ export class ApplicationsService {
       if (!cur.followUpAt) set.followUpAt = new Date(+submittedAt + 7 * 86400_000);
       // The snapshot is written first: an application is never "applied" without the record of what was sent.
       snapshotId = await this.snapshot(userId, cur, confirmation, submittedAt);
+      const kept: any = await this.db.appVersions.findOne({ _id: snapshotId, userId }).select('resume.fixedId').lean();
+      if (kept?.resume?.fixedId) set.resumeFixedId = kept.resume.fixedId;
     }
     if (OUTCOMES.includes(input.status)) {
       if (cur.status !== input.status) set.outcome = { result: input.status, stage: cur.status, reason: input.note || null, at: now };

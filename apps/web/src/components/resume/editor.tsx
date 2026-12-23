@@ -12,13 +12,14 @@ import { WritingHelp, entryHelp } from './help';
 import { useResumeDraft, type ResumeDraft, type SaveState } from '@/lib/resume-draft';
 import { Badge, Button, Card, ErrorBox, Field, Input, LinkButton, Loading, Modal, Notice, Segmented, Select, Tabs, cn } from '@/components/ui';
 import { Downloads } from './downloads';
+import { SentList } from './connections';
 import { ChangeList, VersionHistory } from './history';
 import { LookSettings, SectionOrder, useTemplates } from './look';
 import { ResumePages } from './pages';
 import { FindingList, StepEntries, StepMore, StepPerson, StepSetup, StepSkills, StepSummary } from './steps';
 
 const SAVE: Record<SaveState, string> = { saved: 'All changes saved', waiting: 'Not saved yet…', saving: 'Saving…', failed: 'Could not be saved', stale: 'Changed in another window' };
-const RIGHT = ['preview', 'look', 'versions', 'files'] as const;
+const RIGHT = ['preview', 'look', 'versions', 'files', 'sent'] as const;
 type Right = (typeof RIGHT)[number];
 
 /** What is different in the profile since the resume took its facts. Nothing changes until you say so. */
@@ -230,7 +231,7 @@ export function ResumeEditor({ id, parts }: { id: string; parts?: EditorParts })
           </div>
         </div>
         <div className={cn('min-w-0 space-y-4 lg:sticky lg:top-4', side === 'edit' && 'max-lg:hidden')}>
-          <Tabs label="Beside the form" value={right} onChange={setRight} items={[{ value: 'preview', label: 'Preview' }, { value: 'look', label: 'Look' }, ...extra.map((x) => ({ value: x.value, label: x.label })), { value: 'versions', label: 'Versions' }, { value: 'files', label: 'Download' }]} />
+          <Tabs label="Beside the form" value={right} onChange={setRight} items={[{ value: 'preview', label: 'Preview' }, { value: 'look', label: 'Look' }, ...extra.map((x) => ({ value: x.value, label: x.label })), { value: 'versions', label: 'Versions' }, { value: 'files', label: 'Download' }, { value: 'sent', label: 'Who got it' }]} />
           {right === 'preview' && <ResumePages id={id} stamp={`${d.stamp}`} doc={d.data!.document} />}
           {right === 'look' && (
             <div className="space-y-4">
@@ -240,6 +241,7 @@ export function ResumeEditor({ id, parts }: { id: string; parts?: EditorParts })
             </div>
           )}
           {right === 'versions' && <Card title="Version history"><VersionHistory draft={d} /></Card>}
+          {right === 'sent' && <Card title="Who got it"><SentList resumeId={id} /></Card>}
           {right === 'files' && <Files d={d} status={approved ? 'approved' : 'draft'} />}
           {extra.find((x) => x.value === right)?.body(d, place)}
         </div>

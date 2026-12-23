@@ -37,6 +37,7 @@ import { MatchingModule, MatchingService } from '../matching/matching';
 import { ProfileModule, ProfileService } from '../profile/profile';
 import { MessagesModule, MessagesService, OutreachService } from '../messages/messages';
 import { TemplatesModule, TemplatesService } from '../templates/templates';
+import { ResumeConnections } from '../resume/connections';
 import { ResumeModule } from '../resume/resume.module';
 import { ResumeService } from '../resume/resume';
 
@@ -50,6 +51,7 @@ export class ApplyService {
     private readonly matching: MatchingService,
     private readonly docs: DocumentsService,
     private readonly resumes: ResumeService,
+    private readonly connections: ResumeConnections,
     private readonly profile: ProfileService,
     private readonly apps: ApplicationsService,
     private readonly email: EmailService,
@@ -134,6 +136,10 @@ export class ApplyService {
   /** Step 4: use an existing version, or tailor a new one from a base. */
   async resume(userId: string, id: string, input: z.infer<typeof resumeStep>) {
     const s = await this.session(userId, id);
+    if (s.resumeVersionId && String(s.resumeVersionId) !== input.resumeVersionId && !input.confirmReplace) {
+      const had: any = await this.db.resumes.findOne({ _id: s.resumeVersionId, userId, deletedAt: null }).select('name').lean();
+      if (had) throw new ConflictException({ message: `“${had.name}” is attached to this application. Confirm that you want to change it.`, code: 'RESUME_ATTACHED' });
+    }
     if (input.mode === 'use') {
       if (!input.resumeVersionId) throw new BadRequestException('Choose a resume version');
       await this.resumes.get(userId, input.resumeVersionId);
@@ -347,7 +353,10 @@ export class ApplyService {
       await this.db.outreach.updateMany({ userId, jobId: s.jobId, applicationId: null }, { $set: { applicationId: appId } });
       if (s.qualityChecks?.length) await this.db.applications.updateOne({ _id: appId, userId }, { $set: { qualityChecks: s.qualityChecks } });
     }
-    await this.db.applications.updateOne({ _id: appId, userId }, { $set: { resumeVersionId: s.resumeVersionId, ...(s.coverLetterId ? { coverLetterId: s.coverLetterId } : {}), mode: s.method?.letter === 'A' ? 'api' : s.method?.letter === 'C' ? 'assisted' : 'external' } });
+    // An email went out with one exact file: the application holds on to that version. Else the version is written down now.
+    const mail: any = s.emailApprovalId ? await this.db.emails.findOne({ userId, approvalId: s.emailApprovalId, status: 'sent' }).select('files').lean() : null;
+    const sentFile = (mail?.files ?? []).find((f: any) => f.ref === `resume:${s.resumeVersionId}`);
+    await this.db.applications.updateOne({ _id: appId, userId }, { $set: { resumeVersionId: s.resumeVersionId, resumeFixedId: sentFile?.fixedId ?? null, ...(s.coverLetterId ? { coverLetterId: s.coverLetterId } : {}), mode: s.method?.letter === 'A' ? 'api' : s.method?.letter === 'C' ? 'assisted' : 'external' } });
     await this.db.appDocs.updateMany({ userId, _id: { $in: [s.coverLetterId, s.answersDocId].filter(Boolean) } }, { $set: { applicationId: appId } });
     const app = await this.apps.setStatus(userId, appId, { status: 'applied', confirmSubmittedByUser: true, reference: input.reference ?? null, method: input.method ?? (via === 'user' ? undefined : 'email'), note: `${via === 'user' ? 'You confirmed you submitted it' : 'Gmail confirmed the email was sent'} (method ${s.method?.letter ?? '?'}${input.reference ? `, reference ${input.reference}` : ''})` }, via === 'user' ? 'user' : 'gmail_api');
     await this.set(id, { applicationId: appId, status: 'submitted', record: { confirmedAt: new Date(), via, reference: input.reference ?? null, confirmedBy: via === 'user' ? 'user' : 'gmail_api' } });
@@ -382,7 +391,10 @@ export class ApplyService {
       this.db.resumes.find({ userId, kind: 'version', deletedAt: null, status: 'approved' }).select('name isDefault jobId').sort({ isDefault: -1, updatedAt: -1 }).limit(30).lean(),
       this.db.appDocs.find({ userId, jobId: s.jobId, type: 'cover_letter', deletedAt: null, status: 'approved' }).select('title').sort({ updatedAt: -1 }).limit(5).lean(),
     ]);
-    const own = resumes.find((r) => String(r._id) === String(s.resumeVersionId)) ?? resumes.find((r) => String(r.jobId) === String(s.jobId)) ?? resumes[0];
+    const held = resumes.find((r) => String(r._id) === String(s.resumeVersionId)) ?? resumes.find((r) => String(r.jobId) === String(s.jobId));
+    const fit = held || resumes.length < 2 ? null : await this.connections.recommend(userId, String(s.jobId)).catch(() => null);
+    const best = fit && [fit.best, ...fit.others].find((r) => r?.status === 'approved');
+    const own = held ?? resumes.find((r) => String(r._id) === best?.id) ?? resumes[0];
     return { options: [...resumes.map((r) => ({ id: `resume:${r._id}`, name: r.name as string, kind: 'resume' as const })), ...letters.map((d) => ({ id: `document:${d._id}`, name: d.title as string, kind: 'letter' as const }))], suggested: own ? [`resume:${own._id}`] : [] };
   }
 
@@ -630,7 +642,7 @@ const draftSchema = z.object({
 const emailStep = draftSchema.omit({ channel: true }).extend({ to: emailSendSchema.shape.to, sendAt: z.string().datetime({ offset: true }).optional(), asApplication: z.boolean().default(true) });
 const sentStep = draftSchema.extend({ asApplication: z.boolean().default(true) });
 const startSchema = z.object({ jobId: z.string().regex(/^[a-f0-9]{24}$/) });
-const resumeStep = z.object({ mode: z.enum(['use', 'tailor']), resumeVersionId: z.string().regex(/^[a-f0-9]{24}$/).optional().nullable() });
+const resumeStep = z.object({ mode: z.enum(['use', 'tailor']), resumeVersionId: z.string().regex(/^[a-f0-9]{24}$/).optional().nullable(), confirmReplace: z.boolean().optional() });
 const docsStep = z.object({ coverLetter: z.boolean().default(false), answers: z.boolean().default(false), questions: z.boolean().default(false), tone: letterToneSchema });
 const answersStep = z.object({ answers: z.record(z.string().max(200), z.string().max(5000)) });
 const messageStep = z.object({ channel: z.enum(['email', 'linkedin_message', 'linkedin_connection', 'whatsapp', 'other']), recruiterId: z.string().regex(/^[a-f0-9]{24}$/).optional().nullable() });

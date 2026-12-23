@@ -33,7 +33,7 @@ const contextSchema = z.object({
 export const composeSchema = contextSchema.extend({ useAi: z.boolean().default(true) });
 const checkSchema = contextSchema.extend({ subject: z.string().max(300).nullable().optional(), body: z.string().max(20000) });
 const draftSchema = checkSchema.extend({ variant: z.enum(MESSAGE_VARIANTS).default('recommended'), generatedBy: z.string().max(60).optional() });
-const sendSchema = z.object({ attachResume: z.boolean().default(false) });
+const sendSchema = z.object({ attachResume: z.boolean().default(false), /** The resume the person chose. */ resumeId: oid.nullish() });
 
 type Ctx = z.infer<typeof contextSchema>;
 const LEAD_TYPES: string[] = ['lead_dm', 'post_comment'];
@@ -337,7 +337,12 @@ export class MessagesService {
     const st = await this.email.status(userId);
     if (!st.connected) throw new BadRequestException({ message: 'Connect Gmail in Accounts & Integrations to send from CareerOS, or copy the email into your own client.', code: 'GMAIL_NOT_CONNECTED' });
     let attachmentIds: string[] = [];
-    if (input.attachResume) {
+    if (input.resumeId) {
+      const r: any = await this.db.resumes.findOne({ _id: input.resumeId, userId, kind: 'version', deletedAt: null }).select('status').lean();
+      if (!r) throw new BadRequestException('Resume not found');
+      if (r.status !== 'approved') throw new BadRequestException('Approve this resume before you attach it.');
+      attachmentIds = [`resume:${input.resumeId}`];
+    } else if (input.attachResume) {
       const r: any = await this.db.resumes.findOne({ userId, kind: 'version', deletedAt: null, status: 'approved' }).sort({ isDefault: -1, updatedAt: -1 }).select('_id').lean();
       if (!r) throw new BadRequestException('No approved resume version to attach. Approve one in Resume Studio first.');
       attachmentIds = [`resume:${r._id}`];

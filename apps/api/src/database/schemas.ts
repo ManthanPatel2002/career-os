@@ -256,7 +256,7 @@ export const ResumeVersionSchema = new Schema(
     number: { type: Number, required: true },
     parentNumber: Number,
     name: String,
-    reason: { type: String, enum: ['approved', 'sent', 'upgrade'], required: true },
+    reason: { type: String, enum: ['approved', 'sent', 'attached', 'upgrade'], required: true },
     /** Something the reader has to know, for example that it was made from an older record. */
     note: String,
     content: Mixed,
@@ -963,6 +963,8 @@ export const EmailMessageSchema = new Schema(
     attachmentIds: [String],
     /** Names of the attachments as shown in the approval. */
     attachmentNames: [String],
+    /** The attached files themselves, made when the email was shown for approval: {ref, exportId, sha256, name, fixedId, number}. */
+    files: { type: [Mixed], default: undefined },
     status: { type: String, enum: ['pending_approval', 'scheduled', 'sending', 'sent', 'failed', 'cancelled', 'draft_saved', 'received'], default: 'pending_approval' },
     approvalTokenHash: { type: String, select: false },
     /** v2: the central approval (integration_permissions) for this email. */

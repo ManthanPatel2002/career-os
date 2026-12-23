@@ -13,6 +13,7 @@ import { AuditService } from '../../database/audit.service';
 import { config } from '../../config';
 import { DocumentsModule, DocumentsService } from '../documents/documents';
 import { loadProposal, proposalFile } from '../freelance/proposal-doc';
+import { ResumeExports } from '../resume/exports';
 import { ResumeModule } from '../resume/resume.module';
 import { ResumeService } from '../resume/resume';
 import { ApprovalsModule, ApprovalsService, payloadHash as approvalHash } from '../approvals/approvals';
@@ -82,6 +83,12 @@ export function buildMime(m: { from?: string | null; to: string; subject: string
   return Buffer.from(raw).toString('base64url');
 }
 
+/** Letters come as `doc:<id>` from the Email Center and as `document:<id>` from the Application Assistant. */
+const isLetter = (kind?: string) => kind === 'doc' || kind === 'document';
+
+/** A file as it was made for the approval. */
+interface PinnedFile { ref: string; exportId: string; sha256: string; name: string; number: number | null; fixedId: string | null }
+
 @Injectable()
 export class EmailService {
   private readonly log = new Logger('Email');
@@ -90,6 +97,7 @@ export class EmailService {
     private readonly crypto: CryptoService,
     private readonly audit: AuditService,
     private readonly resumes: ResumeService,
+    private readonly exports: ResumeExports,
     private readonly docs: DocumentsService,
     private readonly approvals: ApprovalsService,
     private readonly comms: CommunicationsService,
@@ -250,7 +258,7 @@ export class EmailService {
       const [kind, id, v] = a.split(':');
       if (!/^[a-f0-9]{24}$/.test(id ?? '')) throw new BadRequestException(`Invalid attachment ${a}`);
       if (kind === 'resume') names.push(`Resume: ${((await this.resumes.get(userId, id)) as any).name}`);
-      else if (kind === 'doc') names.push(((await this.docs.get(userId, id)) as any).title);
+      else if (isLetter(kind)) names.push(((await this.docs.get(userId, id)) as any).title);
       else if (kind === 'proposal' && /^\d+$/.test(v ?? '')) names.push(`Proposal v${v}: ${(await loadProposal(this.db, userId, id!, Number(v))).x.title}`);
       else throw new BadRequestException(`Unknown attachment type ${kind}`);
     }
@@ -270,13 +278,33 @@ export class EmailService {
   }
 
   /** Exactly what the user approves: recipient, subject, body and attachments of one stored email. */
-  private approvalPayload(emailId: string, p: { to: string; subject: string; body: string; attachmentIds?: string[] | null; inReplyTo?: string | null }, attachments: string[]) {
-    return { emailId, from: 'your connected Gmail account', to: p.to.trim().toLowerCase(), subject: p.subject, body: p.body, attachments, attachmentIds: [...(p.attachmentIds ?? [])].sort(), ...(p.inReplyTo ? { inThread: true } : {}) };
+  private approvalPayload(emailId: string, p: { to: string; subject: string; body: string; attachmentIds?: string[] | null; inReplyTo?: string | null; files?: PinnedFile[] | null }, attachments: string[]) {
+    return { emailId, from: 'your connected Gmail account', to: p.to.trim().toLowerCase(), subject: p.subject, body: p.body, attachments, attachmentIds: [...(p.attachmentIds ?? [])].sort(), ...(p.inReplyTo ? { inThread: true } : {}), ...(p.files?.length ? { files: p.files.map((f) => ({ name: f.name, version: f.number, exportId: f.exportId, sha256: f.sha256 })) } : {}) };
   }
 
   /** A scheduled email is approved for one account and one time as well, and for the attachments as they are now. */
   private schedulePayload(msg: any, sendAtText: string) {
     return { ...this.approvalPayload(String(msg._id), msg, msg.attachmentNames ?? []), from: msg.approvedFrom, sendAt: new Date(msg.sendAt).toISOString(), sendAtText, attachmentHash: msg.attachmentHash };
+  }
+
+  /** Makes each attached resume and letter now, and keeps the file: you approve this file, and this file is sent. */
+  private async pin(userId: string, ids: string[]): Promise<PinnedFile[]> {
+    const out: PinnedFile[] = [];
+    for (const ref of ids) {
+      const [kind, id] = ref.split(':') as [string, string];
+      if (kind === 'resume') {
+        const r: any = await this.resumes.get(userId, id);
+        if (r.kind !== 'version') continue;
+        const v = await this.resumes.drafts.forUse(userId, r, 'attached');
+        const f = await this.resumes.export(userId, id, 'pdf', { fixedId: v._id, usedFor: 'email' });
+        out.push(await this.exports.pin(userId, { ref, resumeId: id, versionId: v._id, number: v.number, name: f.name, buf: f.buf, usedFor: 'email' }));
+      } else if (isLetter(kind)) {
+        const d: any = await this.docs.get(userId, id);
+        const f = await this.docs.export(userId, id, 'pdf', 'email');
+        out.push(await this.exports.pin(userId, { ref, documentId: id, number: d.version, name: f.name, buf: f.buf, usedFor: 'email' }));
+      }
+    }
+    return out;
   }
 
   /** A fingerprint of what the attachments say. It changes when the resume, its profile items or the letter change. */
@@ -304,6 +332,7 @@ export class EmailService {
     const byAddress: any = input.recruiterId ? null : await this.comms.contactByAddress(userId, input.to);
     const p = { ...input, recruiterId: input.recruiterId ?? (byAddress ? String(byAddress._id) : undefined) };
     const attachmentNames = await this.validateRefs(userId, p);
+    const files = await this.pin(userId, p.attachmentIds ?? []);
     const st = await this.status(userId);
     let later: { sendAt: Date; approvedFrom: string; attachmentHash: string } | null = null;
     if (opt.sendAt) {
@@ -323,6 +352,7 @@ export class EmailService {
       body: p.body,
       attachmentIds: p.attachmentIds ?? [],
       attachmentNames,
+      files,
       status: 'pending_approval',
       payloadHash: payloadHash(p),
       applicationId: p.applicationId || undefined,
@@ -395,7 +425,7 @@ export class EmailService {
   /** Step 2 (after the user approved): send exactly what was approved, once. */
   async send(userId: string, input: SendInput) {
     await assertEmailLimit(this.db, userId);
-    const { msg, payload } = await this.approvedMessage(userId, input.approvalId, input.approvalToken, (m) => this.approvalPayload(String(m._id), { ...input, inReplyTo: m.inReplyTo }, m.attachmentNames ?? []), 'email.send');
+    const { msg, payload } = await this.approvedMessage(userId, input.approvalId, input.approvalToken, (m) => this.approvalPayload(String(m._id), { ...input, inReplyTo: m.inReplyTo, files: m.files }, m.attachmentNames ?? []), 'email.send');
     // Check the account before consuming the approval, so a missing connection doesn't waste it.
     const account = await this.accessToken(userId);
     await this.approvals.consume(userId, input.approvalId, input.approvalToken, payload, 'email.send');
@@ -417,6 +447,8 @@ export class EmailService {
             const me: any = await this.db.profiles.findOne({ userId }).select('fullName').lean();
             return proposalFile(x, version, 'pdf', await this.db.timeZone(userId), me?.fullName);
           }
+          const kept = ((msg.files ?? []) as PinnedFile[]).find((f) => f.ref === a);
+          if (kept) return this.exports.pinned(userId, kept);
           return kind === 'resume' ? this.resumes.export(userId, id, 'pdf', { usedFor: 'email' }) : this.docs.export(userId, id, 'pdf');
         }),
       );
@@ -439,6 +471,7 @@ export class EmailService {
       gmailId = j.id;
       const now = new Date();
       await this.db.emails.updateOne({ _id: msg._id }, { status: 'sent', gmailId: j.id, threadId: j.threadId, sentAt: now, from: email });
+      await this.exports.sentOut(userId, ((msg.files ?? []) as PinnedFile[]).map((f) => f.exportId));
       await this.approvals.recordResult(userId, approvalId, true, { gmailId: j.id });
       await this.afterSent(userId, msg, now);
       await this.audit.log({ userId, action: 'email.sent', entity: 'email_message', entityId: String(msg._id), meta: { to: msg.to, attachments: (msg.attachmentIds ?? []).length, approvalId } });

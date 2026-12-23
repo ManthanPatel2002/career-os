@@ -60,7 +60,7 @@ export function ApprovalFacts({ approval }: { approval: Approval }) {
       )}
       <dl className="grid gap-x-5 gap-y-3.5 sm:grid-cols-3">
         <Fact label="Data shared"><span className="first-letter:uppercase">{d.shared.join(', ')}</span></Fact>
-        <Fact label="Attachments">{d.attachments.length ? <ul className="space-y-0.5">{d.attachments.map((x) => <li key={x} className="flex items-start gap-1.5"><FileText className="mt-0.5 size-3.5 shrink-0 text-muted" />{x}</li>)}</ul> : 'None'}</Fact>
+        <Fact label="Attachments">{d.attachments.length ? <ul className="space-y-0.5">{d.attachments.map((x) => <li key={x} className="flex items-start gap-1.5"><FileText className="mt-0.5 size-3.5 shrink-0 text-muted" />{x}</li>)}</ul> : 'None'}{(d.files ?? []).map((f) => <a key={f.exportId} href={`/api/v1/resume-exports/${f.exportId}/file?look=1`} target="_blank" rel="noreferrer" className="mt-1 block break-all text-[13px] font-semibold text-brand-2 hover:underline">Open {f.name}{f.version ? `, version ${f.version}` : ''}</a>)}{!!d.files?.length && <span className="mt-1 block text-xs text-muted">Exactly these files are sent.</span>}</Fact>
         <Fact label="Expected result">{d.expected}</Fact>
       </dl>
       <details className="text-xs text-muted"><summary className="cursor-pointer">Show the request exactly as it is stored</summary><div className="mt-2"><PayloadView payload={approval.payload} /></div></details>

@@ -6,6 +6,7 @@ import { useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { ApprovalDialog } from '@/components/approval';
 import { Button, ErrorBox, Field, Input, Loading, Notice, Select, Textarea } from '@/components/ui';
+import { AttachResume } from '@/components/resume/connections';
 import { api } from '@/lib/api';
 import { FREELANCE_STATUS_LABELS } from '@/lib/constants';
 import { useAction, useApi } from '@/lib/hooks';
@@ -57,6 +58,7 @@ export function LeadReply({ lead, focus, nudge, onSent }: { lead: any; focus: 'l
   const [channel, setChannel] = useState(lead.email ? 'email' : 'linkedin_message');
   const dm = useText(lead, 'lead_dm', channel, saved.data);
   const comment = useText(lead, 'post_comment', undefined, saved.data);
+  const [resume, setResume] = useState('');
   const [asked, setAsked] = useState(false);
   const [preview, setPreview] = useState<any>(null);
   const boxDm = useRef<HTMLDivElement>(null);
@@ -79,7 +81,7 @@ export function LeadReply({ lead, focus, nudge, onSent }: { lead: any; focus: 'l
   const out = useAction(async () => {
     const id = await dm.store();
     if (!id) return;
-    if (channel === 'email' && meta.data?.gmailConnected) setPreview({ id, ...(await api<any>(`/messages/drafts/${id}/send-email`, { body: { attachResume: false } })) });
+    if (channel === 'email' && meta.data?.gmailConnected) setPreview({ id, ...(await api<any>(`/messages/drafts/${id}/send-email`, { body: { resumeId: resume || null } })) });
     else { await copy(channel === 'email' ? `Subject: ${dm.state!.subject}\n\n${dm.state!.body}` : dm.state!.body, channel === 'email' ? null : lead.url); setAsked(true); }
   }, { invalidate: INV });
   const send = useAction((token: string) => { const p = preview.preview; return api('/email/send', { body: { to: p.to, subject: p.subject, body: p.body, attachmentIds: p.attachments, approvalId: preview.approval.id, approvalToken: token } }); }, { invalidate: INV, success: 'Sent through Gmail', onSuccess: () => { setPreview(null); onSent(); } });
@@ -123,6 +125,7 @@ export function LeadReply({ lead, focus, nudge, onSent }: { lead: any; focus: 'l
             <div className="flex items-center justify-between text-[13px] text-muted"><span>Everyone can read it, so it holds no contact details.</span><button type="button" className="font-semibold text-brand-2 hover:underline" onClick={() => comment.state && copy(comment.state.body, lead.url)}>{lead.url ? 'Copy & open post' : 'Copy'}</button></div>
           </div>
           <p className="rounded-btn bg-panel-2 p-3 text-[13px] text-soft">Say how you would start, ask what you need to know, and talk about the price once the work is clear.</p>
+          {channel === 'email' && meta.data?.gmailConnected && !asked && <AttachResume jobId={lead._id} value={resume} onChange={setResume} />}
           {asked ? (
             <Notice tone="amber">
               Copied. CareerOS cannot see other platforms: confirm only after you really sent it.

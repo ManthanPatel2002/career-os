@@ -226,7 +226,7 @@ export class ResumeDrafts {
   }
 
   /** Writes down the complete resume. The same text and look is not written twice. */
-  async freeze(userId: string, r: any, reason: 'approved' | 'sent'): Promise<any> {
+  async freeze(userId: string, r: any, reason: 'approved' | 'sent' | 'attached'): Promise<any> {
     const { document, leftOut } = await this.build(userId, r);
     const open = leftOut.entries.filter((e) => e.why === 'unconfirmed');
     if (reason === 'approved' && (open.length || leftOut.skills.length)) {
@@ -262,8 +262,8 @@ export class ResumeDrafts {
   }
 
   /** The record a file or an application is made from: the approved version, or the draft written down as it is now. */
-  async forUse(userId: string, r: any): Promise<any> {
-    return (r.status === 'approved' && (await this.latest(userId, r._id))) || this.freeze(userId, r, 'sent');
+  async forUse(userId: string, r: any, reason: 'sent' | 'attached' = 'sent'): Promise<any> {
+    return (r.status === 'approved' && (await this.latest(userId, r._id))) || this.freeze(userId, r, reason);
   }
 
   async versions(userId: string, id: string) {

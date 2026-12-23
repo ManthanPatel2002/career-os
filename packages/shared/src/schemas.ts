@@ -370,7 +370,12 @@ export const applicationSchema = z.object({
   location: optStr(200),
   mode: z.enum(['assisted', 'api', 'external']).optional(),
 });
-export const applicationUpdateSchema = updateOf(applicationSchema);
+export const applicationUpdateSchema = updateOf(applicationSchema.extend({
+  /** Another resume in place of the attached one happens only when the person says so. */
+  confirmReplace: z.boolean().optional(),
+  /** Take the newest approved version of the resume that is attached. */
+  newestVersion: z.boolean().optional(),
+}));
 export const applicationStatusSchema = z.object({
   status: z.enum(APPLICATION_STATUSES),
   note: optStr(2000),

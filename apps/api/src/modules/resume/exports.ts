@@ -51,6 +51,24 @@ export class ResumeExports {
     });
   }
 
+  /** Keeps the exact file that is shown for an approval. What goes out later is this file and no other. */
+  async pin(userId: string, e: { ref: string; resumeId?: unknown; documentId?: unknown; versionId?: unknown; number?: number | null; name: string; buf: Buffer; usedFor: 'email' | 'application' }) {
+    const { path, sha256 } = await this.storage.save('exports', userId, e.buf, 'pdf');
+    const x: any = await this.db.resumeExports.create({ userId, resumeId: e.resumeId, documentId: e.documentId, versionId: e.versionId, number: e.number ?? undefined, format: 'pdf', fileName: e.name, size: e.buf.length, sha256, state: 'done', storageKey: basename(path), usedFor: e.usedFor, keep: false, downloads: 0, at: new Date() });
+    return { ref: e.ref, exportId: String(x._id), sha256, name: e.name, number: e.number ?? null, fixedId: e.versionId ? String(e.versionId) : null };
+  }
+  /** The kept file, checked against what was approved. */
+  async pinned(userId: string, f: { exportId: string; sha256: string; name: string }) {
+    const r: any = await this.db.resumeExports.findOne({ _id: f.exportId, userId }).select('+storageKey').lean();
+    const buf = r?.storageKey ? await this.storage.readNamed('exports', userId, r.storageKey).catch(() => null) : null;
+    if (!buf || createHash('sha256').update(buf).digest('hex') !== f.sha256) throw new BadRequestException('The attached file is not the one you approved. Prepare the email again.');
+    return { buf, name: f.name, mime: MIME.pdf };
+  }
+  /** It went out: from now on the file is never cleaned up. */
+  sentOut(userId: string, exportIds: string[]) {
+    return this.db.resumeExports.updateMany({ userId, _id: { $in: exportIds } }, { $set: { keep: true } });
+  }
+
   private async source(userId: string, id: string, number?: number): Promise<Source> {
     const r = await this.drafts.find(userId, id);
     const fixed = number ? await this.drafts.byNumber(userId, id, number) : r.status === 'approved' ? await this.drafts.latest(userId, id) : null;
@@ -160,13 +178,14 @@ export class ResumeExports {
     return this.start(userId, String(r.resumeId), { page: 1, of: 'all', ...(r.options ?? {}), format: r.format, number: r.number ?? undefined });
   }
 
-  async file(userId: string, id: string) {
+  async file(userId: string, id: string, look = false) {
     const r = await this.row(userId, id);
     const buf = r.storageKey && r.state === 'done' ? await this.storage.readNamed('exports', userId, r.storageKey).catch(() => null) : null;
     if (!buf) {
       if (r.state === 'done' && r.storageKey) await this.db.resumeExports.updateOne({ _id: id, userId }, { $set: { state: 'gone' }, $unset: { storageKey: 1 } });
       throw new NotFoundException(r.state === 'waiting' || r.state === 'making' ? 'This file is not ready yet.' : 'This file is no longer kept. Make it again.');
     }
+    if (look) return { buf, name: r.fileName as string, mime: MIME[r.format as ExportFormat] };
     await this.db.resumeExports.updateOne({ _id: id, userId }, { $inc: { downloads: 1 }, $set: { downloadedAt: new Date() } });
     await this.audit.log({ userId, action: 'resume.export', entity: 'resume', entityId: String(r.resumeId), meta: { format: r.format, number: r.number ?? null } });
     return { buf, name: r.fileName as string, mime: MIME[r.format as ExportFormat] };
@@ -175,7 +194,9 @@ export class ResumeExports {
   /** Files that nobody fetched for 30 days and that were never attached to anything go. What was downloaded, and when, stays. */
   async clean(now = new Date()): Promise<number> {
     const before = new Date(+now - EXPORT_DAYS * 86400_000);
-    const rows: any[] = await this.db.resumeExports.find({ storageKey: { $exists: true }, keep: { $ne: true }, usedFor: 'download', at: { $lt: before }, $or: [{ downloadedAt: null }, { downloadedAt: { $lt: before } }] }).select('+storageKey userId').limit(2000).lean();
+    // An email can be planned for 90 days ahead, so a file that waits for one stays longer.
+    const waiting = new Date(+now - 120 * 86400_000);
+    const rows: any[] = await this.db.resumeExports.find({ storageKey: { $exists: true }, keep: { $ne: true }, $and: [{ $or: [{ usedFor: 'download', at: { $lt: before } }, { at: { $lt: waiting } }] }], $or: [{ downloadedAt: null }, { downloadedAt: { $lt: before } }] }).select('+storageKey userId').limit(2000).lean();
     for (const r of rows) {
       await this.storage.removeNamed('exports', String(r.userId), r.storageKey);
       await this.db.resumeExports.updateOne({ _id: r._id }, { $set: { state: 'gone' }, $unset: { storageKey: 1 } });
@@ -211,9 +232,9 @@ export class ResumeExportsController {
     return this.svc.retry(u.id, id);
   }
   @Get('resume-exports/:id/file')
-  async file(@CurrentUser() u: AuthUser, @Param('id', ObjectIdPipe) id: string, @Res({ passthrough: true }) res: Response) {
-    const f = await this.svc.file(u.id, id);
-    res.set({ 'Content-Type': f.mime, 'Content-Disposition': fileHeader(f.name), 'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff' });
+  async file(@CurrentUser() u: AuthUser, @Param('id', ObjectIdPipe) id: string, @Query('look') look: string | undefined, @Res({ passthrough: true }) res: Response) {
+    const f = await this.svc.file(u.id, id, look === '1');
+    res.set({ 'Content-Type': f.mime, 'Content-Disposition': fileHeader(f.name, look === '1' && f.mime === MIME.pdf ? 'inline' : undefined), 'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff' });
     return new StreamableFile(f.buf);
   }
 }

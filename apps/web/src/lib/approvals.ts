@@ -3,7 +3,7 @@ import { api } from './api';
 /** One request as the API lists it. `detail` is what it does, in plain words. */
 export interface ApprovalDetail {
   kind: string; tone: 'blue' | 'amber' | 'default'; title: string; exactAction: string; destination: string; account: string; how: string;
-  content: { subject: string | null; body: string } | null; shared: string[]; attachments: string[]; expected: string; editable: boolean; blocked: string | null; approveLabel: string; sendAt: string | null;
+  content: { subject: string | null; body: string } | null; shared: string[]; attachments: string[]; /** The attached files, as they will be sent. */ files?: Array<{ name: string; exportId: string; version: number | null }>; expected: string; editable: boolean; blocked: string | null; approveLabel: string; sendAt: string | null;
 }
 export interface Approval {
   id: string; action: string; status: string; tier: string; platform: string | null; target: string | null; summary: string; requestedBy: string; payload: any; createdAt: string; decidedAt?: string | null; expiresAt?: string | null; result?: any; detail: ApprovalDetail;

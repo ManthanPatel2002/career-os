@@ -146,30 +146,6 @@ export function ListingQuality({ jobId, quotes = true }: { jobId: string; /** Of
   );
 }
 
-/** The resume that would go with this job, and which of the post's skills it names. */
-export function ResumeToSend({ jobId, onTailor, tailoring }: { jobId: string; onTailor: React.ReactNode; tailoring?: boolean }) {
-  const q = useInsights(jobId);
-  if (!q.data) return null;
-  const r = q.data.resume;
-  return (
-    <Card title="Resume to send" actions={onTailor}>
-      {!r ? <p className="text-sm text-muted">You have no resume version yet. {tailoring ? '' : 'Tailor one for this job, or make one in the resume studio.'}</p> : (
-        <>
-          <Link href={`/resume-studio?version=${r.id}`} className="break-words text-sm font-semibold hover:text-brand-2">{r.name}</Link>
-          <p className="mt-0.5 text-[13px] text-muted">{r.forThisJob ? 'Made for this job' : 'Your general version'} · {r.status === 'approved' ? 'approved' : 'draft, not approved yet'}</p>
-          {r.pct != null && (
-            <>
-              <p className="mt-2.5 text-[13px]"><b>Keyword match {r.pct}%</b> <span className="text-muted">· {r.found.length} of {r.total} skills from the post are written in it</span></p>
-              {r.missing.length > 0 && <div className="mt-1.5 flex flex-wrap gap-1.5">{r.missing.slice(0, 8).map((s) => <Badge key={s} tone="amber" title="Named in the post, not written in this resume">{s}</Badge>)}</div>}
-              {r.missing.length > 0 && <p className="mt-1.5 text-xs text-muted">Add a word only if it is true for you.</p>}
-            </>
-          )}
-        </>
-      )}
-    </Card>
-  );
-}
-
 /** Who can be reached about this job, from your contacts and from the post itself. */
 export function WhoToContact({ job, children }: { job: any; children?: React.ReactNode }) {
   const q = useInsights(job._id);

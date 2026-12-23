@@ -7,6 +7,7 @@ import { Suspense, useEffect, useState } from 'react';
 import { toast } from 'sonner';
 import { ApprovalDialog } from '@/components/approval';
 import { Badge, Button, Card, Empty, ErrorBox, Field, Input, Loading, Notice, PageHeader, Select, Textarea } from '@/components/ui';
+import { AttachResume, useRecommended } from '@/components/resume/connections';
 import { api } from '@/lib/api';
 import { CONTACT_CATEGORY_LABELS, fmtDateTime, interviewLabel } from '@/lib/constants';
 import { useAction, useApi } from '@/lib/hooks';
@@ -118,6 +119,10 @@ function DraftRow({ m, types, gmail }: { m: any; types: any[]; gmail: boolean })
     success: 'Saved. The earlier wording is kept.',
     onSuccess: () => setEdit(null),
   });
+  const [picked, setPicked] = useState<string | null>(null);
+  const best = useRecommended(m.channel === 'email' && m.messageType === 'recruiter_email' && m.status !== 'sent' ? m.jobId : null).data?.best;
+  // The best one for the job is chosen for you, in sight. You can change it or attach nothing.
+  const resume = picked ?? (best?.status === 'approved' ? best.id : '');
   const [confirming, setConfirming] = useState(false);
   const [preview, setPreview] = useState<any>(null);
   const markSent = useAction(
@@ -128,7 +133,7 @@ function DraftRow({ m, types, gmail }: { m: any; types: any[]; gmail: boolean })
     { invalidate: inv, success: 'Recorded as sent by you', onSuccess: () => setConfirming(false) },
   );
   const discard = useAction(() => api(`/outreach/${m._id}`, { method: 'DELETE' }), { invalidate: inv, success: 'Discarded' });
-  const startSend = useAction(() => api<any>(`/messages/drafts/${m._id}/send-email`, { body: { attachResume: m.messageType === 'recruiter_email' } }), {
+  const startSend = useAction(() => api<any>(`/messages/drafts/${m._id}/send-email`, { body: { resumeId: resume || null } }), {
     onSuccess: (r) => {
       setPreview(r);
       (r.warnings ?? []).forEach((w: any) => toast.warning(w.message));
@@ -195,6 +200,7 @@ function DraftRow({ m, types, gmail }: { m: any; types: any[]; gmail: boolean })
               <ExternalLink className="size-3.5" /> Copy &amp; open
             </Button>
           )}
+          {m.channel === 'email' && gmail && <AttachResume jobId={m.jobId} value={resume} onChange={setPicked} />}
           {m.channel === 'email' && (
             <Button size="sm" variant="primary" disabled={!gmail} title={gmail ? undefined : 'Connect Gmail in Accounts & Integrations first'} loading={startSend.isPending} onClick={() => startSend.mutate(undefined)}>
               <Mail className="size-3.5" /> Review approval &amp; send

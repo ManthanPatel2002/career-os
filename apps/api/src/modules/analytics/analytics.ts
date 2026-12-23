@@ -104,7 +104,7 @@ export class AnalyticsService {
     const [snapshots, matches, resumes, places]: any[][] = await Promise.all([
       this.db.appVersions.find({ userId, applicationId: { $in: apps.map((a) => a._id) } }).select('applicationId version match.score').sort({ version: 1 }).lean(),
       this.db.matches.find({ userId, jobId: { $in: jobIds } }).select('jobId score').lean(),
-      this.db.resumes.find({ userId, _id: { $in: apps.map((a) => a.resumeVersionId).filter(Boolean) } }).select('name').lean(),
+      this.db.resumes.find({ userId, _id: { $in: apps.map((a) => a.resumeVersionId).filter(Boolean) } }).select('name jobId tailoring.job.id').lean(),
       this.db.jobs.find({ userId, _id: { $in: jobIds } }).select('locationTier kind origin').lean(),
     ]);
     // The score as it was when you applied, or today's when no snapshot was kept.
@@ -157,6 +157,7 @@ export class AnalyticsService {
       bySource: withVerdict(group((x) => ADAPTER_MAP.get(x.a.source)?.info.label ?? x.a.source ?? 'Added by you')),
       byScore: withVerdict(scoreGroups),
       byResume: withVerdict(group((x) => (x.a.resumeVersionId ? (names.get(String(x.a.resumeVersionId)) ?? 'Deleted resume') : null))),
+      byResumeKind: withVerdict(group((x) => { const r = resumes.find((y) => String(y._id) === String(x.a.resumeVersionId)); return r ? (x.a.jobId && [r.jobId, r.tailoring?.job?.id].some((j) => j && String(j) === String(x.a.jobId)) ? 'Made for the job' : 'General resume') : null; })),
       byLocation: withVerdict(group((x) => (x.a.jobId ? (place.get(String(x.a.jobId)) ?? null) : null))),
       byRole: { minScore: STRONG, roles },
       jobsFound: days <= 31 ? { unit: 'day', points: Array.from({ length: days }, (_, i) => shiftDay(from, i)).map((d) => ({ key: d, label: new Date(`${d}T00:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' }), value: perDay.get(d) ?? 0 })) } : { unit: 'week', points: byWeek([...perDay].map(([day, value]) => ({ day, value })), from, today) },

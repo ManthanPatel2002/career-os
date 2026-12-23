@@ -118,6 +118,7 @@ function Applications({ d }: { d: any }) {
       <div className="grid gap-4 lg:grid-cols-2">
         <RateRanges title="By match score" {...d.byScore} minSample={d.minSample} empty="Appears once you apply to scored jobs." />
         <RateRanges title="By resume version" {...d.byResume} minSample={d.minSample} empty="Appears once applications name the resume they used." />
+        <RateRanges title="Made for the job, or general" {...d.byResumeKind} minSample={d.minSample} empty="Appears once applications name the resume they used." />
       </div>
       {d.quality.length > 0 && <Card title="What these numbers miss"><ul className="list-disc space-y-1 pl-5 text-sm text-muted">{d.quality.map((x: any) => <li key={x.text}><span className="text-text">{x.n} of {f.applied}</span> {x.text}</li>)}</ul></Card>}
       <div className="grid gap-4 md:grid-cols-2">

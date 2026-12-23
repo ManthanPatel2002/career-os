@@ -4,7 +4,7 @@ import { ExternalLink, Sparkles } from 'lucide-react';
 import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
 import { useState } from 'react';
-import { EmployerWords, InjectionWarning, JobApproach, ListingQuality, Requirements, ResumeToSend, ScoreBreakdown, WhoToContact, useInsights } from '@/components/job-insights';
+import { EmployerWords, InjectionWarning, JobApproach, ListingQuality, Requirements, ScoreBreakdown, WhoToContact, useInsights } from '@/components/job-insights';
 import { MergedNotice, OriginBadge, PublisherActions, RiskCard, SeenCard } from '@/components/job-post';
 import { KnownFacts, MODE, RiskBadge, TYPE } from '@/components/post-parts';
 import { ProjectsForJob } from '@/components/portfolio-health';
@@ -12,6 +12,7 @@ import { Badge, Button, Card, ErrorBox, Initials, LinkButton, Loading, MatchRing
 import { api } from '@/lib/api';
 import { LETTER_TONES, APPLICATION_STATUS_LABELS, fmtDate } from '@/lib/constants';
 import { useAction, useApi, useLocationLabels } from '@/lib/hooks';
+import { ResumeForJob } from '@/components/resume/connections';
 import { age, applyHref } from '@/lib/lanes';
 
 /** The short version: how strong the match is, the skills you have and the ones to address. */
@@ -47,7 +48,6 @@ export default function JobDetail() {
   const inv = [['job', id], ['jobs']];
   const explain = useAction(() => api(`/job-matches/${id}/explain`, { method: 'POST' }), { invalidate: inv, success: 'Explanation written' });
   const track = useAction((force: boolean) => api(`/applications/from-job/${id}${force ? '?force=true' : ''}`, { method: 'POST' }), { success: 'Added to Applications', invalidate: inv, onSuccess: (a: any) => router.push(`/applications/${a._id}`) });
-  const tailor = useAction(() => api('/application-documents/tailored-resume', { body: { jobId: id, tone } }), { success: 'Tailored version made', invalidate: inv, onSuccess: (r: any) => router.push(`/resume-studio/${r.resumeVersion._id}/tailor`) });
   const cover = useAction(() => api('/application-documents/cover-letter', { body: { jobId: id, tone } }), { success: 'Cover letter draft created', onSuccess: (d: any) => router.push(`/resume-studio?doc=${d._id}`) });
   const answers = useAction(() => api('/application-documents/answers', { body: { jobId: id, tone } }), { success: 'Answers drafted', onSuccess: (d: any) => router.push(`/resume-studio?doc=${d._id}`) });
   const change = useAction((body: Record<string, unknown>) => api(`/jobs/${id}`, { method: 'PATCH', body }), { invalidate: inv, success: 'Saved' });
@@ -112,7 +112,7 @@ export default function JobDetail() {
           <WhoToContact job={j}><PublisherActions job={j} /></WhoToContact>
           <SeenCard job={j} />
           <ListingQuality jobId={id} quotes={!j.trust} />
-          <ResumeToSend jobId={id} tailoring={tailor.isPending} onTailor={<Button size="sm" onClick={() => tailor.mutate(undefined)} loading={tailor.isPending}>Tailor resume</Button>} />
+          <ResumeForJob jobId={id} />
           <Card title="More documents" actions={<Select value={tone} onChange={(e) => setTone(e.target.value)} className="w-34" aria-label="Tone">{Object.entries(LETTER_TONES).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</Select>}>
             <div className="flex flex-wrap gap-2">
               <Button size="sm" onClick={() => cover.mutate(undefined)} loading={cover.isPending}>Cover letter</Button>
