@@ -10,7 +10,7 @@ Date: 2026-12-23. Branch: `feature/ui-redesign`. Plan: [REDESIGN_PLAN.md](REDESI
 | Do they show sample data? | No. Real records, or a clear empty state |
 | Automated tests | 869 of 869 pass, 138 of them in a real browser |
 | Update from version 2 or 3 to the redesign | Rehearsed in Docker: no record lost, still signed in, going back works |
-| Tested with your own account on your PC | **Not yet.** The PC was not connected to this session. Section 7 says how |
+| Tested with your own account on your PC | Yes, on 2026-12-23, as far as possible without connected services. No record lost. See section 8 |
 | Tested with real Gmail, GitHub, Indeed, Upwork, Claude or Ollama accounts | **Not yet.** They need your sign-in or key. Until then they were tested with fakes |
 
 Words used below:
@@ -126,9 +126,120 @@ The complete list of limits is in [IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STAT
 
 | # | Step | Who |
 | --- | --- | --- |
-| 1 | Update the PC: backup first, then the redesign, compare the counts ([PC_UPDATE_STEPS.md](PC_UPDATE_STEPS.md)) | A Claude session on your PC |
-| 2 | Test with your account. Records marked `TEST`, removed at the end; nothing is sent to anyone | You sign in, the session on your PC tests |
-| 3 | Sign in to Gmail, Indeed and Upwork; add keys for GitHub, Adzuna, Jooble and AI | You, in CareerOS under *Accounts* and *Settings* |
-| 4 | Your final review, then the branch goes into `main` | You decide |
+| 1 | Update the PC | Done on 2026-12-23, section 8 |
+| 2 | Test with your account | Done on 2026-12-23, section 8. Open: what needs a connected service or a job source |
+| 3 | Switch on job sources: *Automation*, then *Job sources*. None is on, so a scan finds nothing | You |
+| 4 | Set your own target roles and places, and fill in the career profile | You, under *Career profile* |
+| 5 | Sign in to Gmail, Indeed and Upwork; add keys for GitHub, Adzuna, Jooble and AI | You, in CareerOS under *Accounts* and *Settings*. Gmail first needs a Google client ID and secret, see [INTEGRATIONS.md](INTEGRATIONS.md) |
+| 6 | Your final review, then the branch goes into `main` | You decide |
 
-Results of steps 1 and 2 are added here when they are done.
+## 8. Tested on the owner's PC
+
+Date: 2026-12-23. In a visible browser, with the owner's own account; the owner signed in personally. All test records were named `TEST` and are removed. Nothing was sent to anyone.
+
+### The update
+
+| Step | Result |
+| --- | --- |
+| Start | Commit `d3257a1`, 13 commits before version 3. So the PC went to version 3 first, then to the redesign |
+| Backup | Two: before version 3 and before the redesign. Both archives are readable |
+| Records after version 3 | None lost. 4 automatic tasks added, as expected (6 to 10) |
+| Records after the redesign | None lost, no count changed. Only new empty collections |
+| Start of API and worker | Healthy, no error in the logs |
+| Going back | Not needed, so not tried on the PC |
+
+### The 37 screens
+
+Each screen was opened at 1440 and 390 pixels wide. None had an error or a failed request, and none was wider than the phone. This account has few records, so most pages first showed their empty state. No invented data was seen. "Also used" means that `TEST` records were made or changed there.
+
+| # | Screen | Result here |
+| --- | --- | --- |
+| 01 | Today | Passed, also used |
+| 02 | Job research | Passed with a job entered by hand. Real listings: not testable, no job source is on |
+| 03 | Job detail | Passed, also used |
+| 04 | Apply composer | Passed for the way over a portal, computer width only. Email: not testable without Gmail |
+| 05 | Freelance leads | Passed, also used (pasted post) |
+| 06 | Pipeline | Passed, also used |
+| 07 | Outreach inbox | Page passed. Messages: not testable without Gmail |
+| 08 | Message templates | Passed, also used |
+| 09 | Career profile | Passed; shows a role added on the timeline |
+| 10 | Resume studio | Passed; a resume for a `TEST` job was made and approved |
+| 11 | Portfolio & GitHub | Page passed. Projects: not testable without GitHub |
+| 12 | Insights | Passed, also used |
+| 13 | Automation | Page passed. No setting was changed |
+| 14 | Accounts & capabilities | Passed; says honestly what is not connected |
+| 15 | First-time setup | Page passed. Not run, because the account is already set up |
+| 16 | Career timeline | Passed, also used |
+| 17 | Skills & gaps | Passed, also used. Gaps: not testable without saved job posts |
+| 18 | Evidence vault | Passed, also used |
+| 19 | Record an achievement | Passed, also used |
+| 20 | Goals & plans | Passed, also used |
+| 21 | Work journal | Passed, also used |
+| 22 | Review & promotion | Passed, also used |
+| 23 | Target companies | Passed, also used |
+| 24 | Company research | Passed with a note of your own. Reading public pages: not run here |
+| 25 | Contacts | Passed, also used |
+| 26 | Freelance work | Failed and fixed: see below |
+| 27 | Notifications | Passed. One alert written by the old version shows a raw time; new ones do not |
+| 28 | Learning & certifications | Passed, also used. Certificates: not run here |
+| 29 | Interview coach | Passed, also used. Voice: not tested |
+| 30 | Personal brand | Page passed. Writing a text: not run here |
+| 31 | Document vault | Passed, also used |
+| 32 | AI assistant | Passed with rules. No AI service is connected |
+| 33 | Approvals | Page passed. A real approval: not testable without a connected service |
+| 34 | Agent activity | Page passed |
+| 35 | MCP manager | Page passed. No server is added |
+| 36 | Career reports | Passed, also used |
+| 37 | Settings | Page passed. No setting was changed |
+
+### The scenarios of section 3
+
+| # | Result here |
+| --- | --- |
+| 1 | Not testable: new accounts are switched off on this PC, and the owner's account is already set up |
+| 2 | Passed: job, resume, applied over a portal, interview, offer, and a rejection. By email: no Gmail. The LinkedIn way: not run |
+| 3 | Not testable: Gmail is not connected. Checked: the page says so, and offers no button to send |
+| 4 | Passed: post, proposal, project, hours, invoice, part payment |
+| 5 | Passed: a figure without proof is kept out, a linked page counts as proof, a journal entry reaches the review with its source |
+| 6 | Partly passed: goal, learning, logged time; finished learning is not counted as proof. Certificate and confirmed skill: not run |
+| 7 | Partly passed: missing services are named, and it works without AI. An ended sign-in and a job board that is down: not testable, nothing is connected |
+| 8 | Not run in the app on purpose, to protect the real records. The backup script worked twice |
+| 9 | Not testable: it needs a second account |
+| 10 | Passed: double click, two tabs, server out of reach while typing (requests blocked in the browser, the server itself kept running), hostile and long text, empty lists |
+
+Both directions: a change on one page appeared on the others (job, application, interview, project). A real scan, started on *Today*, ran in the separate worker and appeared on *Today* and *Job research*. It checked 0 postings, because no source is on. That a scan brings new jobs to the screen is therefore not shown here.
+
+### Services
+
+| Service | What the page says | Where to enter it |
+| --- | --- | --- |
+| Gmail | Not set up | Google client ID and secret in the configuration, then *Accounts* |
+| GitHub | Not connected | *Accounts* |
+| Indeed, Upwork | Not connected | *Accounts* |
+| Adzuna, Jooble | Not set up | *Accounts*, with a free key |
+| Claude | None set up; CareerOS uses rules and templates | *Settings*, AI services |
+| Ollama | Not connected, although its container runs | *Settings*, AI services |
+
+### Fault found and fixed
+
+| Fault | Now |
+| --- | --- |
+| A proposal saved with a price but no currency said "not set", as if the price was lost | It shows the number and "no currency chosen". Covered by a test |
+
+The fixed web part runs on the PC. The fix was checked by the automated test, not again on the signed-in page. All 33 component tests of the web part pass. The large browser tests were not repeated on the PC.
+
+One warning for the next update: the first rebuild of the web part met very slow downloads and filled the memory. The PC was very slow for some minutes, and the health check of the API failed for a while. It recovered by itself, and the second try worked. Close other large programs before an update.
+
+### Clean-up
+
+All `TEST` records and their file are removed. Deleting in the app works for applications, companies, templates, goals, learning and documents. The app keeps some records on purpose (for example a sent invoice, or a job, which it only hides). Those `TEST` records were removed directly in the database, by their exact IDs.
+
+Every record that was there before the tests is still there. The counts that differ from the count after the update:
+
+| Collection | Before | After | Why |
+| --- | --- | --- | --- |
+| `sessions` | 1 | 2 | The sign-in for the test |
+| `audit_logs` | 1 | 32 | The change history of the test. It is kept |
+| `agent_runs` | 0 | 9 | The log of the test. It is kept |
+| `job_searches`, `automation_runs` | 12, 15 | 13, 16 | The real scan |
+| `connected_accounts` | 0 | 16 | One status row per service, made when *Accounts* is opened. No sign-in |
