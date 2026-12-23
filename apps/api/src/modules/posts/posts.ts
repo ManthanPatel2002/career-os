@@ -219,7 +219,7 @@ export class PostsService {
       const page = await this.jobs.previewUrl(b.url);
       if (page.fetched) text = [page.draft.title, page.draft.company, page.draft.location, '', page.draft.description].filter((x) => x != null).join('\n').trim();
       note = page.fetched ? null : page.reason;
-      channel = 'link';
+      if (channel === 'paste') channel = 'link';
     }
     const r = await this.add(userId, { ...b, text, channel });
     return { ...r, note, ...(await this.get(userId, r.id)) };

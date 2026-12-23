@@ -15,6 +15,8 @@ import { InboxModule } from './modules/inbox/inbox';
 import { TemplatesModule } from './modules/templates/templates';
 import { FreelanceModule } from './modules/freelance/freelance';
 import { PostsModule } from './modules/posts/posts';
+import { AlertsModule } from './modules/posts/alerts';
+import { CaptureModule } from './modules/posts/capture';
 import { PortfolioModule } from './modules/portfolio/portfolio';
 import { McpModule } from './modules/mcp/mcp';
 import { ApplicationsModule } from './modules/applications/applications';
@@ -61,6 +63,8 @@ export const DOMAIN_MODULES = [
   ApplicationsModule,
   RecruitersModule,
   PostsModule,
+  AlertsModule,
+  CaptureModule,
   CompaniesModule,
   EmailModule,
   InterviewsModule,

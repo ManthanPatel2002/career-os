@@ -152,3 +152,19 @@ describe('the same opening', () => {
     expect(findSame({ ...base, title: 'Nurse' }, [base])).toBeNull();
   });
 });
+
+describe('the first line of a forum post', () => {
+  it('"company | role | place" is read in its parts', () => {
+    const r = readPost('Fogwich Labs | Senior Backend Engineer | Remote (EU) | Full-time | https://fogwich.example.com\n\nWe build tools for small bakeries. You will work with Go and PostgreSQL. $120k-$150k. Email jobs@fogwich.example.com');
+    expect(r.kind).toBe('opening');
+    expect(r.openings).toHaveLength(1);
+    expect(r.openings[0]).toMatchObject({ title: { value: 'Senior Backend Engineer', sure: 'high' }, company: { value: 'Fogwich Labs' }, work: { value: 'remote' }, employment: { value: 'full_time' }, pay: { value: { min: 120000, max: 150000, currency: 'USD' } } });
+  });
+  it('several roles in one part give several openings', () => {
+    const r = readPost('Tidewell (YC S21) | Founding Engineer, Product Designer | San Francisco, CA | ONSITE | Full-time\n\nTidewell makes scheduling simple for clinics.\nApply: https://tidewell.example.com/jobs');
+    expect(r.openings.map((o) => [o.title?.value, o.company?.value])).toEqual([['Founding Engineer', 'Tidewell'], ['Product Designer', 'Tidewell']]);
+  });
+  it('a language is not a company', () => {
+    expect(readPost('We are hiring a backend engineer. You will work with Go and PostgreSQL. Send your CV to jobs@fogwich.example.com').openings[0]?.company).toBeNull();
+  });
+});

@@ -150,6 +150,20 @@ function labelled(t: string): Partial<Record<Label, Labelled>> {
     const icon = l.text.match(/^\s*(📍|💰|💼|🎓|⏳|🛠)\s*(.+)$/u);
     if (icon && !/^[\p{L} ]{2,30}:/u.test(icon[2]!)) put(({ '📍': 'place', '💰': 'pay', '💼': 'years', '🎓': 'education', '⏳': 'duration', '🛠': 'skills' } as Record<string, Label>)[icon[1]!]!, icon[2]!, l);
   }
+  // "Fogwich Labs | Backend Engineer | Remote (EU) | Full-time": the first line of many forum posts.
+  const head = linesOf(t)[0];
+  const cells = head && head.text.length < 300 ? head.text.split(/\s+\|\s+/).map((x) => x.trim()).filter(Boolean) : [];
+  if (cells.length > 2 && !cells.some((x) => /^(?!https?:)[\p{L} ]{2,30}:/u.test(x))) {
+    const role = cells.findIndex((x) => titlesIn(x).length > 0);
+    if (role >= 0) {
+      put('title', cells[role]!, head!);
+      const name = cells[0]!.replace(/\s*\([^)]*\)\s*$/, '');
+      const other = /\b(?:remote|hybrid|on-?site|full[- ]?time|part[- ]?time|contract|freelanc\w*|intern\w*|seeking|hiring)\b/i;
+      if (role > 0 && /\p{L}/u.test(name) && name.length <= 60 && !other.test(name) && !placesIn(name).length && !/https?:|@/.test(name)) put('company', name, head!);
+      const place = cells.find((x, i) => i !== role && (i > 0 || role === 0) && placesIn(x).length > 0);
+      if (place) put('place', place, head!);
+    }
+  }
   return out;
 }
 
@@ -436,7 +450,7 @@ function companyIn(t: string, lab: ReturnType<typeof labelled>, titles: TitleHit
     while (ws.length && NOT_A_NAME.has(ws[0]!.toLowerCase())) ws = ws.slice(1);
     while (ws.length && (NOT_A_NAME.has(ws.at(-1)!.toLowerCase()) || /^(?:&|of|and)$/.test(ws.at(-1)!) || (ws.length > 2 && isPlace(ws.at(-1)!)))) ws = ws.slice(0, -1);
     const name = ws.join(' ');
-    if (name.length < 2 || !/\p{L}/u.test(name) || isPlace(name) || (ws.filter((w) => !/^(?:&|and|of)$/.test(w)).every((w) => postSkills(w).length > 0)) || /^\d|\s\d+$/.test(name) || /@|\d{4,}/.test(name)) return null;
+    if (name.length < 2 || !/\p{L}/u.test(name) || isPlace(name) || (ws.filter((w) => !/^(?:&|and|of)$/.test(w)).every((w) => postSkills(w).length > 0 || /^(?:Go|R|C|Swift|Rust|Scala|Express|Spring|Spark)$/.test(w))) || /^\d|\s\d+$/.test(name) || /@|\d{4,}/.test(name)) return null;
     if (titles.some((x) => (x.at <= at && x.end > at) || titleKey(x.title) === titleKey(name)) || (titlesIn(name).some((x) => x.end === name.length) && !/&/.test(name))) return null;
     if (new RegExp(`^(?:${DEGREE})$`, 'iu').test(name) || /^(?:CV|CTC|LPA|HR|CEO|CTO|B2B|IT|AI|QA|UX|UI|API|GST|DM|ASAP|Exp|WFO|WFH|CVs|DMs?|Resumes?|YouTube|Instagram|LinkedIn|WhatsApp|Telegram|Facebook|Twitter|Google|Zoom|Excel|English|Hindi)$|^(?:Rs|INR|USD|EUR)\b/i.test(name)) return null;
     return name;

@@ -52,7 +52,7 @@ const scheduleSchema = previewSchema.extend({ sendAt: z.string().datetime({ offs
 const confirmSchema = z.object({ approvalId: z.string().regex(/^[a-f0-9]{24}$/), approvalToken: z.string().min(10).max(200) });
 const editSchema = z.object({ to: emailSendSchema.shape.to.optional(), subject: emailSendSchema.shape.subject.optional(), body: emailSendSchema.shape.body.optional(), sendAt: z.string().datetime({ offset: true }).optional() });
 const readingSchema = z.object({ enabled: z.boolean() });
-const connectSchema = z.object({ read: z.boolean().default(false), from: z.enum(['accounts', 'onboarding']).optional() });
+const connectSchema = z.object({ read: z.boolean().default(false), from: z.enum(['accounts', 'onboarding']).optional(), use: z.enum(['replies', 'alerts']).default('replies') });
 
 /** "Thu 24 Dec 2026, 09:00 (Asia/Kolkata)" */
 const whenText = (d: Date, tz: string) => `${d.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric', timeZone: tz }).replace(',', '')}, ${d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: tz })} (${tz})`;
@@ -118,13 +118,14 @@ export class EmailService {
     };
   }
 
-  async connectUrl(userId: string, read = false, from?: string) {
+  async connectUrl(userId: string, read = false, from?: string, use: 'replies' | 'alerts' = 'replies') {
     if (!this.configured()) throw new BadRequestException('Gmail OAuth is not configured on this server (GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET).');
     // A sign-in that ended is renewed as it was: who had answers read does not have to switch that on again.
-    const old: any = await this.db.emailAccounts.findOne({ userId, provider: 'gmail' }).select('status reading').lean();
-    read ||= old?.status === 'error' && !!old.reading?.enabled;
+    const old: any = await this.db.emailAccounts.findOne({ userId, provider: 'gmail' }).select('status reading alerts.enabled').lean();
+    const asked = read ? use : null;
+    read ||= (old?.status === 'error' || !!old?.alerts?.enabled) && !!(old.reading?.enabled || old.alerts?.enabled);
     const state = this.crypto.token(24);
-    await this.db.emailAccounts.updateOne({ userId, provider: 'gmail' }, { $set: { oauthState: this.crypto.hash(state), oauthFrom: from ?? null }, $setOnInsert: { status: 'revoked' } }, { upsert: true });
+    await this.db.emailAccounts.updateOne({ userId, provider: 'gmail' }, { $set: { oauthState: this.crypto.hash(state), oauthFrom: from ?? null, oauthFor: asked }, $setOnInsert: { status: 'revoked' } }, { upsert: true });
     const c = config();
     const p = new URLSearchParams({ client_id: c.GOOGLE_CLIENT_ID!, redirect_uri: c.GOOGLE_REDIRECT_URI, response_type: 'code', scope: [...GMAIL_SCOPES, ...(read ? [GMAIL_READ_SCOPE] : [])].join(' '), access_type: 'offline', prompt: 'consent', include_granted_scopes: 'false', state });
     return { url: `https://accounts.google.com/o/oauth2/v2/auth?${p}` };
@@ -158,12 +159,13 @@ export class EmailService {
         email = null;
       }
     }
-    // The reading permission is only asked for after the user pressed "read my answers", so granting it switches it on.
+    // Reading answers is switched on by the permission only when it was asked for that. Asked for alerts, or renewed: it stays as it was.
     const canRead = String(tok.scope ?? '').split(' ').includes(GMAIL_READ_SCOPE);
+    const answers = canRead && (acc.oauthFor === 'alerts' || acc.oauthFor === null ? !!acc.reading?.enabled : true);
     const tokens = { refresh_token: tok.refresh_token, access_token: tok.access_token, expires_at: Date.now() + (tok.expires_in ?? 3600) * 1000 };
     await this.db.emailAccounts.updateOne(
       { userId, provider: 'gmail' },
-      { status: 'connected', email, scopes: String(tok.scope ?? '').split(' ').filter(Boolean), tokenEnc: this.crypto.encrypt(JSON.stringify(tokens)), connectedAt: new Date(), lastError: null, oauthState: null, reading: canRead ? { enabled: true, enabledAt: new Date() } : { enabled: false } },
+      { status: 'connected', email, scopes: String(tok.scope ?? '').split(' ').filter(Boolean), tokenEnc: this.crypto.encrypt(JSON.stringify(tokens)), connectedAt: new Date(), lastError: null, oauthState: null, reading: answers ? { enabled: true, enabledAt: new Date() } : { enabled: false }, ...(canRead ? {} : { 'alerts.enabled': false }) },
     );
     await this.audit.log({ userId, action: 'email.gmail_connected', entity: 'email_account' });
     return { ok: true };
@@ -200,7 +202,7 @@ export class EmailService {
     await this.db.emailAccounts.updateOne({ _id: acc._id }, { status: 'error', lastError: `Google ended the sign-in (${why}).` });
     await this.notifications.notify(userId, {
       type: 'integration_failure', title: 'Gmail: please sign in again', link: '/accounts?open=gmail',
-      body: `Google ended the sign-in. Until you connect Gmail again, CareerOS sends no email${acc.reading?.enabled ? ' and reads no answers' : ''}.`, dedupeKey: `gmail_ended:${+new Date(acc.connectedAt ?? 0)}`,
+      body: `Google ended the sign-in. Until you connect Gmail again, CareerOS sends no email${acc.reading?.enabled ? ' and reads no answers' : ''}${acc.alerts?.enabled ? ' and no job alerts' : ''}.`, dedupeKey: `gmail_ended:${+new Date(acc.connectedAt ?? 0)}`,
     });
     throw new BadRequestException({ message: 'Google ended the sign-in. Nothing was sent. Connect Gmail again in Accounts.', code: 'GMAIL_SIGN_IN' });
   }
@@ -219,7 +221,7 @@ export class EmailService {
         revoked = false;
       }
     }
-    await this.db.emailAccounts.updateOne({ _id: acc._id }, { status: 'revoked', tokenEnc: null, 'reading.enabled': false });
+    await this.db.emailAccounts.updateOne({ _id: acc._id }, { status: 'revoked', tokenEnc: null, 'reading.enabled': false, 'alerts.enabled': false });
     await this.audit.log({ userId, action: 'email.gmail_disconnected', entity: 'email_account', meta: { revokedAtGoogle: revoked } });
     return { ok: true, revokedAtGoogle: revoked };
   }
@@ -723,7 +725,7 @@ export class EmailController {
   }
   @Post('gmail/connect')
   connect(@CurrentUser() u: AuthUser, @Body(new ZodPipe(connectSchema)) b: z.infer<typeof connectSchema>) {
-    return this.svc.connectUrl(u.id, b.read, b.from);
+    return this.svc.connectUrl(u.id, b.read, b.from, b.use);
   }
   /** Off by default. The permission covers the whole mailbox; CareerOS keeps only conversations with your contacts and applications. */
   @Post('gmail/reading')

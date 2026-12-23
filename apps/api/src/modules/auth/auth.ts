@@ -207,7 +207,7 @@ export class AccessTokenService {
     return this.db.apiTokens.find({ userId }).sort({ createdAt: -1 }).limit(50).lean();
   }
 
-  async create(userId: string, input: z.infer<typeof tokenCreateSchema>) {
+  async create(userId: string, input: { name: string; scopes: TokenScopeName[]; expiresInDays: number }) {
     const active = await this.db.apiTokens.countDocuments({ userId, revokedAt: null, expiresAt: { $gt: new Date() } });
     if (active >= 10) throw new ForbiddenException('You already have 10 active tokens. Revoke one first.');
     const token = TOKEN_PREFIX + this.crypto.token(32);
@@ -260,7 +260,7 @@ export class AuthGuard implements CanActivate {
       if (isPublic) return true;
       if (!t) throw new UnauthorizedException({ message: 'Invalid, expired or revoked access token', code: 'TOKEN_INVALID' });
       const need = this.reflector.getAllAndOverride<TokenScopeName | undefined>(TOKEN_SCOPE, [ctx.getHandler(), ctx.getClass()]);
-      if (!need) throw new ForbiddenException({ message: 'This action is not available to MCP access tokens. Do it in the CareerOS web app.', code: 'TOKEN_NOT_ALLOWED' });
+      if (!need) throw new ForbiddenException({ message: 'This action is not available to access keys. Do it in the CareerOS web app.', code: 'TOKEN_NOT_ALLOWED' });
       if (!t.scopes.includes(need)) throw new ForbiddenException({ message: `This access token does not have the “${need}” scope.`, code: 'TOKEN_SCOPE_MISSING' });
       if (t.restoring && !SAFE_METHODS.has(req.method)) throw RESTORING();
       req.user = t.user;

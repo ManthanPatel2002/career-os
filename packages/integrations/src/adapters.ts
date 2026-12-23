@@ -19,6 +19,8 @@ export interface RawJob {
   kind?: 'job' | 'freelance' | 'contract' | 'hiring_post';
   authorName?: string | null;
   budget?: string | null;
+  /** Set when this is a post by a person, not a formal listing: its own words and its author. It is read like any other post. */
+  post?: { text: string; authorName: string | null; authorUrl: string | null; authorHeadline?: string | null; platform: string };
 }
 
 export interface SearchQuery {
@@ -45,6 +47,10 @@ export interface SourceInfo {
   freeTier: string;
   terms: string;
   coverage: string;
+  /** Switched on by the user only, never together with the open job sites. */
+  optIn?: boolean;
+  /** Has addresses the user typed, so every request is checked against private networks. */
+  guarded?: boolean;
   /** Manual sources: how the user can still use the platform. */
   manualWorkflow?: string;
   searchUrl?: (title: string, location: string) => string;
@@ -109,6 +115,7 @@ export const dateOrNull = (v: unknown): Date | null => {
 };
 
 const RELEVANT = /(full[\s-]?stack|front[\s-]?end|back[\s-]?end|react|node|javascript|typescript|software|developer|engineer|mern|\bnest(js)?\b|\bapis?\b|\bweb|\b(ai|ml|llms?|saas)\b)/i;
+const enc = encodeURIComponent;
 const TITLE_STOP = new Set(['senior', 'junior', 'jr', 'sr', 'lead', 'principal', 'staff', 'associate', 'intern', 'head', 'remote', 'the', 'and', 'of', 'for', 'with', 'in', 'mid', 'level', 'ii', 'iii', 'i']);
 const titleWords = (t: string) => t.toLowerCase().split(/[^a-z0-9.+#]+/).filter((w) => w.length > 1 && !TITLE_STOP.has(w));
 const isSoftware = (titles: string[]) => !titles.length || fieldsFor(titles).some((f) => f.key === 'software');
@@ -634,9 +641,18 @@ export function parseRss(xml: string): Array<{ title: string; link: string; desc
   return items;
 }
 
+const addresses = (v: unknown) => String(v ?? '').split(/[\s,]+/).filter((u) => /^https:\/\//.test(u)).slice(0, 10);
+
+/** A post in the form every source returns. The title is only a stand-in: the reader decides what the post offers. */
+const asPost = (p: { id: string; url: string | null; text: string; at: Date | null; authorName: string | null; authorUrl: string | null; authorHeadline?: string | null; platform: string; title?: string; kind?: RawJob['kind'] }): RawJob => ({
+  externalId: p.id, url: p.url, title: p.title ?? p.text.split('\n')[0]!.slice(0, 120), company: null, location: null, remote: null, description: p.text, postedAt: p.at, kind: p.kind ?? 'hiring_post', authorName: p.authorName,
+  post: { text: p.text, authorName: p.authorName, authorUrl: p.authorUrl, authorHeadline: p.authorHeadline ?? null, platform: p.platform },
+});
+
 export const rss: JobSourceAdapter = {
   info: {
     key: 'rss',
+    guarded: true,
     label: 'RSS job feeds',
     access: 'feed',
     website: 'https://weworkremotely.com/remote-job-rss-feed',
@@ -647,13 +663,14 @@ export const rss: JobSourceAdapter = {
     freeTier: 'Free.',
     terms: 'Respect each feed’s terms; CareerOS stores the link and summary only.',
     coverage: 'Depends on feeds you add.',
-    options: [{ key: 'feeds', label: 'Feed URLs', help: 'One per line. Default: We Work Remotely full-stack + back-end feeds.' }],
+    options: [
+      { key: 'feeds', label: 'Feed URLs', help: 'Job lists, separated by spaces. Default: We Work Remotely full-stack + back-end feeds.' },
+      { key: 'postFeeds', label: 'Feeds with news or posts', help: 'Company news and communities. Each entry is read like a post: only what offers work gets into your list.' },
+    ],
   },
   async search(q, ctx) {
-    const feeds = String(ctx.options.feeds || 'https://weworkremotely.com/categories/remote-full-stack-programming-jobs.rss\nhttps://weworkremotely.com/categories/remote-back-end-programming-jobs.rss')
-      .split(/\s+/)
-      .filter((u) => /^https:\/\//.test(u))
-      .slice(0, 10);
+    const news = addresses(ctx.options.postFeeds);
+    const feeds = !ctx.options.feeds && news.length ? [] : addresses(ctx.options.feeds || 'https://weworkremotely.com/categories/remote-full-stack-programming-jobs.rss\nhttps://weworkremotely.com/categories/remote-back-end-programming-jobs.rss');
     const out: RawJob[] = [];
     for (const f of feeds) {
       for (const it of parseRss(await getText(ctx, f))) {
@@ -663,10 +680,15 @@ export const rss: JobSourceAdapter = {
         out.push({ externalId: it.guid ?? it.link, url: it.link, title: (hasCompany ? rest.join(':') : it.title).trim(), company: hasCompany ? maybeCompany.trim() : null, location: /weworkremotely/.test(f) ? 'Remote' : null, remote: /weworkremotely|remote/i.test(f + it.title) || null, description: it.description, postedAt: dateOrNull(it.pubDate) });
       }
     }
-    return out.filter((j) => titleRelevant(j.title, q.titles)).slice(0, q.limit * 3);
+    const posts: RawJob[] = [];
+    for (const f of news) for (const it of parseRss(await getText(ctx, f))) {
+      const text = `${it.title}\n\n${it.description}`.trim();
+      if (titleRelevant(text, q.titles)) posts.push(asPost({ id: it.guid ?? it.link, url: it.link || null, text, at: dateOrNull(it.pubDate), authorName: it.author, authorUrl: null, platform: 'web' }));
+    }
+    return [...out.filter((j) => titleRelevant(j.title, q.titles)), ...posts].slice(0, q.limit * 3);
   },
   async healthCheck(ctx) {
-    const f = String(ctx.options.feeds || 'https://weworkremotely.com/categories/remote-full-stack-programming-jobs.rss').split(/\s+/)[0];
+    const f = addresses(ctx.options.feeds)[0] ?? addresses(ctx.options.postFeeds)[0] ?? 'https://weworkremotely.com/categories/remote-full-stack-programming-jobs.rss';
     const items = parseRss(await getText(ctx, f));
     return { ok: items.length > 0, detail: `${items.length} items in first feed` };
   },
@@ -711,7 +733,7 @@ export const hackerNews: JobSourceAdapter = {
         if (!titleRelevant(text, q.titles) || (isSoftware(q.titles) && !/(react|node|typescript|javascript|full[\s-]?stack|backend|nest)/i.test(text))) continue;
         if (t.kind === 'freelance' && !/SEEKING FREELANCER/i.test(text)) continue;
         const p = parseHnComment(c.comment_text ?? '');
-        out.push({ externalId: String(c.objectID), url: `https://news.ycombinator.com/item?id=${c.objectID}`, title: p.title, company: p.company, location: p.location ?? (p.remote ? 'Remote' : null), remote: p.remote || null, description: text, postedAt: dateOrNull(c.created_at), kind: t.kind, authorName: c.author ?? null });
+        out.push(asPost({ id: String(c.objectID), url: `https://news.ycombinator.com/item?id=${c.objectID}`, text, at: dateOrNull(c.created_at), authorName: c.author ?? null, authorUrl: c.author ? `https://news.ycombinator.com/user?id=${enc(c.author)}` : null, platform: 'hackernews', title: p.title, kind: t.kind }));
       }
     }
     return out;
@@ -722,12 +744,59 @@ export const hackerNews: JobSourceAdapter = {
   },
 };
 
+/** Hashtags people use for openings. The user can name others. */
+const TAGS = ['hiring', 'fedihire', 'getfedihired', 'jobs'];
+const hashtags = (v: unknown) => { const t = String(v ?? '').split(/[\s,]+/).map((x) => x.replace(/^#/, '')).filter((x) => /^[\p{L}\p{N}_]{2,60}$/u.test(x)); return (t.length ? t : TAGS).slice(0, 8); };
+const serverOf = (v: unknown) => { const h = String(v || 'mastodon.social').trim().replace(/^https?:\/\//i, '').replace(/\/.*$/, '').toLowerCase(); if (!/^(?=.{4,253}$)[a-z0-9-]+(?:\.[a-z0-9-]+)+$/.test(h)) throw new Error('The server must be a name such as mastodon.social'); return h; };
+/** Mastodon hides parts of links in spans; without spaces between them the address stays whole. */
+const mastodonText = (html: string) => stripHtml(html.replace(/<\/?span[^>]*>/gi, '').replace(/<a\b[^>]*>|<\/a>/gi, ''));
+
+export const mastodon: JobSourceAdapter = {
+  info: {
+    key: 'mastodon',
+    label: 'Mastodon',
+    access: 'public_api',
+    optIn: true,
+    guarded: true,
+    website: 'https://docs.joinmastodon.org/methods/timelines/',
+    description: 'Public posts under hashtags of your choice, through the official public list of a Mastodon server.',
+    authentication: 'None. Some servers show this list only to their members; then CareerOS says so.',
+    credentials: [],
+    rateLimit: '300 requests in 5 minutes per address. CareerOS asks once per hashtag and scan.',
+    freeTier: 'Free.',
+    terms: 'Only public posts. Authors who asked not to be indexed, answers to others and boosts are left out.',
+    coverage: 'Worldwide, all professions. Mostly small companies, open source and public institutions.',
+    options: [
+      { key: 'server', label: 'Server', help: 'e.g. mastodon.social (default)' },
+      { key: 'hashtags', label: 'Hashtags', help: `Separated by commas. Default: ${TAGS.join(', ')}` },
+    ],
+  },
+  async search(q, ctx) {
+    const server = serverOf(ctx.options.server);
+    const out = new Map<string, RawJob>();
+    for (const tag of hashtags(ctx.options.hashtags)) {
+      for (const p of (await getJson(ctx, `https://${server}/api/v1/timelines/tag/${enc(tag)}?limit=40`)) ?? []) {
+        if (p.visibility !== 'public' || p.reblog || p.in_reply_to_id || p.account?.noindex) continue;
+        const text = mastodonText(p.content ?? '');
+        if (text.length < 20 || !titleRelevant(text, q.titles)) continue;
+        out.set(String(p.uri ?? p.url), asPost({ id: String(p.uri ?? p.url), url: p.url ?? null, text, at: dateOrNull(p.created_at), authorName: p.account.display_name?.replace(/:\w+:/g, '').trim() || p.account.username || null, authorUrl: p.account.url ?? null, platform: 'mastodon' }));
+      }
+    }
+    return [...out.values()].slice(0, q.limit * 3);
+  },
+  async healthCheck(ctx) {
+    const server = serverOf(ctx.options.server);
+    const tag = hashtags(ctx.options.hashtags)[0]!;
+    const list = await getJson(ctx, `https://${server}/api/v1/timelines/tag/${enc(tag)}?limit=1`);
+    return { ok: Array.isArray(list), detail: Array.isArray(list) ? `${server} answers. Newest post under #${tag}: ${list[0]?.created_at?.slice(0, 10) ?? 'none'}` : 'Unexpected answer' };
+  },
+};
+
 // ---------------------------------------------------------------------------------------------
 // Manual-only platforms (no permitted public search API). Deep links + import workflows.
 // ---------------------------------------------------------------------------------------------
 
 const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
-const enc = encodeURIComponent;
 
 function manual(key: string, label: string, website: string, why: string, searchUrl: (t: string, l: string) => string, extra = ''): JobSourceAdapter {
   return {
@@ -773,5 +842,5 @@ export const MANUAL_SOURCES: JobSourceAdapter[] = [
 ];
 
 /** v1 adapters; the full registry (with worldwide sources) is in registry.ts. */
-export const CORE_ADAPTERS: JobSourceAdapter[] = [remotive, arbeitnow, remoteok, himalayas, jobicy, hackerNews, rss, greenhouse, lever, ashby, adzuna, jooble, googleCse];
+export const CORE_ADAPTERS: JobSourceAdapter[] = [remotive, arbeitnow, remoteok, himalayas, jobicy, hackerNews, mastodon, rss, greenhouse, lever, ashby, adzuna, jooble, googleCse];
 export { HttpError };

@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>CareerOS button</title>
+  <link rel="stylesheet" href="options.css">
+</head>
+<body>
+  <main>
+    <h1>CareerOS button</h1>
+    <p>Select the text of a post, right-click it, and choose <b>Send selected text to CareerOS</b>.</p>
+    <form id="form">
+      <label for="address">Address of CareerOS</label>
+      <input id="address" type="url" placeholder="http://localhost:3000" autocomplete="off" aria-describedby="address-help">
+      <p id="address-help" class="help">Only on this computer.</p>
+      <label for="key">Key</label>
+      <input id="key" type="password" autocomplete="off" spellcheck="false" aria-describedby="key-help">
+      <p id="key-help" class="help">In CareerOS: Accounts &amp; capabilities, Browser button, Make a key. The key can only add posts.</p>
+      <button type="submit">Save and test</button>
+      <p id="state" role="status"></p>
+    </form>
+    <h2>What it does and what it does not</h2>
+    <ul>
+      <li>It works only when you click it in the right-click menu.</li>
+      <li>It sends the text you selected and the address of the page to CareerOS on this computer, and to nobody else.</li>
+      <li>It cannot read cookies, passwords, messages or other tabs. It puts no code into any page.</li>
+      <li>LinkedIn may dislike any extension. Copy and paste into CareerOS stays the safest way there.</li>
+    </ul>
+    <p id="last" class="help"></p>
+  </main>
+  <script type="module" src="options.js"></script>
+</body>
+</html>

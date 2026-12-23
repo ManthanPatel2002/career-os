@@ -62,7 +62,7 @@ SessionSchema.index({ tokenHash: 1 }, { unique: true });
  * v2 M10: MCP access tokens. Let CareerOS's own MCP servers (or another MCP client) call an explicit
  * allowlist of API endpoints on the user's behalf. Only a hash is stored; the token is shown once.
  */
-export const API_TOKEN_SCOPES = ['read', 'prepare', 'send_approved'] as const;
+export const API_TOKEN_SCOPES = ['read', 'prepare', 'send_approved', 'capture'] as const;
 export const ApiTokenSchema = new Schema(
   {
     userId: uid,
@@ -292,6 +292,8 @@ export const JobSourceSchema = new Schema(
     consecutiveFailures: { type: Number, default: 0 },
     circuitOpenUntil: Date,
     lastFetchAt: Date,
+    /** The last time it answered. */
+    lastOkAt: Date,
     discoveredFrom: String,
   },
   { ...opts, collection: 'job_sources' },
@@ -789,6 +791,10 @@ export const EmailAccountSchema = new Schema(
     oauthFrom: String,
     /** Reading answers from Gmail. Off until the user switches it on. */
     reading: { enabled: { type: Boolean, default: false }, enabledAt: Date, /** The last good check. */ lastCheckedAt: Date, /** The last check that failed. */ triedAt: Date, lastError: String },
+    /** Job alerts from the Gmail labels the user chose. Of an email that is not about jobs only its number is kept, so it is not read twice. */
+    alerts: { enabled: { type: Boolean, default: false }, enabledAt: Date, labels: [{ _id: false, id: String, name: String }], lastCheckedAt: Date, triedAt: Date, lastError: String, fails: { type: Number, default: 0 }, last: Mixed, seen: { type: [String], default: undefined } },
+    /** What the reading permission was asked for: answers or alerts. */
+    oauthFor: String,
   },
   { ...opts, collection: 'email_accounts' },
 );

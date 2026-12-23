@@ -27,7 +27,7 @@ export const AllowLocked = () => SetMetadata(WHEN_LOCKED, true);
  * are session-only: approving actions, confirming submissions, settings, accounts and token management.
  */
 export const TOKEN_SCOPE = 'tokenScope';
-export type TokenScopeName = 'read' | 'prepare' | 'send_approved';
+export type TokenScopeName = 'read' | 'prepare' | 'send_approved' | 'capture';
 export const TokenScope = (scope: TokenScopeName) => SetMetadata(TOKEN_SCOPE, scope);
 
 export interface AuthUser {
