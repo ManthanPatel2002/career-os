@@ -1,6 +1,6 @@
 # Plan: hiring posts from social feeds, in one place with formal jobs
 
-Status: **waiting for the owner's approval.** Date: 2026-12-23. Based on `feature/ui-redesign` (`b91e2a9`).
+Status: **approved by the owner on 2026-12-23**, with the defaults of section 9. Progress is tracked in `IMPLEMENTATION_STATUS.md`. Based on `feature/ui-redesign` (`b91e2a9`).
 
 The request calls the product "CareerWays". No repository or text with that name exists, so this plan takes it to mean this app, CareerOS.
 
