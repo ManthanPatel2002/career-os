@@ -309,6 +309,34 @@ export const ResumeExportSchema = new Schema(
 ResumeExportSchema.index({ userId: 1, resumeId: 1, at: -1 });
 ResumeExportSchema.index({ userId: 1, at: -1 });
 
+/** Results of the check: four parts, each a list with places. Findings you left on purpose keep your reason. */
+export const ResumeCheckSchema = new Schema(
+  {
+    userId: uid,
+    kind: { type: String, enum: ['resume', 'file'], required: true },
+    resumeId: { type: ObjectId, ref: 'Resume' },
+    /** The uploaded file that was checked. Missing for a file that was only checked and not kept. */
+    uploadId: { type: ObjectId, ref: 'Resume' },
+    name: String,
+    number: Number,
+    /** What text and look were checked. Another hash means: changed since. */
+    hash: { type: String, required: true },
+    jobId: { type: ObjectId, ref: 'Job' },
+    job: Mixed,
+    items: [Mixed],
+    skills: [Mixed],
+    tasks: [Mixed],
+    parts: Mixed,
+    total: Number,
+    ignored: [{ _id: false, key: String, reason: String, at: Date }],
+    before: Mixed,
+    at: { type: Date, required: true },
+  },
+  { ...opts, collection: 'resume_checks', minimize: false },
+);
+ResumeCheckSchema.index({ userId: 1, resumeId: 1, at: -1 });
+ResumeCheckSchema.index({ userId: 1, at: -1 });
+
 export const CareerDocumentSchema = new Schema(
   {
     userId: uid,
@@ -1663,6 +1691,7 @@ export const MODELS = [
   { name: 'Resume', schema: ResumeSchema },
   { name: 'ResumeVersion', schema: ResumeVersionSchema },
   { name: 'ResumeExport', schema: ResumeExportSchema },
+  { name: 'ResumeCheck', schema: ResumeCheckSchema },
   { name: 'CareerDocument', schema: CareerDocumentSchema },
   { name: 'GithubRepo', schema: GithubRepoSchema },
   { name: 'JobSource', schema: JobSourceSchema },

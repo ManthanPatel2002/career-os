@@ -12,7 +12,8 @@ import { AuditService } from '../../database/audit.service';
 import { AiModule, AiService } from '../ai/ai';
 import { MatchingModule, MatchingService } from '../matching/matching';
 import { ProfileModule, ProfileService } from '../profile/profile';
-import { ResumeModule, ResumeService } from '../resume/resume';
+import { ResumeModule } from '../resume/resume.module';
+import { ResumeService } from '../resume/resume';
 import { StorageService } from '../storage/storage.service';
 import { LibraryController, LibraryService } from './library';
 

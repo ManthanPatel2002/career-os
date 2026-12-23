@@ -95,6 +95,17 @@ export class AgentTools {
         say: (d) => (d.versions.length ? ['**Resume versions**', ...d.versions.map((v: any) => `- ${v.name}: ${v.status}${v.isDefault ? ', default' : ''}, changed ${v.updatedAt}`)] : ['No resume version yet. Create one in Resume Studio.']),
       },
       {
+        name: 'check.latest', agent: 'resume_check', level: 'read', label: 'Read the latest checks of your resumes',
+        output: z.object({ checks: z.array(z.object({ name: s, total: z.number().nullable(), at: s, open: z.array(s) })) }),
+        run: async (u) => {
+          const xs: any[] = await this.db.resumeChecks.find({ userId: u }).select('name resumeId hash total at items').sort({ at: -1 }).limit(12).lean();
+          const newest = [...new Map([...xs].reverse().map((c) => [String(c.resumeId ?? c.hash), c])).values()].sort((a, b) => +new Date(b.at) - +new Date(a.at)).slice(0, 4);
+          const open = (c: any) => (c.items as any[]).filter((i) => i.state === 'bad' || i.state === 'warn').sort((a, b) => Number(b.state === 'bad') - Number(a.state === 'bad')).flatMap((i) => i.findings.filter((f: any) => !f.ignored).map((f: any) => f.text)).slice(0, 5);
+          return { checks: newest.map((c) => ({ name: c.name ?? 'Untitled', total: c.total ?? null, at: new Date(c.at).toISOString().slice(0, 10), open: open(c) })) };
+        },
+        say: (d) => (d.checks.length ? ['**Checks of your resumes** (how well a program reads the file and what to repair, not a chance of being hired)', ...d.checks.flatMap((c: any) => [`- ${c.name}: ${c.total ?? '—'} of 100 on ${c.at}`, ...c.open.map((t: string) => `  - ${t}`)])] : ['No resume was checked yet. Open Resume studio and choose Check.']),
+      },
+      {
         name: 'evidence.overview', agent: 'evidence', level: 'read', label: 'Check achievements and what backs your skills',
         output: z.object({ ready: n, drafts: n, needWork: z.array(z.object({ title: s, problem: s })), skillsShownInWork: n, skillsWithoutProof: z.array(s) }),
         run: async (u) => {
@@ -350,6 +361,7 @@ export class AgentTools {
         say: (d) => (d.rules.length ? ['**Automation**', ...d.rules.map((r: any) => `- ${r.name}: ${r.on ? 'on' : 'off'}${r.last ? `, last ran ${r.last} (${r.lastStatus})` : ', has not run yet'}`)] : ['No automations are set up.']),
       },
       // Work that starts from a button on the page. Listed so each agent's reach is visible; recorded by @AgentTask.
+      { name: 'check.run', agent: 'resume_check', level: 'prepare', label: 'Make the files, read them back, compare them' },
       { name: 'resume.tailor', agent: 'resume', level: 'prepare', label: 'Tailor a resume draft for a job' },
       { name: 'evidence.assist', agent: 'evidence', level: 'prepare', label: 'Sort a note into an achievement draft' },
       { name: 'posts.classify', agent: 'hiring_posts', level: 'prepare', label: 'Decide what a post is' },

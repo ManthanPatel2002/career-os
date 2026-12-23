@@ -48,4 +48,5 @@ export * from './post-same';
 export * from './post-opening';
 export * from './resume';
 export * from './resume-check';
+export * from './resume-fit';
 export * from './resume-import';

@@ -45,6 +45,8 @@ export const ROUTING_CASES: RoutingCase[] = [
   { q: 'What do we know about this employer and its tech stack?', want: ['company'] },
   { q: 'Is my resume ready to send?', want: ['resume'] },
   { q: 'Which CV version did I use last?', want: ['resume'] },
+  { q: 'Can an ATS read my resume?', want: ['resume_check'] },
+  { q: 'Are there spelling mistakes or typos in it?', want: ['resume_check'] },
   { q: 'What in my profile is still unverified?', want: ['profile'] },
   { q: 'Which certifications are on my profile?', want: ['profile'] },
   { q: 'Do I have proof for my achievements?', want: ['evidence'] },

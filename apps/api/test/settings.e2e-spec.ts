@@ -593,7 +593,7 @@ describe('CareerOS redesign: settings, backup, privacy and reports (e2e)', () =>
       const me = await filled();
       const agents = (await me.get('/agents').expect(200)).body;
       const of = (k: string) => agents.find((a: any) => a.key === k);
-      expect(of('orchestrator')).toMatchObject({ may: 'read', prompts: [{ name: 'agent_routing', version: 5 }, { name: 'chat', version: 2 }] });
+      expect(of('orchestrator')).toMatchObject({ may: 'read', prompts: [{ name: 'agent_routing', version: 6 }, { name: 'chat', version: 2 }] });
       expect(of('application').may).toBe('prepare');
       expect(of('communication').may).toBe('external');
       expect(of('analytics')).toMatchObject({ may: 'read', prompts: [] });

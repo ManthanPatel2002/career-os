@@ -117,7 +117,7 @@ function ResumeTile({ r, onTailor }: { r: ResumeCard; onTailor: (r: ResumeCard) 
         <dl className="grid grid-cols-2 gap-x-4 gap-y-2 md:grid-cols-3">
           {fact('Template', r.template.name)}
           {fact('Version', r.number ? `${r.number}${r.status === 'approved' ? '' : ', changed since'}` : 'None fixed yet')}
-          {fact('CareerOS check', r.check?.total != null ? <Link className={LINK} href={`/resume-studio/${r.id}?panel=check`}>{r.check.total} of 100{r.check.current ? '' : ', older text'}</Link> : <Link className={LINK} href={`/resume-studio/${r.id}?step=10`}>Not checked yet</Link>)}
+          {fact('CareerOS check', r.check?.total != null ? <Link className={LINK} href={`/resume-studio/${r.id}?panel=check`}>{r.check.total} of 100{r.check.current ? '' : ', older text'}</Link> : <Link className={LINK} href={`/resume-studio/${r.id}?panel=check`}>Not checked yet</Link>)}
           {fact('Changed', ago(r.updatedAt))}
           {fact('Last download', r.downloaded ? `${ago(r.downloaded.at)}, ${r.downloaded.format.toUpperCase()}` : 'Never')}
           {fact('Used in', r.application ? <Link className={LINK} href={`/applications/${r.application.id}`}>{r.usedIn > 1 ? plural(r.usedIn, 'application') : [r.application.title, r.application.company].filter(Boolean).join(', ')}</Link> : 'No application yet')}

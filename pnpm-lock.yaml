@@ -71,6 +71,9 @@ importers:
       cron-parser:
         specifier: 5.10.7
         version: 5.10.7
+      harper.js:
+        specifier: 3.2.0
+        version: 3.2.0
       helmet:
         specifier: ^9.0.0
         version: 9.0.0
@@ -1989,6 +1992,9 @@ packages:
 
   graceful-fs@4.2.12:
     resolution: {integrity: sha512-iuyGF2E4oafQfPsRrG2wtY2ILupMhvtdrhzrxB+0VcjsPpSPttpfYdjnGFGsTi5MaJFjI1jOKHPQ6UTbTj9TAw==}
+
+  harper.js@3.2.0:
+    resolution: {integrity: sha512-TDsvGAavw1G0tDNzAkzDkv2Q/Z0kRSXgA4cJepdiiqJ9AJH2dr68D40W7W5uKiskZES/u3mjfgIdOEXVZCdhtA==}
 
   has-symbols@1.1.0:
     resolution: {integrity: sha512-1cDNdwJ2Jaohmb3sg4OmKaMBwuC48sYni5HUw2DvsC8LjGTLK9h+eb1X6RyuOHe4hT0ULCW68iomhjUoKUqlPQ==}
@@ -4428,6 +4434,10 @@ snapshots:
   gopd@1.2.0: {}
 
   graceful-fs@4.2.12: {}
+
+  harper.js@3.2.0:
+    dependencies:
+      fflate: 0.8.4
 
   has-symbols@1.1.0: {}
 

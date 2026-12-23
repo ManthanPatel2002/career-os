@@ -6,7 +6,6 @@ import {
   Delete,
   Get,
   Injectable,
-  Module,
   NotFoundException,
   Param,
   ParseIntPipe,
@@ -44,12 +43,12 @@ import { config } from '../../config';
 import { createHash } from 'node:crypto';
 import { DbService } from '../../database/database.module';
 import { AuditService } from '../../database/audit.service';
-import { AiModule, AiService } from '../ai/ai';
-import { EvidenceModule, EvidenceService } from '../evidence/evidence';
-import { ProfileModule, ProfileService, TRUSTED } from '../profile/profile';
-import { ResumeFiles, ResumeFilesController } from './files';
+import { AiService } from '../ai/ai';
+import { EvidenceService } from '../evidence/evidence';
+import { ProfileService, TRUSTED } from '../profile/profile';
+import { ResumeFiles } from './files';
 import { StorageService } from '../storage/storage.service';
-import { ResumeDrafts, type ResumeParts } from './drafts';
+import { ResumeDrafts, contentHash, type ResumeParts } from './drafts';
 
 const indexes = z.array(z.number().int().min(0).max(200)).max(200).default([]);
 const importSchema = z.object({
@@ -76,7 +75,7 @@ const skillNameKey = (s: string) => skillName(s).toLowerCase();
 
 interface StudioCard {
   application: { id: string; title: string; company: string | null } | null; targetTitle: string | null; company: string | null; type: string; template: { key: string; name: string };
-  number: number | null; archived: boolean; step: number; downloaded: { at: Date; format: string } | null; progress: { done: number; total: number }; hints: CheckFinding[];
+  number: number | null; archived: boolean; step: number; downloaded: { at: Date; format: string } | null; progress: { done: number; total: number }; hints: CheckFinding[]; check: { id: string; total: number | null; at: Date; current: boolean } | null;
 }
 
 @Injectable()
@@ -380,7 +379,7 @@ export class ResumeService {
   async studio(userId: string) {
     const versions: any[] = await this.db.resumes.find({ userId, kind: 'version', deletedAt: null }).select('name status isDefault jobId version content facts step archivedAt updatedAt createdAt').sort({ isDefault: -1, updatedAt: -1 }).limit(60).lean();
     const ids = versions.map((v) => v._id);
-    const [built, used, open, fixed, files, known]: [any[], any[], any[], any[], any[], Awaited<ReturnType<ResumeService['backing']>>] = await Promise.all([
+    const [built, used, open, fixed, files, checks, known]: [any[], any[], any[], any[], any[], any[], Awaited<ReturnType<ResumeService['backing']>>] = await Promise.all([
 
       this.db.jobs.find({ userId, _id: { $in: versions.map((v) => v.jobId).filter(Boolean) } }).select('title company requirements.requiredSkills requirements.preferredSkills').lean(),
       this.db.applications.find({ userId, deletedAt: null, resumeVersionId: { $in: versions.map((v) => v._id) }, appliedAt: { $ne: null } }).select('resumeVersionId title company appliedAt').sort({ appliedAt: -1 }).lean(),
@@ -395,6 +394,7 @@ export class ResumeService {
       ]),
       this.db.resumeVersions.aggregate([{ $match: { userId: oid(userId), resumeId: { $in: ids } } }, { $group: { _id: '$resumeId', number: { $max: '$number' } } }]),
       this.db.resumeExports.aggregate([{ $match: { userId: oid(userId), resumeId: { $in: ids }, usedFor: 'download' } }, { $sort: { at: -1 } }, { $group: { _id: '$resumeId', at: { $first: '$at' }, format: { $first: '$format' } } }]),
+      this.db.resumeChecks.aggregate([{ $match: { userId: oid(userId), resumeId: { $in: ids } } }, { $sort: { at: -1 } }, { $group: { _id: '$resumeId', id: { $first: '$_id' }, total: { $first: '$total' }, at: { $first: '$at' }, hash: { $first: '$hash' } } }]),
       this.backing(userId),
     ]);
     const asked = (j: any): string[] => [...(j?.requirements?.requiredSkills ?? []), ...(j?.requirements?.preferredSkills ?? [])];
@@ -417,6 +417,7 @@ export class ResumeService {
         targetTitle: v.content?.targetTitle ?? job?.title ?? null, company: v.content?.company ?? job?.company ?? null, type: v.content?.type ?? (v.jobId ? 'job' : 'general'), template: { key: templateOf(v.content?.template).key, name: templateOf(v.content?.template).name },
         number: fixed.find((x) => String(x._id) === String(v._id))?.number ?? null, archived: !!v.archivedAt, step: v.step ?? 1,
         downloaded: ((x) => (x ? { at: x.at, format: x.format } : null))(files.find((x) => String(x._id) === String(v._id))),
+        check: ((x) => (x ? { id: String(x.id), total: x.total ?? null, at: x.at, current: !!seen && x.hash === contentHash({ document: seen.document, look: this.drafts.look(v) }) } : null))(checks.find((x) => String(x._id) === String(v._id))),
         progress: { done: seen?.steps.filter(Boolean).length ?? 0, total: 10 },
         hints: (seen?.items ?? []).filter((i) => i.state === 'bad' || i.state === 'warn').sort((a, b) => Number(b.state === 'bad') - Number(a.state === 'bad') || b.weight - a.weight).flatMap((i) => i.findings.slice(0, 1)).slice(0, 3),
       });
@@ -656,6 +657,3 @@ export class ResumeController {
     return this.svc.remove(u.id, id, confirm === 'true');
   }
 }
-
-@Module({ imports: [ProfileModule, AiModule, EvidenceModule], providers: [ResumeService, ResumeDrafts, ResumeFiles, StorageService], controllers: [ResumeFilesController, ResumeController], exports: [ResumeService, ResumeDrafts, ResumeFiles, StorageService] })
-export class ResumeModule {}

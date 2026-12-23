@@ -5,3 +5,4 @@ export * from './templates';
 export { FONTS, type FontKey } from './fonts';
 export * from './read-back';
 export * from './images';
+export * from './file-check';

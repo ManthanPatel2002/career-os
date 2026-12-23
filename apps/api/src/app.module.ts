@@ -36,7 +36,7 @@ import { MatchingModule } from './modules/matching/matching';
 import { NotificationsModule } from './modules/notifications/notifications';
 import { ProfileModule } from './modules/profile/profile';
 import { RecruitersModule } from './modules/recruiters/recruiters';
-import { ResumeModule } from './modules/resume/resume';
+import { ResumeModule } from './modules/resume/resume.module';
 import { SkillIntelligenceModule } from './modules/skills/skills';
 import { GrowthModule } from './modules/growth/growth';
 import { JournalModule } from './modules/journal/journal';

@@ -478,7 +478,7 @@ describe('CareerOS v3 (e2e)', () => {
       llmReply = (body: string) => (isRouting(body) ? { agents: ['growth', 'orchestrator'] } : 'Learn something new.');
       const r = await ask(odd);
       expect(r).toMatchObject({ routedBy: 'model', agents: ['growth'], answer: 'Learn something new.' });
-      expect((await lastRun()).models.map((m: any) => m.prompt)).toEqual(['agent_routing@5', 'chat@2']);
+      expect((await lastRun()).models.map((m: any) => m.prompt)).toEqual(['agent_routing@6', 'chat@2']);
       // An agent that does not exist, or no JSON at all: the words decide.
       for (const bad of [{ agents: ['root'] }, 'no json here']) {
         llmReply = (body: string) => (isRouting(body) ? bad : 'Fine.');

@@ -30,6 +30,7 @@
     "bullmq": "^6.9.0",
     "cookie-parser": "^1.4.7",
     "cron-parser": "5.10.7",
+    "harper.js": "3.2.0",
     "helmet": "^9.0.0",
     "ioredis": "^6.2.0",
     "mongoose": "^8.24.15",

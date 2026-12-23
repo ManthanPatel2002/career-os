@@ -7,7 +7,8 @@ import { AuthUser, CurrentUser, ObjectIdPipe, ZodPipe, escapeRegex, oid, paged, 
 import { DbService } from '../../database/database.module';
 import { AuditService } from '../../database/audit.service';
 import { ProfileModule, ProfileService, TRUSTED } from '../profile/profile';
-import { ResumeModule, ResumeService } from '../resume/resume';
+import { ResumeModule } from '../resume/resume.module';
+import { ResumeService } from '../resume/resume';
 
 type AppInput = z.infer<typeof applicationSchema>;
 type StatusInput = z.infer<typeof applicationStatusSchema>;

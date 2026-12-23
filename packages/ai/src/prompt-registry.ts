@@ -6,7 +6,7 @@ import type { AgentKey } from './agents';
  * fails a test.
  */
 export const PROMPTS = {
-  agent_routing: { version: 5, fingerprint: '0f3d8cc0de1b' },
+  agent_routing: { version: 6, fingerprint: 'f1331c11b4bf' },
   chat: { version: 2, fingerprint: 'ca2c0105a9cb' },
   company_brief: { version: 1, fingerprint: '07693867aef9' },
   resume_extraction: { version: 1, fingerprint: '8012605fd88b' },

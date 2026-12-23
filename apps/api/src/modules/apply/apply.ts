@@ -37,7 +37,8 @@ import { MatchingModule, MatchingService } from '../matching/matching';
 import { ProfileModule, ProfileService } from '../profile/profile';
 import { MessagesModule, MessagesService, OutreachService } from '../messages/messages';
 import { TemplatesModule, TemplatesService } from '../templates/templates';
-import { ResumeModule, ResumeService } from '../resume/resume';
+import { ResumeModule } from '../resume/resume.module';
+import { ResumeService } from '../resume/resume';
 
 type Issue = { level: 'error' | 'warning' | 'info'; code: string; message: string };
 

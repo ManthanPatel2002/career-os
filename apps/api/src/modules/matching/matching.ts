@@ -10,7 +10,8 @@ import { DbService } from '../../database/database.module';
 import { AiModule, AiService, LOCAL_EMBEDDING_MODEL } from '../ai/ai';
 import { EvidenceModule, EvidenceService } from '../evidence/evidence';
 import { ProfileModule, ProfileService } from '../profile/profile';
-import { ResumeModule, ResumeService } from '../resume/resume';
+import { ResumeModule } from '../resume/resume.module';
+import { ResumeService } from '../resume/resume';
 import { applyEmailFrom } from '@careeros/integrations';
 import { hashingEmbedding } from '@careeros/ai';
 
