@@ -39,7 +39,7 @@ Legend:
 | 16 | Interviews and prep packs | ✅ | |
 | 16 | Mock interview with rubric, difficulty, history | ✅ | V3-M6 |
 | 17 | Document vault with versions and tags | ✅ | V3-M1: versions, tags, more categories |
-| 18 | Resume studio, cover letters, grounding warnings | ✅ | |
+| 18 | Resume studio, cover letters, grounding warnings | ✅ | rebuilt 2026-12-23 on `feature/resume-studio`: form, templates, check, suggestions, exports, fixed versions ([report](RESUME_STUDIO_REPORT.md)) |
 | 18 | LinkedIn headline/About, biography, case studies | ✅ | V3-M8: eight kinds of text from confirmed records; copied by you, never posted |
 | 19 | GitHub sync and portfolio publishing | ✅ | approved PRs only |
 | 19 | Portfolio health score | ✅ | V3-M8: seven checks on presentation, with what to improve; projects worth showing per job |

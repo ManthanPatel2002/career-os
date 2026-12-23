@@ -52,7 +52,9 @@ Off until you switch it on. After 15, 30, 60 or 120 minutes without a click or a
 - **One JSON file:** all records in one file.
 - **Export profile only:** JSON Resume.
 
-Passwords, keys and file paths are not in any of them.
+Passwords, keys and file paths are not in any of them. Resumes with their fixed versions, checks, suggestions and the list of downloads are in the backup and in the ZIP.
+
+Resume files that belong to no application or email are deleted after 30 days. The entry in the history stays, and the file can be made again.
 
 ## Old records
 
@@ -67,6 +69,7 @@ Needs the word `DELETE` and your password. It makes a backup first unless you sa
 - Nothing until you set one up, and nothing while *AI service* is *Off*.
 - Without your permission: only texts without personal data, such as a job post.
 - With it: resume text, profile facts and short excerpts. Never a file.
+- Help with a resume or letter: name, email, phone and address are always taken out first and put back in the answer.
 - *Hide my pay and phone number* replaces both before a text is sent and puts them back in the answer.
 - *Keep all data on this computer* (page Accounts) stops every online service.
 - The assistant shows this for each conversation: *What this conversation shares*.

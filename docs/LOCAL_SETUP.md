@@ -50,6 +50,7 @@ Open http://localhost:3000 and create your account (the first account is the own
 The setup leads you through resume, accounts, preferences and the first scan. You can also do each step by hand:
 
 1. **Career profile → Import from resume** (PDF/DOCX). Review every entry that was read and confirm it.
+   Then **Resume studio → New resume** goes through ten steps, or makes one from an imported file.
 2. **Portfolio & GitHub → GitHub settings**: set your GitHub username → sync → choose per project whether it may be used in applications.
 3. **Automation → Sources**: enable Remotive, Arbeitnow, Remote OK, Himalayas, Jobicy (no keys), click *Test*. Add free keys for Adzuna/Jooble for India coverage.
 4. **Automation → Run scan now**, then open **Discover jobs**.

@@ -6,7 +6,7 @@ CareerOS works fully without an AI provider. A provider improves parsing, wordin
 
 An agent is a named responsibility with a fixed list of tools. There is no autonomous loop: nothing decides on its own to act again, and nothing an agent does can send, submit, publish or delete.
 
-One catalogue (`packages/ai/src/agents.ts`) lists the 23 agents, what each is for, its page and whether it uses a model. One registry (`apps/api/src/modules/agents/tools.ts`) lists their tools. The page **Agent activity** (`/agents`) shows both, with the prompt versions each agent uses and when it last ran.
+One catalogue (`packages/ai/src/agents.ts`) lists the 24 agents, what each is for, its page and whether it uses a model. One registry (`apps/api/src/modules/agents/tools.ts`) lists their tools. The page **Agent activity** (`/agents`) shows both, with the prompt versions each agent uses and when it last ran.
 
 | Level | Meaning | Who can start it |
 | --- | --- | --- |
@@ -92,3 +92,9 @@ Add it to `AGENTS` with its words and page, add at least one `read` tool with an
 ## Local models
 
 `GET /settings/ai/hardware` reports RAM, cores and disk, and recommends a model: 16 GB RAM → `qwen2.5:7b-instruct`; 8 GB → `qwen2.5:3b`; less → embeddings only (`nomic-embed-text`) plus a hosted model with consent.
+
+## Two agents for resumes
+
+*Resume* writes, *Resume Check* judges. They are apart, so nobody judges their own work. The check makes the files, reads them back and compares: that is program code, not a model. A model is asked only for wording (`resume_wording`) and, when you tell it to, for an opinion about clarity (`resume_clarity`), which changes no number.
+
+What a model writes becomes a suggestion with old text, new text and reason. A suggestion with a figure, skill, name, degree, higher role or result that your records do not hold is dropped before you see it. Name, email, phone and address are taken out before the text is sent.

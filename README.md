@@ -13,14 +13,14 @@ A private, self-hosted workspace for one person's job search: research jobs from
 | Job research | Worldwide sources with official APIs or feeds (Remotive, Arbeitnow, Remote OK, Himalayas, Jobicy, Working Nomads, We Work Remotely, Adzuna, Jooble, Findwork, Reed, USAJobs, ATS boards such as Greenhouse/Lever/Ashby/Workable/SmartRecruiters, RSS, custom pages) and official MCP servers (Dice; Indeed and Upwork after your sign-in). Mastodon, Bluesky and Hacker News posts if you switch them on. LinkedIn and Naukri are assisted only: deep links, import, hiring posts you add |
 | Location priority | Your own: up to three priority areas (default Ahmedabad → Gandhinagar → Gujarat) → remote in your home country → elsewhere in it → International remote → Freelance/contract (international onsite opt-in), each a separate section; a missing location is never treated as remote |
 | Matching | Weighted 25/20/15/15/10/5/5/5 (skills, experience, projects, responsibilities, seniority, location, pay, other), with matched/missing skills and reasons |
-| Resume Studio | Versions, compare, ATS-safe DOCX/PDF export, tailored resumes, cover letters, application answers (draft → approve) |
+| Resume studio | Guided form with live pages, 13 templates (8 tested as readable for ATS programs), import, a check in four parts, writing help and tailoring as single suggestions, PDF/Word/text/PNG/JPG/ZIP, letters in four tones, fixed versions of what was sent — [docs/RESUME_STUDIO_REPORT.md](docs/RESUME_STUDIO_REPORT.md) |
 | Target companies | Nine-stage pipeline, research from public sources that you accept or dismiss, open roles, skills and pay from the posts seen, comparison, alerts for new roles |
 | Pipeline | Kanban tracker with duplicate detection and a ten-point quality checklist; "Applied" requires you to confirm you submitted it yourself |
 | Contacts and recruiter CRM | Recruiters, managers, mentors, clients and colleagues; calls, meetings and messages, follow-ups, outreach drafts with channel limits; never sent automatically |
 | Email | Gmail sending, now or at a planned time; every message needs a preview and a single-use approval. Reading answers is optional and off by default |
 | Goals and learning | Goals with measurable criteria, a development plan from saved job posts, learning log, revision and certificate reminders ([docs/GROWTH.md](docs/GROWTH.md)) |
 | Interviews | Questions for any profession, mock rounds with a four-point rubric, weak areas, a page per interview |
-| AI assistant | 23 agents with fixed tools, answers from your own records with sources, checks for invented sources and figures, an activity log and a switch per knowledge source |
+| AI assistant | 24 agents with fixed tools, answers from your own records with sources, checks for invented sources and figures, an activity log and a switch per knowledge source |
 | Automation | 08:00 full scan, hourly incremental scans until 21:00 in your time zone, cursors, pacing, circuit breakers, daily, weekly and monthly reports, reminders for goals and certificates; BullMQ with retries and dead-letter queue |
 | Application Assistant | 10 steps per job: open check, evidence, method (official API → verified MCP → assisted fill on company ATS forms → manual), documents, answers, validation; you submit and confirm |
 | Message generator | 17 types in up to four versions from verified facts and your own records, checked for invented numbers, dates, links and names. Drafts, sent messages and emails share one history |
@@ -61,7 +61,7 @@ apps/web               Next.js 16 / React 19 / Tailwind 4 UI (33 navigation item
 apps/browser-button    Small Chrome/Edge/Brave extension: sends selected text to CareerOS on your click
 packages/shared        Types, zod schemas, matching, location tiers, dedup, interview bank
 packages/ai            LLM providers (Ollama, OpenAI-compatible, Anthropic), router, safety, prompts
-packages/document-engine  Resume extraction (PDF/DOCX) and DOCX/PDF rendering
+packages/document-engine  Resume reading, templates, PDF/Word/picture rendering, reading files back
 packages/mcp-servers   CareerOS MCP servers (jobs, profile, match, apply, outreach, notify): see docs/MCP_SERVERS.md
 infrastructure/        Dockerfiles, backup/restore scripts
 docs/                  Architecture, API, schema, integrations, security, test report
@@ -76,7 +76,7 @@ pnpm --filter @careeros/web test           # web component tests (Vitest + Testi
 pnpm --filter @careeros/web test:e2e       # browser end-to-end (Playwright/Chromium)
 ```
 
-Latest results: [docs/TEST_REPORT.md](docs/TEST_REPORT.md). Reports: [new design](docs/REDESIGN_REPORT.md), [hiring posts](docs/SOCIAL_DISCOVERY_REPORT.md).
+Latest results: [docs/TEST_REPORT.md](docs/TEST_REPORT.md). Reports: [new design](docs/REDESIGN_REPORT.md), [hiring posts](docs/SOCIAL_DISCOVERY_REPORT.md), [Resume studio](docs/RESUME_STUDIO_REPORT.md).
 
 ## Principles
 

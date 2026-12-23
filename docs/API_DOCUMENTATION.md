@@ -452,6 +452,8 @@ _modules/documents/documents.ts_
 | `GET` | `/application-documents` | session, or a token with `read` |
 | `GET` | `/application-documents/:id` | session, or a token with `read` |
 | `PUT` | `/application-documents/:id` | session |
+| `POST` | `/application-documents/:id/rewrite` | session |
+| `POST` | `/application-documents/:id/copy` | session |
 | `POST` | `/application-documents/:id/approve` | session |
 | `GET` | `/application-documents/:id/export` | session |
 | `DELETE` | `/application-documents/:id` | session |
@@ -699,6 +701,10 @@ _modules/jobs/jobs.ts_
 | `PUT` | `/jobs/location-settings` | session |
 | `POST` | `/jobs/expiry-check` | session |
 | `GET` | `/jobs/:id` | session, or a token with `read` |
+| `GET` | `/jobs/:id/sources` | session, or a token with `read` |
+| `POST` | `/jobs/:id/merge` | session |
+| `POST` | `/jobs/:id/split` | session |
+| `POST` | `/jobs/:id/report` | session |
 | `PATCH` | `/jobs/:id` | session |
 | `DELETE` | `/jobs/:id` | session |
 
@@ -872,6 +878,46 @@ _modules/portfolio/presence.ts_
 | `GET` | `/presence/:id/export` | session |
 | `DELETE` | `/presence/:id` | session |
 
+### GmailAlerts
+
+_modules/posts/alerts.ts_
+
+| Method | Path | Auth |
+| --- | --- | --- |
+| `ANY` | `/email/gmail/alerts/email/gmail/alerts` | session |
+| `GET` | `/email/gmail/alerts` | session, or a token with `read` |
+| `PUT` | `/email/gmail/alerts` | session |
+| `POST` | `/email/gmail/alerts/run` | session |
+
+### Capture
+
+_modules/posts/capture.ts_
+
+| Method | Path | Auth |
+| --- | --- | --- |
+| `ANY` | `/capture/capture` | session |
+| `GET` | `/capture/check` | session, or a token with `capture` |
+| `POST` | `/capture` | session, or a token with `capture` |
+| `GET` | `/capture/keys` | session |
+| `POST` | `/capture/keys` | session |
+| `DELETE` | `/capture/keys/:id` | session |
+
+### Posts
+
+_modules/posts/posts.ts_
+
+| Method | Path | Auth |
+| --- | --- | --- |
+| `ANY` | `/posts/posts` | session |
+| `GET` | `/posts` | session, or a token with `read` |
+| `POST` | `/posts` | session, or a token with `prepare` |
+| `POST` | `/posts/file` | session |
+| `GET` | `/posts/:id` | session, or a token with `read` |
+| `PATCH` | `/posts/:id` | session |
+| `POST` | `/posts/:id/accept` | session |
+| `POST` | `/posts/:id/dismiss` | session |
+| `POST` | `/posts/:id/reread` | session |
+
 ### Profile
 
 _modules/profile/profile.ts_
@@ -885,6 +931,7 @@ _modules/profile/profile.ts_
 | `GET` | `/profile/completeness` | session |
 | `GET` | `/profile/summary` | session, or a token with `read` |
 | `GET` | `/profile/items` | session, or a token with `read` |
+| `GET` | `/profile/items/:id/fields` | session |
 | `POST` | `/profile/items` | session |
 | `PATCH` | `/profile/items/:id` | session |
 | `DELETE` | `/profile/items/:id` | session |
@@ -918,10 +965,66 @@ _modules/recruiters/recruiters.ts_. Also under `/recruiters`.
 | `GET` | `/contacts/follow-ups` | session |
 | `POST` | `/contacts/check-duplicates` | session |
 | `POST` | `/contacts` | session |
+| `POST` | `/contacts/from-job/:id` | session |
 | `GET` | `/contacts/:id` | session |
 | `PATCH` | `/contacts/:id` | session |
 | `POST` | `/contacts/:id/communications` | session |
 | `DELETE` | `/contacts/:id` | session |
+
+### ResumeChecks
+
+_modules/resume/checks.ts_
+
+| Method | Path | Auth |
+| --- | --- | --- |
+| `ANY` | `/` | session |
+| `POST` | `/resumes/:id/check` | session |
+| `GET` | `/resumes/:id/check` | session |
+| `GET` | `/resume-checks` | session |
+| `POST` | `/resume-checks/file` | session |
+| `GET` | `/resume-checks/:id` | session |
+| `PATCH` | `/resume-checks/:id/issues/:key` | session |
+| `DELETE` | `/resume-checks/:id` | session |
+
+### ResumeConnections
+
+_modules/resume/connections.ts_
+
+| Method | Path | Auth |
+| --- | --- | --- |
+| `ANY` | `/` | session |
+| `GET` | `/jobs/:id/recommended-resume` | session, or a token with `read` |
+| `GET` | `/resumes/sent` | session |
+| `GET` | `/resumes/:id/sent` | session |
+
+### ResumeExports
+
+_modules/resume/exports.ts_
+
+| Method | Path | Auth |
+| --- | --- | --- |
+| `ANY` | `/` | session |
+| `POST` | `/resumes/:id/exports` | session |
+| `GET` | `/resume-exports` | session |
+| `GET` | `/resume-exports/:id` | session |
+| `POST` | `/resume-exports/:id/retry` | session |
+| `GET` | `/resume-exports/:id/file` | session |
+
+### ResumeFiles
+
+_modules/resume/files.ts_
+
+| Method | Path | Auth |
+| --- | --- | --- |
+| `ANY` | `/` | session |
+| `GET` | `/resume-templates` | session |
+| `GET` | `/resumes/:id/preview.pdf` | session |
+| `GET` | `/resumes/:id/page.png` | session |
+| `POST` | `/profile/photo` | session |
+| `DELETE` | `/profile/photo` | session |
+| `GET` | `/profile/pictures/:key` | session |
+| `POST` | `/profile/items/:id/picture` | session |
+| `DELETE` | `/profile/items/:id/picture` | session |
 
 ### Resume
 
@@ -940,12 +1043,52 @@ _modules/resume/resume.ts_
 | `PUT` | `/resumes/versions/:id` | session |
 | `POST` | `/resumes/versions/:id/approve` | session |
 | `POST` | `/resumes/versions/:id/default` | session |
+| `GET` | `/resumes/:id/review` | session |
 | `GET` | `/resumes/versions/:id/preview` | session |
 | `GET` | `/resumes/versions/:id/export` | session |
 | `GET` | `/resumes/:id` | session, or a token with `read` |
 | `GET` | `/resumes/:id/file` | session |
+| `POST` | `/resumes` | session |
+| `PATCH` | `/resumes/:id` | session |
+| `PATCH` | `/resumes/:id/sections` | session |
+| `POST` | `/resumes/:id/sections/reorder` | session |
+| `POST` | `/resumes/:id/entries` | session |
+| `PATCH` | `/resumes/:id/entries/:item` | session |
+| `PATCH` | `/resumes/:id/person` | session |
+| `POST` | `/resumes/:id/duplicate` | session |
+| `POST` | `/resumes/:id/archive` | session |
+| `POST` | `/resumes/:id/approve` | session |
+| `GET` | `/resumes/:id/versions` | session |
+| `GET` | `/resumes/:id/open` | session |
+| `POST` | `/resumes/:id/versions/:n/restore` | session |
+| `POST` | `/resumes/:id/states/:state/restore` | session |
+| `GET` | `/resumes/:id/profile-changes` | session |
+| `POST` | `/resumes/:id/profile-changes` | session |
+| `GET` | `/resumes/:id/import` | session |
+| `POST` | `/resumes/:id/import/compare` | session |
 | `POST` | `/resumes/:id/import` | session |
 | `DELETE` | `/resumes/:id` | session |
+
+### ResumeSuggestions
+
+_modules/resume/suggestions.ts_
+
+| Method | Path | Auth |
+| --- | --- | --- |
+| `ANY` | `/` | session |
+| `POST` | `/resumes/:id/suggestions` | session |
+| `GET` | `/resumes/:id/suggestions` | session |
+| `PATCH` | `/resume-suggestions/:id` | session |
+
+### ResumeTailoring
+
+_modules/resume/tailoring.ts_
+
+| Method | Path | Auth |
+| --- | --- | --- |
+| `ANY` | `/resumes/resumes` | session |
+| `POST` | `/resumes/:id/tailor` | session |
+| `GET` | `/resumes/:id/tailoring` | session |
 
 ### SkillIntelligence
 

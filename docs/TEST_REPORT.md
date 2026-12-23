@@ -7,17 +7,17 @@ _Run in a Linux cloud container: Node 22.23.5, MongoDB 7 in Docker, Redis 7, Chr
 | Suite | Command | Result |
 | --- | --- | --- |
 | `@careeros/config` | `pnpm --filter @careeros/config test` | **1 / 1** |
-| `@careeros/shared` | `pnpm --filter @careeros/shared test` | **366 / 366** |
+| `@careeros/shared` | `pnpm --filter @careeros/shared test` | **412 / 412** |
 | `@careeros/ai` (incl. messages, portfolio) | `pnpm --filter @careeros/ai test` | **68 / 68** |
-| `@careeros/document-engine` | `pnpm --filter @careeros/document-engine test` | **16 / 16** |
+| `@careeros/document-engine` | `pnpm --filter @careeros/document-engine test` | **138 / 138** |
 | `@careeros/integrations` (adapters, apply, company research) | `pnpm --filter @careeros/integrations test` | **50 / 50** |
 | `@careeros/mcp-client` | `pnpm --filter @careeros/mcp-client test` | **4 / 4** |
 | `@careeros/mcp-servers` | `pnpm --filter @careeros/mcp-servers test` | **8 / 8** |
-| API unit + E2E (real MongoDB; the workflows file uses real Redis/BullMQ) | `cd apps/api && npx vitest run` | **304 / 304** |
-| Web component tests (Vitest + Testing Library, jsdom) | `cd apps/web && npx vitest run` | **33 / 33** |
-| Web browser E2E (Playwright Chromium, isolated API + DB) | `pnpm --filter @careeros/web test:e2e` | **150 / 150** |
+| API unit + E2E (real MongoDB; the workflows file uses real Redis/BullMQ) | `cd apps/api && npx vitest run` | **363 / 363** |
+| Web component tests (Vitest + Testing Library, jsdom) | `cd apps/web && npx vitest run` | **35 / 35** |
+| Web browser E2E (Playwright Chromium, isolated API + DB) | `pnpm --filter @careeros/web test:e2e` | **186 / 186** |
 | TypeScript / production builds | `tsc` (packages, API, web), `next build` | clean |
-| **Total automated tests** | | **1,000 / 1,000 passed** (re-run 2026-12-23 for hiring posts, none skipped) |
+| **Total automated tests** | | **1,265 / 1,265 passed** (re-run 2026-12-23 for the Resume studio, none skipped) |
 
 Before the API E2E tests, rebuild with `pnpm -r --filter "./packages/*" run build && (cd apps/api && npx tsc -p tsconfig.build.json)`: those tests load `apps/api/dist`.
 
@@ -31,11 +31,14 @@ Before the API E2E tests, rebuild with `pnpm -r --filter "./packages/*" run buil
 - the GitHub API in the portfolio, GitHub-import and V3-M8 repository-check tests (an in-process fake);
 - the CareerOS API in `mcp-servers` unit tests and web component tests (fake fetch);
 - Google in the tests of job alerts, and the servers of Mastodon and Bluesky in the tests of the post sources;
+- the AI model and Gmail in the tests of the Resume studio (fakes; the attached file is taken out of the fake email and compared);
 - local MCP fixture servers in the MCP E2E tests (real servers and protocol, made-up tools).
 
 None of these is evidence of a live integration. The live checks are listed separately below.
 
 Hiring posts: how well the reader does, the 18 points of the owner and the live run are in [SOCIAL_DISCOVERY_REPORT.md](SOCIAL_DISCOVERY_REPORT.md).
+
+Resume studio: the 22 points of the owner, each with its test, the rehearsal of the update, speed and limits are in [RESUME_STUDIO_REPORT.md](RESUME_STUDIO_REPORT.md).
 
 ## By kind of test
 

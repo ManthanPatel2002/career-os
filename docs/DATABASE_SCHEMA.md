@@ -77,11 +77,16 @@ Indexes: `{"userId":1}`; `{"tokenHash":1}` unique; `{"expiresAt":1}` expires aft
 | `email` | String |
 | `phone` | String |
 | `location` | String |
+| `city` | String |
+| `state` | String |
+| `country` | String |
 | `links.github` | String |
 | `links.linkedin` | String |
 | `links.portfolio` | String |
 | `links.website` | String |
 | `links.naukri` | String |
+| `otherLinks` | [label, url] |
+| `photo` | Embedded |
 | `naukriUpdatedAt` | Date |
 | `softSkills` | [String] |
 | `totalYearsExperience` | Number |
@@ -105,7 +110,9 @@ Indexes: `{"userId":1}`; `{"tokenHash":1}` unique; `{"expiresAt":1}` expires aft
 | `preferences.freelanceCurrency` | String |
 | `preferences.openToRelocation` | Boolean |
 | `preferences.minMatchScore` | Number |
+| `preferences.resume` | Mixed |
 | `fieldVerification` | Mixed |
+| `fieldSource` | Mixed |
 | `profileVersion` | Number |
 
 Indexes: `{"userId":1}` unique
@@ -115,7 +122,7 @@ Indexes: `{"userId":1}` unique
 | Field | Type |
 | --- | --- |
 | `userId` | ObjectId → User, required |
-| `type` | String (experience \| skill \| education \| certification \| project \| achievement \| milestone), required |
+| `type` | String (experience \| skill \| education \| certification \| project \| achievement \| milestone \| extra), required |
 | `title` | String, required |
 | `organization` | String |
 | `location` | String |
@@ -139,6 +146,8 @@ Indexes: `{"userId":1}` unique
 | `evidenceRefs` | [kind, id, url, label] |
 | `source` | String (resume \| github \| manual \| seed \| ai) |
 | `sourceRef` | String |
+| `details` | Mixed |
+| `fields` | Mixed |
 | `order` | Number |
 | `deletedAt` | Date |
 
@@ -161,16 +170,116 @@ Indexes: `{"userId":1}`; `{"userId":1,"type":1,"order":1}`; `{"userId":1,"type":
 | `parseMethod` | String (heuristic \| llm \| llm+heuristic \| json_resume) |
 | `status` | String (uploaded \| parsed \| reviewed \| failed \| draft \| approved) |
 | `parentId` | ObjectId → Resume |
+| `importedFrom` | ObjectId → Resume |
 | `version` | Number |
 | `jobId` | ObjectId → Job |
 | `content` | Mixed |
 | `groundingIssues` | [Mixed] |
 | `generatedBy` | String |
 | `isDefault` | Boolean |
-| `history` | [at, note, content] |
+| `history` | [at, note, content, facts] |
+| `facts` | Mixed |
+| `tailoring` | Mixed |
+| `rev` | Number |
+| `step` | Number |
+| `archivedAt` | Date |
 | `deletedAt` | Date |
 
 Indexes: `{"userId":1}`; `{"userId":1,"kind":1,"createdAt":-1}`; `{"userId":1,"sha256":1}`
+
+## `resume_versions` (ResumeVersion)
+
+| Field | Type |
+| --- | --- |
+| `userId` | ObjectId → User, required |
+| `resumeId` | ObjectId → Resume, required |
+| `number` | Number, required |
+| `parentNumber` | Number |
+| `name` | String |
+| `reason` | String (approved \| sent \| attached \| upgrade), required |
+| `note` | String |
+| `content` | Mixed |
+| `facts` | Mixed |
+| `document` | Mixed, required |
+| `look` | Mixed |
+| `changes` | [Mixed] |
+| `summary` | String |
+| `jobId` | ObjectId → Job |
+| `target` | Embedded |
+| `contentHash` | String, required |
+| `at` | Date, required |
+
+Indexes: `{"userId":1}`; `{"resumeId":1,"number":1}` unique; `{"userId":1,"at":-1}`
+
+## `resume_exports` (ResumeExport)
+
+| Field | Type |
+| --- | --- |
+| `userId` | ObjectId → User, required |
+| `resumeId` | ObjectId → Resume |
+| `documentId` | ObjectId → ApplicationDocument |
+| `versionId` | ObjectId → ResumeVersion |
+| `number` | Number |
+| `format` | String (pdf \| docx \| txt \| png \| jpg \| zip), required |
+| `fileName` | String |
+| `size` | Number |
+| `sha256` | String |
+| `state` | String (waiting \| making \| done \| failed \| gone) |
+| `hash` | String |
+| `error` | String |
+| `storageKey` | String, never returned |
+| `options` | Mixed |
+| `keep` | Boolean |
+| `usedFor` | String (download \| application \| email) |
+| `downloads` | Number |
+| `downloadedAt` | Date |
+| `at` | Date, required |
+
+Indexes: `{"userId":1}`; `{"userId":1,"resumeId":1,"at":-1}`; `{"userId":1,"at":-1}`; `{"userId":1,"hash":1}`
+
+## `resume_checks` (ResumeCheck)
+
+| Field | Type |
+| --- | --- |
+| `userId` | ObjectId → User, required |
+| `kind` | String (resume \| file), required |
+| `resumeId` | ObjectId → Resume |
+| `uploadId` | ObjectId → Resume |
+| `name` | String |
+| `number` | Number |
+| `hash` | String, required |
+| `jobId` | ObjectId → Job |
+| `job` | Mixed |
+| `items` | [Mixed] |
+| `skills` | [Mixed] |
+| `tasks` | [Mixed] |
+| `parts` | Mixed |
+| `total` | Number |
+| `ignored` | [key, reason, at] |
+| `before` | Mixed |
+| `at` | Date, required |
+
+Indexes: `{"userId":1}`; `{"userId":1,"resumeId":1,"at":-1}`; `{"userId":1,"at":-1}`
+
+## `resume_suggestions` (ResumeSuggestion)
+
+| Field | Type |
+| --- | --- |
+| `userId` | ObjectId → User, required |
+| `resumeId` | ObjectId → Resume, required |
+| `action` | String, required |
+| `target` | Mixed, required |
+| `old` | Mixed |
+| `now` | Mixed |
+| `reason` | String, required |
+| `by` | String |
+| `state` | String (open \| accepted \| refused \| gone) |
+| `edited` | Boolean |
+| `taken` | Mixed |
+| `at` | Date, required |
+| `decidedAt` | Date |
+
+Indexes: `{"userId":1}`; `{"userId":1,"resumeId":1,"state":1,"at":-1}`
 
 ## `career_documents` (CareerDocument)
 
@@ -247,6 +356,7 @@ Indexes: `{"userId":1}`; `{"userId":1,"repoId":1}` unique
 | `consecutiveFailures` | Number |
 | `circuitOpenUntil` | Date |
 | `lastFetchAt` | Date |
+| `lastOkAt` | Date |
 | `discoveredFrom` | String |
 
 Indexes: `{"userId":1}`; `{"userId":1,"key":1}` unique
@@ -327,8 +437,25 @@ Indexes: `{"userId":1}`; `{"userId":1,"startedAt":-1}`
 | `notifiedAt` | Date |
 | `notifiedScore` | Number |
 | `importedManually` | Boolean |
+| `origin` | String (listing \| post) |
+| `wasKind` | String |
+| `platform` | String |
+| `facts` | Mixed |
+| `trust` | Mixed |
+| `riskLevel` | String (low \| check \| suspicious \| high) |
+| `authorUrl` | String |
+| `authorType` | String |
+| `contactEmail` | String |
+| `contactPhone` | String |
+| `contactLink` | String |
+| `contactWays` | [String] |
+| `timesPosted` | Number |
+| `repostedAt` | Date |
+| `maybeSame` | [jobId, relation, why] |
+| `apartFrom` | [ObjectId] |
+| `mergedInto` | ObjectId |
 
-Indexes: `{"userId":1}`; `{"userId":1,"source":1,"externalId":1}` unique; `{"userId":1,"canonicalUrl":1}` unique; `{"userId":1,"fingerprint":1}`; `{"userId":1,"companyNorm":1}`; `{"userId":1,"locationTier":1,"postedAt":-1}`; `{"userId":1,"kind":1,"status":1,"firstSeenAt":-1}`; `{"userId":1,"createdAt":-1}`; `{"title":"text","company":"text","description":"text","tags":"text"}`
+Indexes: `{"userId":1}`; `{"userId":1,"origin":1,"status":1,"firstSeenAt":-1}`; `{"userId":1,"source":1,"externalId":1}` unique; `{"userId":1,"canonicalUrl":1}` unique; `{"userId":1,"fingerprint":1}`; `{"userId":1,"companyNorm":1}`; `{"userId":1,"locationTier":1,"postedAt":-1}`; `{"userId":1,"kind":1,"status":1,"firstSeenAt":-1}`; `{"userId":1,"createdAt":-1}`; `{"title":"text","company":"text","description":"text","tags":"text"}`
 
 ## `job_matches` (JobMatch)
 
@@ -336,7 +463,7 @@ Indexes: `{"userId":1}`; `{"userId":1,"source":1,"externalId":1}` unique; `{"use
 | --- | --- |
 | `userId` | ObjectId → User, required |
 | `jobId` | ObjectId → Job, required |
-| `score` | Number, required |
+| `score` | Number |
 | `result` | Mixed |
 | `profileVersion` | Number |
 | `weightsHash` | String |
@@ -345,6 +472,63 @@ Indexes: `{"userId":1}`; `{"userId":1,"source":1,"externalId":1}` unique; `{"use
 | `computedAt` | Date |
 
 Indexes: `{"userId":1}`; `{"userId":1,"jobId":1}` unique; `{"userId":1,"score":-1}`; `{"jobId":1}`
+
+## `source_records` (SourceRecord)
+
+| Field | Type |
+| --- | --- |
+| `userId` | ObjectId → User, required |
+| `platform` | String |
+| `channel` | String (paste \| link \| file \| picture \| email \| button \| source), required |
+| `source` | String |
+| `sourceLabel` | String |
+| `url` | String |
+| `canonicalUrl` | String |
+| `externalId` | String |
+| `text` | String |
+| `textHash` | String |
+| `authorName` | String |
+| `authorUrl` | String |
+| `authorHeadline` | String |
+| `postedAt` | Date |
+| `capturedAt` | Date |
+| `reading` | Mixed |
+| `readBy` | String |
+| `edits` | Mixed |
+| `state` | String (check \| listed \| dismissed \| filed) |
+| `reason` | String |
+| `found` | Mixed |
+| `jobIds` | [ObjectId] |
+| `contactId` | ObjectId |
+| `warnings` | [String] |
+| `emailId` | String |
+| `fileName` | String |
+| `decidedAt` | Date |
+| `decidedBy` | String (you \| rule) |
+| `textRemovedAt` | Date |
+
+Indexes: `{"userId":1}`; `{"userId":1,"state":1,"capturedAt":-1}`; `{"userId":1,"jobIds":1}`; `{"userId":1,"textHash":1}`; `{"userId":1,"canonicalUrl":1}`; `{"userId":1,"source":1,"externalId":1}` unique
+
+## `opportunity_merges` (OpportunityMerge)
+
+| Field | Type |
+| --- | --- |
+| `userId` | ObjectId → User, required |
+| `keptId` | ObjectId, required |
+| `otherId` | ObjectId |
+| `recordId` | ObjectId |
+| `opening` | Number |
+| `otherTitle` | String |
+| `relation` | String |
+| `why` | [String] |
+| `by` | String (you \| rule) |
+| `before` | Mixed |
+| `after` | Mixed |
+| `sources` | Mixed |
+| `moved` | Mixed |
+| `undoneAt` | Date |
+
+Indexes: `{"userId":1}`; `{"userId":1,"keptId":1,"createdAt":-1}`
 
 ## `applications` (Application)
 
@@ -362,6 +546,7 @@ Indexes: `{"userId":1}`; `{"userId":1,"jobId":1}` unique; `{"userId":1,"score":-
 | `appliedAt` | Date |
 | `followUpAt` | Date |
 | `resumeVersionId` | ObjectId → Resume |
+| `resumeFixedId` | ObjectId → ResumeVersion |
 | `coverLetterId` | ObjectId → ApplicationDocument |
 | `recruiterIds` | [ObjectId] |
 | `notes` | String |
@@ -461,9 +646,12 @@ Indexes: `{"userId":1}`; `{"applicationId":1,"version":1}` unique; `{"userId":1,
 | `title` | String |
 | `content` | Mixed |
 | `version` | Number |
-| `previousVersions` | [content, at] |
+| `previousVersions` | [content, tone, at] |
 | `groundingIssues` | [Mixed] |
 | `generatedBy` | String |
+| `tone` | String |
+| `resumeId` | ObjectId → Resume |
+| `notice` | String |
 | `status` | String (draft \| approved) |
 | `deletedAt` | Date |
 
@@ -481,11 +669,14 @@ Indexes: `{"userId":1}`; `{"userId":1,"jobId":1,"type":1}`
 | `role` | String |
 | `linkedinUrl` | String |
 | `linkedinNorm` | String |
+| `profileUrl` | String |
+| `profileNorm` | String |
+| `platform` | String |
 | `email` | String |
 | `phone` | String |
 | `publicInfo` | String |
 | `sourceUrl` | String |
-| `status` | String (new \| contacted \| replied \| engaged \| cold \| do_not_contact) |
+| `status` | String (new \| connection_requested \| connected \| contacted \| replied \| interested \| engaged \| rejected \| cold \| archived \| do_not_contact) |
 | `category` | String (recruiter \| hiring_manager \| colleague \| mentor \| founder \| client \| professional \| community \| collaborator) |
 | `tags` | [String] |
 | `goal` | String |
@@ -529,7 +720,7 @@ Indexes: `{"userId":1}`; `{"userId":1,"keptId":1,"createdAt":-1}`
 | Field | Type |
 | --- | --- |
 | `userId` | ObjectId → User, required |
-| `channel` | String (email \| linkedin_message \| linkedin_connection \| other), required |
+| `channel` | String (email \| linkedin_message \| linkedin_connection \| whatsapp \| other), required |
 | `purpose` | String |
 | `messageType` | String |
 | `variant` | String |
@@ -565,7 +756,7 @@ Indexes: `{"userId":1}`; `{"userId":1,"recruiterId":1,"createdAt":-1}`; `{"userI
 | --- | --- |
 | `userId` | ObjectId → User, required |
 | `name` | String, required |
-| `channel` | String (email \| linkedin_message \| linkedin_connection \| other), required |
+| `channel` | String (email \| linkedin_message \| linkedin_connection \| whatsapp \| other), required |
 | `whenToUse` | String |
 | `subject` | String |
 | `body` | String, required |
@@ -616,7 +807,18 @@ Indexes: `{"userId":1}`; `{"userId":1,"key":1}` unique
 | `reading.enabled` | Boolean |
 | `reading.enabledAt` | Date |
 | `reading.lastCheckedAt` | Date |
+| `reading.triedAt` | Date |
 | `reading.lastError` | String |
+| `alerts.enabled` | Boolean |
+| `alerts.enabledAt` | Date |
+| `alerts.labels` | [id, name] |
+| `alerts.lastCheckedAt` | Date |
+| `alerts.triedAt` | Date |
+| `alerts.lastError` | String |
+| `alerts.fails` | Number |
+| `alerts.last` | Mixed |
+| `alerts.seen` | [String] |
+| `oauthFor` | String |
 
 Indexes: `{"userId":1}`; `{"userId":1,"provider":1}` unique
 
@@ -632,6 +834,7 @@ Indexes: `{"userId":1}`; `{"userId":1,"provider":1}` unique
 | `body` | String |
 | `attachmentIds` | [String] |
 | `attachmentNames` | [String] |
+| `files` | [Mixed] |
 | `status` | String (pending_approval \| scheduled \| sending \| sent \| failed \| cancelled \| draft_saved \| received) |
 | `approvalTokenHash` | String, never returned |
 | `approvalId` | ObjectId |
@@ -1374,43 +1577,3 @@ Indexes: `{"userId":1}`; `{"userId":1,"status":1,"updatedAt":-1}`; `{"userId":1,
 | `payments` | [date, amount, note] |
 
 Indexes: `{"userId":1}`; `{"userId":1,"number":1}` unique; `{"userId":1,"projectId":1}`; `{"userId":1,"status":1,"dueDate":1}`
-
-## `source_records` (SourceRecord)
-
-One place where an opening was seen. `text` is the original and never changes; it is emptied only by the clean-up of dismissed posts.
-
-| Field | Type |
-| --- | --- |
-| `userId` | ObjectId → User, required |
-| `platform`, `source`, `sourceLabel` | String |
-| `channel` | String (paste \| link \| file \| picture \| email \| button \| source), required |
-| `url`, `canonicalUrl`, `externalId` | String |
-| `text`, `textHash` | String |
-| `authorName`, `authorUrl`, `authorHeadline` | String |
-| `postedAt`, `capturedAt`, `decidedAt`, `textRemovedAt` | Date |
-| `reading`, `edits`, `found` | Mixed: what the reader says, your corrections, openings that look the same |
-| `readBy`, `reason`, `emailId`, `fileName` | String |
-| `state` | String (check \| listed \| dismissed \| filed) |
-| `decidedBy` | String (you \| rule) |
-| `jobIds` | [ObjectId → Job] |
-| `contactId` | ObjectId |
-| `warnings` | [String] |
-
-Indexes: `{"userId":1}`; `{"userId":1,"state":1,"capturedAt":-1}`; `{"userId":1,"jobIds":1}`; `{"userId":1,"textHash":1}`; `{"userId":1,"canonicalUrl":1}`; `{"userId":1,"source":1,"externalId":1}` unique where `externalId` is set
-
-## `opportunity_merges` (OpportunityMerge)
-
-What a join of two openings changed, so that it can be undone exactly.
-
-| Field | Type |
-| --- | --- |
-| `userId`, `keptId` | ObjectId, required |
-| `otherId`, `recordId` | ObjectId |
-| `opening` | Number |
-| `otherTitle`, `relation` | String |
-| `why` | [String] |
-| `by` | String (you \| rule) |
-| `before`, `after`, `sources`, `moved` | Mixed |
-| `undoneAt` | Date |
-
-Indexes: `{"userId":1}`; `{"userId":1,"keptId":1,"createdAt":-1}`

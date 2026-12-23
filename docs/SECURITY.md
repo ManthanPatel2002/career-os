@@ -20,7 +20,7 @@ CareerOS stores sensitive personal data (resume, contact details, applications, 
 
 ## Transport and headers
 
-- API: helmet defaults, CORS limited to `WEB_ORIGIN`, JSON body limit 1 MB, uploads limited by `MAX_UPLOAD_MB` (default 5 MB) and sniffed by content (PDF/DOCX/TXT/MD only).
+- API: helmet defaults, CORS limited to `WEB_ORIGIN`, JSON body limit 1 MB, uploads limited by `MAX_UPLOAD_MB` (default 5 MB) and sniffed by content (PDF/DOCX/TXT/MD/JSON; pictures for photos and hiring posts).
 - Web: `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, strict referrer policy, restrictive permissions policy. The browser only talks to the web origin; the API can stay on `127.0.0.1`.
 - docker-compose binds every port to `127.0.0.1`. Put a TLS reverse proxy in front for remote access (see PRODUCTION_DEPLOYMENT.md).
 
@@ -37,6 +37,14 @@ CareerOS stores sensitive personal data (resume, contact details, applications, 
 - Alerts: only the Gmail labels you chose; no link is opened, nothing in Gmail is changed. Google's permission itself covers the whole mailbox.
 - Browser button: it has the permissions `contextMenus`, `storage`, `notifications` and access to `localhost` only. No code runs in pages. Its key has the scope `capture`, which opens `/capture` and nothing else, and is stored in the browser without encryption. Remove it in CareerOS at any time.
 - Before documents go to a contact whose opening looks suspicious, CareerOS asks once more.
+
+## Resumes and their files
+
+- Uploads are recognised by content. Macros, password files, files that unpack to more than 40 MB and more than 40 pages are refused.
+- Photos and project pictures are written anew, so hidden data such as the position is gone. They are served only to your session.
+- Exports have no public address. The file of an approved email is compared with its checksum before it is sent.
+- Resume text is not written to the logs.
+- `mongodb` is held at 6.22 or later because of a published weakness. Two others concern `mongodb+srv://` addresses and OIDC sign-in and need driver 7, which Mongoose 8 does not support. Do not use either with CareerOS until then.
 
 ## LLM and prompt-injection defences
 

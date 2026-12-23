@@ -21,14 +21,14 @@ Browser ──HTTPS──> Next.js web (apps/web, :3000)
 | --- | --- |
 | `@careeros/shared` | Browser-safe constants (`dist/constants`), zod schemas, location-tier classifier driven by each user's home country and priority areas, career fields, skill normalisation and aliases, requirement extraction, deterministic matching, job de-duplication keys, interview question bank, text chunking and cosine similarity |
 | `@careeros/ai` | Provider adapters (`OllamaProvider`, `OpenAICompatibleProvider`, `AnthropicProvider`), `LlmRouter` (default + fallbacks + per-task routing, personal-data gate, structured JSON output with zod validation), safety (`wrapUntrusted`, `detectInjection`, `checkGrounding`), prompt templates |
-| `@careeros/document-engine` | Type sniffing, PDF (unpdf) and DOCX (mammoth) text extraction, heuristic resume parser, ATS-safe DOCX (docx) and PDF (pdfkit) rendering of resumes and letters |
+| `@careeros/document-engine` | Type sniffing, PDF (unpdf) and DOCX (mammoth) text extraction, heuristic resume parser, 13 templates, PDF (pdfkit, own layout and embedded free fonts) and Word (docx) from one look, page pictures (`@napi-rs/canvas`), ZIP (`fflate`), `read-back.ts` and `file-check.ts`, which read a file again and compare it |
 | `apps/api` | NestJS modules (below), Mongoose models, guards, audit log, BullMQ scheduler and worker |
 | `apps/browser-button` | Browser extension without a build step: a right-click entry that sends the selected text to `/capture` with a key that can do nothing else |
 | `apps/web` | Next.js App Router UI, React Query data layer, Tailwind 4 dark theme |
 
 ## API modules
 
-`auth` (argon2id, sessions, CSRF) · `profile` (+ `/experience`, `/skills`, `/projects` … resources) · `resume` (upload, parse, versions, export) · `github` · `knowledge` (RAG index) · `job-sources` (adapters, discovery runs) · `jobs` (import, URL preview, expiry, joins and reposts) · `posts` (hiring feed, browser button, Gmail alerts) · `matching` · `documents` (tailored resume, cover letter, answers) · `applications` · `recruiters` (contacts) · `messages` (generator, `outreach` drafts) · `communications` (one history, email filing) · `email` (Gmail) · `interviews` · `agents` (assistant) · `automation` · `notifications` · `analytics` + `reports` · `ai` (settings, providers) · `system` (health, career documents, export/delete, audit log).
+`auth` (argon2id, sessions, CSRF) · `profile` (+ `/experience`, `/skills`, `/projects` … resources) · `resume` (import, drafts, fixed versions, templates, check, suggestions, tailoring, exports, connections) · `github` · `knowledge` (RAG index) · `job-sources` (adapters, discovery runs) · `jobs` (import, URL preview, expiry, joins and reposts) · `posts` (hiring feed, browser button, Gmail alerts) · `matching` · `documents` (tailored resume, cover letter, answers) · `applications` · `recruiters` (contacts) · `messages` (generator, `outreach` drafts) · `communications` (one history, email filing) · `email` (Gmail) · `interviews` · `agents` (assistant) · `automation` · `notifications` · `analytics` + `reports` · `ai` (settings, providers) · `system` (health, career documents, export/delete, audit log).
 
 Cross-cutting: global `AuthGuard` (session cookie + CSRF on writes), `ThrottlerGuard` (300 req/min), zod validation pipe, `AllExceptionsFilter` (no stack traces to clients), `AuditService`, `CryptoService` (AES-256-GCM).
 
@@ -58,11 +58,13 @@ Cross-cutting: global `AuthGuard` (session cookie + CSRF on writes), `ThrottlerG
 
 **Data upgrades.** `database/upgrades.ts` runs at start. It only fills fields that are missing, or replaces settings still equal to an old default, so it is safe to repeat.
 
+**Resumes.** Facts live in the profile, wording in the resume. A draft (`resumes`) holds the wording and a copy of the facts it shows, so it does not change with the profile; differences are offered. `buildResume` in `@careeros/shared` turns both into one document, and every file, preview and check starts from it. Approving or sending writes a complete `resume_versions` record that nothing rewrites. `rev` refuses a save from an older window. `exports.ts` makes files in the background, once per content, and keeps the exact file of an email approval; its checksum is compared before sending. `spelling.ts` runs `harper.js` in its own thread. See [RESUME_STUDIO_REPORT.md](RESUME_STUDIO_REPORT.md).
+
 **Documents.** Generation uses only profile facts (`GenerationContext`). LLM output is checked by `checkGrounding` for organisations, numbers and years that are not in the profile; anything unsupported is flagged. Without an LLM, deterministic templates are used. Documents are drafts until approved; editing increments the version.
 
 **Applications.** Tracking a job creates an application (duplicate → 409 unless forced). Moving to *Applied* requires `confirmSubmittedByUser: true`, which sets `appliedAt` and a 7-day follow-up. `applicationQuality` works out ten checks from the current records; you can tick only what CareerOS cannot check, a tick lapses when the fact behind it changes, and the result is saved with the submission.
 
-**Email.** `POST /email/preview` stores the exact payload and returns a single-use approval token (15 min). `POST /email/send` re-hashes the payload, checks the token and only then sends through Gmail; attachments are rendered at send time.
+**Email.** `POST /email/preview` stores the exact payload and returns a single-use approval token (15 min). `POST /email/send` re-hashes the payload, checks the token and only then sends through Gmail; resumes and letters are rendered at the preview and stored, so the file that goes out is the file you could open before approving.
 
 **Automation.** Rules are BullMQ job schedulers in the user's time zone. Each execution is idempotent per (rule, scheduled time, trigger), retried 3× with backoff, then moved to a dead-letter queue with a notification. On start the scheduler records or catches up runs missed while it was down (catch-up within 20 h, older ones recorded as *missed*). When Redis is unavailable, "Run now" executes inline.
 
@@ -76,4 +78,4 @@ Cross-cutting: global `AuthGuard` (session cookie + CSRF on writes), `ThrottlerG
 
 ## Data and files
 
-MongoDB holds all records ([DATABASE_SCHEMA.md](DATABASE_SCHEMA.md)); uploaded files live in `STORAGE_DIR` (`resumes/`, `documents/`) with random names, referenced by `storagePath` fields that are never returned to the browser. Embeddings are stored with their chunks and scored in-process (a personal knowledge base is small); the `KnowledgeService` interface allows swapping in a vector database.
+MongoDB holds all records ([DATABASE_SCHEMA.md](DATABASE_SCHEMA.md)); uploaded files live in `STORAGE_DIR` (`resumes/`, `documents/`, `exports/`) with random names, referenced by `storagePath` fields that are never returned to the browser. Embeddings are stored with their chunks and scored in-process (a personal knowledge base is small); the `KnowledgeService` interface allows swapping in a vector database.

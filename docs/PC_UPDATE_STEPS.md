@@ -49,3 +49,16 @@ The owner approved this update on 2026-12-23. `main` holds the same version. The
 - Step 11: write the result into section 9 of [SOCIAL_DISCOVERY_REPORT.md](SOCIAL_DISCOVERY_REPORT.md) and push only `feature/social-hiring`.
 
 The way back needs the backup. The old version also ran on the upgraded data in the rehearsal, but posts without a score and the new contact statuses are unknown to it.
+
+## The update to the Resume studio (branch `feature/resume-studio`)
+
+**Only after the owner has said yes to this update.** The steps above stay the same, with these differences:
+
+- Step 2: `git switch feature/resume-studio`, or `main` if it was merged. If the PC still runs the redesign, this update also brings the hiring posts: the section above counts too.
+- The image of the API is about 900 MB, before about 620 MB. Check the free space first.
+- Step 5: `resume_versions`, `resume_exports`, `resume_checks` and `resume_suggestions` are new. The log of `api` says "Copied the facts into N resumes and fixed M approved ones". `resume_versions` has M records, the other three are empty. In `resumes` only `facts` is added. No collection may have fewer records, except `sessions`.
+- Step 7: also open *Resume studio* with all its tabs, one resume with form and preview, and the page of one application.
+- Step 8: make a resume named `TEST`, download PDF and Word, open both, run the check, then delete it. Do not approve or change a resume of the owner. Attach nothing to a real application.
+- Step 11: write the result into section 14 of [RESUME_STUDIO_REPORT.md](RESUME_STUDIO_REPORT.md).
+
+The way back needs the backup and was rehearsed. Files made by the new version stay in the storage folder under `exports/`; they do no harm.

@@ -29,6 +29,8 @@
 
 When something is missing, CareerOS refuses and names the record it needs. It does not fill the gap with a guess.
 
+A resume goes along only when you choose one in the message editor. The studio suggests the best one for the job. The approval holds the exact file, which you can open first.
+
 ## Where the words come from
 
 - **You:** your name, headline and full years of experience, plus **verified or user-entered** skills, projects and links, and achievements marked ready and shareable. Items read from a CV and not yet reviewed are not used.

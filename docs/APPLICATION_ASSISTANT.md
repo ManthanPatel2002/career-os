@@ -19,7 +19,7 @@ The page suggests the way that fits: **email** when the post or a contact gives 
 | 1 | Job still open? | Greenhouse, Lever and Ashby: asked of the company's public board API (**open** / **closed**). Other sites: the page is only fetched, so the answer is **reachable** (not proof it is open) or **unknown** (e.g. the site blocks automated checks). A passed deadline means closed. |
 | 2 | Evidence | Matched, missing and unverified skills, relevant projects and experience, experience gap, location fit, from the deterministic match. |
 | 3 | Recommendation | Excellent / Strong / Possible / Low / Not recommended from fixed score bands (80/65/50/35), with reasons and risks. Not a hiring probability. |
-| 4 | Resume | Use an existing version or tailor one (reorders and rewords verified profile items only), with a diff against the base. You must approve it. |
+| 4 | Resume | The best resume is suggested with its reasons. Use it, another one, or tailor one: only the order changes by itself, every other change is a suggestion you accept or refuse. You must approve the resume. Taking another one instead of an attached one asks first. |
 | 5 | Documents & questions | Cover letter and answer drafts (approve each). **The form's real questions** are read from Greenhouse's public Job Board API (`?questions=true`); other ATSs do not publish their forms, so standard fields are used. Answers come only from your profile (name, email, phone, location, links, notice period, expected salary, years) or from you. **Sensitive questions are never answered for you**: work authorization, visa sponsorship, citizenship, demographic (EEOC) questions, disability/accommodations, criminal history, age, and similar. File fields are attached by you. |
 | 6 | Message | Optional application message for that channel (email, LinkedIn message or connection note). LinkedIn messages are copied and sent by you. |
 | 7 | Validation | Blocks on: closed job, no or unapproved resume, unapproved cover letter/answers, unanswered required non-sensitive questions, an existing application for the same company and role (from any platform) unless you confirm it is different. Warns on: unconfirmed open state, unsupported claims found by the grounding check, required sensitive questions. |
@@ -40,7 +40,7 @@ Tested in a real Chromium against local fixture pages served under a Greenhouse 
 
 ## Email applications (method A)
 
-`prepare` creates the email (subject “Application: role — company”, body = the approved cover letter, the approved resume attached as PDF) through the central approval service. Approving in the dialog gives a one-time token; the email is sent through the Gmail API with exactly that content; then the session is confirmed `via: gmail`.
+`prepare` creates the email (subject “Application: role — company”, body = the approved cover letter, the approved resume attached as PDF) through the central approval service. The approval keeps the exact files: you can open them first, and these files are sent. Approving in the dialog gives a one-time token; the email is sent through the Gmail API with exactly that content; then the session is confirmed `via: gmail`.
 
 ## Verified on 2026-12-21
 
