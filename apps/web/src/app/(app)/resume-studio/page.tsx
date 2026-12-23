@@ -4,9 +4,9 @@ import { CheckCircle2, Download } from 'lucide-react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { Suspense, useEffect, useState } from 'react';
 import { toast } from 'sonner';
-import { JobPicker } from '@/components/job-picker';
 import { LookSettings, PhotoBox, TemplateGallery, useTemplates } from '@/components/resume/look';
 import { CheckTab } from '@/components/resume/check';
+import { TailorDialog } from '@/components/resume/tailor';
 import { NewResume, StartActions, StartPage, useStudio } from '@/components/resume/start';
 import { ResumeImport } from '@/components/resume-import';
 import { Badge, Button, Card, Empty, ErrorBox, Field, Input, Loading, Notice, PageHeader, Select, Tabs, Textarea } from '@/components/ui';
@@ -151,7 +151,6 @@ function Studio() {
   const go = (q: string) => router.replace(`/resume-studio${q}`, { scroll: false });
   const [making, setMaking] = useState(false);
   const [from, setFrom] = useState<string | null | undefined>(undefined);
-  const tailor = useAction((jobId: string) => api('/application-documents/tailored-resume', { body: { jobId, ...(from ? { baseResumeVersionId: from } : {}) } }), { success: 'Tailored version made. Review it, then approve it.', invalidate: [['resume-versions']], onSuccess: (r: any) => { setFrom(undefined); router.push(`/resume-studio/${r.resumeVersion._id}?step=10`); } });
   if (moved || version) return <Loading rows={6} />;
   return (
     <>
@@ -159,7 +158,7 @@ function Studio() {
       <div className="mb-4"><Tabs label="Parts of the studio" value={tab} onChange={(t) => go(t === 'resumes' ? '' : `?tab=${t}`)} items={[{ value: 'resumes', label: 'Resumes' }, ...(tab === 'import' ? [{ value: 'import' as const, label: 'Import' }] : []), { value: 'templates', label: 'Templates' }, { value: 'check', label: 'Check' }, { value: 'docs', label: 'Cover letters & answers' }, { value: 'settings', label: 'Settings' }]} /></div>
       {tab === 'resumes' ? <StartPage onNew={() => setMaking(true)} onTailor={(id) => setFrom(id ?? null)} /> : tab === 'templates' ? <Gallery /> : tab === 'check' ? <CheckTab /> : tab === 'settings' ? <StudioSettings /> : tab === 'import' ? <Card title="Import a file" className="max-w-3xl"><p className="mb-3 text-[13px] text-soft">The file is read on this computer. You see what was found, correct it, and choose what is saved. The original file is kept apart and does not change.</p><ResumeImport toResume /></Card> : <Documents focus={params.get('doc')} />}
       {making && <NewResume onClose={() => setMaking(false)} />}
-      {from !== undefined && <JobPicker title="Tailor a resume for a job" hint="Tailoring reorders and rewords confirmed facts from your profile. Nothing new is added." pending={tailor.isPending} onClose={() => setFrom(undefined)} onPick={(id) => tailor.mutate(id)} />}
+      {from !== undefined && <TailorDialog from={from} onClose={() => setFrom(undefined)} />}
     </>
   );
 }

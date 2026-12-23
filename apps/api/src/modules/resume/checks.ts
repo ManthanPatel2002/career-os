@@ -6,8 +6,8 @@ import { BadRequestException, Body, Controller, Delete, Get, Injectable, NotFoun
 import { FileInterceptor } from '@nestjs/platform-express';
 import { ApiConsumes, ApiTags } from '@nestjs/swagger';
 import { checkForeignFile, checkOwnFiles, checkUpload, extractText, parseResumeText, readBack, sniffDocument, type Look } from '@careeros/document-engine';
-import { detectInjection } from '@careeros/ai';
-import { checkContent, checkFit, checkScores, extractRequirements, fitParsed, formatRange, skillRows, taskRows, withIgnored, type CheckItem, type FitJob, type ParsedResume, type ResumeContent, type ResumeDocument, type ResumeFacts, type SkillRow, type TaskRow } from '@careeros/shared';
+import { detectInjection, resumeClarityPrompt, resumeClaritySchema } from '@careeros/ai';
+import { checkContent, checkFit, checkItem, findingKey, shorten, withoutPerson, type CheckPlace, checkScores, extractRequirements, fitParsed, formatRange, skillRows, taskRows, withIgnored, withOwnSkills, type CheckItem, type FitJob, type ParsedResume, type ResumeContent, type ResumeDocument, type ResumeFacts, type SkillRow, type TaskRow } from '@careeros/shared';
 import { z } from 'zod';
 import { AgentTask, agentStep } from '../../common/agent-run';
 import { AuthUser, CurrentUser, ObjectIdPipe, ZodPipe, oid } from '../../common/common';
@@ -17,6 +17,7 @@ import { AuditService } from '../../database/audit.service';
 import { DbService } from '../../database/database.module';
 import { TRUSTED } from '../profile/profile';
 import { StorageService } from '../storage/storage.service';
+import { AiService } from '../ai/ai';
 import { ResumeDrafts, contentHash } from './drafts';
 import { ResumeFiles } from './files';
 import { ResumeService } from './resume';
@@ -29,6 +30,8 @@ export const jobAskSchema = z.object({
   /** A pasted description. It is read here and only what it asks for is kept. */
   job: z.object({ title: z.string().trim().min(2).max(200), company: z.string().trim().max(160).nullish(), description: z.string().trim().min(20, 'Paste the full description').max(60_000) }).nullish(),
 });
+/** `clarity`: also ask the connected model which lines are hard to understand. It costs a request, so it is asked for. */
+const checkAskSchema = jobAskSchema.extend({ clarity: z.boolean().optional() });
 export type JobAsk = z.infer<typeof jobAskSchema>;
 const ignoreSchema = z.object({ ignored: z.boolean(), reason: z.string().trim().max(300).optional() }).refine((b) => !b.ignored || (b.reason?.length ?? 0) >= 3, { message: 'Say in a few words why you leave it.', path: ['reason'] });
 
@@ -44,22 +47,26 @@ export class ResumeChecks {
     private readonly resumes: ResumeService,
     private readonly storage: StorageService,
     private readonly spelling: Spelling,
+    private readonly ai: AiService,
     private readonly audit: AuditService,
   ) {}
 
   /** The job behind the question: a stored one, a pasted text, or the one the resume was made for. */
-  async job(userId: string, ask: JobAsk, own?: unknown): Promise<(FitJob & { id: string | null }) | null> {
+  async job(userId: string, ask: JobAsk, own?: { jobId?: unknown; tailoring?: any }): Promise<(FitJob & { id: string | null }) | null> {
     // A line that talks to a program instead of describing the work is no task.
     const clean = (r: FitJob['requirements']) => ({ ...r, responsibilities: (r?.responsibilities ?? []).filter((t) => !detectInjection(t).length) });
-    if (ask.job) return { id: null, title: ask.job.title, company: ask.job.company ?? null, requirements: clean(extractRequirements(ask.job.title, ask.job.description, ask.job.company)) };
-    const id = ask.jobId === undefined ? own : ask.jobId;
+    const mine = async (r: FitJob['requirements'], text: string) => { const s = await this.skills(userId); return withOwnSkills(clean(r), text, [...s.skills, ...s.unconfirmed]); };
+    if (ask.job) return { id: null, title: ask.job.title, company: ask.job.company ?? null, requirements: await mine(extractRequirements(ask.job.title, ask.job.description, ask.job.company), ask.job.description) };
+    const id = ask.jobId === undefined ? own?.jobId : ask.jobId;
+    // Made for a pasted description: what it asks for was kept with the resume.
+    if (!id && ask.jobId === undefined && own?.tailoring?.job) return { ...own.tailoring.job, id: null };
     if (!id) return null;
     const j: any = await this.db.jobs.findOne({ _id: id, userId }).select('title company description requirements').lean();
     if (!j) {
       if (ask.jobId) throw new BadRequestException('Job not found');
       return null;
     }
-    return { id: String(j._id), title: j.title, company: j.company ?? null, requirements: clean(j.requirements ?? extractRequirements(j.title, j.description ?? '', j.company)) };
+    return { id: String(j._id), title: j.title, company: j.company ?? null, requirements: await mine(j.requirements ?? extractRequirements(j.title, j.description ?? '', j.company), j.description ?? '') };
   }
   async skills(userId: string) {
     const items: any[] = await this.db.items.find({ userId, type: 'skill', deletedAt: null }).select('title verification').lean();
@@ -72,7 +79,7 @@ export class ResumeChecks {
   }
 
   /** A resume made here, or an uploaded file. */
-  async run(userId: string, id: string, ask: JobAsk) {
+  async run(userId: string, id: string, ask: JobAsk & { clarity?: boolean }) {
     const r: any = await this.db.resumes.findOne({ _id: id, userId, deletedAt: null }).select('+storagePath').lean();
     if (!r) throw new NotFoundException('Resume not found');
     if (r.kind === 'upload') {
@@ -80,7 +87,7 @@ export class ResumeChecks {
       return this.file(userId, await this.storage.read(r.storagePath), r.fileName, ask, id);
     }
     return oneAtATime(`check:${userId}:${id}`, async () => {
-      const job = await this.job(userId, ask, r.jobId);
+      const job = await this.job(userId, ask, r);
       const look = this.drafts.look(r);
       const { items, document } = await agentStep('resume_check', 'check.content', () => this.resumes.review(userId, r));
       const photo = r.facts?.person?.photo;
@@ -93,8 +100,23 @@ export class ResumeChecks {
       const spelling = await agentStep('resume_check', 'check.spelling', () => this.spelling.check(linesOf(document), names, r.content?.language));
       const fit = await agentStep('resume_check', 'check.fit', () => this.fit(userId, document, r.facts ?? null, job));
       const fixed = r.status === 'approved' ? await this.drafts.latest(userId, id) : null;
-      return this.keep(userId, { resumeId: r._id, kind: 'resume', name: r.name, hash: checkedAs(document, look), number: fixed?.number }, job, [...files, ...items, spelling, ...fit.items], fit);
+      return this.keep(userId, { resumeId: r._id, kind: 'resume', name: r.name, hash: checkedAs(document, look), number: fixed?.number }, job, [...files, ...items, spelling, ...(ask.clarity ? [await this.clarity(userId, document, r.facts?.person)] : []), ...fit.items], fit);
     });
+  }
+
+  /** What a first reader finds hard to understand: an opinion of a model, so it has no weight in the result. */
+  private async clarity(userId: string, d: ResumeDocument, person: any): Promise<CheckItem> {
+    const label = 'Easy to understand (opinion of the AI model)';
+    if (!(await this.ai.canRun(userId, true))) return { ...checkItem('content', 'clarity', label, 0, 'info', []), state: 'info', findings: [{ key: 'clarity:none', text: 'No AI model may read your resume, so nobody was asked. You can connect one in the settings.' }] };
+    const veil = withoutPerson({ ...person, links: Object.values(person?.links ?? {}) as string[] });
+    const lines = [...(d.summary ? [{ text: d.summary, place: { step: 3, section: 'summary' } as CheckPlace }] : []), ...[...d.experience.map((e) => ({ e, step: 4 })), ...d.projects.map((e) => ({ e, step: 6 }))].flatMap(({ e, step }) => e.bullets.map((text, line) => ({ text, place: { step, entry: e.id, line, quote: text } as CheckPlace })))].slice(0, 60);
+    try {
+      const { data } = await agentStep('resume_check', 'check.clarity', () => this.ai.structured(userId, { task: 'resume_clarity', messages: resumeClarityPrompt(lines.map((l, i) => ({ key: `p${i + 1}`, text: veil.hide(l.text) }))), containsPersonalData: true, temperature: 0.2, maxTokens: 900, deadlineMs: 90_000 }, resumeClaritySchema));
+      const found = veil.show(data).comments.flatMap((c) => { const l = lines[Number(c.key.replace(/^p/, '')) - 1]; return l ? [{ key: findingKey('clarity', l.text.slice(0, 40)), text: `“${shorten(l.text)}”`, fix: c.comment, place: l.place }] : []; });
+      return checkItem('content', 'clarity', label, 0, 'info', [...new Map(found.map((f) => [f.key, f])).values()]);
+    } catch {
+      return { ...checkItem('content', 'clarity', label, 0, 'info', []), state: 'info', findings: [{ key: 'clarity:failed', text: 'The AI model did not answer, so this point is open.' }] };
+    }
   }
 
   /** A file made elsewhere. The file itself is not stored by the check. */
@@ -209,7 +231,7 @@ export class ResumeChecksController {
 
   @Post('resumes/:id/check')
   @AgentTask('resume_check', 'Check a resume')
-  run(@CurrentUser() u: AuthUser, @Param('id', ObjectIdPipe) id: string, @Body(new ZodPipe(jobAskSchema)) b: JobAsk) {
+  run(@CurrentUser() u: AuthUser, @Param('id', ObjectIdPipe) id: string, @Body(new ZodPipe(checkAskSchema)) b: z.infer<typeof checkAskSchema>) {
     return this.svc.run(u.id, id, b);
   }
   @Get('resumes/:id/check')

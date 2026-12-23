@@ -2,6 +2,8 @@
 import type { INestApplication } from '@nestjs/common';
 import mongoose from 'mongoose';
 import { rmSync } from 'node:fs';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { createRequire } from 'node:module';
 import request from 'supertest';
 
@@ -59,4 +61,24 @@ export async function startApp(slot: string) {
     };
   };
   return { app, db, person, load, stop: async () => { await app.close(); rmSync(process.env.STORAGE_DIR!, { recursive: true, force: true }); } };
+}
+
+/** A stand-in for a language model. It answers what a test tells it to, and keeps what it was asked. */
+export async function fakeModel() {
+  const asked: string[] = [];
+  const state: { reply: unknown } = { reply: {} };
+  const server = createServer((req, res) => {
+    let body = '';
+    req.on('data', (c) => (body += c));
+    req.on('end', () => {
+      asked.push(body);
+      const r = typeof state.reply === 'function' ? state.reply(body) : state.reply;
+      const content = typeof r === 'string' ? r : JSON.stringify(r);
+      res.setHeader('content-type', 'application/json');
+      res.end(JSON.stringify({ model: 'fake', message: { role: 'assistant', content }, done: true, choices: [{ message: { content } }] }));
+    });
+  });
+  await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+  const provider = { id: 'fake', kind: 'ollama', label: 'FAKE', baseUrl: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, model: 'fake', enabled: true, allowPersonalData: true };
+  return { asked, state, provider, stop: () => server.close() };
 }

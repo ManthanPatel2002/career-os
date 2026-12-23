@@ -124,6 +124,7 @@ export function ApplySteps({ id }: { id: string }) {
                   <span className="font-medium">{s.resume.name}</span>
                   <Badge tone={s.resume.status === 'approved' ? 'green' : 'amber'}>{s.resume.status}</Badge>
                   <a className="inline-flex items-center gap-1 text-brand-2" href={`/api/v1/resumes/versions/${s.resume._id}/preview`} target="_blank" rel="noreferrer">Preview <ExternalLink className="size-3" /></a>
+                  {s.resume.tailored && <Link className="text-brand-2" href={`/resume-studio/${s.resume._id}/tailor`}>Suggested changes</Link>}
                   {s.resume.status !== 'approved' && <Button size="sm" variant="primary" onClick={() => approveResume.mutate(s.resume._id)} loading={approveResume.isPending}>I reviewed it: approve</Button>}
                 </div>
               ) : <p className="text-muted">No resume chosen yet.</p>}
@@ -145,7 +146,7 @@ export function ApplySteps({ id }: { id: string }) {
                 </Field>
                 <Button onClick={() => resume.mutate({ mode: 'tailor' })} loading={resume.isPending}>Tailor a version for this job</Button>
               </div>
-              <p className="text-xs text-muted">Tailoring only reorders and rewords verified items from your profile; nothing new is added. Review it before approving.</p>
+              <p className="text-xs text-muted">Tailoring makes a new resume and changes the order for this job. Better wording is only suggested, and you decide about each point.</p>
             </div>
           </Step>
 

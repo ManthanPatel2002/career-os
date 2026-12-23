@@ -57,3 +57,33 @@ export class PrivateText {
     return value && typeof value === 'object' ? (Object.fromEntries(Object.entries(value).map(([k, v]) => [k, this.show(v)])) as T) : value;
   }
 }
+
+export interface PersonWords { fullName?: string | null; email?: string | null; phone?: string | null; location?: string | null; address?: string | null; links?: Array<string | null | undefined> }
+const EMAIL = /[\p{L}\p{N}._%+-]+@[\p{L}\p{N}.-]+\.\p{L}{2,}/gu;
+/**
+ * Name, email, phone and address out of a text that goes to a model, whatever the settings say: a better wording does not need
+ * them. `show` puts them back.
+ */
+export function withoutPerson(p: PersonWords): { hide: (text: string) => string; show: <T>(v: T) => T } {
+  const marks = new Map<string, string>();
+  const known: Array<[string, string]> = [];
+  const name = p.fullName?.trim();
+  if (name) { known.push(['[name]', name]); for (const part of name.split(/\s+/)) if (part.length > 3) known.push(['[name]', part]); }
+  for (const [m, v] of [['[email]', p.email], ['[phone]', p.phone], ['[address]', p.address], ['[address]', p.location], ...(p.links ?? []).map((l) => ['[link]', l])] as Array<[string, string | null | undefined]>) if (v?.trim()) known.push([m, v.trim()]);
+  const put = (kind: string, value: string) => {
+    for (const [m, v] of marks) if (v === value) return m;
+    let m = kind;
+    for (let i = 2; marks.has(m); i++) m = kind.replace(']', `-${i}]`);
+    marks.set(m, value);
+    return m;
+  };
+  const hide = (text: string) => {
+    let out = text;
+    for (const [m, v] of known.sort((a, b) => b[1].length - a[1].length)) out = out.replace(new RegExp(`(?<![\\p{L}\\p{N}])${v.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\p{L}\\p{N}])`, 'giu'), (x) => put(m, x));
+    out = out.replace(EMAIL, (x) => put('[email]', x));
+    return out.replace(PHONE, (x) => (looksLikePhone(x) ? put('[phone]', x) : x));
+  };
+  const back = (s: string) => s.replace(/\[(?:name|email|phone|address|link)(?:-\d+)?\]/g, (m) => marks.get(m) ?? m);
+  const show = <T>(v: T): T => (typeof v === 'string' ? back(v) : Array.isArray(v) ? v.map(show) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, show(x)])) : v) as T;
+  return { hide, show };
+}

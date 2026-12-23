@@ -8,6 +8,7 @@ import { toast } from 'sonner';
 import { api, download } from '@/lib/api';
 import { RESUME_STEPS, fmtDateTime, plural, stepsDone, type CheckItem, type CheckPlace, type FactChange } from '@/lib/constants';
 import { useAction, useApi } from '@/lib/hooks';
+import { WritingHelp, entryHelp } from './help';
 import { useResumeDraft, type ResumeDraft, type SaveState } from '@/lib/resume-draft';
 import { Badge, Button, Card, ErrorBox, Field, Input, LinkButton, Loading, Modal, Notice, Segmented, Select, Tabs, cn } from '@/components/ui';
 import { ChangeList, VersionHistory } from './history';
@@ -186,10 +187,10 @@ export function ResumeEditor({ id, parts }: { id: string; parts?: EditorParts })
   const left = d.data!.leftOut;
   const entries = { d, open, setOpen };
   const body = {
-    1: <StepSetup d={d} />, 2: <StepPerson d={d} />, 3: <StepSummary d={d} />,
-    4: <StepEntries {...entries} type="experience" listKey="experienceIds" none="No role on this resume yet. If you have none, go on to projects or education." addLabel="Add a role" />,
+    1: <StepSetup d={d} />, 2: <StepPerson d={d} />, 3: <StepSummary d={d} help={<WritingHelp d={d} where="summary" />} />,
+    4: <StepEntries {...entries} type="experience" listKey="experienceIds" none="No role on this resume yet. If you have none, go on to projects or education." addLabel="Add a role" help={(e) => entryHelp(d, e)} />,
     5: <StepSkills d={d} />,
-    6: <><StepEntries {...entries} type="project" listKey="projectIds" none="No project on this resume yet." addLabel="Add a project" /><p className="mt-4 text-[13px] text-muted">Projects from <Link className="font-semibold text-brand-2 hover:underline" href="/portfolio">Portfolio &amp; GitHub</Link> stand in the list as soon as you put them into your profile there. Confirm each one before it is used.</p></>,
+    6: <><StepEntries {...entries} type="project" listKey="projectIds" none="No project on this resume yet." addLabel="Add a project" help={(e) => entryHelp(d, e)} /><p className="mt-4 text-[13px] text-muted">Projects from <Link className="font-semibold text-brand-2 hover:underline" href="/portfolio">Portfolio &amp; GitHub</Link> stand in the list as soon as you put them into your profile there. Confirm each one before it is used.</p></>,
     7: <StepEntries {...entries} type="education" listKey="educationIds" none="No education on this resume yet." addLabel="Add education" />,
     8: <StepEntries {...entries} type="certification" listKey="certificationIds" none="No certificate or course on this resume yet." addLabel="Add a certificate or course" />,
     9: <StepMore d={d} open={open} setOpen={setOpen} />,

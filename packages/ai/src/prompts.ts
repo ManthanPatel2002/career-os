@@ -117,21 +117,40 @@ export interface GenerationContext {
 
 const profileWrap = (p: string) => `<VERIFIED_PROFILE>\n${p}\n</VERIFIED_PROFILE>`;
 
-export const tailoredResumeSchema = z.object({
-  headline: z.string(),
-  summary: z.string(),
-  skills: z.array(z.string()),
-  experienceBullets: z.record(z.string(), z.array(z.string())),
-  projectBullets: z.record(z.string(), z.array(z.string())),
-});
+// ---------- Resume wording ----------
+export const resumeWordingSchema = z.object({ suggestions: z.array(z.object({ key: z.string().max(80), text: z.string().trim().min(3).max(2000), reason: z.string().trim().min(3).max(300) })).max(30) });
+export const WORDING_HOW: Record<string, string> = {
+  generate: 'write a summary of two to four sentences from FACTS',
+  improve: 'make it better: begin with what was done, name the thing itself, no filler words, correct grammar, no repeated openings',
+  professional: 'make the tone more professional, plain and direct',
+  shorten: 'make it shorter and keep what matters most',
+  shorter: 'make it shorter and keep what matters most',
+  technical: 'bring out the technical part, with the tools and methods that FACTS name for it',
+  tailor: 'bring out what matters for JOB, in the words of the job where they mean the same. What the person lacks is not mentioned',
+  clearer: 'make it clearer and easier to read, and explain nothing that is not there',
+  achievement: 'tell it as an achievement: action, work, method, and the result only if FACTS name one',
+};
+export interface WordingPiece { key: string; what: string; text: string; facts: string }
 
-export function tailoredResumePrompt(ctx: GenerationContext): LlmMessage[] {
+/** New wording for pieces of a resume. Every answer is checked against the same facts before anybody sees it. */
+export function resumeWordingPrompt(action: string, pieces: WordingPiece[], opts: { job?: { title: string; asks: string } | null; language?: string | null } = {}): LlmMessage[] {
   return [
-    { role: 'system', content: sys('a resume writer who never fabricates') + '\nRewrite only using facts in VERIFIED_PROFILE. You may reorder, rephrase and emphasise. Do not add numbers that are not present. Output JSON only.' },
+    {
+      role: 'system',
+      content: `${sys('an editor of resumes who never fabricates')}\nWord things differently, never say more than TEXT and FACTS say. Never add numbers, results, skills, employers, titles, degrees or a higher role ("led", "managed", "expert") that are not there for exactly this piece. "Helped" stays help. Keep the meaning. Keep markers such as [name] as they are. If you cannot make a piece better, leave it out. Output JSON only.`,
+    },
     {
       role: 'user',
-      content: `Tailor the resume for "${ctx.jobTitle}" at "${ctx.company}". Tone: ${ctx.tone}.\nMatched skills to emphasise: ${ctx.matchedSkills.join(', ') || 'none'}.\nReturn JSON: headline, summary (max 70 words), skills[] (only skills present in the profile, most relevant first), experienceBullets {<experience id>: [max 6 bullets]}, projectBullets {<project id>: [max 5 bullets]}. Use the ids shown in the profile.\n\n${profileWrap(ctx.profileBlock)}\n\n${wrapUntrusted('job_description', ctx.jobDescription, 8000)}`,
+      content: `For each piece: ${WORDING_HOW[action] ?? WORDING_HOW.improve}.\nLanguage: ${opts.language ?? 'en-GB'}. Lines begin with a verb, without "I".\nReturn JSON {suggestions: [{key, text (the new wording), reason (one short sentence: what is better)}]}. At most two for one key.\n\n${pieces.map((p) => `## ${p.key} (${p.what})\n${wrapUntrusted('text', p.text || '(empty)', 3000)}\n${wrapUntrusted('facts', p.facts, 5000)}`).join('\n\n')}${opts.job ? `\n\n${wrapUntrusted('job', `${opts.job.title}\n${opts.job.asks}`, 4000)}` : ''}`,
     },
+  ];
+}
+
+export const resumeClaritySchema = z.object({ comments: z.array(z.object({ key: z.string().max(80), comment: z.string().trim().min(5).max(240) })).max(8) });
+export function resumeClarityPrompt(lines: Array<{ key: string; text: string }>): LlmMessage[] {
+  return [
+    { role: 'system', content: `${sys('a reader who sees this resume for the first time')}\nName only lines that are hard to understand, and say why in one plain sentence. Do not rewrite them, do not judge the person, do not guess facts. An empty list is a good answer. Output JSON only.` },
+    { role: 'user', content: `Return JSON {comments: [{key, comment}]}, at most 6.\n\n${wrapUntrusted('lines', lines.map((l) => `${l.key}: ${l.text}`).join('\n'), 12000)}` },
   ];
 }
 

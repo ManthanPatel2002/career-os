@@ -34,6 +34,28 @@ export function skillRows({ document, job, skills, unconfirmed = [] }: Pick<FitI
   return wanted.map((w) => ({ ...w, place: shown.has(skillKey(w.skill)) ? 'shown' : have.has(skillKey(w.skill)) ? 'have' : open.has(skillKey(w.skill)) ? 'unconfirmed' : 'gap' }));
 }
 
+const OPTIONAL = /\b(nice[- ]to[- ]have|preferred|preferably|desirable|optional|bonus|a plus|good to have|ideally)\b/i;
+/**
+ * Skills of the person that a job names in its own words. The list of known names holds mostly technical skills, so "Wound care"
+ * or "Payroll" would go unseen without this.
+ */
+export function withOwnSkills(r: Partial<ExtractedRequirements>, text: string, own: string[]): Partial<ExtractedRequirements> {
+  const there = new Set([...(r.requiredSkills ?? []), ...(r.preferredSkills ?? [])].map(skillKey));
+  const required = [...(r.requiredSkills ?? [])];
+  const preferred = [...(r.preferredSkills ?? [])];
+  let optional = false;
+  const lines = text.split(/\n+/).map((line) => { const heading = line.trim().length < 60 && !/^\s*[-•*]/.test(line); if (heading && line.trim()) optional = OPTIONAL.test(line); return { line, optional: optional || OPTIONAL.test(line) }; });
+  for (const s of own) {
+    if (s.trim().length < 3 || there.has(skillKey(s))) continue;
+    const re = new RegExp(`(?<![\\p{L}\\p{N}])${s.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s+')}(?![\\p{L}\\p{N}])`, 'iu');
+    const at = lines.filter((l) => re.test(l.line));
+    if (!at.length) continue;
+    there.add(skillKey(s));
+    (at.every((l) => l.optional) ? preferred : required).push(s);
+  }
+  return { ...r, requiredSkills: required, preferredSkills: preferred };
+}
+
 const COMMON = new Set('with from that this will your have been work works working team teams using used able other them they their into more than such including etc and the for our you are who all new good strong high ensure help role company business experience'.split(' '));
 const stem = (w: string) => w.replace(/(ies)$/, 'y').replace(/(ments?|ations?|ings?|ed|es|s|e|ion|ions)$/, '').replace(/([b-df-hj-np-tv-z])\1$/, '$1');
 const content = (s: string) => new Set(tokenize(s).filter((w) => w.length > 3 && !COMMON.has(w)).map(stem).filter((w) => w.length > 2));

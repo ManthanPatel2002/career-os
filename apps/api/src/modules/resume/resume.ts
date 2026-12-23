@@ -192,6 +192,12 @@ export class ResumeService {
     return { documents: versions.length + letters.length + texts.length, total: out.length, claims: out.slice(0, 40) };
   }
 
+  /** What a text says that nothing in the profile shows. */
+  async unbacked(userId: string, text: string): Promise<OpenClaim[]> {
+    const { backed, shown, items, profile } = await this.backing(userId);
+    return openClaims(text, [backed, profile.summary, ...items.flatMap((i) => [i.title, i.description, ...(i.bullets ?? [])])].filter(Boolean).join('\n'), shown);
+  }
+
   /** The content rules for a draft: what is missing, unclear or not backed, each with its place in the form. */
   async review(userId: string, r: any, known?: Awaited<ReturnType<ResumeService['backing']>>): Promise<{ items: CheckItem[]; steps: boolean[]; document: ResumeDocument }> {
     const [{ document, leftOut }, { backed, shown, items, profile }] = await Promise.all([this.drafts.build(userId, r), known ?? this.backing(userId)]);
@@ -312,7 +318,7 @@ export class ResumeService {
   list(userId: string, kind?: string) {
     return this.db.resumes
       .find({ userId, deletedAt: null, ...(kind ? { kind } : {}) })
-      .select('-history -facts')
+      .select('-history -facts -tailoring')
       .sort({ createdAt: -1 })
       .limit(100)
       .lean();
@@ -554,8 +560,9 @@ export class ResumeController {
   }
   @Get('versions/:id/preview')
   async preview(@CurrentUser() u: AuthUser, @Param('id', ObjectIdPipe) id: string) {
-    const { history: _h, facts, ...r } = await this.svc.drafts.find(u.id, id);
-    return { version: r, facts, ...(await this.svc.drafts.build(u.id, { content: r.content, facts })) };
+    const { history: _h, facts, tailoring: t, ...r } = await this.svc.drafts.find(u.id, id);
+    const tailoring = t ? { at: t.at, job: { id: t.job?.id ?? null, title: t.job?.title, company: t.job?.company ?? null } } : null;
+    return { version: { ...r, tailoring }, facts, ...(await this.svc.drafts.build(u.id, { content: r.content, facts })) };
   }
   @Get('versions/:id/export')
   async export(@CurrentUser() u: AuthUser, @Param('id', ObjectIdPipe) id: string, @Query(new ZodPipe(exportQuery)) q: { format: 'pdf' | 'docx' | 'txt'; number?: number }, @Res({ passthrough: true }) res: Response) {

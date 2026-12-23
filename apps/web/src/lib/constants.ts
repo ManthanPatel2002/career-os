@@ -134,4 +134,5 @@ export const monthsAgo = (d?: string | null) => {
   const n = (ty - y) * 12 + tm - (m || 12);
   return n <= 0 ? 'This month' : n === 1 ? 'Last month' : n < 24 ? `${n} months ago` : `${Math.floor(n / 12)} years ago`;
 };
+export { LINE_ACTIONS, RESUME_SECTIONS_EN, SUMMARY_ACTIONS, achievementFromParts, type SuggestTarget } from '@careeros/shared/dist/resume-suggest';
 export { IMPORT_LISTS, LIST_TYPE, importKey, type ImportComparison, type ImportList, type ImportField, type ImportMatch, type ParsedResume } from '@careeros/shared/dist/resume-import';

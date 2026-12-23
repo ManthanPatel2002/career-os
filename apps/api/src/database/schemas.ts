@@ -231,6 +231,8 @@ export const ResumeSchema = new Schema(
     history: [{ at: Date, note: String, content: Mixed, facts: Mixed }],
     /** Facts copied from the profile when they were taken over: { takenAt, person, items: { id: facts } }. */
     facts: Mixed,
+    /** Made for a job: when, which job and what it asks for, from which resume, and how that one read then. */
+    tailoring: Mixed,
     /** Counts every save, so that two open windows cannot overwrite each other. */
     rev: { type: Number, default: 0 },
     /** The step of the form you were at. */
@@ -336,6 +338,29 @@ export const ResumeCheckSchema = new Schema(
 );
 ResumeCheckSchema.index({ userId: 1, resumeId: 1, at: -1 });
 ResumeCheckSchema.index({ userId: 1, at: -1 });
+
+/** New wording that waits for the person's decision, and what was decided. Nothing here is part of a resume until it is accepted. */
+export const ResumeSuggestionSchema = new Schema(
+  {
+    userId: uid,
+    resumeId: { type: ObjectId, ref: 'Resume', required: true },
+    action: { type: String, required: true },
+    target: { type: Mixed, required: true },
+    old: Mixed,
+    now: Mixed,
+    reason: { type: String, required: true },
+    /** `rules`, or the provider that wrote it. */
+    by: { type: String, default: 'rules' },
+    state: { type: String, enum: ['open', 'accepted', 'refused', 'gone'], default: 'open' },
+    /** The person changed the text before taking it over. */
+    edited: Boolean,
+    taken: Mixed,
+    at: { type: Date, required: true },
+    decidedAt: Date,
+  },
+  { ...opts, collection: 'resume_suggestions', minimize: false },
+);
+ResumeSuggestionSchema.index({ userId: 1, resumeId: 1, state: 1, at: -1 });
 
 export const CareerDocumentSchema = new Schema(
   {
@@ -1692,6 +1717,7 @@ export const MODELS = [
   { name: 'ResumeVersion', schema: ResumeVersionSchema },
   { name: 'ResumeExport', schema: ResumeExportSchema },
   { name: 'ResumeCheck', schema: ResumeCheckSchema },
+  { name: 'ResumeSuggestion', schema: ResumeSuggestionSchema },
   { name: 'CareerDocument', schema: CareerDocumentSchema },
   { name: 'GithubRepo', schema: GithubRepoSchema },
   { name: 'JobSource', schema: JobSourceSchema },

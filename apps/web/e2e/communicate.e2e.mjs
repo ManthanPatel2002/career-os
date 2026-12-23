@@ -54,6 +54,8 @@ describe('Applying and communicating', () => {
     await card.getByText('Draft', { exact: true }).waitFor();
     await card.getByText('Default', { exact: true }).waitFor();
     await card.getByRole('link', { name: 'Not checked yet' }).click();
+    await page.waitForURL(/panel=check/);
+    await button(/Review$/).click();
     await button('Approve').click();
     await page.getByRole('heading', { name: 'This resume is approved' }).waitFor();
     await page.getByRole('link', { name: /All resumes/ }).click();

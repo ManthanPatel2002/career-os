@@ -12,7 +12,8 @@ export const PROMPTS = {
   resume_extraction: { version: 1, fingerprint: '8012605fd88b' },
   job_extraction: { version: 1, fingerprint: '91e8fedd8f37' },
   hiring_post_extraction: { version: 2, fingerprint: '29e89f9d337a' },
-  resume_tailoring: { version: 1, fingerprint: '18533d6a9fca' },
+  resume_wording: { version: 1, fingerprint: '2a0393fabf55' },
+  resume_clarity: { version: 1, fingerprint: 'b69238f3080d' },
   cover_letter: { version: 1, fingerprint: 'd9f38e7065bb' },
   application_answers: { version: 1, fingerprint: '5893d3071975' },
   message_variants: { version: 2, fingerprint: 'f0f55a5a3275' },
@@ -37,7 +38,8 @@ export const promptId = (name: string): string | null => {
 /** Which agent works with which prompts. */
 export const AGENT_PROMPTS: Partial<Record<AgentKey, Array<keyof typeof PROMPTS>>> = {
   orchestrator: ['agent_routing', 'chat'],
-  resume: ['resume_extraction', 'resume_tailoring'],
+  resume: ['resume_extraction', 'resume_wording'],
+  resume_check: ['resume_clarity'],
   evidence: ['achievement_line', 'achievement_assist'],
   hiring_posts: ['hiring_post_extraction'],
   job_intelligence: ['job_extraction'],

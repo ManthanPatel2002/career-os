@@ -1,9 +1,9 @@
 import { BadRequestException, Body, Controller, Delete, Get, Injectable, Module, NotFoundException, Param, Post, Put, Query, Res, StreamableFile } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import type { Response } from 'express';
-import { applicationAnswersPrompt, applicationAnswersSchema, checkGrounding, coverLetterPrompt, tailoredResumePrompt, tailoredResumeSchema, type GenerationContext } from '@careeros/ai';
+import { applicationAnswersPrompt, applicationAnswersSchema, checkGrounding, coverLetterPrompt, type GenerationContext } from '@careeros/ai';
 import { renderLetterDocx, renderLetterPdf } from '@careeros/document-engine';
-import { SKILL_TAXONOMY, generateDocSchema, skillKey, type ResumeVersionInput } from '@careeros/shared';
+import { SKILL_TAXONOMY, generateDocSchema } from '@careeros/shared';
 import { z } from 'zod';
 import { AgentTask } from '../../common/agent-run';
 import { AuthUser, CurrentUser, ObjectIdPipe, ZodPipe, TokenScope, fileHeader } from '../../common/common';
@@ -14,6 +14,7 @@ import { MatchingModule, MatchingService } from '../matching/matching';
 import { ProfileModule, ProfileService } from '../profile/profile';
 import { ResumeModule } from '../resume/resume.module';
 import { ResumeService } from '../resume/resume';
+import { ResumeTailoring } from '../resume/tailoring';
 import { StorageService } from '../storage/storage.service';
 import { LibraryController, LibraryService } from './library';
 
@@ -27,6 +28,7 @@ export class DocumentsService {
     private readonly profile: ProfileService,
     private readonly matching: MatchingService,
     private readonly resumes: ResumeService,
+    private readonly tailoring: ResumeTailoring,
     private readonly audit: AuditService,
   ) {}
 
@@ -39,54 +41,15 @@ export class DocumentsService {
     return { job, match, block, ctx };
   }
 
-  /** Tailored resume = a new resume version that only references verified items. */
+  /** The address from before the studio. It makes the same new draft, and what a model writes stays a suggestion. */
   async tailorResume(userId: string, input: z.infer<typeof generateDocSchema>) {
-    const { job, match, block, ctx } = await this.context(userId, input.jobId, input.tone);
+    if (!(await this.db.jobs.exists({ _id: input.jobId, userId }))) throw new NotFoundException('Job not found');
     const base: any = input.baseResumeVersionId
-      ? await this.db.resumes.findOne({ _id: input.baseResumeVersionId, userId, kind: 'version', deletedAt: null }).lean()
-      : ((await this.db.resumes.findOne({ userId, kind: 'version', isDefault: true, deletedAt: null }).lean()) ?? (await this.resumes.versionFromProfile(userId)));
+      ? await this.db.resumes.findOne({ _id: input.baseResumeVersionId, userId, kind: 'version', deletedAt: null }).select('_id').lean()
+      : ((await this.db.resumes.findOne({ userId, kind: 'version', isDefault: true, deletedAt: null }).select('_id').lean()) ?? (await this.resumes.versionFromProfile(userId)));
     if (!base) throw new BadRequestException('No base resume version');
-    const content: ResumeVersionInput = JSON.parse(JSON.stringify(base.content));
-    const items: any[] = await this.db.items.find({ userId, deletedAt: null, verification: { $in: ['verified', 'user'] } }).lean();
-    const byId = new Map(items.map((i) => [String(i._id), i]));
-    const jobSkills = new Set([...match.result.matchedSkills, ...match.result.matchedPreferredSkills].map(skillKey));
-
-    // Deterministic tailoring: matched skills first, most relevant projects first, bullets that mention job skills first.
-    content.skills = [...content.skills].sort((a, b) => Number(jobSkills.has(skillKey(b))) - Number(jobSkills.has(skillKey(a))));
-    const relevant = (match.result.relevantProjects ?? []).map((p: any) => p.id);
-    content.projectIds = [...content.projectIds].sort((a, b) => (relevant.indexOf(a) === -1 ? 99 : relevant.indexOf(a)) - (relevant.indexOf(b) === -1 ? 99 : relevant.indexOf(b)));
-    const scoreBullet = (b: string) => [...jobSkills].filter((s) => b.toLowerCase().includes(s)).length;
-    content.bulletOverrides = {};
-    for (const id of [...content.experienceIds, ...content.projectIds]) {
-      const it = byId.get(id);
-      if (it?.bullets?.length) content.bulletOverrides[id] = [...it.bullets].sort((a: string, b: string) => scoreBullet(b) - scoreBullet(a));
-    }
-    let generatedBy = 'deterministic';
-    let issues: any[] = [];
-    if (await this.ai.canRun(userId, true)) {
-      try {
-        const { data, response } = await this.ai.structured(userId, { task: 'resume_tailoring', messages: tailoredResumePrompt(ctx), containsPersonalData: true, temperature: 0.3, maxTokens: 2500 }, tailoredResumeSchema);
-        const allowed = new Set(block.allowedSkills.map(skillKey));
-        content.headline = data.headline || content.headline;
-        content.summary = data.summary || content.summary;
-        const aiSkills = data.skills.filter((s) => allowed.has(skillKey(s)));
-        if (aiSkills.length) content.skills = [...new Set([...aiSkills, ...content.skills])];
-        for (const [k, v] of Object.entries({ ...data.experienceBullets, ...data.projectBullets })) {
-          const id = k.replace(/^(exp|proj):/, '');
-          if (byId.has(id) && Array.isArray(v) && v.length) content.bulletOverrides[id] = v.slice(0, 8);
-        }
-        generatedBy = `llm:${response.providerId}`;
-        const generatedText = [content.headline, content.summary, ...Object.values(content.bulletOverrides).flat()].join('\n');
-        issues = checkGrounding(generatedText, block.evidenceText, { allowedSkills: block.allowedSkills, knownSkills: KNOWN_SKILLS });
-      } catch (e) {
-        issues = [{ kind: 'info', value: 'ai', message: `AI rewrite failed, deterministic tailoring used: ${(e as Error).message.slice(0, 150)}` }];
-      }
-    }
-    content.name = `${job.title} @ ${job.company ?? 'Company'}`.slice(0, 150);
-    content.jobId = String(job._id);
-    const version = await this.resumes.createVersion(userId, content, { generatedBy, groundingIssues: issues, parentId: base._id, jobId: job._id, facts: base.facts });
-    await this.audit.log({ userId, action: 'document.tailored_resume', entity: 'resume', entityId: String(version._id), meta: { jobId: input.jobId, generatedBy, issues: issues.length } });
-    return { resumeVersion: version, groundingIssues: issues, generatedBy };
+    const { resume, suggestions, generatedBy, notice } = await this.tailoring.start(userId, String(base._id), { jobId: input.jobId });
+    return { resumeVersion: resume, groundingIssues: [], generatedBy, suggestions: suggestions.length, notice };
   }
 
   async coverLetter(userId: string, input: z.infer<typeof generateDocSchema>) {

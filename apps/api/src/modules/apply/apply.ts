@@ -606,6 +606,7 @@ export class ApplyService {
     ]);
     const diff = resume && base ? await this.resumes.compare(userId, String(base._id), String(resume._id)).then((d: any) => ({ base: base.name, skillsAdded: d.skillsAdded, skillsRemoved: d.skillsRemoved, summaryChanged: d.summaryChanged, headlineChanged: d.headlineChanged })).catch(() => null) : null;
     const { _id, ...rest } = s;
+    if (resume) { resume.tailored = !!resume.tailoring; delete resume.tailoring; delete resume.history; }
     return { id: String(_id), ...rest, job, resume, resumeDiff: diff, coverLetter: cover, answersDoc, outreach, resumeVersions: versions, emailApproval: emailApproval ? { id: String((emailApproval as any)._id), status: (emailApproval as any).status } : null };
   }
 }

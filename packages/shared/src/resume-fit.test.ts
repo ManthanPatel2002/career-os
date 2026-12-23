@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildResume, checkFit, checkScores, extractRequirements, skillRows, taskRows, withIgnored, type ItemFacts, type ResumeContent, type ResumeFacts } from './index';
+import { buildResume, checkFit, checkScores, extractRequirements, skillRows, taskRows, withIgnored, type ItemFacts, type ResumeContent, type ResumeFacts, withOwnSkills } from './index';
 
 const role = (o: Partial<ItemFacts>): ItemFacts => ({ type: 'experience', title: 'Backend developer', organization: 'Example Ltd', startDate: '2021-01', endDate: '2023-12', bullets: ['Built payment APIs with Node.js for 40 shops.', 'Deployed services with Docker.'], verification: 'verified', ...o }) as ItemFacts;
 const make = (o: Partial<ResumeContent> = {}, items: Record<string, ItemFacts> = { a: role({}) }) => {
@@ -46,5 +46,12 @@ describe('fit for a job', () => {
     expect(d.state).toBe('ok');
     expect(d.findings[0]!.ignored).toBe('I left it out on purpose');
     expect(next.find((i) => i.key === 'required')!.state).not.toBe('ok');
+  });
+});
+
+describe('skills in the words of the job', () => {
+  it('finds your own skills of any profession, once, and knows what is only nice to have', () => {
+    const r = withOwnSkills({ requiredSkills: ['SQL'], preferredSkills: [] }, 'Requirements\n- Wound care and SQL\nNice to have\n- Payroll\n- wound  care', ['Wound care', 'Payroll', 'SQL', 'Art', 'Care plans']);
+    expect(r).toEqual({ requiredSkills: ['SQL', 'Wound care'], preferredSkills: ['Payroll'] });
   });
 });

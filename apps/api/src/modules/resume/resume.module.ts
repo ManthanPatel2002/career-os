@@ -8,11 +8,13 @@ import { ResumeDrafts } from './drafts';
 import { ResumeFiles, ResumeFilesController } from './files';
 import { ResumeController, ResumeService } from './resume';
 import { Spelling } from './spelling';
+import { ResumeTailoring, ResumeTailoringController } from './tailoring';
+import { ResumeSuggestions, ResumeSuggestionsController } from './suggestions';
 
 @Module({
   imports: [ProfileModule, AiModule, EvidenceModule],
-  providers: [ResumeService, ResumeDrafts, ResumeFiles, ResumeChecks, Spelling, StorageService],
-  controllers: [ResumeFilesController, ResumeChecksController, ResumeController],
-  exports: [ResumeService, ResumeDrafts, ResumeFiles, ResumeChecks, StorageService],
+  providers: [ResumeService, ResumeDrafts, ResumeFiles, ResumeChecks, ResumeSuggestions, ResumeTailoring, Spelling, StorageService],
+  controllers: [ResumeFilesController, ResumeChecksController, ResumeSuggestionsController, ResumeTailoringController, ResumeController],
+  exports: [ResumeService, ResumeDrafts, ResumeFiles, ResumeChecks, ResumeSuggestions, ResumeTailoring, StorageService],
 })
 export class ResumeModule {}

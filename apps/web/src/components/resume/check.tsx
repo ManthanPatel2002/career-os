@@ -126,6 +126,7 @@ export function CheckPanel({ d, onOpen, suggest }: { d: ResumeDraft; onOpen: (p:
   const q = useApi<{ check: CheckResult | null }>(['resume-check', d.id], `/resumes/${d.id}/check`);
   const [mine, setMine] = useState<CheckResult | null>(null);
   const run = useAction(async (b: object) => { if (!(await d.flush())) throw new Error('Save your changes first.'); return api<CheckResult>(`/resumes/${d.id}/check`, { body: b }); }, { invalidate: [['resume-check', d.id], ['resume-versions'], ['resume-checks']], onSuccess: (r) => { setMine(r); setSince(d.stamp); } });
+  const [clarity, setClarity] = useState(false);
   const [since, setSince] = useState<unknown>(null);
   const c = mine ?? q.data?.check ?? null;
   const changed = !!c && (!c.current || (mine ? since !== d.stamp : false) || d.state !== 'saved');
@@ -151,7 +152,8 @@ export function CheckPanel({ d, onOpen, suggest }: { d: ResumeDraft; onOpen: (p:
   if (q.isLoading) return <Loading rows={5} />;
   return (
     <div className="space-y-4">
-      <AgainstJob job={c?.job ?? null} busy={run.isPending} label={c ? 'Check again' : 'Check this resume'} onRun={(b) => run.mutate(b)} />
+      <AgainstJob job={c?.job ?? null} busy={run.isPending} label={c ? 'Check again' : 'Check this resume'} onRun={(b) => run.mutate({ ...b, clarity })} />
+      <label className="flex items-center gap-2 text-[13px] text-soft"><input type="checkbox" checked={clarity} onChange={(e) => setClarity(e.target.checked)} /> Also ask the AI model which lines are hard to understand</label>
       {run.isPending && <p role="status" className="text-sm text-muted">The PDF and the Word file are made and read back. This takes a few seconds.</p>}
       {!c ? <Empty title="Not checked yet" body="The check makes the files, reads them back like a program at an employer may do it, and looks at the text. Nothing leaves this computer." /> : (
         <>

@@ -7,7 +7,7 @@ import { ApiError, api } from './api';
 import type { LeftOut, ResumeContent, ResumeDocument, ResumeFacts } from './constants';
 import { useApi } from './hooks';
 
-export interface ResumeRecord { _id: string; name: string; status: string; isDefault: boolean; rev: number; step?: number; jobId?: string | null; archivedAt?: string | null; content: ResumeContent; facts?: ResumeFacts }
+export interface ResumeRecord { _id: string; name: string; status: string; isDefault: boolean; rev: number; step?: number; jobId?: string | null; archivedAt?: string | null; content: ResumeContent; facts?: ResumeFacts; tailoring?: { at: string; job: { id: string | null; title: string; company: string | null } } | null }
 export interface ResumeData { version: ResumeRecord; facts?: ResumeFacts; document: ResumeDocument; leftOut: LeftOut }
 export type SaveState = 'saved' | 'waiting' | 'saving' | 'failed' | 'stale';
 

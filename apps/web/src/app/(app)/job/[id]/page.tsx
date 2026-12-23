@@ -47,7 +47,7 @@ export default function JobDetail() {
   const inv = [['job', id], ['jobs']];
   const explain = useAction(() => api(`/job-matches/${id}/explain`, { method: 'POST' }), { invalidate: inv, success: 'Explanation written' });
   const track = useAction((force: boolean) => api(`/applications/from-job/${id}${force ? '?force=true' : ''}`, { method: 'POST' }), { success: 'Added to Applications', invalidate: inv, onSuccess: (a: any) => router.push(`/applications/${a._id}`) });
-  const tailor = useAction(() => api('/application-documents/tailored-resume', { body: { jobId: id, tone } }), { success: (r: any) => `Resume version created (${r.generatedBy})`, invalidate: inv, onSuccess: (r: any) => router.push(`/resume-studio?version=${r.resumeVersion._id}`) });
+  const tailor = useAction(() => api('/application-documents/tailored-resume', { body: { jobId: id, tone } }), { success: 'Tailored version made', invalidate: inv, onSuccess: (r: any) => router.push(`/resume-studio/${r.resumeVersion._id}/tailor`) });
   const cover = useAction(() => api('/application-documents/cover-letter', { body: { jobId: id, tone } }), { success: 'Cover letter draft created', onSuccess: (d: any) => router.push(`/resume-studio?doc=${d._id}`) });
   const answers = useAction(() => api('/application-documents/answers', { body: { jobId: id, tone } }), { success: 'Answers drafted', onSuccess: (d: any) => router.push(`/resume-studio?doc=${d._id}`) });
   const change = useAction((body: Record<string, unknown>) => api(`/jobs/${id}`, { method: 'PATCH', body }), { invalidate: inv, success: 'Saved' });
