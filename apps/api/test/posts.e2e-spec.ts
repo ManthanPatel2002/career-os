@@ -357,6 +357,109 @@ describe('Hiring posts (e2e)', () => {
     });
   });
 
+  describe('people and messages', () => {
+    const wa = '+91 90000 00001';
+    it('an opening gives a contact, what you wrote is written down, and the stage follows the records', async () => {
+      const me = await join(['React.js']);
+      const { r } = await list(me, REACT.replace('Send your resume', `WhatsApp ${wa} or send your resume`), { authorName: 'Tobin Fixture' }, { contact: false });
+      const job = r.created[0];
+      expect((await me.get('/contacts').expect(200)).body.total).toBe(0);
+      const c = (await me.post(`/contacts/from-job/${job}`).expect(201)).body;
+      expect(c).toMatchObject({ name: 'Tobin Fixture', created: true });
+      expect((await me.post(`/contacts/from-job/${job}`).expect(201)).body).toMatchObject({ id: c.id, created: false });
+      const at = async () => (await me.get(`/contacts/${c.id}`).expect(200)).body;
+      let x = await at();
+      expect(x).toMatchObject({ status: 'new', stage: null, email: 'careers@fogwich.example.com', relationship: { level: 'none' } });
+      await db.recruiters.collection.updateOne({ _id: new mongoose.Types.ObjectId(c.id) }, { $set: { createdAt: new Date(Date.now() - 3 * DAY) } });
+      expect((await at()).stage).toBe('not_contacted');
+      expect((await me.get('/contacts?stage=not_contacted').expect(200)).body.total).toBe(1);
+      // A WhatsApp text is written, opened by you, and never sent by CareerOS.
+      const msg = (await me.post('/messages/compose', { type: 'lead_dm', channel: 'whatsapp', jobId: job, recruiterId: c.id, useAi: false }).expect(201)).body;
+      expect(msg).toMatchObject({ channel: 'whatsapp', send: { via: 'copy' } });
+      expect(msg.send.openUrl).toBe('https://wa.me/919000000001');
+      expect(msg.variants.every((v: any) => v.body.length <= 1500)).toBe(true);
+      const d = (await me.post('/messages/drafts', { type: 'lead_dm', channel: 'whatsapp', jobId: job, recruiterId: c.id, body: msg.variants[0].body }).expect(201)).body;
+      expect((await at()).stage).toBe('drafted');
+      expect((await me.get('/contacts?stage=drafted').expect(200)).body.items[0].stage).toBe('drafted');
+      await me.post(`/messages/drafts/${d._id}/send-email`).expect(400);
+      await me.patch(`/outreach/${d._id}`, { status: 'approved' }).expect(200);
+      await me.post(`/outreach/${d._id}/mark-sent`).expect(201);
+      x = await at();
+      expect(x).toMatchObject({ status: 'contacted', stage: null, relationship: { level: 'one_sided', to: 1, from: 0 } });
+      await me.post(`/contacts/${c.id}/communications`, { channel: 'call', direction: 'inbound', summary: 'Called back.' }).expect(201);
+      expect(await at()).toMatchObject({ status: 'replied', relationship: { level: 'good', talks: 1 } });
+      await me.patch(`/contacts/${c.id}`, { nextFollowUpAt: day(1) }).expect(200);
+      expect((await at()).stage).toBe('follow_up');
+      await me.patch(`/contacts/${c.id}`, { status: 'archived' }).expect(200);
+      expect((await at()).stage).toBeNull();
+      expect((await me.get('/contacts?followUpDue=true').expect(200)).body.total).toBe(0);
+    });
+
+    it('a connection request has its own status, and an opening that names nobody gives no contact', async () => {
+      const me = await join();
+      const { r } = await list(me, REACT, { authorName: 'Tobin Fixture' }, { contact: false });
+      const c = (await me.post(`/contacts/from-job/${r.created[0]}`, { contacted: 'linkedin_connection' }).expect(201)).body;
+      expect((await me.get(`/contacts/${c.id}`).expect(200)).body.status).toBe('connection_requested');
+      await me.post(`/contacts/${c.id}/communications`, { channel: 'linkedin_message', direction: 'outbound', summary: 'Wrote.' }).expect(201);
+      expect((await me.get(`/contacts/${c.id}`).expect(200)).body.status).toBe('contacted');
+      const other = await join();
+      const o = await list(other, REACT);
+      expect((await other.post(`/contacts/from-job/${o.r.created[0]}`).expect(400)).body.code).toBe('NO_PERSON');
+    });
+
+    it('a project from a post becomes a proposal with the known contact', async () => {
+      const me = await join(['React.js']);
+      const { r } = await list(me, 'Looking for a freelance React developer to build a booking page. Budget Rs 60,000 fixed, 3-4 weeks. Message me: orla@example.com', { authorName: 'Orla Fixture' });
+      expect(r.contact).toMatchObject({ name: 'Orla Fixture', created: true });
+      const lead = (await me.post('/freelance', { jobId: r.created[0] }).expect(201)).body;
+      expect(String(lead.contactId)).toBe(r.contact.id);
+      const m = (await me.post('/messages/compose', { type: 'freelance_proposal', jobId: r.created[0], recruiterId: r.contact.id, useAi: false }).expect(201)).body;
+      expect(m.job.id).toBe(r.created[0]);
+      expect(m.variants[0].body).toContain('Orla');
+    });
+
+    it('documents go to a contact whose opening looks suspicious only after an extra yes', async () => {
+      const me = await join(['React.js']);
+      const { r } = await list(me, 'Hiring: React Developer at Quillmarsh Services\nPay a registration fee of Rs 1500 to confirm your seat.\nSend your resume to hr@quillmarsh.example.com', { authorName: 'Rusk Fixture' });
+      expect((await me.get(`/jobs/${r.created[0]}`).expect(200)).body.riskLevel).toMatch(/suspicious|high/);
+      const cv = (await me.post('/resumes/versions', { name: 'FIXTURE resume', summary: 'I build with React.', skills: ['React.js'], experienceIds: [], projectIds: [], educationIds: [] }).expect(201)).body;
+      const mail = async (attachmentIds: string[]) => (await me.post('/email/preview', { to: 'hr@quillmarsh.example.com', subject: 'FIXTURE', body: 'Hello.', attachmentIds }).expect(201)).body.approval.id;
+      const id = await mail([`resume:${cv._id}`]);
+      expect((await me.get(`/approvals/${id}`).expect(200)).body.caution.reasons.length).toBeGreaterThan(0);
+      const no = (await me.post(`/approvals/${id}/decision`, { approve: true }).expect(409)).body;
+      expect(no.code).toBe('DOCUMENTS_QUESTION');
+      expect((await me.get(`/approvals/${id}`).expect(200)).body.status).toBe('pending');
+      // Without documents nothing extra is asked, and saying no never needs a reason.
+      expect((await me.post(`/approvals/${await mail([])}/decision`, { approve: true }).expect(201)).body.approvalToken).toBeTruthy();
+      await me.post(`/approvals/${await mail([`resume:${cv._id}`])}/decision`, { approve: false }).expect(201);
+      expect((await me.post(`/approvals/${id}/decision`, { approve: true, documentsAnyway: true }).expect(201)).body.approvalToken).toBeTruthy();
+      // An opening you checked yourself asks nothing.
+      await me.post(`/jobs/${r.created[0]}/report`, { verdict: 'real' }).expect(201);
+      await me.post(`/approvals/${await mail([`resume:${cv._id}`])}/decision`, { approve: true }).expect(201);
+      expect(await db.emails.countDocuments({ userId: me.id, status: 'sent' })).toBe(0);
+    });
+
+    it('one list: each switch counts what the other leaves, and a post without a score stays in it', async () => {
+      const me = await join(['React.js', 'TypeScript', 'Node.js']);
+      await list(me, REACT, { authorName: 'Tobin Fixture' });
+      await list(me, 'We are hiring!\nRole: Florist\nSend me a direct message.', { authorName: 'Orla Fixture' });
+      await me.post('/jobs/import', { title: 'FIXTURE accountant', company: 'Example Ltd', location: 'Remote', description: 'Accounting with Tally and Excel. 5+ years.' }).expect(201);
+      const get = async (q: string) => (await me.get(`/jobs?counts=true&${q}`).expect(200)).body;
+      const all = await get('');
+      expect(all.origins).toEqual({ listing: 1, post: 2 });
+      const posts = await get('origin=post');
+      expect(posts.total).toBe(2);
+      expect(posts.origins).toEqual({ listing: 1, post: 2 });
+      expect(Object.values(posts.lanes).reduce((a: any, b: any) => a + b, 0)).toBe(2);
+      const strict = await get('minScore=30');
+      const kept = await get('minScore=30&unscored=true');
+      expect(strict.items.map((j: any) => j.title)).toEqual(['Senior React Developer']);
+      expect(kept.total).toBe(2);
+      expect(kept.items.find((j: any) => /florist/i.test(j.title)).match.score).toBeNull();
+      expect(strict.items[0]).toMatchObject({ origin: 'post', authorName: 'Tobin Fixture', riskLevel: expect.any(String), skills: expect.arrayContaining(['TypeScript']) });
+    });
+  });
+
   describe('your data', () => {
     it('is private, is exported, and the text of dismissed posts goes after 30 days', async () => {
       const me = await join();

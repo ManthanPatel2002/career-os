@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { alertJobs, jobAddress, parseEml, readJobMail } from './mail';
 
 // All emails are FIXTURES written for these tests.
-const fixture = (f: string) => readFileSync(new URL(`../../../apps/api/test/fixtures/posts/${f}`, import.meta.url));
+const fixture = (f: string) => readFileSync(`${__dirname}/../../../apps/api/test/fixtures/posts/${f}`);
 const mail = (x: object) => ({ id: null, from: null, fromName: null, subject: '', date: null, text: '', html: '', ...x });
 
 describe('an email file', () => {

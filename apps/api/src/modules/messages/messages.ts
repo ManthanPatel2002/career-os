@@ -2,7 +2,7 @@ import { BadRequestException, Body, Controller, Delete, Get, Injectable, Logger,
 import { ApiTags } from '@nestjs/swagger';
 import { MESSAGE_CHANNELS, MESSAGE_GROUPS, MESSAGE_TYPES, MESSAGE_TYPE_KEYS, MESSAGE_VARIANTS, TYPES_FOR_CONTACT, checkMessage, messagePurpose, messageType, messageVariantsPrompt, messageVariantsSchema, missingFor, sameCompany, templateVariants, variantsFor, type DraftVariant, type MessageChannel, type MessageFacts, type MessageTypeKey } from '@careeros/ai';
 import { applyEmailFrom } from '@careeros/integrations';
-import { dayIn, laneOf, interviewerNames, outreachGenerateSchema, outreachUpdateSchema, skillKey } from '@careeros/shared';
+import { RISK_LABELS, dayIn, laneOf, whatsappLink, interviewerNames, outreachGenerateSchema, outreachUpdateSchema, skillKey } from '@careeros/shared';
 import { z } from 'zod';
 import { AgentTask } from '../../common/agent-run';
 import { AuthUser, CurrentUser, ObjectIdPipe, ZodPipe, TokenScope } from '../../common/common';
@@ -39,6 +39,8 @@ type Ctx = z.infer<typeof contextSchema>;
 const LEAD_TYPES: string[] = ['lead_dm', 'post_comment'];
 /** The name on a post, when it reads like a person's name and not like a user name. */
 export const personName = (s?: string | null) => (s && /^\p{Lu}[\p{L}.'’-]*(?: \p{Lu}[\p{L}.'’-]*){1,3}$/u.test(s.trim()) ? s.trim() : null);
+/** The LinkedIn page of the author, when the post gave one. */
+const authorPage = (job: any): string | null => (/^https:\/\/([a-z]+\.)?linkedin\.com\//i.test(job?.authorUrl ?? '') ? job.authorUrl : null);
 const bulkSchema = z.object({ jobIds: z.array(oid).min(1).max(10) });
 
 interface Gathered {
@@ -144,13 +146,13 @@ export class MessagesService {
       L.website && L.website !== L.portfolio && { label: 'Website', url: L.website },
     ].filter(Boolean) as MessageFacts['links'];
 
-    const jobEmail = job ? applyEmailFrom(job) : null;
+    const jobEmail = job?.contactEmail ? { email: job.contactEmail as string } : job ? applyEmailFrom(job) : null;
     const target = job ?? app ?? (interview?.title || interview?.company ? interview : null);
     const interviewers = interviewerNames(interview?.interviewers);
     const recipient: MessageFacts['recipient'] = rec
       ? { name: rec.name ?? null, role: rec.role ?? null, company: rec.company ?? null, email: rec.email ?? null, profileUrl: rec.linkedinUrl ?? null, category: rec.category ?? null }
       : target
-        ? { name: interviewers.length === 1 ? interviewers[0] : LEAD_TYPES.includes(c.type) ? personName(job?.authorName) : null, role: null, company: target.company ?? null, email: jobEmail?.email ?? null, profileUrl: null, category: null }
+        ? { name: interviewers.length === 1 ? interviewers[0] : LEAD_TYPES.includes(c.type) || job?.origin === 'post' ? personName(job?.authorName) : null, role: null, company: target.company ?? null, email: jobEmail?.email ?? null, profileUrl: authorPage(job), category: null }
         : null;
 
     // Conversation history: what the contact's log holds (by hand, marked as sent, Gmail sends) plus sent messages for this job.
@@ -227,7 +229,7 @@ export class MessagesService {
       channel,
       generatedBy,
       aiNote,
-      warnings: await this.warnings(userId, input.type, facts, variants, interview),
+      warnings: await this.warnings(userId, input.type, facts, variants, interview, job),
       recipient: facts.recipient,
       contact: rec ? { id: String(rec._id), name: rec.name } : null,
       job: job ? { id: String(job._id), title: job.title, company: job.company, url: job.url } : facts.job,
@@ -239,13 +241,14 @@ export class MessagesService {
       send:
         channel === 'email'
           ? { via: gmail.connected && toEmail ? 'gmail' : 'copy', to: toEmail, reason: !toEmail ? 'No email address on record for this recipient.' : !gmail.connected ? 'Gmail is not connected; copy the email into your own client.' : null }
-          : { via: 'copy', to: null, openUrl: channel.startsWith('linkedin') ? (rec?.linkedinUrl ?? null) : (job?.url ?? null), reason: channel.startsWith('linkedin') ? 'CareerOS never sends LinkedIn messages. Copy it and send it yourself on LinkedIn.' : 'Paste it on the platform yourself.' },
+          : { via: 'copy', to: null, openUrl: channel === 'whatsapp' ? whatsappLink(rec?.phone ?? job?.contactPhone) : channel.startsWith('linkedin') ? (rec?.linkedinUrl ?? authorPage(job)) : (job?.url ?? null), reason: channel === 'whatsapp' ? 'CareerOS never sends WhatsApp messages. Copy it and send it yourself.' : channel.startsWith('linkedin') ? 'CareerOS never sends LinkedIn messages. Copy it and send it yourself on LinkedIn.' : 'Paste it on the platform yourself.' },
     };
   }
 
   /** Reasons to wait, or to change something, before sending. */
-  private async warnings(userId: string, type: MessageTypeKey, f: MessageFacts, variants: DraftVariant[], interview: any): Promise<string[]> {
+  private async warnings(userId: string, type: MessageTypeKey, f: MessageFacts, variants: DraftVariant[], interview: any, job?: any): Promise<string[]> {
     const out: string[] = [];
+    if (['suspicious', 'high'].includes(job?.riskLevel) && job.trust?.own?.verdict !== 'real') out.push(`This opening is marked “${RISK_LABELS[job.riskLevel as 'high']}”. Read the reasons on its page first, and send no documents, money or ID.`);
     const tz = await this.db.timeZone(userId);
     const sentToday = await this.db.outreach.countDocuments({ userId, status: 'sent', sentAt: { $gte: new Date(Date.now() - DAY) } });
     if (sentToday >= DAILY_SOFT_LIMIT) out.push(`You have sent ${sentToday} messages in the last 24 hours. Slow down to avoid looking like spam.`);
@@ -291,7 +294,7 @@ export class MessagesService {
       jobId: job?._id,
       applicationId: app?._id,
       interviewId: interview?._id,
-      recipient: channel === 'email' ? (facts.recipient?.email ?? null) : (rec?.linkedinUrl ?? null),
+      recipient: channel === 'email' ? (facts.recipient?.email ?? null) : channel === 'whatsapp' ? whatsappLink(rec?.phone ?? job?.contactPhone) : (rec?.linkedinUrl ?? authorPage(job)),
       recipientName: facts.recipient?.name ?? null,
       subject: channel === 'email' ? (input.subject ?? null) : null,
       body: input.body,

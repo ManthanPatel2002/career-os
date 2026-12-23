@@ -1,7 +1,7 @@
 import { BadRequestException, Body, Controller, Get, Injectable, Module, NotFoundException, Param, Patch, Post, Query, UploadedFile, UseInterceptors } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { ApiTags } from '@nestjs/swagger';
-import { ASK_FIRST, MAX_POST, NO_SCAN_RULES, POST_PLATFORMS, RECORD_STATES, canonicalizeUrl, editKey, isListed, leaveOut, linkedinKey, platformLabel, platformOf, postAddSchema, postEditSchema, postWords, type PostChannel, type PostEdits, type ScanRules } from '@careeros/shared';
+import { ASK_FIRST, MAX_POST, NO_SCAN_RULES, POST_PLATFORMS, RECORD_STATES, canonicalizeUrl, editKey, isListed, leaveOut, platformLabel, platformOf, postAddSchema, postEditSchema, postWords, type PostChannel, type PostEdits, type ScanRules } from '@careeros/shared';
 import { mailText, parseEml, readJobMail, type AlertJob } from '@careeros/integrations';
 import { extractText, sniffDocument } from '@careeros/document-engine';
 import { createHash } from 'node:crypto';
@@ -17,7 +17,7 @@ import { JobsModule, JobsService } from '../jobs/jobs';
 import { LifecycleService, readingOf, type ReadPost } from '../jobs/lifecycle';
 import { PostReader, postInstructions } from '../jobs/post-reader';
 import { MatchingModule, MatchingService } from '../matching/matching';
-import { RecruitersModule, RecruitersService } from '../recruiters/recruiters';
+import { RecruitersModule, RecruitersService, categoryOf } from '../recruiters/recruiters';
 
 export interface PostInput {
   text: string;
@@ -372,19 +372,9 @@ export class PostsService {
     const type = p.type?.value ?? 'unknown';
     const input = {
       name, company: type === 'agency' ? null : company, role: rec.authorHeadline?.slice(0, 160) ?? null, linkedinUrl: linkedin, email: p.email?.value ?? null, phone: p.phone?.value ?? null, profileUrl: url, platform: rec.platform ?? null, sourceUrl: rec.url ?? null,
-      category: (type === 'founder' ? 'founder' : type === 'individual' || r.kind === 'project' ? 'client' : ['hr', 'recruiter', 'agency'].includes(type) ? 'recruiter' : type === 'employee' ? 'professional' : 'recruiter') as 'recruiter', status: 'new' as const, tags: ['hiring post'],
+      category: categoryOf(type, r.kind === 'project'), status: 'new' as const, tags: ['hiring post'],
     };
-    const norm = linkedinKey(url);
-    const known: any = (norm ? await this.db.recruiters.findOne({ userId, deletedAt: null, $or: [{ linkedinNorm: norm }, { profileNorm: norm }] }).lean() : null) ?? (await this.contacts.findDuplicates(userId, input))[0] ?? null;
-    if (known) {
-      const cur: any = await this.db.recruiters.findOne({ _id: known._id }).lean();
-      // Only empty fields are filled. What you wrote stays.
-      const fill = Object.fromEntries((['company', 'role', 'linkedinUrl', 'email', 'phone', 'profileUrl', 'platform', 'sourceUrl'] as const).filter((k) => !cur[k] && input[k]).map((k) => [k, input[k]]));
-      await this.db.recruiters.updateOne({ _id: known._id }, { $set: { ...fill, ...this.contacts.derived(fill) }, $addToSet: { jobIds: { $each: jobIds } } });
-      return { id: String(known._id), name: cur.name as string, created: false };
-    }
-    const doc: any = await this.contacts.create(userId, { ...input, jobIds } as never, true);
-    return { id: String(doc._id), name: doc.name as string, created: true };
+    return this.contacts.known(userId, input, jobIds);
   }
 }
 

@@ -1,10 +1,10 @@
-import { Body, ConflictException, Controller, Delete, Get, Injectable, Module, NotFoundException, Param, Patch, Post, Query } from '@nestjs/common';
+import { BadRequestException, Body, ConflictException, Controller, Delete, Get, Injectable, Module, NotFoundException, Param, Patch, Post, Query } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
-import { CONTACT_CATEGORIES, RECRUITER_STATUSES, communicationSchema, contactName, dayIn, linkedinKey, normalizeCompany, paginationSchema, recruiterSchema, recruiterUpdateSchema, shiftDay, zonedTime } from '@careeros/shared';
+import { CONTACT_CATEGORIES, INTERACTION_CHANNELS, RECRUITER_STATUSES, RESTING_STATUSES, communicationSchema, contactName, contactStage, dayIn, linkedinKey, normalizeCompany, paginationSchema, platformLabel, platformOf, recruiterSchema, recruiterUpdateSchema, relationshipOf, shiftDay, zonedTime } from '@careeros/shared';
 import { z } from 'zod';
 import { AuthUser, CurrentUser, ObjectIdPipe, ZodPipe, escapeRegex, oid, paged, parseSort, toDate } from '../../common/common';
 import { oneAtATime } from '../../common/one-at-a-time';
-import { markAnswered } from '../../common/sent-log';
+import { BEFORE_REPLY, afterSending, markAnswered } from '../../common/sent-log';
 import { DbService } from '../../database/database.module';
 import { AuditService } from '../../database/audit.service';
 import { KnowledgeModule, KnowledgeService } from '../knowledge/knowledge';
@@ -13,6 +13,9 @@ import { ContactMergeController, ContactMergeService } from './merge';
 type RecruiterInput = z.infer<typeof recruiterSchema>;
 /** How names were stored before other scripts were kept. Such a value may be empty, and an empty one says nothing. */
 const oldName = (s: string) => s.toLowerCase().replace(/[^a-z0-9 ]/g, '').replace(/\s+/g, ' ').trim();
+
+/** How you know the author of a post, from what the post says about them. */
+export const categoryOf = (type: string | null | undefined, project: boolean): (typeof CONTACT_CATEGORIES)[number] => (type === 'founder' ? 'founder' : type === 'individual' || project ? 'client' : type === 'employee' ? 'professional' : 'recruiter');
 
 @Injectable()
 export class RecruitersService {
@@ -67,13 +70,18 @@ export class RecruitersService {
       const rx = new RegExp(escapeRegex(q.q), 'i');
       f.$or = [{ name: rx }, { company: rx }, { role: rx }, { email: rx }, { tags: rx }];
     }
+    if (q.stage) {
+      const waiting = await this.db.outreach.distinct('recruiterId', { userId, recruiterId: { $ne: null }, status: { $in: ['draft', 'approved'] } });
+      Object.assign(f, q.stage === 'drafted' ? { _id: { $in: waiting } } : { status: 'new', _id: { $nin: waiting } });
+    }
     if (q.followUpDue === 'true') Object.assign(f, await this.due(userId), q.status ? { status: q.status } : {});
     const sort = parseSort(q.sort, ['updatedAt', 'name', 'company', 'nextFollowUpAt', 'lastContactedAt'], { updatedAt: -1 });
-    const [items, total] = await Promise.all([this.db.recruiters.find(f).select({ communications: { $slice: -5 } }).sort(sort).skip((q.page - 1) * q.limit).limit(q.limit).lean(), this.db.recruiters.countDocuments(f)]);
-    const linked = await this.linked(userId, items.map((x: any) => x._id));
+    const [items, total] = await Promise.all([this.db.recruiters.find(f).select({ communications: { $slice: -40 } }).sort(sort).skip((q.page - 1) * q.limit).limit(q.limit).lean(), this.db.recruiters.countDocuments(f)]);
+    const ids = items.map((x: any) => x._id);
+    const [linked, drafts] = await Promise.all([this.linked(userId, ids), this.drafts(userId, ids)]);
     const rows = items.map(({ communications, ...x }: any) => {
       const last = (communications ?? []).reduce((a: any, c: any) => (!a || c.occurredAt > a.occurredAt ? c : a), null);
-      return { ...x, lastChannel: last?.channel ?? null, lastDirection: last?.direction ?? null, linked: linked.get(String(x._id)) ?? { applications: 0, leads: 0, projects: 0 } };
+      return { ...x, lastChannel: last?.channel ?? null, lastDirection: last?.direction ?? null, relationship: relationshipOf(communications ?? []), stage: contactStage(x, drafts.get(String(x._id)) ?? 0), linked: linked.get(String(x._id)) ?? { applications: 0, leads: 0, projects: 0 } };
     });
     return paged(rows, total, q.page, q.limit);
   }
@@ -81,7 +89,45 @@ export class RecruitersService {
   /** A follow-up planned for today counts as due the whole day, wherever the user is. */
   async due(userId: string) {
     const tz = await this.db.timeZone(userId);
-    return { status: { $ne: 'do_not_contact' }, nextFollowUpAt: { $ne: null, $lt: zonedTime(shiftDay(dayIn(tz), 1), '00:00', tz) } };
+    return { status: { $nin: ['do_not_contact', 'archived', 'rejected'] }, nextFollowUpAt: { $ne: null, $lt: zonedTime(shiftDay(dayIn(tz), 1), '00:00', tz) } };
+  }
+
+  /** Messages that wait for each contact. */
+  private async drafts(userId: string, ids: unknown[]) {
+    const rows: any[] = ids.length ? await this.db.outreach.aggregate([{ $match: { userId: oid(userId), recruiterId: { $in: ids }, status: { $in: ['draft', 'approved'] } } }, { $group: { _id: '$recruiterId', n: { $sum: 1 } } }]) : [];
+    return new Map(rows.map((r) => [String(r._id), r.n as number]));
+  }
+
+  /** Somebody from a post. A known person is recognised by address, never by name alone, and only empty fields are filled. */
+  async known(userId: string, input: Partial<RecruiterInput> & { name: string }, jobIds: string[]) {
+    const url = input.profileUrl ?? null;
+    const norm = linkedinKey(url);
+    const known: any = (norm ? await this.db.recruiters.findOne({ userId, deletedAt: null, $or: [{ linkedinNorm: norm }, { profileNorm: norm }] }).lean() : null) ?? (await this.findDuplicates(userId, input))[0] ?? null;
+    if (known) {
+      const cur: any = await this.db.recruiters.findOne({ _id: known._id }).lean();
+      const fill = Object.fromEntries((['company', 'role', 'linkedinUrl', 'email', 'phone', 'profileUrl', 'platform', 'sourceUrl'] as const).filter((k) => !cur[k] && input[k]).map((k) => [k, input[k]]));
+      await this.db.recruiters.updateOne({ _id: known._id }, { $set: { ...fill, ...this.derived(fill) }, $addToSet: { jobIds: { $each: jobIds } } });
+      return { id: String(known._id), name: cur.name as string, created: false };
+    }
+    const doc: any = await this.create(userId, { ...input, jobIds } as RecruiterInput, true);
+    return { id: String(doc._id), name: doc.name as string, created: true };
+  }
+
+  /** The person who published an opening becomes a contact, with what the post says and nothing else. */
+  async fromJob(userId: string, jobId: string, contacted?: (typeof INTERACTION_CHANNELS)[number]) {
+    const j: any = await this.db.jobs.findOne({ _id: jobId, userId }).lean();
+    if (!j) throw new NotFoundException('Job not found');
+    const linked: any = await this.db.recruiters.findOne({ userId, deletedAt: null, jobIds: j._id }).select('name').lean();
+    if (!linked && !j.authorName) throw new BadRequestException({ message: 'The opening names no person. Add the contact yourself if you know who it is.', code: 'NO_PERSON' });
+    const c = linked
+      ? { id: String(linked._id), name: linked.name as string, created: false }
+      : await this.known(userId, {
+          name: j.authorName, company: j.authorType === 'agency' ? null : (j.company ?? null), role: null, email: j.contactEmail ?? null, phone: j.contactPhone ?? null,
+          linkedinUrl: j.authorUrl && platformOf(j.authorUrl) === 'linkedin' ? j.authorUrl : null, profileUrl: j.authorUrl ?? null, platform: j.platform ?? null, sourceUrl: j.url ?? null,
+          category: categoryOf(j.authorType, j.kind === 'freelance'), status: 'new', tags: ['hiring post'],
+        }, [jobId]);
+    if (contacted) await this.addCommunication(userId, c.id, { channel: contacted, direction: 'outbound', summary: `You wrote to them about “${j.title}”${j.platform ? ` (${platformLabel(j.platform)})` : ''}` } as z.infer<typeof communicationSchema>);
+    return c;
   }
 
   /** How many applications, leads and client projects name each contact. */
@@ -121,13 +167,14 @@ export class RecruitersService {
       throw new NotFoundException(gone ? { message: 'This contact was merged into another one.', code: 'CONTACT_MERGED', into: String(gone.mergedInto) } : 'Contact not found');
     }
     const [jobs, outreach, applications, leads, projects] = await Promise.all([
-      this.db.jobs.find({ userId, _id: { $in: r.jobIds ?? [] } }).select('title company status').lean(),
+      this.db.jobs.find({ userId, _id: { $in: r.jobIds ?? [] }, mergedInto: null }).select('title company status origin').lean(),
       this.db.outreach.find({ userId, recruiterId: r._id }).sort({ createdAt: -1 }).limit(50).lean(),
       this.db.applications.find({ userId, deletedAt: null, recruiterIds: r._id }).select('title company status appliedAt').lean(),
       this.db.freelance.find({ userId, contactId: r._id }).select('title status').lean(),
       this.db.clientProjects.find({ userId, contactId: r._id }).select('title status').lean(),
     ]);
-    return { ...r, jobs, outreach, applications, leads, projects };
+    const drafts = outreach.filter((o: any) => ['draft', 'approved'].includes(o.status)).length;
+    return { ...r, jobs, outreach, applications, leads, projects, relationship: relationshipOf(r.communications ?? []), stage: contactStage(r, drafts) };
   }
 
   async update(userId: string, id: string, input: Partial<RecruiterInput>) {
@@ -142,8 +189,9 @@ export class RecruitersService {
     if (c.nextFollowUpAt !== undefined) set.nextFollowUpAt = toDate(c.nextFollowUpAt);
     const r: any = await this.db.recruiters.findOne({ _id: id, userId, deletedAt: null }).lean();
     if (!r) throw new NotFoundException('Contact not found');
-    if (c.direction === 'inbound' && ['new', 'contacted'].includes(r.status)) set.status = 'replied';
-    if (c.direction === 'outbound' && r.status === 'new') set.status = 'contacted';
+    const next = afterSending(c.channel);
+    if (c.direction === 'inbound' && BEFORE_REPLY.includes(r.status)) set.status = 'replied';
+    if (c.direction === 'outbound' && next.from.includes(r.status)) set.status = next.to;
     if (c.direction === 'inbound') await markAnswered(this.db, userId, { at, recruiterId: r._id });
     return this.db.recruiters.findOneAndUpdate({ _id: id, userId }, { $set: set, $max: { lastContactedAt: at }, $push: { communications: { channel: c.channel, direction: c.direction, summary: c.summary, occurredAt: at } } }, { new: true }).lean();
   }
@@ -155,11 +203,12 @@ export class RecruitersService {
   }
 
   followUpsDue(userId: string) {
-    return this.db.recruiters.find({ userId, deletedAt: null, status: { $nin: ['do_not_contact', 'cold'] }, nextFollowUpAt: { $lte: new Date(Date.now() + 86400_000) } }).select('name company nextFollowUpAt status').sort({ nextFollowUpAt: 1 }).limit(50).lean();
+    return this.db.recruiters.find({ userId, deletedAt: null, status: { $nin: RESTING_STATUSES }, nextFollowUpAt: { $lte: new Date(Date.now() + 86400_000) } }).select('name company nextFollowUpAt status').sort({ nextFollowUpAt: 1 }).limit(50).lean();
   }
 }
 
-const listQuery = paginationSchema.extend({ status: z.enum(RECRUITER_STATUSES).optional(), followUpDue: z.enum(['true', 'false']).optional(), category: z.string().max(200).optional(), tag: z.string().trim().max(40).optional(), quiet: z.enum(['true', 'false']).optional() });
+const listQuery = paginationSchema.extend({ status: z.enum(RECRUITER_STATUSES).optional(), followUpDue: z.enum(['true', 'false']).optional(), category: z.string().max(200).optional(), tag: z.string().trim().max(40).optional(), quiet: z.enum(['true', 'false']).optional(), stage: z.enum(['not_contacted', 'drafted']).optional() });
+const fromJobSchema = z.object({ contacted: z.enum(INTERACTION_CHANNELS).optional() });
 const forceQuery = z.object({ force: z.enum(['true', 'false']).optional() });
 
 /** `/contacts` and `/recruiters` are the same list; `?category=` narrows it. */
@@ -186,6 +235,10 @@ export class RecruitersController {
   @Post()
   create(@CurrentUser() u: AuthUser, @Body(new ZodPipe(recruiterSchema)) b: RecruiterInput, @Query(new ZodPipe(forceQuery)) q: { force?: string }) {
     return this.svc.create(u.id, b, q.force === 'true');
+  }
+  @Post('from-job/:id')
+  fromJob(@CurrentUser() u: AuthUser, @Param('id', ObjectIdPipe) id: string, @Body(new ZodPipe(fromJobSchema)) b: z.infer<typeof fromJobSchema>) {
+    return this.svc.fromJob(u.id, id, b.contacted);
   }
   @Get(':id')
   get(@CurrentUser() u: AuthUser, @Param('id', ObjectIdPipe) id: string) {

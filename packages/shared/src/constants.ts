@@ -166,7 +166,23 @@ export const INTERVIEW_TYPES = ['phone', 'technical', 'hr', 'managerial', 'assig
 export const interviewLabel = (type?: string | null) => (type === 'hr' ? 'HR' : type ? type.charAt(0).toUpperCase() + type.slice(1).replace(/_/g, ' ') : 'Other');
 /** 'HR interview', or just 'Interview' when no type was given. */
 export const interviewName = (type?: string | null) => (!type || type === 'other' ? 'Interview' : `${interviewLabel(type)} interview`);
-export const RECRUITER_STATUSES = ['new', 'contacted', 'replied', 'engaged', 'cold', 'do_not_contact'] as const;
+export const RECRUITER_STATUSES = ['new', 'connection_requested', 'connected', 'contacted', 'replied', 'interested', 'engaged', 'rejected', 'cold', 'archived', 'do_not_contact'] as const;
+export type RecruiterStatus = (typeof RECRUITER_STATUSES)[number];
+export const RECRUITER_STATUS_LABELS: Record<RecruiterStatus, string> = {
+  new: 'New',
+  connection_requested: 'Connection requested',
+  connected: 'Connected',
+  contacted: 'Message sent',
+  replied: 'Replied',
+  interested: 'Interested',
+  engaged: 'In conversation',
+  rejected: 'Rejected',
+  cold: 'Gone cold',
+  archived: 'Archived',
+  do_not_contact: 'Do not contact',
+};
+/** Nobody waits for a follow-up here. */
+export const RESTING_STATUSES: RecruiterStatus[] = ['do_not_contact', 'cold', 'rejected', 'archived'];
 /** How you know a contact. */
 export const CONTACT_CATEGORIES = ['recruiter', 'hiring_manager', 'colleague', 'mentor', 'founder', 'client', 'professional', 'community', 'collaborator'] as const;
 export type ContactCategory = (typeof CONTACT_CATEGORIES)[number];
@@ -181,7 +197,7 @@ export const CONTACT_CATEGORY_LABELS: Record<ContactCategory, string> = {
   community: 'Community connection',
   collaborator: 'Potential collaborator',
 };
-export const OUTREACH_CHANNELS = ['email', 'linkedin_message', 'linkedin_connection', 'other'] as const;
+export const OUTREACH_CHANNELS = ['email', 'linkedin_message', 'linkedin_connection', 'whatsapp', 'other'] as const;
 /** Ways to log an interaction; only OUTREACH_CHANNELS can be drafted for. */
 export const INTERACTION_CHANNELS = [...OUTREACH_CHANNELS, 'call', 'meeting', 'event'] as const;
 export const OUTREACH_STATUSES = ['draft', 'approved', 'sent', 'replied', 'discarded'] as const;

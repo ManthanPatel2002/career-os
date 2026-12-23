@@ -6,7 +6,7 @@
  */
 import { BadRequestException, Body, ConflictException, Controller, Delete, Get, Injectable, Module, NotFoundException, Param, Patch, Post, Query } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
-import { companyKey, companyNextStep, companyResearchSchema, companySchema, companyStageSchema, companyUpdateSchema, extractSalary, formatSalary, interviewAngle, interviewName, postingTrend, skillKey, suggestStage, techFromPosts, type CompanyEvidence, type CompanyInput } from '@careeros/shared';
+import { RESTING_STATUSES, companyKey, companyNextStep, companyResearchSchema, companySchema, companyStageSchema, companyUpdateSchema, extractSalary, formatSalary, interviewAngle, interviewName, postingTrend, skillKey, suggestStage, techFromPosts, type CompanyEvidence, type CompanyInput } from '@careeros/shared';
 import { z } from 'zod';
 import { AuthUser, CurrentUser, ObjectIdPipe, ZodPipe, oid } from '../../common/common';
 import { AuditService } from '../../database/audit.service';
@@ -100,7 +100,7 @@ export class CompaniesService {
       interviews: interviews.filter((i: any) => i.scheduledAt && (i.outcome ?? 'pending') === 'pending').map((i: any) => ({ id: String(i._id), name: interviewName(i.type), at: i.scheduledAt })),
       followUps: [
         ...live.filter((a: any) => a.followUpAt).map((a: any) => ({ who: a.title, at: a.followUpAt, href: `/applications/${a._id}` })),
-        ...contacts.filter((x: any) => x.nextFollowUpAt && x.status !== 'do_not_contact').map((x: any) => ({ who: x.name, at: x.nextFollowUpAt, href: `/contacts/${x._id}` })),
+        ...contacts.filter((x: any) => x.nextFollowUpAt && !RESTING_STATUSES.includes(x.status)).map((x: any) => ({ who: x.name, at: x.nextFollowUpAt, href: `/contacts/${x._id}` })),
       ],
       newFindings: c.findings?.length ?? 0,
       role: best ? { id: String(best._id), title: best.title } : null,

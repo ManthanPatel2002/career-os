@@ -1,85 +1,100 @@
 'use client';
 
-import { Bookmark, BookmarkCheck, ExternalLink, EyeOff, Play } from 'lucide-react';
+import { Play } from 'lucide-react';
 import Link from 'next/link';
 import { useState } from 'react';
 import { api, qs } from '@/lib/api';
-import { ago, fmtDate, recommendationFor } from '@/lib/constants';
+import { AUTHOR_TYPE_LABELS, ago, fmtDate, plural, recommendationFor } from '@/lib/constants';
 import { useAction, useApi, useLocationLabels } from '@/lib/hooks';
+import { applyHref, short } from '@/lib/lanes';
+import { OriginBadge, useReport, verifiedOf } from './job-post';
+import { MODE, RiskBadge, TYPE } from './post-parts';
 import { Badge, Button, Card, Empty, ErrorBox, Input, Loading, MatchRing, Pager, Select, LinkButton } from './ui';
 
 const STATUS_TONE: Record<string, 'green' | 'amber' | 'red' | 'default'> = { active: 'green', possibly_active: 'amber', unverified: 'amber', expired: 'red', closed: 'red' };
 const STATUS_LABEL: Record<string, string> = { active: 'Active', possibly_active: 'Possibly active', unverified: 'Unverified', expired: 'Expired', closed: 'Closed' };
+const act = 'inline-flex min-h-8 items-center rounded-lg border border-line-strong px-2.5 text-xs font-semibold text-soft hover:text-text disabled:opacity-50';
 
+/** The rest of what can be done with an opening. Nothing here sends anything. */
+function MoreActions({ job }: { job: any }) {
+  const inv = [['jobs'], ['job', job._id]];
+  const report = useReport(job._id);
+  const add = useAction((contacted: string | undefined) => api<any>(`/contacts/from-job/${job._id}`, { body: contacted ? { contacted } : {} }).then((r) => ({ ...r, contacted })), { invalidate: [...inv, ['recruiters'], ['communications']], success: (r: any) => (r.contacted ? `Written down for ${r.name}` : r.created ? `${r.name} is in your contacts` : `${r.name} was already in your contacts`) });
+  const track = useAction(() => api<any>(`/applications/from-job/${job._id}`, { method: 'POST' }), { success: 'Added to Applications', invalidate: [...inv, ['apps'], ['app-board']] });
+  const gig = ['freelance', 'contract'].includes(job.kind) || ['freelance', 'contract'].includes(job.employmentType);
+  const lead = useAction(() => api<any>('/freelance', { body: { jobId: job._id } }), { success: (r: any) => (r.duplicate ? 'Already in your freelance pipeline' : 'Added to your freelance pipeline'), invalidate: [['freelance']] });
+  const hide = useAction(() => api(`/jobs/${job._id}`, { method: 'PATCH', body: { hidden: true } }), { success: 'Hidden', invalidate: [['jobs']] });
+  const own = job.trust?.own?.verdict;
+  return (
+    <div role="group" aria-label={`More for ${job.title}`} className="mt-3 flex flex-wrap gap-2 border-t border-line-soft pt-3">
+      {job.authorUrl && <a href={job.authorUrl} target="_blank" rel="noopener noreferrer nofollow" className={act}>Open their profile</a>}
+      {job.authorName && <button type="button" className={act} disabled={add.isPending} onClick={() => add.mutate(undefined)}>Add to contacts</button>}
+      {job.authorName && <button type="button" className={act} disabled={add.isPending} onClick={() => confirm(`Write down that you wrote to ${job.authorName}?`) && add.mutate('other')}>I wrote to them</button>}
+      {!job.application && <button type="button" className={act} disabled={track.isPending} onClick={() => track.mutate(undefined)}>Track application</button>}
+      {gig && <button type="button" className={act} disabled={lead.isPending} onClick={() => lead.mutate(undefined)}>Add to freelance pipeline</button>}
+      {own ? <button type="button" className={act} disabled={report.isPending} onClick={() => report.mutate(null)}>Take back your report</button> : <button type="button" className={act} disabled={report.isPending} onClick={() => report.mutate('suspicious')}>Report as suspicious</button>}
+      <button type="button" className={act} disabled={hide.isPending} onClick={() => hide.mutate(undefined)}>Not interested</button>
+    </div>
+  );
+}
+
+/** One opening, a formal job or a hiring post, with everything needed to decide. */
 export function JobCard({ job }: { job: any }) {
   const tierLabel = useLocationLabels();
+  const [more, setMore] = useState(false);
   const save = useAction((saved: boolean) => api(`/jobs/${job._id}`, { method: 'PATCH', body: { saved } }), { invalidate: [['jobs']] });
-  const hide = useAction(() => api(`/jobs/${job._id}`, { method: 'PATCH', body: { hidden: true } }), { success: 'Hidden', invalidate: [['jobs']] });
-  const track = useAction(() => api<any>('/freelance', { body: { jobId: job._id } }), { success: (r: any) => (r.duplicate ? 'Already in your freelance pipeline' : 'Added to your freelance pipeline'), invalidate: [['freelance']] });
-  const gig = ['freelance', 'contract'].includes(job.kind) || ['freelance', 'contract'].includes(job.employmentType);
+  const post = job.origin === 'post';
+  const r = job.requirements;
+  const years = r?.minYears != null ? `${r.minYears}${r.maxYears ? `–${r.maxYears}` : '+'} years` : null;
+  const pay = job.salaryText || job.budget;
+  const res = job.match?.result;
+  const band = recommendationFor(job.match?.score);
+  const checked = verifiedOf(job.trust?.own);
+  const type = job.employmentType && job.employmentType !== 'unknown' ? (TYPE[job.employmentType] ?? job.employmentType) : null;
   return (
-    <article className="flex gap-4 rounded-xl border border-line bg-panel p-4 transition hover:border-brand/40">
+    <article className="flex gap-4 rounded-xl border border-line bg-panel p-4 max-sm:flex-col max-sm:gap-3">
       <MatchRing score={job.match?.score} />
       <div className="min-w-0 flex-1">
-        <div className="flex flex-wrap items-start justify-between gap-2">
-          <div className="min-w-0">
-            <Link href={`/job/${job._id}`} className="font-medium hover:text-brand-2">
-              {job.title}
-            </Link>
-            <div className="text-sm text-muted">
-              {job.company ?? 'Company not listed'} · <span title={job.location ?? ''}>{job.location ? (job.location.length > 90 ? `${job.location.slice(0, 90)}…` : job.location) : 'Location not listed'}</span>
-            </div>
-          </div>
-          <div className="flex flex-wrap items-center gap-1">
-            <Button size="sm" variant="ghost" aria-label={job.saved ? 'Unsave' : 'Save'} onClick={() => save.mutate(!job.saved)}>
-              {job.saved ? <BookmarkCheck className="size-4 text-brand-2" /> : <Bookmark className="size-4" />}
-            </Button>
-            <Button size="sm" variant="ghost" aria-label="Hide" onClick={() => hide.mutate(undefined)}>
-              <EyeOff className="size-4" />
-            </Button>
-            <Link href={`/apply?jobId=${job._id}`} className="rounded-lg border border-brand/40 px-2 py-1 text-xs text-brand-2 hover:bg-brand/15">Apply with assistant</Link>
-            <Link href={`/messages?jobId=${job._id}&type=linkedin_recruiter`} className="rounded-lg border border-line px-2 py-1 text-xs text-muted hover:text-text">Draft message</Link>
-            <Link href={`/messages?jobId=${job._id}&type=recruiter_email`} className="rounded-lg border border-line px-2 py-1 text-xs text-muted hover:text-text">Draft email</Link>
-            {gig && (
-              <button onClick={() => track.mutate(undefined)} disabled={track.isPending} className="rounded-lg border border-line px-2 py-1 text-xs text-muted hover:text-text">
-                Add to freelance pipeline
-              </button>
-            )}
-            {job.url && (
-              <a href={job.url} target="_blank" rel="noopener noreferrer nofollow" className="rounded-lg p-2 text-muted hover:text-text" aria-label="Open original listing">
-                <ExternalLink className="size-4" />
-              </a>
-            )}
-          </div>
-        </div>
-        <div className="mt-2 flex flex-wrap gap-1.5">
-          {(() => {
-            const r = recommendationFor(job.match?.score);
-            return r ? <Badge tone={r.key === 'excellent' || r.key === 'strong' ? 'green' : r.key === 'possible' ? 'amber' : 'default'} title="Recommendation from the deterministic match score">{r.label}</Badge> : null;
-          })()}
-          <Badge tone="brand">{tierLabel[job.locationTier as number] ?? 'Unknown'}</Badge>
-          {job.startup && <Badge tone="amber">startup</Badge>}
-          {job.locationTier === 8 && <Badge tone={job.relocation ? 'green' : 'default'}>{job.relocation ? 'relocation / visa mentioned' : 'no relocation mentioned'}</Badge>}
-          {job.workMode && job.workMode !== 'unknown' && <Badge>{job.workMode}</Badge>}
-          {job.kind && job.kind !== 'job' && <Badge tone="red">{job.kind.replace('_', ' ')}</Badge>}
-          {job.employmentType && job.employmentType !== job.kind && <Badge>{job.employmentType.replace('_', ' ')}</Badge>}
+        <div className="mb-1.5 flex flex-wrap gap-1.5">
+          <OriginBadge origin={job.origin} />
+          {job.startup && <Badge tone="amber">Startup</Badge>}
+          {job.riskLevel && job.riskLevel !== 'low' && <RiskBadge level={job.riskLevel} />}
+          {checked && <Badge>{checked}</Badge>}
           <Badge tone={STATUS_TONE[job.status] ?? 'default'}>{STATUS_LABEL[job.status] ?? job.status}</Badge>
-          <Badge title="Source">{job.sourceLabel ?? job.source}{job.sources?.length > 1 ? ` +${job.sources.length - 1}` : ''}</Badge>
-          {job.salaryText && <Badge tone="green">{job.salaryText}</Badge>}
-          {job.budget && <Badge tone="green">{job.budget}</Badge>}
-          {job.wordingWarnings?.length > 0 && <Badge tone="amber" title="The post asks for something worth checking, such as a payment or contact outside the site. Open the job to see the sentence.">Check the wording</Badge>}
-          {job.injectionWarnings?.length > 0 && <Badge tone="red" title="This listing contains instruction-like text; it is treated as data only.">⚠ suspicious text</Badge>}
+          {job.saved && <Badge tone="brand">Saved</Badge>}
+          {job.application && <Badge tone="blue">{job.application.appliedAt ? 'Applied' : 'In your tracker'}</Badge>}
+          {job.injectionWarnings?.length > 0 && <Badge tone="red" title="This text reads like an instruction. It is treated as data only.">Instruction-like text</Badge>}
         </div>
-        {job.match?.result && (
-          <div className="mt-2 text-xs text-muted">
-            {job.match.result.matchedSkills?.length > 0 && <span className="text-ok">✓ {job.match.result.matchedSkills.slice(0, 5).join(', ')}</span>}
-            {job.match.result.missingSkills?.length > 0 && <span className="ml-2 text-accent">✗ {job.match.result.missingSkills.slice(0, 4).join(', ')}</span>}
-          </div>
+        <h3 className="break-words font-sans text-[15px] font-semibold leading-snug"><Link href={`/job/${job._id}`} className="hover:text-brand-2">{job.title}</Link></h3>
+        <p className="mt-0.5 break-words text-sm text-soft">{[job.company ?? 'Company not given', short(job.location, 90) || tierLabel[job.locationTier as number] || 'Place not given', MODE[job.workMode], type].filter(Boolean).join(' · ')}</p>
+        {post && <p className="mt-0.5 break-words text-[13px] text-muted">Posted by {job.authorName ?? 'somebody the text does not name'}{job.authorType && job.authorType !== 'unknown' ? ` (${AUTHOR_TYPE_LABELS[job.authorType as 'hr'].toLowerCase()})` : ''}</p>}
+        <dl className="mt-2 flex flex-wrap gap-x-5 gap-y-1 text-[13px]">
+          <div><dt className="inline text-muted">Pay: </dt><dd className="inline font-medium">{pay ? short(pay, 60) : 'not stated'}</dd></div>
+          <div><dt className="inline text-muted">Experience: </dt><dd className="inline font-medium">{years ?? 'not stated'}</dd></div>
+          {job.duration && <div><dt className="inline text-muted">Duration: </dt><dd className="inline font-medium">{job.duration}</dd></div>}
+          {job.deadline && <div><dt className="inline text-muted">Apply until: </dt><dd className="inline font-medium">{fmtDate(job.deadline)}</dd></div>}
+        </dl>
+        {job.skills?.length > 0 && !res && <p className="mt-1.5 break-words text-[13px] text-muted">Asks for {job.skills.join(', ')}</p>}
+        {res && (res.matchedSkills?.length > 0 || res.missingSkills?.length > 0) && (
+          <p className="mt-1.5 break-words text-[13px]">
+            {res.matchedSkills?.length > 0 && <span className="text-ok">You have: {res.matchedSkills.slice(0, 6).join(', ')}. </span>}
+            {res.missingSkills?.length > 0 && <span className="text-muted">Not in your profile: {res.missingSkills.slice(0, 4).join(', ')}.</span>}
+          </p>
         )}
-        <div className="mt-1.5 text-[11px] text-muted">
-          {job.postedAt ? `Posted ${fmtDate(job.postedAt)}` : `Found ${ago(job.firstSeenAt)} (post date not given)`}
-          {job.deadline && ` · Deadline ${fmtDate(job.deadline)}`}
+        {job.match && job.match.score == null ? <p className="mt-1.5 text-[13px] text-muted">The post says too little for a match number.</p> : band && <p className="mt-1.5 text-[13px] text-muted" title="From the match score alone">{band.label}</p>}
+        <p className="mt-1.5 text-xs text-muted">
+          {job.postedAt ? `Posted ${fmtDate(job.postedAt)}` : `Found ${ago(job.firstSeenAt)}, post date not given`} · {job.sourceLabel ?? job.source}{job.sources?.length > 1 ? ` and ${plural(job.sources.length - 1, 'more source')}` : ''}{job.timesPosted > 1 ? ` · posted ${job.timesPosted} times` : ''}
+          {job.maybeSame > 0 && <> · <Link href={`/job/${job._id}`} className="font-semibold text-brand-2 hover:underline">maybe the same as another</Link></>}
+        </p>
+        <div className="mt-3 flex flex-wrap items-center gap-2">
+          <LinkButton size="sm" variant="primary" href={applyHref(job)} aria-label={`${job.kind === 'freelance' ? 'Reply to' : 'Apply for'} ${job.title}`}>{job.kind === 'freelance' ? 'Reply' : 'Apply'}</LinkButton>
+          <Button size="sm" aria-pressed={!!job.saved} onClick={() => save.mutate(!job.saved)}>{job.saved ? 'Saved' : 'Save'}</Button>
+          <LinkButton size="sm" href={`/messages?jobId=${job._id}&type=${post ? 'lead_dm' : 'job_specific'}`}>Write message</LinkButton>
+          <LinkButton size="sm" href={`/messages?jobId=${job._id}&type=recruiter_email`}>Write email</LinkButton>
+          {job.url && <LinkButton size="sm" external href={job.url} rel="noopener noreferrer nofollow">Open original</LinkButton>}
+          <Button size="sm" variant="ghost" aria-expanded={more} onClick={() => setMore(!more)}>{more ? 'Less' : 'More'}</Button>
         </div>
+        {more && <MoreActions job={job} />}
       </div>
     </article>
   );

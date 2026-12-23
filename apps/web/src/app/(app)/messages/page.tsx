@@ -13,8 +13,8 @@ import { useAction, useApi } from '@/lib/hooks';
 import { useLinkedInLimit } from '@/lib/linkedin';
 
 const VARIANT_LABEL: Record<string, string> = { recommended: 'Recommended', formal: 'Formal', concise: 'Concise', detailed: 'Detailed' };
-const CHANNEL_LABEL: Record<string, string> = { email: 'Email', linkedin_message: 'LinkedIn message', linkedin_connection: 'LinkedIn connection note', other: 'Paste on platform' };
-const LIMITS: Record<string, number> = { linkedin_connection: 300, linkedin_message: 1900, email: 20000, other: 5000 };
+const CHANNEL_LABEL: Record<string, string> = { email: 'Email', linkedin_message: 'LinkedIn message', linkedin_connection: 'LinkedIn connection note', whatsapp: 'WhatsApp', other: 'Paste on platform' };
+const LIMITS: Record<string, number> = { linkedin_connection: 300, linkedin_message: 1900, email: 20000, whatsapp: 1500, other: 5000 };
 
 function copyText(text: string) {
   return navigator.clipboard.writeText(text).then(() => toast.success('Copied'));
@@ -92,7 +92,7 @@ function VariantCard({ v, ctx, result, onSaved }: { v: any; ctx: any; result: an
           <Button
             size="sm"
             onClick={() => {
-              if (result.channel !== 'email' && linkedin.stop()) return;
+              if (result.channel.startsWith('linkedin') && linkedin.stop()) return;
               copyText(body);
               window.open(openUrl, '_blank', 'noopener,noreferrer');
             }}
@@ -191,7 +191,7 @@ function DraftRow({ m, types, gmail }: { m: any; types: any[]; gmail: boolean })
             <Pencil className="size-3.5" /> Edit
           </Button>
           {m.channel !== 'email' && m.recipient && /^https:\/\//.test(m.recipient) && (
-            <Button size="sm" onClick={() => { if (linkedin.stop()) return; copyText(m.body); window.open(m.recipient, '_blank', 'noopener,noreferrer'); }}>
+            <Button size="sm" onClick={() => { if (m.channel.startsWith('linkedin') && linkedin.stop()) return; copyText(m.body); window.open(m.recipient, '_blank', 'noopener,noreferrer'); }}>
               <ExternalLink className="size-3.5" /> Copy &amp; open
             </Button>
           )}

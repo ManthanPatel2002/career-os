@@ -36,7 +36,7 @@ function Editor({ start, data, onClose, onSaved }: { start: Form; data: Data; on
       <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); save.mutate(undefined); }}>
         <div className="grid gap-3 sm:grid-cols-2">
           <Field label="Name"><Input required maxLength={80} value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} /></Field>
-          <Field label="Channel"><Select value={f.channel} onChange={(e) => setF({ ...f, channel: e.target.value })}>{['email', 'linkedin_message', 'linkedin_connection', 'other'].map((c) => <option key={c} value={c}>{CHANNEL_LABEL[c]}</option>)}</Select></Field>
+          <Field label="Channel"><Select value={f.channel} onChange={(e) => setF({ ...f, channel: e.target.value })}>{['email', 'linkedin_message', 'linkedin_connection', 'whatsapp', 'other'].map((c) => <option key={c} value={c}>{CHANNEL_LABEL[c]}</option>)}</Select></Field>
         </div>
         <Field label="When to use" hint="optional"><Input maxLength={300} value={f.whenToUse} onChange={(e) => setF({ ...f, whenToUse: e.target.value })} /></Field>
         {f.channel === 'email' && <Field label="Subject"><Input required maxLength={300} value={f.subject ?? ''} onChange={(e) => setF({ ...f, subject: e.target.value })} /></Field>}

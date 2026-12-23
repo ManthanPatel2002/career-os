@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { applyEdit, editKey, kindOfWork, matchPost, placeLine, platformLabel, platformOf, requirementsFrom, withEdits } from './post-opening';
+import { applyEdit, editKey, kindOfWork, matchPost, placeLine, platformLabel, platformOf, requirementsFrom, withEdits, payText } from './post-opening';
 import { emptyOpening, readPost, type OpeningFacts } from './posts';
 
 const fact = <T>(value: T) => ({ value, quote: String(value), sure: 'medium' as const, by: 'rules' as const });
@@ -55,4 +55,17 @@ describe('small parts', () => {
     expect(platformLabel('hackernews')).toBe('Hacker News');
     expect(placeLine(opening())).toBeNull();
   });
+});
+
+describe('payText', () => {
+  const v = { min: 1, max: 2, currency: 'INR', period: 'month' } as never;
+  it.each([
+    ['Budget ₹60,000 fixed, 3-4 weeks. Send me a message.', '₹60,000 fixed'],
+    ['Experience: 1-2 years, salary 5-7 LPA', '5-7 LPA'],
+    ['Pay: Rs 500 per article', 'Rs 500 per article'],
+    ['we pay $25-$40/hour for the right person', '$25-$40/hour'],
+    ['stipend 15k per month for 6 months', '15k per month'],
+    ['Salary up to 18 lakhs', 'up to 18 lakhs'],
+  ])('%s', (quote, out) => expect(payText({ value: v, quote })).toBe(out));
+  it('gives nothing when there is no pay', () => expect(payText(null)).toBeNull());
 });

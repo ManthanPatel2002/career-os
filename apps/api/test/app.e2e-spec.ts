@@ -213,7 +213,8 @@ describe('CareerOS API (e2e)', () => {
     await patch(`/outreach/${d.body._id}`, { status: 'approved' }).expect(200);
     await post(`/outreach/${d.body._id}/mark-sent`).expect(201);
     const rec = await get(`/recruiters/${r.body._id}`).expect(200);
-    expect(rec.body.status).toBe('contacted');
+    // A connection note was sent: that is a request, not a message yet.
+    expect(rec.body.status).toBe('connection_requested');
     expect(rec.body.communications).toHaveLength(1);
   });
 

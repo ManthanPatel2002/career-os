@@ -15,7 +15,7 @@ import { RecruitersModule, RecruitersService } from '../recruiters/recruiters';
 
 const oid = z.string().regex(/^[a-f0-9]{24}$/);
 const key = z.string().trim().regex(/^(?:[cajm]:[a-f0-9:]{24,60}|e:\S{3,200})$/, 'Unknown conversation');
-const channel = z.enum(['email', 'linkedin_message', 'other']);
+const channel = z.enum(['email', 'linkedin_message', 'whatsapp', 'other']);
 const threadQuery = z.object({ key });
 const writeSchema = z.object({ key, channel, subject: z.string().trim().max(300).nullable().default(null), body: z.string().trim().min(1).max(20000), attachmentIds: z.array(z.string().max(60)).max(5).default([]) });
 const receivedSchema = z.object({

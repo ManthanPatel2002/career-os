@@ -3,7 +3,7 @@ import type { EmploymentType, MatchWeights, OpportunityKind, WorkMode } from './
 import { computeMatch, type FactorScore, type MatchJobInput, type MatchProfileInput, type MatchResult, type SimilarityFn } from './matching';
 import { AUTHOR_TYPES, emptyOpening, hideContacts, knownFacts, plainPost, LISTED_KINDS, MATCH_FACTS, type AuthorType, type Fact, type MatchFact, type OpeningFacts, type PostKind, type PostReading } from './posts';
 import { detectSeniority, REQUIREMENTS_VERSION, type ExtractedRequirements } from './requirements';
-import type { Salary } from './salary';
+import { formatSalary, type Salary } from './salary';
 
 // ---------- your corrections ----------
 
@@ -147,4 +147,16 @@ export function placeLine(o: OpeningFacts): string | null {
   const w = o.work?.value;
   if (w === 'remote') return ['Remote', o.remoteFrom?.value ?? at].filter(Boolean).join(', ');
   return [at, w === 'hybrid' ? '(Hybrid)' : ''].filter(Boolean).join(' ') || null;
+}
+
+const CUR = '(?:₹|\\$|€|£|Rs\\.?|(?:INR|USD|EUR|GBP|AED|SGD|CAD|AUD)\\b)';
+const UNIT = '(?:LPA|lakhs?|lacs?|crores?|cr|k|L)\\b';
+const NUM = `(?:${CUR}\\s?)?\\d[\\d,]*(?:\\.\\d+)?(?:\\s?${UNIT})?`;
+const PAY_WORDS = new RegExp(`(?:up ?to |from |starting )?${NUM}(?:\\s?(?:-|–|—|to)\\s?${NUM})?(?:\\s?\\/-)?(?:\\s?(?:INR|USD|EUR|GBP|rupees|Rs)\\b)?\\+?(?:\\s?(?:\\/\\s?(?:month|hour|hr|day|week|year|mo|yr|video|post|word|page|project)|(?:per|an?|each) (?:month|hour|day|week|year|annum|video|post|word|page|article|project)|fixed|monthly|yearly|hourly|weekly|daily|p\\.?m\\b\\.?|p\\.?a\\b\\.?|in total)){0,2}`, 'gi');
+/** The pay as the post writes it, without the rest of its sentence. */
+export function payText(pay: { value: Salary; quote?: string | null } | null | undefined): string | null {
+  if (!pay) return null;
+  const money = new RegExp(`${CUR}|\\d\\s?${UNIT}|rupees`, 'i');
+  const hit = [...(pay.quote ?? '').matchAll(PAY_WORDS)].map((m) => m[0].trim()).find((x) => money.test(x));
+  return hit ?? (pay.quote && pay.quote.length <= 40 ? pay.quote : formatSalary(pay.value));
 }

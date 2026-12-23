@@ -43,11 +43,12 @@ import {
   mentions,
   LISTED_KINDS,
   emptyOpening,
-  formatSalary,
+  payText,
   kindOfWork,
   placeLine,
   platformOf,
   annualPay,
+  JOB_ORIGINS,
 } from '@careeros/shared';
 import { detectInjection } from '@careeros/ai';
 import { LifecycleService } from './lifecycle';
@@ -262,7 +263,6 @@ export class JobsService {
     if (q.fresh) filter.createdAt = { $gte: new Date(Date.now() - 86400_000) };
     if (q.maxYears !== undefined) all.push({ $or: [{ 'requirements.minYears': null }, { 'requirements.minYears': { $lte: q.maxYears } }] });
     if (q.minYears !== undefined) all.push({ 'requirements.minYears': { $gte: q.minYears } });
-    if (q.origin) filter.origin = q.origin;
     if (q.platform) filter.platform = q.platform;
     const has = (s: string) => new RegExp(escapeRegex(s), 'i');
     if (q.title) all.push({ title: has(q.title) });
@@ -303,18 +303,22 @@ export class JobsService {
       { $lookup: { from: 'job_matches', let: { jid: '$_id' }, pipeline: [{ $match: { $expr: { $eq: ['$jobId', '$$jid'] } } }, { $project: { score: 1, 'result.matchedSkills': 1, 'result.missingSkills': 1, 'result.known': 1 } }], as: 'match' } },
       { $unwind: { path: '$match', preserveNullAndEmptyArrays: true } },
     ];
-    if (q.minScore != null) pipeline.push({ $match: { 'match.score': { $gte: q.minScore } } });
-    const inLane = q.lane ? [{ $match: laneFilter(q.lane) }] : [];
+    // A post that says too little has no score. It is not a bad match, so it can stay in the list.
+    if (q.minScore != null) pipeline.push({ $match: q.unscored ? { $or: [{ 'match.score': { $gte: q.minScore } }, { origin: 'post', 'match.score': null }] } : { 'match.score': { $gte: q.minScore } } });
+    const inLane = [...(q.lane ? [{ $match: laneFilter(q.lane) }] : []), ...(q.origin ? [{ $match: { origin: q.origin } }] : [])];
     const [items, count, lanes] = await Promise.all([
-      this.db.jobs.aggregate([...pipeline, ...inLane, { $sort: { ...sort, _id: -1 } }, { $skip: (q.page - 1) * q.limit }, { $limit: q.limit }, { $project: { description: { $substrCP: ['$description', 0, 400] }, title: 1, company: 1, location: 1, locationTier: 1, city: 1, workMode: 1, indiaEligible: 1, kind: 1, source: 1, sourceLabel: 1, sources: 1, url: 1, status: 1, postedAt: 1, firstSeenAt: 1, employmentType: 1, salaryText: 1, saved: 1, budget: 1, authorName: 1, deadline: 1, tags: 1, match: 1, injectionWarnings: 1, wordingWarnings: 1, requirements: { minYears: '$requirements.minYears', maxYears: '$requirements.maxYears' } } }]),
+      this.db.jobs.aggregate([...pipeline, ...inLane, { $sort: { ...sort, _id: -1 } }, { $skip: (q.page - 1) * q.limit }, { $limit: q.limit }, { $project: { description: { $substrCP: ['$description', 0, 400] }, title: 1, company: 1, location: 1, locationTier: 1, city: 1, workMode: 1, indiaEligible: 1, kind: 1, source: 1, sourceLabel: 1, sources: 1, url: 1, status: 1, postedAt: 1, firstSeenAt: 1, employmentType: 1, salaryText: 1, saved: 1, budget: 1, duration: 1, origin: 1, platform: 1, authorName: 1, authorUrl: 1, authorType: 1, contactEmail: 1, contactPhone: 1, contactLink: 1, applyUrl: 1, riskLevel: 1, 'trust.own': 1, timesPosted: 1, repostedAt: 1, maybeSame: { $size: { $ifNull: ['$maybeSame', []] } }, skills: { $slice: [{ $ifNull: ['$requirements.requiredSkills', []] }, 8] }, deadline: 1, tags: 1, match: 1, injectionWarnings: 1, wordingWarnings: 1, requirements: { minYears: '$requirements.minYears', maxYears: '$requirements.maxYears' } } }]),
       this.db.jobs.aggregate([...pipeline, ...inLane, { $count: 'n' }]),
       q.counts ? this.db.jobs.aggregate([...pipeline, { $group: { _id: { kind: '$kind', tier: '$locationTier', origin: '$origin' }, n: { $sum: 1 } } }]) : null,
     ]);
     const apps: any[] = items.length ? await this.db.applications.find({ userId, deletedAt: null, jobId: { $in: items.map((j: any) => j._id) } }).select('jobId status appliedAt').lean() : [];
     const appOf = new Map(apps.map((x) => [String(x.jobId), { id: String(x._id), status: x.status, appliedAt: x.appliedAt ?? null }]));
     const rows = (items as any[]).map((j) => ({ ...j, lane: laneOf(j), application: appOf.get(String(j._id)) ?? null }));
-    const n = (l: Lane) => (lanes ?? []).filter((r: any) => laneOf({ kind: r._id.kind, locationTier: r._id.tier }) === l).reduce((t: number, r: any) => t + r.n, 0);
-    return { ...paged(rows, count[0]?.n ?? 0, q.page, q.limit), ...(lanes ? { lanes: Object.fromEntries(LANES.map((l) => [l, n(l)])), origins: Object.fromEntries((['listing', 'post'] as const).map((o) => [o, (lanes as any[]).filter((r) => (r._id.origin ?? 'listing') === o).reduce((t, r) => t + r.n, 0)])) } : {}) };
+    // Each switch counts what the other one leaves.
+    const groups = (lanes ?? []).map((r: any) => ({ lane: laneOf({ kind: r._id.kind, locationTier: r._id.tier }), origin: r._id.origin ?? 'listing', n: r.n as number }));
+    const sum = (f: (g: (typeof groups)[number]) => boolean) => groups.filter(f).reduce((t, g) => t + g.n, 0);
+    const counted = { lanes: Object.fromEntries(LANES.map((l) => [l, sum((g) => g.lane === l && (!q.origin || g.origin === q.origin))])), origins: Object.fromEntries(JOB_ORIGINS.map((o) => [o, sum((g) => g.origin === o && (!q.lane || g.lane === q.lane))])) };
+    return { ...paged(rows, count[0]?.n ?? 0, q.page, q.limit), ...(lanes ? counted : {}) };
   }
 
   async get(userId: string, id: string) {
@@ -524,7 +528,7 @@ export class JobsService {
       postKind: reading.kind,
       draft: {
         title: o?.title?.value ?? '', company: o?.company?.value ?? null, authorName: p.name?.value ?? null, description: text, skills: [...(o?.skills?.value ?? []), ...(o?.preferred?.value ?? [])], experience: o?.years?.quote || null,
-        budget: o?.pay ? o.pay.quote || formatSalary(o.pay.value) : null, paymentType: o?.pay?.value.period ? how[o.pay.value.period]! : o?.pay && kind === 'freelance' ? 'fixed' : null, duration: o?.duration?.value ?? null, location: o ? placeLine(o) : null, remote: o?.work?.value === 'remote',
+        budget: payText(o?.pay), paymentType: o?.pay?.value.period ? how[o.pay.value.period]! : o?.pay && kind === 'freelance' ? 'fixed' : null, duration: o?.duration?.value ?? null, location: o ? placeLine(o) : null, remote: o?.work?.value === 'remote',
         deadline: o?.deadline?.value ?? null, contact: p.email?.value ?? p.phone?.value ?? p.link?.value ?? null, kind: kind === 'job' ? ('hiring_post' as const) : kind, url: url ?? null,
       },
     };

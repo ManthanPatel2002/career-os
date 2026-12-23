@@ -50,8 +50,8 @@ export function ScoreBreakdown({ jobId, match, actions }: { jobId: string; match
   const r = match.result;
   const against = [...new Set<string>([...(r.reasonsNotToApply ?? []), ...(r.concerns ?? [])])];
   return (
-    <Card title={`Why ${Math.round(match.score)}%: score breakdown`} actions={<>{actions}<Link href="/settings?tab=matching" className="text-[13px] font-semibold text-brand-2 hover:underline">Edit weights</Link></>}>
-      <p className="-mt-2 mb-4 text-[13px] text-muted">How well this job fits your confirmed records. It is not a chance of being hired.</p>
+    <Card title={match.score == null ? 'What is known about the fit' : `Why ${Math.round(match.score)}%: score breakdown`} actions={<>{actions}<Link href="/settings?tab=matching" className="text-[13px] font-semibold text-brand-2 hover:underline">Edit weights</Link></>}>
+      <p className="-mt-2 mb-4 text-[13px] text-muted">{match.score == null ? 'The post says too little for a match number. These parts could be compared.' : 'How well this job fits your confirmed records. It is not a chance of being hired.'}</p>
       <ul className="space-y-2.5">
         {r.factors.map((f: any) => {
           const pct = Math.round(f.score * 100);
@@ -123,7 +123,7 @@ export function JobApproach({ jobId }: { jobId: string }) {
 }
 
 /** How complete and checkable the listing is. Signs to look at, not a verdict on the employer. */
-export function ListingQuality({ jobId }: { jobId: string }) {
+export function ListingQuality({ jobId, quotes = true }: { jobId: string; /** Off where the risk card beside it already quotes the sentences. */ quotes?: boolean }) {
   const q = useInsights(jobId);
   if (!q.data) return null;
   const { quality } = q.data;
@@ -137,7 +137,7 @@ export function ListingQuality({ jobId }: { jobId: string }) {
             <div className="min-w-0">
               <span className="font-medium">{s.label}</span>
               <p className="text-[13px] text-muted">{s.detail}</p>
-              {s.quotes?.map((x) => <blockquote key={x} className="mt-1 border-l-2 border-warn/50 pl-2 text-[13px]">{x}</blockquote>)}
+              {quotes && s.quotes?.map((x) => <blockquote key={x} className="mt-1 border-l-2 border-warn/50 pl-2 text-[13px]">{x}</blockquote>)}
             </div>
           </li>
         ))}
@@ -171,7 +171,7 @@ export function ResumeToSend({ jobId, onTailor, tailoring }: { jobId: string; on
 }
 
 /** Who can be reached about this job, from your contacts and from the post itself. */
-export function WhoToContact({ job }: { job: any }) {
+export function WhoToContact({ job, children }: { job: any; children?: React.ReactNode }) {
   const q = useInsights(job._id);
   const a = q.data?.apply;
   const link = (type: string, person?: string) => `/messages?type=${type}&jobId=${job._id}${person ? `&recruiterId=${person}` : ''}`;
@@ -193,6 +193,7 @@ export function WhoToContact({ job }: { job: any }) {
         {!people.length && <LinkButton size="sm" href={link('hiring_manager')}>Write a message</LinkButton>}
         {a?.url && !closed && <LinkButton size="sm" external href={a.url} rel="noopener noreferrer nofollow">Apply on {job.sourceLabel ?? job.source}</LinkButton>}
       </div>
+      {children}
     </Card>
   );
 }

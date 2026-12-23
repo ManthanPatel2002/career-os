@@ -11,7 +11,7 @@ import { ApiError, api } from '@/lib/api';
 import { CONTACT_CATEGORY_LABELS, fmtDateTime } from '@/lib/constants';
 import { useAction, useApi } from '@/lib/hooks';
 
-const LIMITS: Record<string, number> = { linkedin_connection: 300, linkedin_message: 1900, email: 20000, other: 5000 };
+const LIMITS: Record<string, number> = { linkedin_connection: 300, linkedin_message: 1900, email: 20000, whatsapp: 1500, other: 5000 };
 
 function OutreachDraft({ m, recruiterId }: { m: any; recruiterId: string }) {
   const [body, setBody] = useState(m.body);

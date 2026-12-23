@@ -48,7 +48,7 @@ function Received({ thread, onClose, onSaved }: { thread: Detail | null; onClose
       <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); save.mutate(undefined, { onError: (x: any) => x.body?.code === 'NAME_NEEDED' && setNeedName(true) }); }}>
         {needName && <div className="grid gap-3 sm:grid-cols-2"><Field label="Who wrote it"><Input required maxLength={160} value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} /></Field><Field label="Company" hint="optional"><Input maxLength={200} value={f.company} onChange={(e) => setF({ ...f, company: e.target.value })} /></Field></div>}
         <div className="grid gap-3 sm:grid-cols-2">
-          <Field label="Where"><Select value={f.channel} onChange={(e) => setF({ ...f, channel: e.target.value })}><option value="linkedin_message">LinkedIn</option><option value="email">Email</option><option value="other">Somewhere else</option></Select></Field>
+          <Field label="Where"><Select value={f.channel} onChange={(e) => setF({ ...f, channel: e.target.value })}><option value="linkedin_message">LinkedIn</option><option value="email">Email</option><option value="whatsapp">WhatsApp</option><option value="other">Somewhere else</option></Select></Field>
           <Field label="When"><Input type="datetime-local" required max={timeInput(new Date(Date.now() + 60_000))} value={f.at} onChange={(e) => setF({ ...f, at: e.target.value })} /></Field>
         </div>
         <Field label="Their message"><Textarea required rows={6} maxLength={4000} placeholder="Paste it here" value={f.text} onChange={(e) => setF({ ...f, text: e.target.value })} /></Field>

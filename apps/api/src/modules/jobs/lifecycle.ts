@@ -1,6 +1,6 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import {
-  annualPay, assessRisk, canonicalizeUrl, classifyLocation, findSame, formatSalary, jobFingerprint, kindOfWork, looksLikeStartup, normalizeCompany, normalizeTitle,
+  annualPay, assessRisk, canonicalizeUrl, classifyLocation, findSame, payText, jobFingerprint, kindOfWork, looksLikeStartup, normalizeCompany, normalizeTitle,
   placeLine, platformLabel, requirementsFrom, withEdits, wordingFlags, type EditedOpening, type OpeningLike, type PostReading, type Relation, type SameResult,
 } from '@careeros/shared';
 import { createHash } from 'node:crypto';
@@ -131,7 +131,7 @@ export class LifecycleService {
     const job: any = {
       kind, origin: 'post', platform: rec.platform ?? null, source: rec.source ?? `post:${rec.platform ?? 'other'}`, sourceLabel: rec.sourceLabel ?? (rec.platform ? `${platformLabel(rec.platform)} post` : 'Pasted post'), url: rec.url ?? null, applyUrl: p.link?.value ?? null, canonicalUrl: null,
       title, company: o.company?.value ?? null, companyNorm: normalizeCompany(o.company?.value), location, locationTier: loc.tier, city: loc.city, workMode: o.work?.value ?? 'unknown', indiaEligible: loc.indiaEligible, relocation: loc.relocation,
-      startup: r.tags.includes('startup') || looksLikeStartup(description), description, descriptionHash: createHash('sha1').update(description).digest('hex'), employmentType: o.employment?.value ?? 'unknown', experienceText: o.years?.quote || null, salaryText: o.pay?.quote || (o.pay ? formatSalary(o.pay.value) : null), salary: o.pay?.value ?? null, budget: kind === 'freelance' ? (o.pay?.quote ?? null) : null, duration: o.duration?.value ?? null,
+      startup: r.tags.includes('startup') || looksLikeStartup(description), description, descriptionHash: createHash('sha1').update(description).digest('hex'), employmentType: o.employment?.value ?? 'unknown', experienceText: o.years?.quote || null, salaryText: payText(o.pay), salary: o.pay?.value ?? null, budget: kind === 'freelance' ? payText(o.pay) : null, duration: o.duration?.value ?? null,
       deadline: o.deadline ? new Date(`${o.deadline.value}T23:59:59Z`) : null, tags: r.tags, postedAt: posted, status: posted && Date.now() - +posted > 30 * DAY ? 'possibly_active' : rec.channel === 'source' ? 'active' : 'unverified', fingerprint: jobFingerprint({ title, company: o.company?.value, location }),
       requirements: requirementsFrom(o), facts: { ...o, key: undefined }, authorName: p.name?.value ?? rec.authorName ?? null, authorUrl: rec.authorUrl ?? p.profileUrl ?? null, authorType: p.type?.value ?? null, contact: p.email?.value ?? p.phone?.value ?? p.link?.value ?? null, contactEmail: p.email?.value.toLowerCase() ?? null, contactPhone: p.phone?.value ?? null, contactLink: p.link?.value ?? null, contactWays: p.how?.value ?? [],
       injectionWarnings: postInstructions(description), wordingWarnings: wordingFlags(description).map((f) => f.key), textHash: rec.textHash,

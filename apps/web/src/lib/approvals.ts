@@ -7,6 +7,8 @@ export interface ApprovalDetail {
 }
 export interface Approval {
   id: string; action: string; status: string; tier: string; platform: string | null; target: string | null; summary: string; requestedBy: string; payload: any; createdAt: string; decidedAt?: string | null; expiresAt?: string | null; result?: any; detail: ApprovalDetail;
+  /** Set when documents would go to a contact whose opening looks suspicious. */
+  caution?: { level: string; label: string; title: string; reasons: string[] } | null;
 }
 
 /** Run an approved action, once, with exactly the content that was approved. Returns what to tell the user. */

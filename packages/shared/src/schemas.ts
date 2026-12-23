@@ -306,6 +306,8 @@ export const jobQuerySchema = paginationSchema.extend({
   verified: z.enum(['true', 'false']).transform((v) => v === 'true').optional(),
   /** Also those that are closed or expired, or only those. */
   over: z.enum(['with', 'only']).optional(),
+  /** With `minScore`: keep posts that say too little for a score. */
+  unscored: z.enum(['true', 'false']).transform((v) => v === 'true').optional(),
   /** Also count listings and posts under the same filters. */
   counts: z.enum(['true', 'false']).transform((v) => v === 'true').optional(),
 });

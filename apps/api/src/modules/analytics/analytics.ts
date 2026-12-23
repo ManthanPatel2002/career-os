@@ -2,7 +2,7 @@ import { Controller, Get, Injectable, Module, Query, Res, StreamableFile } from 
 import { renderDocPdf } from '@careeros/document-engine';
 import { ADAPTER_MAP } from '@careeros/integrations';
 import { ApiTags } from '@nestjs/swagger';
-import { APPLICATION_STATUSES, APPLY_METHOD_LABELS, DEFAULT_JOB_TITLES, LANES, MIN_SAMPLE, byWeek, calendarDay, compareGroups, dayIn, laneOf, median, monthBefore, outcomeOf, rateOf, shiftDay, tierLabels, versus, zonedTime, type ApplicationOutcome } from '@careeros/shared';
+import { RESTING_STATUSES, APPLICATION_STATUSES, APPLY_METHOD_LABELS, DEFAULT_JOB_TITLES, LANES, MIN_SAMPLE, byWeek, calendarDay, compareGroups, dayIn, laneOf, median, monthBefore, outcomeOf, rateOf, shiftDay, tierLabels, versus, zonedTime, type ApplicationOutcome } from '@careeros/shared';
 import { z } from 'zod';
 import { AuthUser, CurrentUser, ZodPipe, oid, TokenScope } from '../../common/common';
 import { DbService } from '../../database/database.module';
@@ -62,7 +62,7 @@ export class AnalyticsService {
       this.db.applications.aggregate([{ $match: { userId: uid, deletedAt: null } }, { $group: { _id: '$status', n: { $sum: 1 } } }]),
       this.db.applications.find({ userId, deletedAt: null, followUpAt: { $lte: new Date(now.getTime() + 86400_000) }, status: { $in: ['applied', 'assessment', 'interview'] } }).select('title company followUpAt').sort({ followUpAt: 1 }).limit(10).lean(),
       this.db.interviews.find({ userId, scheduledAt: { $gte: now, $lte: weekAhead } }).sort({ scheduledAt: 1 }).limit(10).lean(),
-      this.db.recruiters.countDocuments({ userId, deletedAt: null, nextFollowUpAt: { $lte: now }, status: { $nin: ['do_not_contact', 'cold'] } }),
+      this.db.recruiters.countDocuments({ userId, deletedAt: null, nextFollowUpAt: { $lte: now }, status: { $nin: RESTING_STATUSES } }),
       this.db.searches.findOne({ userId }).sort({ createdAt: -1 }).lean(),
       this.profile.completeness(userId),
       this.db.notifications.countDocuments({ userId, readAt: null }),

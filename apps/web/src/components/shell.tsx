@@ -13,7 +13,7 @@ import { LoadTrouble } from './load-trouble';
 import { IdleWatch, LockScreen, lockNow } from './lock';
 import { cn } from './ui';
 
-type Count = 'unread' | 'approvals' | 'newJobs' | 'newLeads' | 'replies';
+type Count = 'unread' | 'approvals' | 'newJobs' | 'newLeads' | 'replies' | 'posts';
 export interface NavItem { href: string; label: string; count?: Count; /** Other addresses that belong to this item. */ also?: string[] }
 interface NavGroup { group: string; icon: LucideIcon; items: NavItem[] }
 
@@ -32,7 +32,8 @@ export const NAV: NavGroup[] = [
     { href: '/journal', label: 'Work journal' },
   ] },
   { group: 'Opportunities', icon: Search, items: [
-    { href: '/jobs', label: 'Job research', count: 'newJobs', also: ['/job', '/matches', '/hiring-posts'] },
+    { href: '/jobs', label: 'Job research', count: 'newJobs', also: ['/job', '/matches'] },
+    { href: '/hiring-feed', label: 'Hiring feed', count: 'posts', also: ['/hiring-posts'] },
     { href: '/companies', label: 'Target companies' },
     { href: '/jobs/freelance', label: 'Freelance leads', count: 'newLeads' },
   ] },
@@ -76,7 +77,7 @@ export const NAV: NavGroup[] = [
 /** Pages that open from another page. Ctrl K finds them by name. */
 export const MORE: Array<NavItem & { tier?: number }> = [
   { href: '/matches', label: 'AI job matches' },
-  { href: '/hiring-posts', label: 'LinkedIn hiring posts' },
+  { href: '/hiring-feed?add=1', label: 'Add a hiring post' },
   // Named after the person's own priority areas and home country (Career profile, Locations).
   { href: '/jobs/area-1', label: 'Priority area 1', tier: 1 },
   { href: '/jobs/area-2', label: 'Priority area 2', tier: 2 },
@@ -106,7 +107,7 @@ export function activeHref(path: string): string | null {
   return hits.sort((a, b) => b.len - a.len)[0]?.href ?? null;
 }
 
-interface NavData { unread: number; approvals: number; newJobs: number; newLeads: number; replies: number; nextScan: string | null }
+interface NavData { unread: number; approvals: number; newJobs: number; newLeads: number; replies: number; posts: number; nextScan: string | null }
 
 /** Shows new notifications on the desktop, for the alerts the person wants there. */
 function DesktopAlerts() {

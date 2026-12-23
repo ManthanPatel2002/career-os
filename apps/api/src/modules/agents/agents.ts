@@ -5,7 +5,7 @@
 import { Body, Controller, Delete, Get, Injectable, Module, NotFoundException, Param, Post, Query, Res, StreamableFile } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import { AGENTS, AGENT_KEYS, AGENT_PROMPTS, PROMPTS, ROUTING_CASES, agentDef, chatSystemPrompt, checkAnswer, detectInjection, fitContext, routeByRules, routingPrompt, routingSchema, type AgentKey } from '@careeros/ai';
-import { KNOWLEDGE_SOURCES, chatSchema, dayIn, paginationSchema, type KnowledgeSource } from '@careeros/shared';
+import { RESTING_STATUSES, KNOWLEDGE_SOURCES, chatSchema, dayIn, paginationSchema, type KnowledgeSource } from '@careeros/shared';
 import type { Response } from 'express';
 import { z } from 'zod';
 import { AgentRuns, type OpenRun } from '../../common/agent-run';
@@ -145,7 +145,7 @@ export class AgentsService {
     const soon = new Date(Date.now() + 86400_000);
     const [apps, contacts]: any[][] = await Promise.all([
       this.db.applications.find({ userId, deletedAt: null, followUpAt: { $ne: null, $lte: soon }, status: { $in: ['applied', 'assessment', 'interview'] } }).select('title company followUpAt appliedAt').sort({ followUpAt: 1 }).limit(5).lean(),
-      this.db.recruiters.find({ userId, deletedAt: null, nextFollowUpAt: { $ne: null, $lte: soon }, status: { $nin: ['do_not_contact', 'cold'] } }).select('name company nextFollowUpAt email linkedinUrl').sort({ nextFollowUpAt: 1 }).limit(5).lean(),
+      this.db.recruiters.find({ userId, deletedAt: null, nextFollowUpAt: { $ne: null, $lte: soon }, status: { $nin: RESTING_STATUSES } }).select('name company nextFollowUpAt email linkedinUrl').sort({ nextFollowUpAt: 1 }).limit(5).lean(),
     ]);
     return [
       ...apps.map((a) => ({ kind: 'application', id: String(a._id), title: a.title, company: a.company, dueAt: a.followUpAt, since: a.appliedAt ?? null })),

@@ -13,13 +13,14 @@
  *
  * A request waits up to 24 hours for a decision. After "approve" the token works for 15 minutes.
  */
-import { BadRequestException, Body, Controller, ForbiddenException, Get, Injectable, Module, NotFoundException, Param, Post, Query } from '@nestjs/common';
+import { BadRequestException, Body, ConflictException, Controller, ForbiddenException, Get, Injectable, Module, NotFoundException, Param, Post, Query } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import { APPROVAL_TTL_MINUTES, APPROVAL_WAIT_HOURS, type PermissionTierKey } from '@careeros/config';
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import { AuthUser, CurrentUser, ObjectIdPipe, ZodPipe, paged, TokenScope } from '../../common/common';
 import { CryptoService } from '../../common/crypto.service';
+import { cautionFor } from '../../common/risky-contact';
 import { AuditService } from '../../database/audit.service';
 import { DbService } from '../../database/database.module';
 import { describeApproval, type ApprovalContext } from './describe';
@@ -74,7 +75,7 @@ export class ApprovalsService {
   }
 
   /** Human decision. Called only from the browser route below (session cookie + CSRF). */
-  async decide(userId: string, id: string, approve: boolean) {
+  async decide(userId: string, id: string, approve: boolean, documentsAnyway = false) {
     const doc: any = await this.db.approvals.findOne({ _id: id, userId }).lean();
     if (!doc) throw new NotFoundException('Approval not found');
     if (doc.status !== 'pending') throw new BadRequestException(doc.status === 'replaced' ? 'This request was changed. Review the new one.' : `This request is already ${doc.status}`);
@@ -91,10 +92,13 @@ export class ApprovalsService {
       await this.audit.log({ userId, action: 'approval.rejected', entity: 'approval', entityId: id });
       return { status: 'rejected' as const };
     }
+    // Documents to a contact that looks suspicious need a second yes, given for exactly this.
+    const caution = await this.caution(userId, doc);
+    if (caution && !documentsAnyway) throw new ConflictException({ message: `“${caution.title}” is marked “${caution.label}”. Confirm that your documents may go to this address, or send the message without them.`, code: 'DOCUMENTS_QUESTION', caution });
     const token = this.crypto.token(24);
     // A fresh validity window starts at approval, so the action can run right after.
     await settle({ $set: { status: 'approved', decidedAt: new Date(), tokenHash: this.crypto.hash(token), expiresAt: new Date(Date.now() + APPROVAL_TTL_MINUTES * 60_000) } });
-    await this.audit.log({ userId, action: 'approval.approved', entity: 'approval', entityId: id, meta: { action: doc.action } });
+    await this.audit.log({ userId, action: 'approval.approved', entity: 'approval', entityId: id, meta: { action: doc.action, ...(caution ? { documentsAnyway: true, riskLevel: caution.level } : {}) } });
     return { status: 'approved' as const, approvalToken: token };
   }
 
@@ -138,6 +142,10 @@ export class ApprovalsService {
     await this.db.approvals.updateOne({ _id: id as any, userId }, { $set: { result } });
   }
 
+  private async caution(userId: string, d: any) {
+    return d.status === 'pending' && String(d.action).startsWith('email.') && d.payload?.emailId ? cautionFor(this.db, userId, d.payload.emailId) : null;
+  }
+
   private async context(userId: string): Promise<ApprovalContext> {
     const [acc, profile]: any[] = await Promise.all([
       this.db.emailAccounts.findOne({ userId, provider: 'gmail', status: 'connected' }).select('email').lean(),
@@ -149,7 +157,7 @@ export class ApprovalsService {
   async get(userId: string, id: string) {
     const doc: any = await this.db.approvals.findOne({ _id: id, userId }).lean();
     if (!doc) throw new NotFoundException('Approval not found');
-    return { ...this.view(doc), detail: describeApproval(doc, await this.context(userId)) };
+    return { ...this.view(doc), detail: describeApproval(doc, await this.context(userId)), caution: await this.caution(userId, doc) };
   }
 
   async list(userId: string, q0: { status?: string; view?: 'waiting' | 'history' }, page: number, limit: number) {
@@ -159,7 +167,8 @@ export class ApprovalsService {
     await this.db.approvals.updateMany({ userId, status: { $in: ['pending', 'approved'] }, expiresAt: { $lt: new Date() } }, { $set: { status: 'expired' }, $unset: { tokenHash: 1 } });
     const [items, total] = await Promise.all([this.db.approvals.find(q).sort({ createdAt: -1 }).skip((page - 1) * limit).limit(limit).lean(), this.db.approvals.countDocuments(q)]);
     const ctx = await this.context(userId);
-    return paged(items.map((d: any) => ({ ...this.view(d), detail: describeApproval(d, ctx) })), total, page, limit);
+    const rows = await Promise.all(items.map(async (d: any) => ({ ...this.view(d), detail: describeApproval(d, ctx), caution: await this.caution(userId, d) })));
+    return paged(rows, total, page, limit);
   }
 
   private view(d: any) {
@@ -168,6 +177,8 @@ export class ApprovalsService {
   }
 }
 
+/** `documentsAnyway`: the extra yes when documents go to a contact whose opening looks suspicious. */
+const decisionSchema = z.object({ approve: z.boolean(), documentsAnyway: z.boolean().default(false) });
 const listQuery = z.object({ status: z.enum(['pending', 'approved', 'rejected', 'expired', 'executed', 'failed', 'replaced', 'cancelled']).optional(), view: z.enum(['waiting', 'history']).optional(), page: z.coerce.number().int().min(1).default(1), limit: z.coerce.number().int().min(1).max(100).default(20) });
 
 @ApiTags('approvals')
@@ -185,8 +196,8 @@ export class ApprovalsController {
   }
   /** Human-only: requires the browser session and CSRF token. Agents have no tool that calls this. */
   @Post(':id/decision')
-  decide(@CurrentUser() u: AuthUser, @Param('id', ObjectIdPipe) id: string, @Body(new ZodPipe(z.object({ approve: z.boolean() }))) b: { approve: boolean }) {
-    return this.svc.decide(u.id, id, b.approve);
+  decide(@CurrentUser() u: AuthUser, @Param('id', ObjectIdPipe) id: string, @Body(new ZodPipe(decisionSchema)) b: z.infer<typeof decisionSchema>) {
+    return this.svc.decide(u.id, id, b.approve, b.documentsAnyway);
   }
 }
 

@@ -10,10 +10,10 @@ _Last updated: 2026-12-23. Plan: [PLAN_V2.md](PLAN_V2.md); all milestones M1–M
 | --- | --- | --- |
 | **S0** base | ✅ | `origin` (listing or post) apart from the kind of work, `source_records` for original texts, an upgrade that can run twice, 200 labelled example posts and a measuring script |
 | **S1** reading posts | ✅ | Rules decide what a post is and read its details, each with its quote and sureness. A model may help when you allow it; what it says must stand in the post |
-| **S2** adding posts | 🟡 | API done: text, address, picture (read on this computer), PDF, Word, text and email files, corrections, *To check*. The page follows |
-| **S3** judging | 🟡 | API done: match with the number of known facts, risk level with reasons, joins, reposts, updates, closing, undo. The page follows |
-| **S4** people and messages | ⬜ | |
-| **S5** one list | ⬜ | |
+| **S2** adding posts | ✅ | *Hiring feed* with the tabs To check, In your list, Not openings and Dismissed. Add a post by text, address, picture (read on this computer), PDF, Word, text or email file. Correct every detail; the original text stays |
+| **S3** judging | ✅ | Match with the number of known facts, risk level with reasons and your own report, joins, reposts, updates, closing. The job page shows every source with its text and can undo a join |
+| **S4** people and messages | ✅ | Contacts from an opening, new statuses, stages and relationship counted from the records, WhatsApp text (opened by you, never sent), proposal from a post, and a second yes before documents go to a contact whose opening looks suspicious |
+| **S5** one list | ✅ | *Job research* holds formal jobs and hiring posts: switch with counts, all filters, list and cards |
 | **S6** job alerts by email | ⬜ | Reading an alert file works. Gmail labels follow |
 | **S7** browser button | ⬜ | |
 | **S8** public sources, schedule | ⬜ | |

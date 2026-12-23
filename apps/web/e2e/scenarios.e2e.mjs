@@ -75,7 +75,8 @@ describe('Whole journeys, in both directions, and what goes wrong', () => {
     await page.waitForURL(/\/job\/[a-f0-9]{24}/);
     jobId = page.url().match(/job\/([a-f0-9]{24})/)[1];
     await page.getByRole('heading', { name: 'React Developer', level: 1 }).waitFor();
-    // Again: the same posts are known.
+    // Again: the same posts are known. The message of the first scan has to be gone, or it would pass for the second.
+    await toast('Scan finished').waitFor({ state: 'detached' });
     await menu('Automation');
     await button('Run scan').click();
     await toast('Scan finished').waitFor();

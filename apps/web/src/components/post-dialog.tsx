@@ -30,7 +30,7 @@ export function PastePost({ open, onClose, onSaved }: { open: boolean; onClose: 
       ) : (
         <div className="space-y-4">
           <div className="flex flex-wrap gap-1.5"><Badge tone="brand">{parsed.method === 'llm' ? `Read by AI (${parsed.providerId})` : 'Read by rules'}</Badge>{d.skills?.map((s: string) => <Badge key={s}>{s}</Badge>)}</div>
-          {parsed.warnings?.length > 0 && <Notice tone="red">This text contains phrases that read like instructions. It is stored as data only.</Notice>}
+          {parsed.warnings?.length > 0 && <Notice tone="amber">{parsed.warnings.join(' ')}</Notice>}
           <div className="grid gap-3 sm:grid-cols-2">
             <Field label="Role"><Input value={d.title ?? ''} onChange={(e) => set('title', e.target.value)} /></Field>
             <Field label="Type"><Select value={d.kind} onChange={(e) => set('kind', e.target.value)}><option value="freelance">Freelance</option><option value="hiring_post">Hiring post</option><option value="contract">Contract</option><option value="job">Job</option></Select></Field>

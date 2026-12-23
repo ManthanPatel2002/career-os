@@ -2,7 +2,7 @@ import { BadRequestException, Body, Controller, Delete, Get, HttpException, Inje
 import { ApiTags } from '@nestjs/swagger';
 import { Queue, Worker, type Job } from 'bullmq';
 import { createHash } from 'node:crypto';
-import { DEFAULT_LOCATION_TIERS, NO_SCAN_RULES, alertChannel, alertOn, digestText, laneOf, readScanCrons, recheckHours, scanCrons, scanRulesSchema, scanScheduleSchema, tierLabels, type ScanRules, automationRuleSchema, captureSchema, dayIn, interviewName, paginationSchema, startOfDayIn, timeZones, timeZoneSchema, updateOf } from '@careeros/shared';
+import { RESTING_STATUSES, DEFAULT_LOCATION_TIERS, NO_SCAN_RULES, alertChannel, alertOn, digestText, laneOf, readScanCrons, recheckHours, scanCrons, scanRulesSchema, scanScheduleSchema, tierLabels, type ScanRules, automationRuleSchema, captureSchema, dayIn, interviewName, paginationSchema, startOfDayIn, timeZones, timeZoneSchema, updateOf } from '@careeros/shared';
 import { z } from 'zod';
 import { AuthUser, CurrentUser, ObjectIdPipe, ZodPipe, paged } from '../../common/common';
 import { nextOccurrence, previousOccurrence, validateCron } from '../../common/cron';
@@ -240,7 +240,7 @@ export class AutomationRunner {
     const soon = new Date(now.getTime() + 86400_000);
     const [apps, recs, interviews] = await Promise.all([
       this.db.applications.find({ userId, deletedAt: null, followUpAt: { $lte: soon }, status: { $in: ['applied', 'assessment', 'interview'] } }).select('title company').lean(),
-      this.db.recruiters.find({ userId, deletedAt: null, nextFollowUpAt: { $lte: soon }, status: { $nin: ['do_not_contact', 'cold'] } }).select('name company').lean(),
+      this.db.recruiters.find({ userId, deletedAt: null, nextFollowUpAt: { $lte: soon }, status: { $nin: RESTING_STATUSES } }).select('name company').lean(),
       this.db.interviews.find({ userId, scheduledAt: { $gte: now, $lte: new Date(now.getTime() + 2 * 86400_000) }, outcome: 'pending' }).lean(),
     ]);
     for (const a of apps as any[]) await this.notifications.notify(userId, { type: 'follow_up', title: `Follow up: ${a.title} @ ${a.company}`, link: `/applications/${a._id}`, dedupeKey: `fu_app:${a._id}:${day}` });

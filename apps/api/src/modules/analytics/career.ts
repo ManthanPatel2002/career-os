@@ -7,6 +7,7 @@
  */
 import { Injectable } from '@nestjs/common';
 import {
+  RESTING_STATUSES,
   byWeek, calendarDay, dailyBriefing, dayIn, interviewName, invoiceTotals, rateOf, resumeFreshness, roundMoney, shiftDay, skillGrowth, zonedTime,
   type BriefingCandidate, type InvoiceInput,
 } from '@careeros/shared';
@@ -56,7 +57,7 @@ export class CareerInsightsService {
       this.db.interviews.find({ userId, outcome: 'pending', scheduledAt: { $gte: new Date(+now - 45 * DAY), $lte: week } }).select('company title type scheduledAt').lean(),
       this.db.approvals.find({ userId, status: 'pending', expiresAt: { $gt: now } }).select('summary').limit(20).lean(),
       this.db.applications.find({ userId, deletedAt: null, followUpAt: { $ne: null, $lte: week }, status: { $in: TRACKED } }).select('title company followUpAt').limit(100).lean(),
-      this.db.recruiters.find({ userId, deletedAt: null, nextFollowUpAt: { $ne: null, $lte: week }, status: { $nin: ['do_not_contact', 'cold'] } }).select('name company nextFollowUpAt').limit(100).lean(),
+      this.db.recruiters.find({ userId, deletedAt: null, nextFollowUpAt: { $ne: null, $lte: week }, status: { $nin: RESTING_STATUSES } }).select('name company nextFollowUpAt').limit(100).lean(),
       this.growthRecords.goals(userId),
       this.growthRecords.learning(userId),
       this.growthRecords.certificates(userId),

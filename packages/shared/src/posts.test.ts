@@ -65,7 +65,7 @@ describe('several roles in one post', () => {
 
 describe('values and quotes', () => {
   it('every quote of the build set stands in its post', () => {
-    for (const p of parseSet(readFileSync(new URL('../test-data/posts/build.txt', import.meta.url), 'utf8'))) {
+    for (const p of parseSet(readFileSync(`${__dirname}/../test-data/posts/build.txt`, 'utf8'))) {
       const r = readPost(p.text, { now });
       const facts = [...Object.values(r.publisher), ...r.openings.flatMap((o) => Object.values(o))].filter((f): f is { quote: string } => !!f && typeof f === 'object' && 'quote' in f && !!f.quote);
       for (const f of [...facts, ...r.reasons.filter((x) => x.quote)]) expect(quoteStands(p.text, f.quote), `${p.id}: ${f.quote}`).toBe(true);
@@ -85,7 +85,7 @@ describe('values and quotes', () => {
 });
 
 describe('accuracy on the posts used for building', () => {
-  const m = measure(parseSet(readFileSync(new URL('../test-data/posts/build.txt', import.meta.url), 'utf8')), (t: string) => flat(readPost(t, { now: NOW })));
+  const m = measure(parseSet(readFileSync(`${__dirname}/../test-data/posts/build.txt`, 'utf8')), (t: string) => flat(readPost(t, { now: NOW })));
   it('does not fall behind', () => {
     expect(m.kindRight).toBeGreaterThanOrEqual(118);
     expect(m.notAsReal).toBe(0);

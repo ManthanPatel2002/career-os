@@ -6,7 +6,7 @@ import { fmtDateTime } from '@/lib/constants';
 import { useApi } from '@/lib/hooks';
 import { Badge, ErrorBox, Loading, cn } from './ui';
 
-export const CHANNEL: Record<string, string> = { email: 'Email', linkedin_message: 'LinkedIn message', linkedin_connection: 'LinkedIn note', other: 'Message', call: 'Call', meeting: 'Meeting', event: 'Event' };
+export const CHANNEL: Record<string, string> = { email: 'Email', linkedin_message: 'LinkedIn message', linkedin_connection: 'LinkedIn note', whatsapp: 'WhatsApp', other: 'Message', call: 'Call', meeting: 'Meeting', event: 'Event' };
 const HOW: Record<string, string> = { email: 'sent with Gmail', message: 'you sent it', log: 'you logged it' };
 
 /** Something that is not a message but belongs to the same story, e.g. "Contact added". */
