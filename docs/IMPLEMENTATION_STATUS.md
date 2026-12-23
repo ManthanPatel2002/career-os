@@ -17,7 +17,7 @@ _Last updated: 2026-12-23. Plan: [PLAN_V2.md](PLAN_V2.md); all milestones M1–M
 | **S6** job alerts by email | ✅ | `posts/alerts.ts`, `gmail-alerts.tsx`. Only Gmail labels the user chose, every 30 minutes. Tested with a fake Google; no real mailbox was used |
 | **S7** browser button | ✅ | `apps/browser-button`, `posts/capture.ts`. Real extension tested in Chromium. The click in the right-click menu itself is raised by the test; Edge and Brave were not tried |
 | **S8** public sources, schedule | ✅ | Mastodon, Bluesky, Hacker News and news feeds through the post reader. The first three tested live on 2026-12-23. Evening round at 21:00, service states on *Accounts* |
-| **S9** finish | ✅ | Analytics for posts, final measurement, update and way back rehearsed in Docker, 1,000 tests passed, [HIRING_POSTS.md](HIRING_POSTS.md) and the [report](SOCIAL_DISCOVERY_REPORT.md). Open: your PC, your real Gmail, merging. Each waits for the owner |
+| **S9** finish | ✅ | Analytics for posts, final measurement, update and way back rehearsed in Docker, 1,000 tests passed, [HIRING_POSTS.md](HIRING_POSTS.md) and the [report](SOCIAL_DISCOVERY_REPORT.md). Merged into `main` on 2026-12-23 with the owner's approval. Open: the update of the PC (approved) and the real Gmail |
 
 ## Redesign progress (branch `feature/ui-redesign`, plan: [REDESIGN_PLAN.md](REDESIGN_PLAN.md))
 

@@ -37,7 +37,7 @@ If `docker inspect careeros-api-1` finds nothing, or `~/.config/careeros/master.
 
 ## The update to hiring posts (branch `feature/social-hiring`)
 
-Only after the owner has said yes to it. The steps above stay the same, with these differences:
+The owner approved this update on 2026-12-23. `main` holds the same version. The steps above stay the same, with these differences:
 
 - Step 2: `git switch feature/social-hiring`. The version before is `feature/ui-redesign`.
 - Step 3: make the backup with the scripts of the new branch. Its `restore.sh` empties the database before it fills it, so the way back leaves nothing of the new version behind.

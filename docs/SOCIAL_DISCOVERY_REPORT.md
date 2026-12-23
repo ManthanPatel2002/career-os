@@ -141,7 +141,7 @@ The first 50 were used afterwards to improve the rules, the second 50 were read 
 - Mastodon and Bluesky may close their public lists at any time. CareerOS then says so.
 - Without line breaks, as some pages give selected text, titles are found less often: about 62 of 68 instead of 68 of 68 on the posts used for building.
 - Joining happens at once only when the signs are clear. In doubt you are asked.
-- The branch is not merged. Your PC still runs the version before.
+- Merged into `main` on 2026-12-23 with the owner's approval. The PC still runs the version before until it is updated.
 
 ## 10. Commands
 
