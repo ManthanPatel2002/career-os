@@ -134,7 +134,7 @@ We're hiring a Marketing Manager in Mumbai. 4+ years experience.
 === b017 opening linkedin
 t: Accountant
 c: Shree Traders
-s: Accounting, Tally
+s: Tally, GST
 y: 2-4
 p: Surat
 pay: INR 20000 30000 month
@@ -699,6 +699,7 @@ Tel: 022 5550 0101
 Hiring managers: a candidate's career gap is not a red flag. Life happens. Agree?
 === b081 opening linkedin
 t: Angular Developer
+c: Larkspur
 s: Angular, TypeScript, RxJS
 y: 3-
 p: Pune
@@ -865,7 +866,7 @@ We want to bring in a freelance SEO Specialist for 4 weeks. Remote, £200 per da
 Hi all, my friend is a talented graphic designer looking for full-time opportunities in Delhi. Please share any openings in your company.
 === b102 opening linkedin
 t: Network Engineer
-s: Linux
+s: Linux, CCNA
 y: 2-4
 p: Gurgaon
 w: onsite

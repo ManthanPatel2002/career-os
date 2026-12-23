@@ -42,3 +42,6 @@ export * from './review-text';
 export * from './career-report';
 export * from './private-text';
 export * from './data-care';
+export * from './posts';
+export * from './post-risk';
+export * from './post-same';
