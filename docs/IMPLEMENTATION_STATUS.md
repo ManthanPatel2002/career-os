@@ -200,7 +200,7 @@ Known limits after V3-M0:
 | Scheduler v2: 08:00 full, hourly incremental until 21:00, cursors, pacing, circuit breaker, daily report | ✅ | BullMQ path tested with real Redis; [AUTOMATION.md](AUTOMATION.md) |
 | Accounts & Integrations, three-tier approvals | ✅ | |
 | Application Assistant (10 steps, modes A–D, ATS questions, assisted fill on company ATS pages) | ✅ / 🟡 headed browser | [APPLICATION_ASSISTANT.md](APPLICATION_ASSISTANT.md) |
-| Message generator: 17 types × 4 versions | ✅ templates / 🟡 LLM | [MESSAGE_GENERATOR.md](MESSAGE_GENERATOR.md) |
+| Message generator: 18 types × 4 versions | ✅ templates / 🟡 LLM | [MESSAGE_GENERATOR.md](MESSAGE_GENERATOR.md) |
 | Freelance leads, client projects and invoices | ✅ | [FREELANCE.md](FREELANCE.md) |
 | LinkedIn and profile texts, portfolio health | ✅ templates / 🟡 LLM | [PROFILE_TEXTS.md](PROFILE_TEXTS.md) |
 | CareerOS MCP servers (6 servers, 46 tools) | ✅ | Live STDIO check against your API |

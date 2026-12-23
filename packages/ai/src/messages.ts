@@ -305,7 +305,7 @@ const T: Record<MessageTypeKey, Builder> = {
     const about = role ? `${f.applied ? "I've applied for" : "I'm interested in"} ${role}.` : `I'm looking at open roles${co ? ` at ${co}` : ''}.`;
     if (v === 'concise') return { subject, body: para(greet(f, v), join(`${whoAmI(f, true)}.`, about), 'Who is the right person to talk to?', sign(f)), why: 'One question that is quick to answer or to forward.' };
     if (v === 'formal') return { subject, body: para(greet(f, v), join(`${whoAmI(f)}.`, role ? `I ${f.applied ? 'have applied for' : 'would like to apply for'} ${role}.` : `I would like to ask about open roles${co ? ` at ${co}` : ''}.`), sk ? `My experience centres on ${sk}.` : null, 'Could you please tell me how the selection works and whether you need anything else from me?', sign(f)), why: 'Asks how the selection works, which HR can answer.' };
-    if (v === 'detailed') return { subject, body: para(greet(f, v), join(`${whoAmI(f)}.`, about), proof(f, 'What I would bring:'), 'Could you tell me what the next steps are, and who the right person is if it is not you?', sign(f)), why: 'Adds your evidence, so that HR can forward it to the team.' };
+    if (v === 'detailed') return { subject, body: para(greet(f, v), join(`${whoAmI(f)}.`, about), proof(f, 'What I would bring:'), 'Could you tell me what the next steps are, and who the right person is if it is not you?', sign(f)), why: 'The longer version, for HR to forward to the team.' };
     return { subject, body: para(greet(f, v), join(`${whoAmI(f)}.`, about), sk ? `I work mainly with ${sk}.` : null, 'Could you tell me what the next steps are, or forward this to the right person?', sign(f)), why: 'Short, names the role, and is easy to forward.' };
   },
   founder: (f, v, ch) => {

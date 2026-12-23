@@ -23,7 +23,7 @@ A private, self-hosted workspace for one person's job search: research jobs from
 | AI assistant | 27 agents with fixed tools, answers from your own records with sources, checks for invented sources and figures, an activity log and a switch per knowledge source |
 | Automation | 08:00 full scan, hourly incremental scans until 21:00 in your time zone, cursors, pacing, circuit breakers, daily, weekly and monthly reports, reminders for goals and certificates; BullMQ with retries and dead-letter queue |
 | Application Assistant | 10 steps per job: open check, evidence, method (official API → verified MCP → assisted fill on company ATS forms → manual), documents, answers, validation; you submit and confirm |
-| Message generator | 17 types in up to four versions from verified facts and your own records, checked for invented numbers, dates, links and names. Drafts, sent messages and emails share one history |
+| Message generator | 18 types in up to four versions from verified facts and your own records, checked for invented numbers, dates, links and names. Drafts, sent messages and emails share one history |
 | Freelance work | Leads and proposals, then client projects with scope, milestones, hours, costs, invoices and payments. You send everything yourself — [docs/FREELANCE.md](docs/FREELANCE.md) |
 | Profile texts | LinkedIn headline and About, biographies, case studies and README sections from confirmed records, with sources and versions; never posted for you — [docs/PROFILE_TEXTS.md](docs/PROFILE_TEXTS.md) |
 | MCP | MCP Manager for official servers (tiers, logs, approvals), and CareerOS's own 6 MCP servers for Claude Desktop / Claude Code with scoped tokens — [docs/MCP_ARCHITECTURE.md](docs/MCP_ARCHITECTURE.md) |

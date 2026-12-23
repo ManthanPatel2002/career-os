@@ -1,6 +1,6 @@
 # Message Generator
 
-`/messages` writes seventeen kinds of message. Each comes in four versions: **Recommended**, **Formal**, **Concise** and **Detailed** (connection notes have no detailed version, because of the 300-character limit). Every message opens with a line that says what it is for, and every version with a reason it fits.
+`/messages` writes eighteen kinds of message. Each comes in four versions: **Recommended**, **Formal**, **Concise** and **Detailed** (connection notes have no detailed version, because of the 300-character limit). Every message opens with a line that says what it is for, and every version with a reason it fits.
 
 | | Type | Channels | What it needs on record |
 | --- | --- | --- | --- |
@@ -9,6 +9,7 @@
 | B | Connection note | LinkedIn connection | 300 characters; the concise version stays under 200 because some accounts have a lower limit |
 | C | Hiring-manager message | LinkedIn or email | Says "I've applied" only if an application for that job is recorded as submitted |
 | D | Founder / startup note | LinkedIn or email | |
+| R | Message to HR | Email, LinkedIn or WhatsApp | Asks for the next step or the right person |
 | | **About a job** | | |
 | F | Recruiter email | Email | Says "resume is attached" only if you have an approved resume |
 | G | Follow-up | Email or LinkedIn | A recorded conversation, or an application you marked as sent. Names the date; warns if they replied last or it is under a week |
