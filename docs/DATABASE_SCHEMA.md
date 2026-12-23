@@ -2,6 +2,12 @@
 
 MongoDB 7, accessed through Mongoose 8. Every user-owned document has `userId` (ObjectId) and every query is scoped by it; `createdAt`/`updatedAt` are added by Mongoose timestamps. Fields with `select: false` (password hashes, encrypted secrets, file paths, raw text, embeddings) are never returned unless explicitly requested by server code.
 
+Added with hiring posts (all fields are additive; the upgrade in `database/upgrades.ts` can run twice): the collections `source_records` and `opportunity_merges`, described at the end, and these fields:
+
+- **`jobs`**: `origin` (listing \| post), `wasKind`, `platform`, `facts` (details with quotes), `trust` and `riskLevel`, `authorUrl`, `authorType`, `contactEmail`, `contactPhone`, `contactLink`, `contactWays`, `timesPosted`, `repostedAt`, `maybeSame`, `apartFrom`, `mergedInto`.
+- **`job_matches`**: `score` may be `null`: the post says too little.
+- **`recruiters`**: `profileUrl`, `profileNorm`, `platform`; new statuses. **`email_accounts`**: `alerts`, `oauthFor`. **`job_sources`**: `lastOkAt`. **`settings`**: `retention.postDays`. **`api_tokens`**: scope `capture`.
+
 Conventions:
 
 - **Verification state** on profile data: `verified` (you confirmed it), `extracted` (parsed by a heuristic or LLM, unconfirmed), `user` (typed by you), `missing`.
@@ -1368,3 +1374,43 @@ Indexes: `{"userId":1}`; `{"userId":1,"status":1,"updatedAt":-1}`; `{"userId":1,
 | `payments` | [date, amount, note] |
 
 Indexes: `{"userId":1}`; `{"userId":1,"number":1}` unique; `{"userId":1,"projectId":1}`; `{"userId":1,"status":1,"dueDate":1}`
+
+## `source_records` (SourceRecord)
+
+One place where an opening was seen. `text` is the original and never changes; it is emptied only by the clean-up of dismissed posts.
+
+| Field | Type |
+| --- | --- |
+| `userId` | ObjectId → User, required |
+| `platform`, `source`, `sourceLabel` | String |
+| `channel` | String (paste \| link \| file \| picture \| email \| button \| source), required |
+| `url`, `canonicalUrl`, `externalId` | String |
+| `text`, `textHash` | String |
+| `authorName`, `authorUrl`, `authorHeadline` | String |
+| `postedAt`, `capturedAt`, `decidedAt`, `textRemovedAt` | Date |
+| `reading`, `edits`, `found` | Mixed: what the reader says, your corrections, openings that look the same |
+| `readBy`, `reason`, `emailId`, `fileName` | String |
+| `state` | String (check \| listed \| dismissed \| filed) |
+| `decidedBy` | String (you \| rule) |
+| `jobIds` | [ObjectId → Job] |
+| `contactId` | ObjectId |
+| `warnings` | [String] |
+
+Indexes: `{"userId":1}`; `{"userId":1,"state":1,"capturedAt":-1}`; `{"userId":1,"jobIds":1}`; `{"userId":1,"textHash":1}`; `{"userId":1,"canonicalUrl":1}`; `{"userId":1,"source":1,"externalId":1}` unique where `externalId` is set
+
+## `opportunity_merges` (OpportunityMerge)
+
+What a join of two openings changed, so that it can be undone exactly.
+
+| Field | Type |
+| --- | --- |
+| `userId`, `keptId` | ObjectId, required |
+| `otherId`, `recordId` | ObjectId |
+| `opening` | Number |
+| `otherTitle`, `relation` | String |
+| `why` | [String] |
+| `by` | String (you \| rule) |
+| `before`, `after`, `sources`, `moved` | Mixed |
+| `undoneAt` | Date |
+
+Indexes: `{"userId":1}`; `{"userId":1,"keptId":1,"createdAt":-1}`

@@ -7,7 +7,10 @@ Each integration's status in the UI (**Integrations** page) is based on a real c
 | Integration | Status | What is needed |
 | --- | --- | --- |
 | Remotive, Arbeitnow, Remote OK, Himalayas, Jobicy | **Live-verified** on 2026-12-21: health checks passed and a real run fetched 152 listings (126 new, 26 duplicates). Also unit-tested with labelled fixtures | Nothing. Enable in Integrations → Test. |
-| Greenhouse / Lever / Ashby boards, RSS, HN hiring | Implemented, fixture-tested; live not verified | Company board tokens / feed URLs |
+| Greenhouse / Lever / Ashby boards, RSS | Implemented, fixture-tested; live not verified | Company board tokens / feed URLs |
+| Mastodon (`mastodon.social`), Bluesky, Hacker News | **Live-verified** on 2026-12-23: "Test now" passed and a real run fetched 242 posts: 155 new openings, 53 to check, 62 put away (one post can hold several openings) | Nothing. Off until you switch them on |
+| Gmail job alerts | Tested with a fake Google only | Your Google client, your sign-in, a label |
+| Browser button | The real extension in Chromium, in a test; the menu click is raised by the test. Edge and Brave not tried | Install it, see [HIRING_POSTS.md](HIRING_POSTS.md) |
 | Adzuna, Jooble, Google Programmable Search | Implemented; live not verified | Free API keys (below) |
 | **v2 (M4)** Working Nomads, We Work Remotely | **Live-verified** on 2026-12-21: health checks passed; a real run fetched 173 listings (170 new, 3 duplicates) | Nothing |
 | **v2 (M4)** Greenhouse (gitlab), Lever (palantir), Ashby (linear), SmartRecruiters (Visa) | **Live health checks passed** on 2026-12-21 with those public boards; the test slugs were then removed | Follow companies in Job Sources → Company boards found, or type slugs |
@@ -37,12 +40,21 @@ Every source is data in the registry (`packages/integrations/src/registry.ts`): 
 | Adzuna | `adzuna` | Free app id/key; `countries` option (in, gb, us, de, …) | 19 countries |
 | Workable / SmartRecruiters / Recruitee / Personio | `workable` … | Public company boards | Companies you follow |
 
+## Public posts
+
+| Source | Key | Access | Limits CareerOS keeps |
+| --- | --- | --- | --- |
+| Mastodon | `mastodon` | Official public hashtag list of a server you choose, no key. Some servers show it to members only; then CareerOS says so | Every 2 hours, one request per hashtag. Leaves out boosts, answers and authors who asked not to be indexed |
+| Bluesky | `bluesky` | Official search, no key today | Every 2 hours, one request per hashtag. Leaves out answers and authors who want to be seen by signed-in people only |
+| Hacker News | `hackernews` | Official search of the monthly hiring threads, no key | Every 12 hours |
+| RSS | `rss` | Feeds you add | One request per feed and scan |
+
 ## LinkedIn
 
 There is no LinkedIn API (or MCP connector) that allows personal job search or reading posts, and LinkedIn's terms prohibit scraping, so CareerOS does not log in to LinkedIn or fetch its pages. Instead:
 
 1. **Integrations → Manual platforms → LinkedIn Jobs / LinkedIn hiring posts** gives saved searches for your titles × Ahmedabad, Gandhinagar, Gujarat, India and Remote (past week).
-2. Copy a post or job and paste it into **LinkedIn Hiring Posts** (extracts company, role, contact, skills, location) or **Import job**.
+2. Copy a post and add it under **Hiring feed → Add a post**, or send it with the browser button. Copy a formal job into **Import job**.
 3. Track the poster in the **Recruiter CRM**; CareerOS drafts a connection note or message within LinkedIn's length limits, and you send it yourself, then click *Mark sent*.
 
 ## Gmail
@@ -58,6 +70,8 @@ Every email: compose → **Preview** (exact recipients, subject, body, attachmen
 **Planned emails.** You approve the text, the address and the time together. Any change ends the approval. CareerOS sends within the minute if it is running; if it was off for more than ten minutes, nothing is sent late and a new request waits for you. Planned emails can be cancelled in the Outreach inbox under *Sent*.
 
 **Reading answers (optional, off by default).** *Allow in Google* asks for one more permission, `gmail.readonly`; add it to the consent screen first. Google gives this permission for the whole mailbox. CareerOS uses it only to search for emails from your saved contacts and in conversations it started, keeps those emails in your own database, and never changes or deletes anything. Switch it off at any time; to take the permission back, disconnect Gmail.
+
+**Job alerts (optional, off by default).** With the same permission CareerOS can read job alerts, only from the Gmail labels you choose, every 30 minutes. Steps and limits: [HIRING_POSTS.md](HIRING_POSTS.md#set-up-job-alerts-from-gmail). Allowing alerts does not switch on reading answers.
 
 ## GitHub
 

@@ -10,7 +10,7 @@ A private, self-hosted workspace for one person's job search: research jobs from
 | --- | --- |
 | Career profile | Setup in four steps, resume upload (PDF/DOCX), read by rules or by an AI you allow, every fact labelled *verified / extracted / user / missing*, GitHub import |
 | Evidence Vault | Achievements as STAR records where every number needs a proof or a stated basis, what backs each skill, career timeline with gaps, versioned documents. Private until you allow a record in applications |
-| Job research | Worldwide sources with official APIs or feeds (Remotive, Arbeitnow, Remote OK, Himalayas, Jobicy, Working Nomads, We Work Remotely, Adzuna, Jooble, Findwork, Reed, USAJobs, ATS boards such as Greenhouse/Lever/Ashby/Workable/SmartRecruiters, RSS, custom pages) and official MCP servers (Dice; Indeed and Upwork after your sign-in). LinkedIn and Naukri are assisted only: deep links, import, hiring-post parser |
+| Job research | Worldwide sources with official APIs or feeds (Remotive, Arbeitnow, Remote OK, Himalayas, Jobicy, Working Nomads, We Work Remotely, Adzuna, Jooble, Findwork, Reed, USAJobs, ATS boards such as Greenhouse/Lever/Ashby/Workable/SmartRecruiters, RSS, custom pages) and official MCP servers (Dice; Indeed and Upwork after your sign-in). Mastodon, Bluesky and Hacker News posts if you switch them on. LinkedIn and Naukri are assisted only: deep links, import, hiring posts you add |
 | Location priority | Your own: up to three priority areas (default Ahmedabad → Gandhinagar → Gujarat) → remote in your home country → elsewhere in it → International remote → Freelance/contract (international onsite opt-in), each a separate section; a missing location is never treated as remote |
 | Matching | Weighted 25/20/15/15/10/5/5/5 (skills, experience, projects, responsibilities, seniority, location, pay, other), with matched/missing skills and reasons |
 | Resume Studio | Versions, compare, ATS-safe DOCX/PDF export, tailored resumes, cover letters, application answers (draft → approve) |
@@ -20,7 +20,7 @@ A private, self-hosted workspace for one person's job search: research jobs from
 | Email | Gmail sending, now or at a planned time; every message needs a preview and a single-use approval. Reading answers is optional and off by default |
 | Goals and learning | Goals with measurable criteria, a development plan from saved job posts, learning log, revision and certificate reminders ([docs/GROWTH.md](docs/GROWTH.md)) |
 | Interviews | Questions for any profession, mock rounds with a four-point rubric, weak areas, a page per interview |
-| AI assistant | 20 agents with fixed tools, answers from your own records with sources, checks for invented sources and figures, an activity log and a switch per knowledge source |
+| AI assistant | 23 agents with fixed tools, answers from your own records with sources, checks for invented sources and figures, an activity log and a switch per knowledge source |
 | Automation | 08:00 full scan, hourly incremental scans until 21:00 in your time zone, cursors, pacing, circuit breakers, daily, weekly and monthly reports, reminders for goals and certificates; BullMQ with retries and dead-letter queue |
 | Application Assistant | 10 steps per job: open check, evidence, method (official API → verified MCP → assisted fill on company ATS forms → manual), documents, answers, validation; you submit and confirm |
 | Message generator | 17 types in up to four versions from verified facts and your own records, checked for invented numbers, dates, links and names. Drafts, sent messages and emails share one history |
@@ -33,6 +33,10 @@ A private, self-hosted workspace for one person's job search: research jobs from
 | Job insights | Listing quality signals, questions to ask, a suggested approach, and what the post says about team and growth, quoted |
 | Work Journal | A private record of your work and meetings, and review drafts where every point names its record — [docs/WORK_JOURNAL.md](docs/WORK_JOURNAL.md) |
 | Dashboard and analytics | A daily list of what is due. Applications by source, place, score and resume with sample sizes and ranges; jobs, skills, learning, goals and freelance work: all counted from your records |
+
+## Hiring posts
+
+*Hiring feed* reads openings that people announce in posts. Paste a post, add a picture or file, send selected text with the small browser button, let CareerOS read job alerts from a Gmail label you choose, or switch on Mastodon, Bluesky, Hacker News and news feeds. Each detail is shown with the words it comes from. Formal jobs and hiring posts stand in one list, with a match, a separate risk level and every source. LinkedIn, Naukri, Indeed and similar sites are never read automatically. Set-up, schedule, API and limits: [docs/HIRING_POSTS.md](docs/HIRING_POSTS.md).
 
 ## Quick start (development)
 
@@ -53,7 +57,8 @@ Open http://localhost:3000; the first account you create becomes the owner. Full
 
 ```
 apps/api               NestJS 11 API + BullMQ worker (MongoDB, Redis)
-apps/web               Next.js 16 / React 19 / Tailwind 4 UI (32 navigation items)
+apps/web               Next.js 16 / React 19 / Tailwind 4 UI (33 navigation items)
+apps/browser-button    Small Chrome/Edge/Brave extension: sends selected text to CareerOS on your click
 packages/shared        Types, zod schemas, matching, location tiers, dedup, interview bank
 packages/ai            LLM providers (Ollama, OpenAI-compatible, Anthropic), router, safety, prompts
 packages/document-engine  Resume extraction (PDF/DOCX) and DOCX/PDF rendering
@@ -71,7 +76,7 @@ pnpm --filter @careeros/web test           # web component tests (Vitest + Testi
 pnpm --filter @careeros/web test:e2e       # browser end-to-end (Playwright/Chromium)
 ```
 
-Latest results: [docs/TEST_REPORT.md](docs/TEST_REPORT.md). Report on the new design: [docs/REDESIGN_REPORT.md](docs/REDESIGN_REPORT.md).
+Latest results: [docs/TEST_REPORT.md](docs/TEST_REPORT.md). Reports: [new design](docs/REDESIGN_REPORT.md), [hiring posts](docs/SOCIAL_DISCOVERY_REPORT.md).
 
 ## Principles
 

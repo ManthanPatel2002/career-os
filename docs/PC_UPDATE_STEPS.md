@@ -34,3 +34,18 @@ If `docker inspect careeros-api-1` finds nothing, or `~/.config/careeros/master.
 - The repository is public. Nothing personal goes into it: no name, email address, phone number, resume text, pictures of real records, keys.
 - A small, clear fault: fix it with a test. Anything bigger: describe it in the report.
 - Push only `feature/ui-redesign`. Do not merge into `main`: the owner decides that after their review.
+
+## The update to hiring posts (branch `feature/social-hiring`)
+
+Only after the owner has said yes to it. The steps above stay the same, with these differences:
+
+- Step 2: `git switch feature/social-hiring`. The version before is `feature/ui-redesign`.
+- Step 3: make the backup with the scripts of the new branch. Its `restore.sh` empties the database before it fills it, so the way back leaves nothing of the new version behind.
+- Step 5: only `source_records` and `opportunity_merges` are new, both empty at first. In `jobs` the fields `origin` and `wasKind` are added, and openings from posts get their real kind of work. The log of `api` says "Marked N openings as read from a post". No collection may have fewer records, except `sessions`.
+- The matches of these openings are worked out again.
+- Step 7: also open *Hiring feed*, *Accounts & capabilities* and *Analytics → Jobs*.
+- Step 8: add a `TEST` post with an invented name and an `example.com` address, accept it, and remove it again. Leave Mastodon, Bluesky and Gmail alerts off unless the owner wants them on.
+- Browser button, Gmail label and filter: the owner does these steps, see [HIRING_POSTS.md](HIRING_POSTS.md).
+- Step 11: write the result into section 9 of [SOCIAL_DISCOVERY_REPORT.md](SOCIAL_DISCOVERY_REPORT.md) and push only `feature/social-hiring`.
+
+The way back needs the backup. The old version also ran on the upgraded data in the rehearsal, but posts without a score and the new contact statuses are unknown to it.

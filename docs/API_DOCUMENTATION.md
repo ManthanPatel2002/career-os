@@ -38,6 +38,10 @@ curl -b jar -H "x-csrf-token: $CSRF" -H 'content-type: application/json' \
 curl -b jar http://127.0.0.1:4000/api/v1/job-matches/<jobId>
 ```
 
+## Added with hiring posts
+
+`/posts`, `/capture`, `/email/gmail/alerts`, `/jobs/:id/sources`, `/merge`, `/split`, `/report` and `/recruiters/from-job/:id`: see the table in [HIRING_POSTS.md](HIRING_POSTS.md#api). `GET /jobs` takes more filters (origin, risk, contact way and others), and a match score can be `null` when a post says too little. `GET /analytics` has a part `posts`. The new token scope `capture` opens only `/capture`.
+
 ## Added in R7
 
 | Method | Path | Notes |

@@ -175,10 +175,10 @@ function Jobs({ d }: { d: any }) {
         <ChartCard title={`Jobs found per ${d.jobsFound.unit}`} points={d.jobsFound.points} unit="jobs" first={d.jobsFound.unit === 'day' ? 'Day' : 'Week'} line empty="No jobs were found in this period." summary={`${plural(found, 'job')} in this period.`} />
         <ChartCard title="Match scores of all your jobs" points={d.matchScoreDistribution.map((x: any) => ({ key: x.range, label: x.range, value: x.count }))} unit="jobs" first="Score" empty="No scored jobs yet." note="All matches, whatever the period. The score compares a listing with your confirmed facts. It is not a chance of being hired." />
         <Card title="Matches for your target roles" className="min-w-0">
-          {!roles.length ? <p className="py-8 text-center text-sm text-muted">Name your target roles in <Link className="text-brand-2" href="/profile?tab=edit">your profile</Link>.</p> : (
+          {!roles.length ? <p className="py-8 text-center text-sm text-muted">Name your target roles in <Link className="text-brand-2 underline" href="/profile?tab=edit">your profile</Link>.</p> : (
             <>
               {shown.length > 0 && <BarList legend={{ value: `Score ${d.byRole.minScore} or more`, of: 'All open listings' }} rows={shown.map((r) => ({ label: r.role, value: r.strong, of: r.open, text: `${r.strong} of ${r.open}` }))} />}
-              {none.length > 0 && <p className="mt-3 text-sm text-muted">No open listings: {none.join(', ')}. <Link className="text-brand-2" href="/profile?tab=edit">Change target roles</Link></p>}
+              {none.length > 0 && <p className="mt-3 text-sm text-muted">No open listings: {none.join(', ')}. <Link className="text-brand-2 underline" href="/profile?tab=edit">Change target roles</Link></p>}
               <p className="mt-3 text-xs text-muted">Open listings now, found by their title. A listing can count for more than one role.</p>
             </>
           )}

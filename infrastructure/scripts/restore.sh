@@ -15,10 +15,18 @@ VOLUME="${UPLOADS_VOLUME:-}"
 [ "$DB" = careeros ] && VOLUME="${VOLUME:-careeros_storage}"
 read -r -p "This replaces the data in database '$DB'${VOLUME:+ and files in volume '$VOLUME'} with the backup in $DIR. Type RESTORE to continue: " ok
 [ "$ok" = "RESTORE" ] || { echo "Cancelled."; exit 1; }
+# "--drop" replaces only what is in the backup. Collections that a newer version added would stay, so the database is
+# emptied first, but only after the archive was read to its end without a fault.
+gzip -t "$DIR/mongo.archive.gz"
+EMPTY='db.dropDatabase()'
 if command -v mongorestore >/dev/null; then
+  mongorestore --uri="$SERVER" --dryRun --archive="$DIR/mongo.archive.gz" --gzip
+  if command -v mongosh >/dev/null; then mongosh --quiet "$URI" --eval "$EMPTY" >/dev/null; else echo "mongosh not found: collections that are not in the backup stay"; fi
   # The archive remembers its source database; rename it to the one in the URI.
   mongorestore --uri="$SERVER" --drop --archive="$DIR/mongo.archive.gz" --gzip --nsFrom='$db$.$col$' --nsTo="$DB.\$col\$"
 elif [ "$DB" = careeros ]; then
+  docker exec -i careeros-mongo-1 mongorestore --dryRun --archive --gzip < "$DIR/mongo.archive.gz"
+  docker exec careeros-mongo-1 mongosh --quiet careeros --eval "$EMPTY" >/dev/null
   docker exec -i careeros-mongo-1 mongorestore --drop --archive --gzip < "$DIR/mongo.archive.gz"
 else
   echo "Restoring into another database needs mongorestore on the host" >&2; exit 1

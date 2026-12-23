@@ -13,4 +13,4 @@ The key can only add posts. Remove it in CareerOS at any time.
 
 LinkedIn does not like extensions in general. This one does not touch its pages, but copy and paste stays the safest way there.
 
-`send.js` holds what is sent; its tests are in `apps/web/e2e/browser-button.e2e.mjs`.
+`send.js` holds what is sent; its tests are in `apps/web/e2e/sources.e2e.mjs`.

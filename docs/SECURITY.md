@@ -30,6 +30,14 @@ CareerOS stores sensitive personal data (resume, contact details, applications, 
 - URL import refuses login-walled platforms, honours `robots.txt`, and blocks SSRF: hostnames are resolved and every address must be public (loopback, RFC 1918, link-local/metadata, CGNAT, multicast, IPv6 ULA/link-local are rejected), and every redirect hop is re-checked.
 - No CAPTCHA solving, login automation or rate-limit evasion anywhere.
 
+## Hiring posts, Gmail alerts and the browser button
+
+- Posts, emails, pictures and files are untrusted text. Instructions in them are shown as a warning and not followed.
+- LinkedIn, Naukri, Indeed, Wellfound, Foundit, Cutshort, Instahyre and Upwork pages are never opened by CareerOS, also not from an alert email.
+- Alerts: only the Gmail labels you chose; no link is opened, nothing in Gmail is changed. Google's permission itself covers the whole mailbox.
+- Browser button: it has the permissions `contextMenus`, `storage`, `notifications` and access to `localhost` only. No code runs in pages. Its key has the scope `capture`, which opens `/capture` and nothing else, and is stored in the browser without encryption. Remove it in CareerOS at any time.
+- Before documents go to a contact whose opening looks suspicious, CareerOS asks once more.
+
 ## LLM and prompt-injection defences
 
 - Personal data is sent to a hosted LLM only when you enabled *Allow personal data* for that provider; local Ollama is the default.

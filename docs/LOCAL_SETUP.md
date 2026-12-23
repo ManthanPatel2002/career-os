@@ -54,6 +54,7 @@ The setup leads you through resume, accounts, preferences and the first scan. Yo
 3. **Automation → Sources**: enable Remotive, Arbeitnow, Remote OK, Himalayas, Jobicy (no keys), click *Test*. Add free keys for Adzuna/Jooble for India coverage.
 4. **Automation → Run scan now**, then open **Discover jobs**.
 5. **Automation**: set the time of the daily scan.
+   Hiring posts: **Hiring feed → Add a post**. The browser button, Gmail alerts and public posts are optional: [HIRING_POSTS.md](HIRING_POSTS.md).
 6. Optional: **Settings → AI services → Add Ollama** (see below), and Gmail (see INTEGRATIONS.md).
 
 ## 6. Optional: local AI with Ollama
