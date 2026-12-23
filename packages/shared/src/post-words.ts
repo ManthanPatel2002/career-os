@@ -8,7 +8,7 @@ export const ROLE_HEADS = words(`
 developer engineer dev programmer coder architect designer tester administrator admin analyst scientist researcher consultant specialist strategist
 manager lead leader head director officer executive coordinator supervisor superintendent controller planner scheduler assistant associate intern trainee apprentice fellow
 advocate evangelist writer copywriter editor translator interpreter proofreader journalist author illustrator animator artist photographer videographer producer
-accountant bookkeeper auditor cashier teller banker underwriter actuary broker economist
+accountant bookkeeper auditor examiner cashier teller banker underwriter actuary broker economist
 nurse doctor physician surgeon dentist pharmacist physiotherapist therapist psychologist counsellor counselor technician technologist radiographer paramedic midwife caregiver nanny dietitian nutritionist veterinarian optometrist
 teacher tutor lecturer professor instructor trainer coach principal librarian faculty educator
 lawyer advocate paralegal attorney solicitor notary

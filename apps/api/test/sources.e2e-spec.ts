@@ -285,5 +285,10 @@ describe('Where posts come from (e2e)', () => {
     expect((await db.jobs.findOne({ _id: jobId }).lean()).status).toBe('expired');
     expect((await db.reports.findOne({ userId: me.id }).lean()).data.scanSummary.posts).toMatchObject({ waiting: 1 });
     expect(await db.notifications.countDocuments({ userId: me.id, body: /1 post waits for you/ })).toBe(1);
+    // The same posts in the analytics, beside formal jobs, and an application counted where its opening came from.
+    await db.applications.create({ userId: me.id, jobId, title: 'React developer', company: 'Fogwich Labs', status: 'applied', appliedAt: new Date() });
+    const a = (await me.get('/analytics?days=30').expect(200)).body.posts;
+    expect(a).toMatchObject({ came: 2, listed: 1, waiting: 1, others: 0, platforms: [{ name: 'Pasted text', came: 2, listed: 1 }] });
+    expect(a.applications).toMatchObject([{ origin: 'post', applied: 1, responded: 0, response: { pct: null } }, { origin: 'listing', applied: 0 }]);
   });
 });

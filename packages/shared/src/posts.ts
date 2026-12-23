@@ -150,6 +150,13 @@ function cardIn(t: string): { title: Line; company: Line } | null {
   for (const [i, l] of lines.entries()) {
     const at = l.text.match(/^[^\p{L}\p{N}]*(\p{L}.{2,120}?)\s+@\s+(\p{L}[^@|]{1,60}?)\s*$/u);
     if (at && titlesIn(at[1]!).length) return { title: part(l, at[1]!), company: part(l, at[2]!) };
+    // "⚡ Remote Account Manager, Canada at Fogwich Labs." and nothing more in the line.
+    const by = l.text.match(/^[^\p{L}\p{N}]*(\p{L}[^.!?]{2,120}?)\s+at\s+(\p{Lu}[^@|.,!?#:\n]{1,50}?(?:\.(?:com|io|ai|org|net))?)\s*(?:\.\s*$|\||,\s*\p{Lu}|👉|➡|$)/u);
+    if (i < 2 && by && titlesIn(by[1]!).length && !/\b(?:hiring|looking|is|are|we|i|you|join|need\w*|role|position|openings?|opportunity)\b/i.test(by[1]!) && !placesIn(by[2]!).length) return { title: part(l, by[1]!), company: part(l, by[2]!) };
+    // "Product Designer · Fogwich · Remote", or the role in one line and "Fogwich · Leeds (Remote)" in the next.
+    const dots = l.text.split(/\s+·\s+/);
+    if (dots.length > 2 && titlesIn(dots[0]!).length && dots.slice(2).some((x) => WORK_CELL.test(x) || placesIn(x).length) && !WORK_CELL.test(dots[1]!) && !placesIn(dots[1]!).length && /\p{L}/u.test(dots[1]!)) return { title: part(l, dots[0]!), company: part(l, dots[1]!) };
+    if (i === 1 && dots.length === 2 && titlesIn(lines[0]!.text).length && /^[\p{L}\p{N}][\p{L}\p{N} &.-]{1,40}$/u.test(dots[0]!) && /\((?:remote|hybrid|on-?site)\)/i.test(dots[1]!)) return { title: part(lines[0]!, lines[0]!.text.replace(/^\W*(?:hiring\W+)?/i, '')), company: part(l, dots[0]!) };
     const house = l.text.match(/^\s*🏢\s*(\p{L}[^:|]{1,60}?)\s*$/u);
     const role = house && lines.slice(0, i).reverse().find((x) => titlesIn(x.text).length > 0);
     if (house && role) return { title: part(role, role.text.replace(/^[^\p{L}\p{N}]+/u, '').replace(/^.{2,60}? is hiring /i, '')), company: part(l, house[1]!) };
@@ -324,9 +331,9 @@ const CONTENT: Array<[string, RegExp]> = [
   ['advertising', /\b(?:webinar|masterclass|course|enrol+ now|register (?:here|now)|book a (?:demo|call)|free (?:quote|trial)|our platform|% off|newsletter|blog post|full article|read it on|link in (?:the )?comments|do you need|vetted)\b/i],
   ['a warning about others', /\b(?:beware|fake (?:job|offer|recruiter)s?|scam alert|using our (?:company )?name)\b/i], ['a poll or a question', /^\W*poll\b|\bvote below\b|\bis it just me\b/i], ['a question to others', /\blooking for (?:recommendations?|advice|feedback|suggestions|the right people|a co-?founder)\b/i],
 ];
-const NOT_HIRING = /\b(?:if|when|while|everyone|nobody|companies|who|people|were|was|before|after|start|stop|better at|about|to)\b[^.!?\n]{0,22}$/i;
+const NOT_HIRING = /\b(?:agents? in|used in|tools? for|if|when|while|everyone|nobody|companies|who|people|were|was|before|after|start|stop|better at|about|to)\b[^.!?\n]{0,22}$/i;
 /** Sentences in which the author says that someone is wanted. */
-const HIRE = /\b(?:hiring|recruiting|looking (?:for|to hire|to bring in|to add)|on the (?:lookout|hunt) for|search(?:ing)? for|in search of|seek(?:s|ing)?|(?:urgent |immediate |job |current |open |have an? |has an? )(?:requirement|openings?|vacanc(?:y|ies)|positions?|roles?)|openings? for|vacanc(?:y|ies)|invites applications|wants? to (?:hire|bring in)|first (?:\w+ )?hire|walk-?in|want to hear from you|(?:we|i|you|company|clinic|us) needs?|needs?|need|needed|required|requires|wanted|expanding|job openings?|openings?|knows? a|join (?:us|our team)|referral alert)\b/gi;
+const HIRE = /\b(?:hiring|recruiting|looking (?:for|to hire|to bring in|to add)|on the (?:lookout|hunt) for|search(?:ing)? for|in search of|seek(?:s|ing)?|(?:urgent |immediate |job |current |open |have an? |has an? )(?:requirement|openings?|vacanc(?:y|ies)|positions?|roles?)|openings? for|vacanc(?:y|ies)|invites applications|wants? to (?:hire|bring in)|first (?:\w+ )?hire|walk-?in|recruitment 20\d\d|want to hear from you|(?:we|i|you|company|clinic|us) needs?|needs?|need|needed|required|requires|wanted|expanding|job openings?|openings?|knows? a|join (?:us|our team)|referral alert)\b/gi;
 const APPLY = /\b(?:(?:send|share|mail|e-?mail|drop|forward|submit|whats ?app|dm)\b[^.!?\n]{0,30}\b(?:cv|cvs|resumes?|résumé|profile|portfolio|samples|application|past work|examples)|apply (?:here|now|by|before|at|through|via|to|:|→|->)|how to apply|application form|fill in this form|interested (?:candidates|folks|people)|dm (?:me|us|for)|dms? (?:is|are|open)|(?:send|drop) (?:me |us )?an? (?:dm|message)|(?:call|contact|phone|whats ?app|text|reach|write to|mail|email|tel|cvs?|cv to|resume)\b[^\n]{0,45}(?:@|\+?\d[\d -]{7,}))|\b(?:message|inbox|ping) me\b|\bcomment (?:"|below|and|or)|\bmy dms are open|\btag (?:someone|them)\b/i;
 const VAGUE = /\b(?:hiring|recruiting|opportunit(?:y|ies)|earn|income|looking for a change|join us|growing (?:the|our) [\w ]*team|need people|people urgently|multiple positions|future roles|new roles|rockstar)\b/i;
 
@@ -339,7 +346,7 @@ function classify(t: string, titles: ReturnType<typeof offered>, lab: ReturnType
   // What somebody else is quoted as saying, and questions, do not count as an offer.
   const own = t.replace(/"[^"\n]{12,}"/g, (q) => ' '.repeat(q.length));
   const now = sentencesOf(own).filter((x) => !/\?\s*$/.test(x.text)).map((x) => x.text).join('\n').replace(/\b(?:not|isn't|aren't|no longer|stopped)\s+(?:\w+\s+)?(?:hiring|recruiting)\b|\bhiring managers?\b/gi, ' ');
-  const offer = sentencesOf(own).flatMap((s) => [...s.text.matchAll(HIRE)].filter((m) => !(/\?\s*$/.test(s.text) && !/^\W*(?:looking for|need|who knows)/i.test(s.text)) && !NOT_HIRING.test(s.text.slice(0, m.index!)) && !/^\s*(?:managers?|process|season|is broken|for (?:culture|attitude)|year|platform|team this|tips?)\b/i.test(s.text.slice(m.index! + m[0].length)) && !/\b(?:not|never|don't|doesn't|does not|nobody|no one|stop)\b[^.,]{0,20}$/i.test(s.text.slice(0, m.index!))).map((m) => Object.assign(m, { index: s.at + m.index! })));
+  const offer = sentencesOf(own).flatMap((s) => [...s.text.matchAll(HIRE)].filter((m) => !(/\?\s*$/.test(s.text) && !/^\W*(?:looking for|need|who knows)/i.test(s.text)) && !NOT_HIRING.test(s.text.slice(0, m.index!)) && !/^\s*(?:managers?|decisions?|process|season|is broken|for (?:culture|attitude)|year|platform|team this|tips?)\b/i.test(s.text.slice(m.index! + m[0].length)) && !/\b(?:not|never|don't|doesn't|does not|nobody|no one|stop)\b[^.,]{0,20}$/i.test(s.text.slice(0, m.index!))).map((m) => Object.assign(m, { index: s.at + m.index! })));
   const near = titles.length ? offer.find((m) => titles.some((x) => Math.abs(x.at - m.index!) < 160)) ?? offer[0] : offer[0];
   const labels = Object.keys(lab).length;
   const apply = own.match(APPLY);
@@ -366,6 +373,9 @@ function classify(t: string, titles: ReturnType<typeof offered>, lab: ReturnType
     if (project && !/\bnot? (?:a )?freelanc/i.test(own)) { say('It is work on a project', project); return { kind: 'project', sure, reasons }; }
     return { kind: 'opening', sure, reasons };
   }
+  // Only a role and the hashtags of job posts: most likely an opening. You decide.
+  const tag = t.match(/#(?:now ?hiring|hiring|job ?(?:opening|alert|vacancy)s?|vacancy|we ?are ?hiring)\b/i);
+  if (tag && !content && titles[0]?.line && /^[^\p{L}]*(?:remote )?$/iu.test(t.slice(0, titles[0].at)) && !/\?/.test(titles[0].line.text)) return { kind: 'opening', sure: say('It names a role and carries the hashtags of a job post', tag, 'medium'), reasons };
   const vague = now.match(VAGUE);
   if ((offer.length || vague) && !content && !/\?\s*$/.test(own.trim())) return { kind: 'unclear', sure: say(titles.length ? 'It names a role, but does not clearly offer it' : 'Somebody may be wanted, but no role is named', offer[0] ?? own.match(VAGUE), 'medium'), reasons };
   if (/\b(?:connect|follow me|ping me|let me know)\b/i.test(own) && /\brecruit\w*|\bchange\b|\broles\b/i.test(own)) return { kind: 'unclear', sure: say('A recruiter offers contact, but no opening', own.match(/\b(?:connect|follow me|ping me|let me know)\b/i), 'medium'), reasons };
@@ -488,7 +498,11 @@ function cityFirst(xs: string[]): string[] {
 }
 
 const PROPER = "(?:(?:Dr|St|Mr|Mrs|Ms|Pvt|Ltd)\\.|[\\p{Lu}\\d](?:[\\p{L}\\p{N}'&-]|\\.(?=[\\p{L}\\p{N}]))*)";
+/** "Peoria, IL" and "DaytonOH" are places. */
+const STATES = 'A[LKZR]|C[AOT]|D[CE]|FL|GA|I[DLA]|K[SY]|LA|M[DAINSOT]|N[EVHJMYCD]|O[HK]|PA|RI|S[CD]|T[NX]|UT|V[TA]|W[AVIY]';
+const STATES_END = `\\p{Lu}\\p{Ll}{3,}(?:${STATES})`;
 const NAME = `(?:${PROPER})(?:[ ](?:(?:&|of|and)[ ])?${PROPER}){0,4}`;
+const PHONE_LINE = /@|\d[\d\s().-]{7,}\d/;
 const VERB = "(?:is|are|has|have|needs?|seeks?|invites|requires?|wants?|was)";
 function companyIn(t: string, lab: ReturnType<typeof labelled>, titles: TitleHit[]): Fact | null {
   const clean = (raw: string, at: number): string | null => {
@@ -496,7 +510,7 @@ function companyIn(t: string, lab: ReturnType<typeof labelled>, titles: TitleHit
     while (ws.length && NOT_A_NAME.has(ws[0]!.toLowerCase())) ws = ws.slice(1);
     while (ws.length && (NOT_A_NAME.has(ws.at(-1)!.toLowerCase()) || /^(?:&|of|and)$/.test(ws.at(-1)!) || (ws.length > 2 && isPlace(ws.at(-1)!)))) ws = ws.slice(0, -1);
     const name = ws.join(' ');
-    if (name.length < 2 || /^(?:we|i|you|they)(?:'|$)|^(?:AI-powered|APIs?|Finance|America|ICD-[\w-]+)$|\bICD-/i.test(name) || /^AI Systems$/i.test(name) || !/\p{L}/u.test(name) || isPlace(name) || (ws.filter((w) => !/^(?:&|and|of)$/.test(w)).every((w) => postSkills(w).length > 0 || /^(?:Go|R|C|Swift|Rust|Scala|Express|Spring|Spark)$/.test(w))) || /^\d|\s\d+$/.test(name) || /@|\d{4,}/.test(name)) return null;
+    if (name.length < 2 || new RegExp(`^(?:${STATES}|Puerto Rico)$`).test(name) || /^\p{Lu}-\p{Lu}$/u.test(name) || new RegExp(`${esc(name)},? ?(?:${STATES})\\b`).test(t) || new RegExp(`^${STATES_END}$`, 'u').test(name) || /^(?:we|i|you|they)(?:'|$)|^(?:AI-powered|APIs?|Finance|America|ICD-[\w-]+)$|\bICD-/i.test(name) || /^AI Systems$/i.test(name) || !/\p{L}/u.test(name) || isPlace(name) || (ws.filter((w) => !/^(?:&|and|of)$/.test(w)).every((w) => postSkills(w).length > 0 || /^(?:Go|R|C|Swift|Rust|Scala|Express|Spring|Spark)$/.test(w))) || /^\d|\s\d+$/.test(name) || /@|\d{4,}/.test(name)) return null;
     if (titles.some((x) => (x.at <= at && x.end > at) || titleKey(x.title) === titleKey(name)) || (titlesIn(name).some((x) => x.end === name.length) && !/&/.test(name))) return null;
     if (new RegExp(`^(?:${DEGREE})$`, 'iu').test(name) || /^(?:CV|CTC|LPA|HR|CEO|CTO|B2B|IT|AI|QA|UX|UI|API|GST|DM|ASAP|Exp|WFO|WFH|CVs|DMs?|Resumes?|YouTube|Instagram|LinkedIn|WhatsApp|Telegram|Facebook|Twitter|Google|Zoom|Excel|English|Hindi)$|^(?:Rs|INR|USD|EUR)\b/i.test(name)) return null;
     return name;
@@ -534,6 +548,8 @@ function companyIn(t: string, lab: ReturnType<typeof labelled>, titles: TitleHit
       const m = p.match(new RegExp(`^[^\\p{L}\\d]*(${NAME})[^\\p{L}\\d]*$`, 'u'));
       if (!m) continue;
       const at = l.at + l.text.indexOf(m[1]!);
+      // A name above a phone number or a mail address is the person to ask.
+      if (only && l.at > 0 && (PHONE_LINE.test(t.slice(l.at + l.text.length + 1).split('\n').slice(0, 2).join('\n')))) continue;
       if (only && (m[1]!.split(' ').length < 2 || (l.at > 0 && !titles.some((x) => x.at < l.at + 200)))) continue;
       const name = clean(m[1]!, at);
       if (name && !placesIn(name).length && !yearsIn(p) && !/^#/.test(p) && !/\b(?:nights?|shift|interns?|hours?|joiner|requirement|hiring|alert|opening|skills?|family|senior|junior|staff|director|remote|fully|role|jobs?|platform|security|engineering|infrastructure|integrations?|operations|analytics|support|vehicles|personali[sz]ation|time|day|week|person|worldwide)\b/i.test(name)) return fact(name, l.text.trim().slice(0, 180), 'medium');

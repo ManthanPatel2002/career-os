@@ -255,7 +255,7 @@ export class MatchingService {
 
   async distribution(userId: string) {
     const rows = await this.db.matches.aggregate([
-      { $match: { userId: oid(userId) } },
+      { $match: { userId: oid(userId), score: { $ne: null } } },
       { $bucket: { groupBy: '$score', boundaries: [0, 40, 50, 60, 70, 80, 90, 101], default: 'other', output: { count: { $sum: 1 } } } },
     ]);
     const labels: Record<string, string> = { '0': '0-39', '40': '40-49', '50': '50-59', '60': '60-69', '70': '70-79', '80': '80-89', '90': '90-100' };

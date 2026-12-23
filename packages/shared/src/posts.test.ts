@@ -178,6 +178,12 @@ describe('the short form of job feeds and forums', () => {
     ['Fogwich Labs | Senior Nurse, Night Nurse | Leeds, UK | ONSITE | Full-time\n\nHow we work: Series B, 40 people. Email jobs@fogwich.example.com', ['opening', 'Senior Nurse', 'Fogwich Labs']],
     ['Fogwich Labs (4M teachers) | Product Designer | Remote (EU) | Full-time', ['opening', 'Product Designer', 'Fogwich Labs']],
     ['Fogwich Labs | https://fogwich.example.com/engineer | Multiple roles | Full-time', ['unclear', null, null]],
+    ['⚡ Remote Account Manager, Canada at Fogwich for Good.\n✅ Apply here: https://jobs.example.com/1', ['opening', 'Account Manager', 'Fogwich for Good']],
+    ['Product Designer · Fogwich · Remote · Full Time https://jobs.example.com/2', ['opening', 'Product Designer', 'Fogwich']],
+    ['[Hiring] Commercial Account Executive\nfogwich · Leeds (Remote)\nhttps://jobs.example.com/3', ['opening', 'Commercial Account Executive', 'fogwich']],
+    ['Claims Underwriter - Peoria, IL #Hiring #JobOpening', ['opening', 'Claims Underwriter', null]],
+    ["We're hiring a Nurse in the Bronx! $20/hr, M-F, with great benefits. hr@example.com", ['opening', 'Nurse', null]],
+    ["We're hiring a Structural Engineer!\nMira Fixture\n312-555-0100", ['opening', 'Structural Engineer', null]],
     ['Quiet shop (stealth name) | Barista | Pune | Part-time', ['opening', 'Barista', null]],
     ['🔥 Hiring Alert! | AI Quality Analyst, Turkish Personalization\nRemote contract, $15/hr', ['opening', 'AI Quality Analyst', null]],
   ])('%s', (text, want) => expect(first(text)).toEqual(want));
@@ -192,4 +198,8 @@ describe('the short form of job feeds and forums', () => {
 it('two rates in one line do not make a yearly pay an hourly one, and a closed post is closed', () => {
   expect(readPost('Fogwich Labs | Software Engineer | REMOTE | Full-time | $76k-98k / $22-27/h').openings[0]!.pay?.value).toMatchObject({ min: 76_000, max: 98_000, period: null });
   expect(readPost('*No longer accepting new applications*\n\nFogwich Labs | Software Engineer | REMOTE | Full-time').kind).toBe('closed');
+});
+
+it('advice about recruiting is no opening', () => {
+  expect(readPost('AI agents in recruiting work best as coordinators: scheduling interviews and chasing scorecards.\n\nKeep hiring decisions with people.').kind).not.toBe('opening');
 });

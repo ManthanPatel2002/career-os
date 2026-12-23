@@ -140,9 +140,16 @@ describe('Where posts come from', () => {
     assert.equal(await page.getByText('Browser button').count(), 0);
   });
 
+  test('analytics: what came in as posts, by platform', async () => {
+    await page.goto(`${WEB}/analytics?tab=jobs`);
+    const part = page.getByRole('heading', { name: 'Hiring posts', exact: true }).locator('xpath=ancestor::section[1]');
+    await part.getByText(/2 posts: 1 in your list, 1 to check/).waitFor();
+    await page.getByText('Appears once you apply to a saved opening.').waitFor();
+  });
+
   test('phone: the services page and both windows are not wider than the screen', async () => {
     await page.setViewportSize({ width: 390, height: 844 });
-    for (const path of ['/accounts', '/accounts?open=browser_button', '/accounts?open=gmail']) {
+    for (const path of ['/accounts', '/accounts?open=browser_button', '/accounts?open=gmail', '/analytics?tab=jobs']) {
       await page.goto(`${WEB}${path}`);
       await (path.includes('open') ? dialog().getByRole('heading').first() : page.getByRole('heading', { level: 1 })).waitFor();
       await page.waitForTimeout(300);
