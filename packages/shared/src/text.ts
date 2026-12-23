@@ -210,3 +210,10 @@ export function figuresIn(text: string, opts: { days?: boolean } = {}): string[]
   const plain = text.replace(IDS, ' ').replace(ISO_DATE, (_m, y: string, m: string, d?: string) => (opts.days ? ` ${y} ${m} ${d ?? ''} ` : ` ${y} `));
   return (plain.match(/(?<![\p{L}\p{N}_]|\d\.)\d[\d,]*(?:\.\d+)?(?!\d|\p{L}+\d)/gu) ?? []).map((n) => n.replace(/,/g, '').replace(/^0+(?=\d)/, ''));
 }
+
+/** An address from outside, if it is a real web address. `javascript:`, `data:` and the like never become a link. */
+export function webAddress(u: string | null | undefined): string | null {
+  const x = (u ?? '').trim();
+  if (!/^https?:\/\//i.test(x) || x.length > 2000) return null;
+  try { return new URL(x).hostname ? x : null; } catch { return null; }
+}

@@ -26,7 +26,7 @@ export interface ResearchResult { jobId: string; source: string; isNew: boolean;
 
 /** Pages read of one source in a research. A normal scan reads one to three. */
 const PAGES = 3;
-const MAX_RESULTS = 3000;
+export const MAX_RESULTS = 3000;
 const JOB_FIELDS = 'title company location city description workMode locationTier indiaEligible kind employmentType origin authorType requirements salary postedAt status riskLevel hidden firstSeenAt mergedInto contactEmail contactPhone authorName';
 
 class Stopped extends Error {}
@@ -302,7 +302,9 @@ export class ResearchService {
       // Two sources at the same time may bring the same opening: only the first one is written.
       await oneAtATime(`research-results:${id}`, async () => {
         const have = new Set(((await this.db.researchRuns.findById(id).select('results.jobId').lean()) as any).results.map((x: any) => String(x.jobId)));
-        const fresh = add.filter((x) => !have.has(x.jobId)).slice(0, Math.max(0, MAX_RESULTS - have.size));
+        const all = add.filter((x) => !have.has(x.jobId));
+        const fresh = all.slice(0, Math.max(0, MAX_RESULTS - have.size));
+        if (fresh.length < all.length) await this.db.researchRuns.updateOne({ _id: id }, { $set: { full: true } });
         if (fresh.length) await this.db.researchRuns.updateOne({ _id: id }, { $push: { results: { $each: fresh.map((x) => ({ ...x, order: 0 })) } } });
       });
     }

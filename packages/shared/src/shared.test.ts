@@ -1,3 +1,4 @@
+import { webAddress } from './text';
 import { describe, expect, it } from 'vitest';
 import {
   canonicalizeUrl,
@@ -229,5 +230,11 @@ describe('titles for the setup', () => {
     expect(titlesFromProfile(null, [roles[0]])).toEqual(['Nursing Assistant']);
     expect(titlesFromProfile('I help teams to deliver better care for every patient', [])).toEqual([]);
     expect(titlesFromProfile(undefined, [])).toEqual([]);
+  });
+});
+
+describe('web addresses from outside', () => {
+  it('only http and https become a link', () => {
+    expect(['https://example.com/a?b=1', ' http://example.com ', 'javascript:alert(1)', 'JAVASCRIPT:x//https://example.com', 'data:text/html,x', 'file:///etc/passwd', '//example.com', 'https://', '', null].map(webAddress)).toEqual(['https://example.com/a?b=1', 'http://example.com', null, null, null, null, null, null, null, null]);
   });
 });

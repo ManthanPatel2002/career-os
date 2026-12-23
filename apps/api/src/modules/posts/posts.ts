@@ -1,7 +1,7 @@
 import { BadRequestException, Body, Controller, Get, Injectable, Module, NotFoundException, Param, Patch, Post, Query, UploadedFile, UseInterceptors } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { ApiTags } from '@nestjs/swagger';
-import { ASK_FIRST, MAX_POST, NO_SCAN_RULES, POST_PLATFORMS, RECORD_STATES, canonicalizeUrl, editKey, isListed, leaveOut, platformLabel, platformOf, postAddSchema, postEditSchema, postWords, type PostChannel, type PostEdits, type ScanRules } from '@careeros/shared';
+import { ASK_FIRST, MAX_POST, NO_SCAN_RULES, POST_PLATFORMS, RECORD_STATES, canonicalizeUrl, editKey, isListed, leaveOut, platformLabel, platformOf, postAddSchema, postEditSchema, postWords, type PostChannel, type PostEdits, type ScanRules, webAddress } from '@careeros/shared';
 import { mailText, parseEml, readJobMail, type AlertJob } from '@careeros/integrations';
 import { extractText, sniffDocument } from '@careeros/document-engine';
 import { createHash } from 'node:crypto';
@@ -59,7 +59,8 @@ export class PostsService {
   // ---------- coming in ----------
 
   /** Keep a post and read it. The same post twice is kept once. */
-  add(userId: string, input: PostInput, opts: { ai?: boolean } = {}): Promise<{ id: string; duplicate: boolean }> {
+  add(userId: string, given: PostInput, opts: { ai?: boolean } = {}): Promise<{ id: string; duplicate: boolean }> {
+    const input = { ...given, url: webAddress(given.url), authorUrl: webAddress(given.authorUrl) };
     return oneAtATime(`posts:${userId}`, async () => {
       const text = input.text.slice(0, 60_000);
       const canonicalUrl = canonicalizeUrl(input.url);

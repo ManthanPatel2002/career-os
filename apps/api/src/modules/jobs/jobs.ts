@@ -49,6 +49,7 @@ import {
   platformOf,
   annualPay,
   JOB_ORIGINS,
+  webAddress,
 } from '@careeros/shared';
 import { detectInjection } from '@careeros/ai';
 import { afterReading, applyCorrections, correctionSchema, sameSpot, takeBack, undoSchema, type Correction, type CorrectionInput } from './corrections';
@@ -103,7 +104,7 @@ export class JobsService {
 
   /** Normalise one raw job into the common schema, classified with the user's location preferences. */
   normalize(input: RawJob, source: string, sourceLabel: string, now = new Date(), prefs?: LocationPreferences) {
-    const raw = { ...input, title: fixEncoding(input.title), description: input.description && fixEncoding(input.description), company: input.company && fixEncoding(input.company) };
+    const raw = { ...input, url: webAddress(input.url), applyUrl: webAddress(input.applyUrl), title: fixEncoding(input.title), description: input.description && fixEncoding(input.description), company: input.company && fixEncoding(input.company) };
     const description = stripHtml(raw.description ?? '').slice(0, 50000);
     const title = stripHtml(raw.title).slice(0, 300);
     const requirements = extractRequirements(title, description, raw.company);

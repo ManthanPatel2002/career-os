@@ -34,6 +34,7 @@ export function reportOf(run: any, jobs: any[], c: ResearchCounts) {
     `${s(c.isNew, 'is', 'are')} new for this question${c.updated ? `, ${c.updated} changed` : ''}.`,
   ];
   const limits = [
+    ...(run.full ? [`A research keeps ${run.results.length.toLocaleString('en-US')} openings. More were found: they are in Job research. A narrower question shows them here.`] : []),
     ...failed.map((x: any) => `${x.label} did not answer: ${x.error ?? 'no reason given'}`),
     ...skipped.map((x: any) => `${x.label} was not asked: ${x.note ?? 'the research stopped before'}.`.replace(/\.\.$/, '.')),
     'LinkedIn, Naukri, Indeed and similar sites do not allow automatic reading. Use the links, the browser button or email alerts for them.',
