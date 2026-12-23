@@ -197,6 +197,12 @@ export function ProposalEditor({ lead: x, onDone, onDirty }: { lead: any; onDone
   );
 }
 
+/** The price as saved. Without a currency the number still shows, with what is missing. */
+export function Estimate({ total, currency }: { total: number | null; currency: string | null }) {
+  if (total == null) return <span className="font-normal text-muted">not set</span>;
+  return currency ? <>{formatAmount(total, currency)}</> : <>{total.toLocaleString('en')} <span className="font-normal text-warn">no currency chosen</span></>;
+}
+
 /** One proposal as the client would read it, with what is still open and the way to send it. */
 export function ProposalCard({ lead: x, editing, onEdit, onDirty }: { lead: any; editing: boolean; onEdit: (on: boolean) => void; onDirty: (dirty: boolean) => void }) {
   const [compare, setCompare] = useState(false);
@@ -243,7 +249,7 @@ export function ProposalCard({ lead: x, editing, onEdit, onDirty }: { lead: any;
                         </tr>
                       );
                     })}
-                    <tr className={table.row}><th scope="row" className={cn(table.td, 'bg-head text-left text-xs font-semibold text-soft')}>Total estimate</th><td className={cn(table.td, 'font-bold')} colSpan={1}>{total != null && currency ? formatAmount(total, currency) : <span className="font-normal text-muted">not set</span>}</td><td className={table.td}>{x.figures.share ? `${x.figures.share}%` : '—'}</td><td className={cn(table.td, 'max-sm:hidden')} /></tr>
+                    <tr className={table.row}><th scope="row" className={cn(table.td, 'bg-head text-left text-xs font-semibold text-soft')}>Total estimate</th><td className={cn(table.td, 'font-bold')} colSpan={1}><Estimate total={total} currency={currency} /></td><td className={table.td}>{x.figures.share ? `${x.figures.share}%` : '—'}</td><td className={cn(table.td, 'max-sm:hidden')} /></tr>
                   </tbody>
                 </table>
               </div>
