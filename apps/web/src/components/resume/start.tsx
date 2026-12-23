@@ -173,7 +173,7 @@ export function StartPage({ onTailor, onNew }: { onTailor: (from?: string) => vo
   if (!all.length)
     return (
       <div className="space-y-4">
-        <Empty title="No resumes yet" body="Make one from your career profile, answer ten short steps, or read an old resume in." action={<div className="flex flex-wrap justify-center gap-2"><Button variant="primary" onClick={() => master.mutate(undefined)} loading={master.isPending}>Create master resume</Button><Button onClick={onNew}>Step by step</Button><LinkButton href="/profile?tab=import">Import a file</LinkButton></div>} />
+        <Empty title="No resumes yet" body="Make one from your career profile, answer ten short steps, or read an old resume in." action={<div className="flex flex-wrap justify-center gap-2"><Button variant="primary" onClick={() => master.mutate(undefined)} loading={master.isPending}>Create master resume</Button><Button onClick={onNew}>Step by step</Button><LinkButton href="/resume-studio?tab=import">Import a file</LinkButton></div>} />
       </div>
     );
   const words = find.trim().toLowerCase();
@@ -214,4 +214,4 @@ export function StartPage({ onTailor, onNew }: { onTailor: (from?: string) => vo
   );
 }
 
-export const StartActions = ({ onNew, onTailor }: { onNew: () => void; onTailor: () => void }) => <><LinkButton href="/profile?tab=import"><FileUp className="size-4" /> Import a file</LinkButton><Button onClick={onTailor}>Tailor for a job</Button><Button variant="primary" onClick={onNew}><Plus className="size-4" /> New resume</Button></>;
+export const StartActions = ({ onNew, onTailor }: { onNew: () => void; onTailor: () => void }) => <><LinkButton href="/resume-studio?tab=import"><FileUp className="size-4" /> Import a file</LinkButton><Button onClick={onTailor}>Tailor for a job</Button><Button variant="primary" onClick={onNew}><Plus className="size-4" /> New resume</Button></>;

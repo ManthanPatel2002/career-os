@@ -26,6 +26,10 @@ import { z } from 'zod';
 import {
   extractText,
   parseResumeText,
+  checkUpload,
+  linksOf,
+  plainText,
+  DEFAULT_TEMPLATE,
   fromJsonResume,
   sniffDocument,
   templateOf,
@@ -33,7 +37,7 @@ import {
   type ResumeDocument,
 } from '@careeros/document-engine';
 import { resumeExtractionPrompt, resumeExtractionSchema } from '@careeros/ai';
-import { PRESENCE_TYPES, checkContent, stepsDone, type CheckFinding, type CheckItem, keywordDemand, keywordMatch, skillName, openClaims, profileItemSchema, profileItemUpdateSchema, profileSchema, resumeCreateSchema, resumePatchSchema, resumeVersionSchema, resumeWords, compareResumes, extraKindMissing, skillCategory, skillKey, type OpenClaim, type PresenceType, type ProfileInput, type ProfileItemInput, type ResumeCreate, type ResumePatch, type ResumeVersionInput } from '@careeros/shared';
+import { IMPORT_FIELDS, IMPORT_LISTS, LIST_TYPE, compareImport, importDoubts, fitParsed, importKey, parsedResumeSchema, type ImportComparison, type ImportList, PRESENCE_TYPES, checkContent, stepsDone, type CheckFinding, type CheckItem, keywordDemand, keywordMatch, skillName, openClaims, profileItemSchema, profileItemUpdateSchema, profileSchema, resumeCreateSchema, resumePatchSchema, resumeVersionSchema, resumeWords, compareResumes, extraKindMissing, skillCategory, skillKey, type OpenClaim, type PresenceType, type ProfileInput, type ProfileItemInput, type ResumeCreate, type ResumePatch, type ResumeVersionInput } from '@careeros/shared';
 import { AgentTask } from '../../common/agent-run';
 import { AuthUser, CurrentUser, ObjectIdPipe, ZodPipe, TokenScope, oid, fileHeader } from '../../common/common';
 import { config } from '../../config';
@@ -47,17 +51,28 @@ import { ResumeFiles, ResumeFilesController } from './files';
 import { StorageService } from '../storage/storage.service';
 import { ResumeDrafts, type ResumeParts } from './drafts';
 
+const indexes = z.array(z.number().int().min(0).max(200)).max(200).default([]);
 const importSchema = z.object({
-  parsed: z.any().optional(),
-  profileFields: z.array(z.enum(['fullName', 'headline', 'summary', 'email', 'phone', 'location'])).default([]),
-  experiences: z.array(z.number().int().min(0)).default([]),
-  projects: z.array(z.number().int().min(0)).default([]),
-  education: z.array(z.number().int().min(0)).default([]),
-  certifications: z.array(z.number().int().min(0)).default([]),
-  skills: z.array(z.string().max(80)).default([]),
+  /** What you corrected before saving. Without it the file is taken as it was read. */
+  parsed: parsedResumeSchema.optional(),
+  profileFields: z.array(z.enum(IMPORT_FIELDS)).default([]),
+  /** Confirmed fields of the profile that the file may replace. You saw both values and chose the one of the file. */
+  replace: z.array(z.enum(IMPORT_FIELDS)).default([]),
+  links: z.array(z.enum(['linkedin', 'github', 'website'])).default([]),
+  experiences: indexes, projects: indexes, education: indexes, certifications: indexes, extras: indexes,
+  /** For entries that the profile knows already: which differing fields to take over from the file. */
+  updates: z.array(z.object({ list: z.enum(IMPORT_LISTS), index: z.number().int().min(0).max(200), fields: z.array(z.enum(['title', 'organization', 'location', 'startDate', 'endDate', 'level', 'bullets'])).min(1) })).max(200).default([]),
+  skills: z.array(z.string().max(80)).max(300).default([]),
   /** The user reviewed the data on the confirmation screen and marks it verified. */
   markVerified: z.boolean().default(false),
+  /** Also make a resume that can be edited, with the wording and the order of the file. */
+  resume: z.object({ name: z.string().trim().min(1).max(160) }).nullish(),
 });
+const compareSchema = z.object({ parsed: parsedResumeSchema.optional() });
+
+const MIME = { pdf: 'application/pdf', docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', txt: 'text/plain; charset=utf-8' } as const;
+/** The same skill in another spelling. A related skill is another one. */
+const skillNameKey = (s: string) => skillName(s).toLowerCase();
 
 interface StudioCard {
   application: { id: string; title: string; company: string | null } | null; targetTitle: string | null; company: string | null; type: string; template: { key: string; name: string };
@@ -80,25 +95,32 @@ export class ResumeService {
   async upload(userId: string, file: Express.Multer.File | undefined, useAi: boolean) {
     if (!file) throw new BadRequestException('No file uploaded (field "file")');
     if (file.size > config().MAX_UPLOAD_MB * 1024 * 1024) throw new BadRequestException(`File exceeds ${config().MAX_UPLOAD_MB} MB`);
-    const kind = sniffDocument(file.buffer);
+    const found = sniffDocument(file.buffer);
     // A career profile exported from here, or a file from another tool that writes the open JSON Resume format.
-    const json = kind ? null : fromJsonResume(file.buffer.toString('utf8'));
-    if (json) return this.uploadJson(userId, file, json);
-    if (!kind) throw new BadRequestException('Only PDF, DOCX and JSON Resume files are accepted');
+    const json = found ? null : fromJsonResume(file.buffer.toString('utf8'));
+    if (json) return this.uploadJson(userId, file, fitParsed(json));
+    const typed = !found && /\.(txt|md)$/i.test(file.originalname) ? plainText(file.buffer) : null;
+    const kind = found ?? (typed !== null ? 'txt' : null);
+    if (!kind) throw new BadRequestException('Only PDF, DOCX and JSON Resume files and plain text (.txt) are accepted');
+    let links: string[] = [];
+    if (found) await checkUpload(file.buffer, found).then((x) => (links = x.links), (e) => { throw new BadRequestException(`Could not read the document: ${(e as Error).message}`); });
     const { path, sha256 } = await this.storage.save('resumes', userId, file.buffer, kind);
     const dup = await this.db.resumes.findOne({ userId, sha256, kind: 'upload', deletedAt: null }).lean();
     const name = file.originalname.replace(/[^\w.\- ()]/g, '_').slice(0, 120);
-    const doc = await this.db.resumes.create({ userId, kind: 'upload', name, fileName: name, mime: kind === 'pdf' ? 'application/pdf' : 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', size: file.size, storagePath: path, sha256, status: 'uploaded' });
+    const doc = await this.db.resumes.create({ userId, kind: 'upload', name, fileName: name, mime: MIME[kind], size: file.size, storagePath: path, sha256, status: 'uploaded' });
     await this.audit.log({ userId, action: 'resume.upload', entity: 'resume', entityId: String(doc._id), meta: { size: file.size, kind, duplicateOf: dup ? String((dup as any)._id) : null } });
     try {
-      const { text, pages } = await extractText(file.buffer, kind);
+      const { text, pages } = kind === 'txt' ? { text: typed!, pages: 1 } : await extractText(file.buffer, kind);
       if (text.replace(/\s/g, '').length < 50) throw new Error('No selectable text found (scanned PDF?). OCR is not supported; upload a text PDF or DOCX.');
-      let parsed: ParsedResume = parseResumeText(text);
+      let parsed: ParsedResume = fitParsed(parseResumeText(text));
+      // Links often stand behind a word, so they are read from the file itself.
+      const own = linksOf(links);
+      parsed.links = { linkedin: parsed.links.linkedin ?? own.linkedin, github: parsed.links.github ?? own.github, website: parsed.links.website ?? own.website };
       let method: 'heuristic' | 'llm+heuristic' = 'heuristic';
       if (useAi && (await this.ai.canRun(userId, true))) {
         try {
           const { data } = await this.ai.structured(userId, { task: 'resume_extraction', messages: resumeExtractionPrompt(text), containsPersonalData: true, temperature: 0 }, resumeExtractionSchema);
-          parsed = mergeParsed(parsed, data as any);
+          parsed = mergeParsed(parsed, data as any, text);
           method = 'llm+heuristic';
         } catch (e) {
           parsed.warnings.push(`AI extraction failed, heuristic result shown: ${(e as Error).message.slice(0, 160)}`);
@@ -107,7 +129,7 @@ export class ResumeService {
         parsed.warnings.push('AI extraction skipped: no local model or consented provider is configured.');
       }
       await this.db.resumes.updateOne({ _id: doc._id }, { extractedText: text, parsed: { ...parsed, pages }, parseMethod: method, status: 'parsed' });
-      return { id: String(doc._id), status: 'parsed', parseMethod: method, parsed, duplicateOf: dup ? String((dup as any)._id) : null };
+      return { id: String(doc._id), status: 'parsed', parseMethod: method, parsed, duplicateOf: dup ? String((dup as any)._id) : null, ...(await this.compared(userId, parsed)) };
     } catch (e) {
       await this.db.resumes.updateOne({ _id: doc._id }, { status: 'failed', parsed: { warnings: [(e as Error).message] } });
       throw new BadRequestException(`Could not read the document: ${(e as Error).message}`);
@@ -121,7 +143,7 @@ export class ResumeService {
     const text = [parsed.headline, parsed.summary, ...parsed.experiences.flatMap((e) => [[e.title, e.organization].filter(Boolean).join(', '), ...e.bullets]), ...parsed.projects.flatMap((p) => [p.title, ...p.bullets, p.skills.join(', ')]), parsed.skills.map((s) => s.name).join(', ')].filter(Boolean).join('\n');
     const doc = await this.db.resumes.create({ userId, kind: 'upload', name, fileName: name, mime: 'application/json', size: file.size, storagePath: path, sha256, status: 'parsed', extractedText: text, parsed, parseMethod: 'json_resume' });
     await this.audit.log({ userId, action: 'resume.upload', entity: 'resume', entityId: String(doc._id), meta: { size: file.size, kind: 'json', duplicateOf: dup ? String(dup._id) : null } });
-    return { id: String(doc._id), status: 'parsed', parseMethod: 'json_resume', parsed, duplicateOf: dup ? String(dup._id) : null };
+    return { id: String(doc._id), status: 'parsed', parseMethod: 'json_resume', parsed, duplicateOf: dup ? String(dup._id) : null, ...(await this.compared(userId, parsed)) };
   }
 
   /** What backs figures and skills: achievements with proof, entries with a document attached. */
@@ -181,67 +203,111 @@ export class ResumeService {
     return { items: checkContent({ document, content: r.content ?? {}, facts: r.facts, leftOut, claims }), steps: stepsDone(document, r.content ?? {}), document };
   }
 
-  /** Save the user-confirmed extraction into the career profile, avoiding duplicates. */
-  async importParsed(userId: string, resumeId: string, input: z.infer<typeof importSchema>) {
-    const r: any = await this.db.resumes.findOne({ _id: resumeId, userId, deletedAt: null }).lean();
+  /** What to look at twice, and how the file compares with the profile. */
+  private async compared(userId: string, parsed: ParsedResume): Promise<{ doubts: Record<string, string[]>; comparison: ImportComparison }> {
+    const [p, items] = await Promise.all([this.profile.get(userId), this.profile.listItems(userId)]);
+    return { doubts: importDoubts(parsed), comparison: compareImport(parsed, p as any, items as any[], skillNameKey) };
+  }
+  private async uploaded(userId: string, id: string) {
+    const r: any = await this.db.resumes.findOne({ _id: id, userId, kind: 'upload', deletedAt: null }).lean();
     if (!r) throw new NotFoundException('Resume not found');
-    const parsed: ParsedResume = input.parsed ?? r.parsed;
-    const verification = input.markVerified ? 'verified' : 'extracted';
-    const evidence = `resume:${r.name}`;
-    const counts = { profileFields: 0, experiences: 0, projects: 0, education: 0, certifications: 0, skills: 0, skippedDuplicates: 0 };
+    return r;
+  }
+  /** An uploaded file again, or what you corrected in it, beside the profile of today. */
+  async readAgain(userId: string, id: string, edited?: ParsedResume) {
+    const r = await this.uploaded(userId, id);
+    const parsed = edited ?? fitParsed(r.parsed);
+    return { id, name: r.name, status: r.status, parseMethod: r.parseMethod, parsed, ...(await this.compared(userId, parsed)) };
+  }
 
-    if (input.profileFields.length) {
-      const set: Record<string, unknown> = {};
-      for (const f of input.profileFields) {
-        const v = (parsed as any)[f];
-        if (v) {
-          set[f] = v;
-          set[`fieldVerification.${f}`] = verification;
-          counts.profileFields++;
+  /**
+   * Save the chosen parts into the career profile. Entries that are there already are not made twice, and a confirmed value is
+   * only replaced when that very field was chosen.
+   */
+  async importParsed(userId: string, resumeId: string, input: z.infer<typeof importSchema>) {
+    const r = await this.uploaded(userId, resumeId);
+    const parsed: ParsedResume = input.parsed ?? fitParsed(r.parsed);
+    const verification = input.markVerified ? 'verified' : 'extracted';
+    const at = new Date();
+    const evidence = `resume:${r.name}`;
+    const { comparison } = await this.compared(userId, parsed);
+    const counts = { profileFields: 0, experiences: 0, projects: 0, education: 0, certifications: 0, extras: 0, skills: 0, skippedDuplicates: 0, updated: 0, kept: [] as string[] };
+
+    const set: Record<string, unknown> = {};
+    for (const f of input.profileFields) {
+      const c = comparison.fields[f];
+      if (!c || !parsed[f]) continue;
+      if (c.confirmed && c.state === 'different' && !input.replace.includes(f)) { counts.kept.push(f); continue; }
+      if (c.confirmed && c.state === 'same') continue;
+      Object.assign(set, { [f]: parsed[f], [`fieldVerification.${f}`]: input.replace.includes(f) ? 'user' : verification, [`fieldSource.${f}`]: { source: evidence, at } });
+      counts.profileFields++;
+    }
+    const p: any = await this.profile.get(userId);
+    for (const l of input.links) if (parsed.links[l] && !p.links?.[l]) set[`links.${l}`] = parsed.links[l];
+    if (Object.keys(set).length) await this.db.profiles.updateOne({ userId }, { $set: set, $inc: { profileVersion: 1 } }, { upsert: true });
+
+    /** Where each entry of the file is in the profile now. */
+    const placed: Record<string, string> = {};
+    const facts = (list: ImportList, e: any): Record<string, unknown> => ({
+      title: e.title, startDate: e.startDate, ...(list === 'certifications' ? {} : { endDate: e.endDate }),
+      ...(list === 'projects' ? { current: !e.endDate, bullets: e.bullets, skills: e.skills } : { organization: e.organization }),
+      ...(list === 'experiences' ? { location: e.location, current: e.current, bullets: e.bullets } : {}),
+      ...(list === 'education' ? { level: e.grade } : {}), ...(list === 'extras' ? { category: e.kind, level: e.level, description: e.description } : {}),
+    });
+    for (const list of IMPORT_LISTS)
+      for (const i of new Set(input[list])) {
+        const e: any = parsed[list][i];
+        const key = importKey(list, i);
+        const m = comparison.entries[key];
+        if (!e || !m) continue;
+        if (m.id) {
+          placed[key] = m.id;
+          counts.skippedDuplicates++;
+          if (input.markVerified && !m.confirmed && m.state === 'same') await this.profile.verify(userId, [m.id], 'verified');
+          continue;
         }
+        const made: any = await this.db.items.create({ userId, type: LIST_TYPE[list], source: 'resume', sourceRef: String(r._id), verification, ...(input.markVerified ? { verifiedAt: at } : {}), evidence: [evidence], ...facts(list, e) });
+        placed[key] = String(made._id);
+        counts[list]++;
       }
-      if (Object.keys(set).length) await this.db.profiles.updateOne({ userId }, { $set: set, $inc: { profileVersion: 1 } }, { upsert: true });
-    }
-    const existing: any[] = await this.db.items.find({ userId, deletedAt: null }).lean();
-    const has = (type: string, title: string, org?: string | null) =>
-      existing.some((e) => e.type === type && e.title.trim().toLowerCase() === title.trim().toLowerCase() && (!org || !e.organization || e.organization.toLowerCase() === org.toLowerCase()));
-    const create = async (type: string, data: Record<string, unknown>, key: 'experiences' | 'projects' | 'education' | 'certifications') => {
-      if (!String(data.title ?? '').trim()) return;
-      if (has(type, data.title as string, data.organization as string)) {
-        counts.skippedDuplicates++;
-        return;
+    for (const u of input.updates) {
+      const key = importKey(u.list, u.index);
+      const m = comparison.entries[key];
+      const e: any = parsed[u.list][u.index];
+      const offered = u.fields.filter((f) => m?.fields.some((d) => d.field === f));
+      if (!m?.id || !e || !offered.length) continue;
+      const known: any = (await this.db.items.findOne({ _id: m.id, userId }).select('bullets').lean()) ?? {};
+      const change: Record<string, unknown> = {};
+      for (const f of offered) {
+        if (f === 'bullets') change.bullets = [...(known.bullets ?? []), ...m.fields.find((d) => d.field === 'bullets')!.now.split('\n')].slice(0, 40);
+        else if (f === 'level') change.level = u.list === 'education' ? e.grade : e.level;
+        else if (f === 'endDate') Object.assign(change, e.current ? { current: true, endDate: null } : { endDate: e.endDate, current: false });
+        else change[f] = e[f];
       }
-      await this.db.items.create({ userId, type, source: 'resume', sourceRef: String(r._id), verification, evidence: [evidence], ...data });
-      counts[key]++;
-    };
-    for (const i of input.experiences) {
-      const e = parsed.experiences[i];
-      if (e) await create('experience', { title: e.title, organization: e.organization, location: e.location, startDate: e.startDate, endDate: e.endDate, current: e.current, bullets: e.bullets }, 'experiences');
+      await this.profile.updateItem(userId, m.id, change);
+      await this.db.items.updateOne({ _id: m.id, userId }, { $addToSet: { evidence } });
+      placed[key] = m.id;
+      counts.updated++;
     }
-    for (const i of input.projects) {
-      const p = parsed.projects[i];
-      if (p) await create('project', { title: p.title, startDate: p.startDate, endDate: p.endDate, current: !p.endDate, bullets: p.bullets, skills: p.skills }, 'projects');
-    }
-    for (const i of input.education) {
-      const e = parsed.education[i];
-      if (e) await create('education', { title: e.title, organization: e.organization, startDate: e.startDate, endDate: e.endDate, level: e.grade }, 'education');
-    }
-    for (const i of input.certifications) {
-      const c = parsed.certifications[i];
-      if (c) await create('certification', { title: c.title, organization: c.organization }, 'certifications');
-    }
-    const skillNames = input.skills.length ? input.skills : [];
-    counts.skills = await this.profile.upsertSkills(
-      userId,
-      skillNames.map((n) => ({ name: n, category: parsed.skills.find((s) => s.name === n)?.category ?? skillCategory(n) })),
-      'resume',
-      verification,
-      evidence,
-    );
+    const chosen = input.skills.map((n) => skillName(n)).filter(Boolean);
+    counts.skills = await this.profile.upsertSkills(userId, chosen.map((n) => ({ name: n, category: parsed.skills.find((s) => skillNameKey(s.name) === skillNameKey(n))?.category ?? skillCategory(n) })), 'resume', verification, evidence);
     await this.db.resumes.updateOne({ _id: r._id }, { status: 'reviewed' });
     await this.profile.bumpVersion(userId);
-    await this.audit.log({ userId, action: 'resume.import', entity: 'resume', entityId: resumeId, meta: counts });
-    return counts;
+
+    let made: any = null;
+    if (input.resume) {
+      const now = await this.profile.get(userId) as any;
+      const own = now.preferences?.resume ?? {};
+      const idsOf = (list: ImportList) => [...new Set(input[list].map((i) => placed[importKey(list, i)]).filter((x): x is string => !!x))];
+      const lines = Object.fromEntries((['experiences', 'projects'] as const).flatMap((list) => input[list].map((i) => [placed[importKey(list, i)], (parsed[list][i] as any)?.bullets] as const)).filter(([id, b]) => id && b?.length));
+      made = await this.drafts.create(userId, {
+        name: input.resume.name, headline: parsed.headline ?? now.headline ?? null, summary: parsed.summary ?? now.summary ?? null, skills: [...new Map(chosen.map((s) => [skillNameKey(s), s])).values()],
+        experienceIds: idsOf('experiences'), projectIds: idsOf('projects'), educationIds: idsOf('education'), certificationIds: idsOf('certifications'), extraIds: idsOf('extras'),
+        bulletOverrides: lines, template: own.template ?? DEFAULT_TEMPLATE, language: own.language ?? 'en-GB', country: own.country ?? null, design: own.design ?? null, type: 'general', jobId: null, notes: null,
+      }, { importedFrom: r._id });
+    }
+    await this.audit.log({ userId, action: 'resume.import', entity: 'resume', entityId: resumeId, meta: { ...counts, kept: counts.kept.length, resume: made ? String(made._id) : null } });
+    return { ...counts, resumeId: made ? String(made._id) : null };
   }
 
   list(userId: string, kind?: string) {
@@ -399,22 +465,27 @@ export class ResumeService {
 }
 
 /** Prefer AI values for fields the heuristic missed; keep heuristic lists when AI returns nothing. */
-function mergeParsed(h: ParsedResume, a: any): ParsedResume {
-  const pick = <T>(x: T | null | undefined, y: T | null | undefined) => (x ?? y ?? null) as T | null;
-  return {
-    fullName: pick(h.fullName, a.fullName),
-    headline: pick(h.headline, a.headline),
-    summary: pick(h.summary, a.summary),
-    email: pick(h.email, a.email),
-    phone: pick(h.phone, a.phone),
-    location: pick(h.location, a.location),
-    experiences: a.experiences?.length > h.experiences.length ? a.experiences.map((e: any) => ({ ...e, current: !!e.current || !e.endDate })) : h.experiences,
-    projects: a.projects?.length > h.projects.length ? a.projects : h.projects,
-    education: a.education?.length > h.education.length ? a.education : h.education,
-    skills: [...new Map([...h.skills, ...(a.skills ?? [])].map((s: any) => [skillName(s.name).toLowerCase(), { name: skillName(s.name), category: s.category ?? skillCategory(s.name) }])).values()],
-    certifications: a.certifications?.length > h.certifications.length ? a.certifications : h.certifications,
-    warnings: h.warnings,
-  };
+/**
+ * The answer of a model may fill gaps, never add facts: every name, date and line has to stand in the file.
+ */
+function mergeParsed(h: ParsedResume, a: any, text: string): ParsedResume {
+  const flat = (s: unknown) => String(s ?? '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
+  const all = flat(text);
+  const says = (s: unknown) => !!flat(s) && all.includes(flat(s));
+  const said = <T,>(s: T | null | undefined, max = 200): T | null => (s && says(s) ? ((typeof s === 'string' ? s.trim().slice(0, max) : s) as T) : null);
+  const day = (d: unknown) => (typeof d === 'string' && /^\d{4}(-(0[1-9]|1[0-2]))?$/.test(d) && text.includes(d.slice(0, 4)) ? d : null);
+  const lines = (b: unknown) => (Array.isArray(b) ? b.filter(says).map((x) => String(x).trim().slice(0, 1000)).slice(0, 40) : []);
+  const rows = (xs: any, map: (x: any) => any) => (Array.isArray(xs) ? xs.filter((x) => says(x?.title)).slice(0, 50).map((x) => ({ title: String(x.title).trim().slice(0, 200), ...map(x) })) : []);
+  const longer = <T,>(mine: T[], other: T[]) => (other.length > mine.length ? other : mine);
+  return fitParsed({
+    ...h,
+    fullName: h.fullName ?? said(a.fullName, 120), headline: h.headline ?? said(a.headline), summary: h.summary ?? said(a.summary, 4000), email: h.email ?? said(a.email), phone: h.phone ?? said(a.phone, 60), location: h.location ?? said(a.location),
+    experiences: longer(h.experiences, rows(a.experiences, (e) => ({ organization: said(e.organization), location: said(e.location), startDate: day(e.startDate), endDate: day(e.endDate), current: !day(e.endDate) && (!!e.current || !e.endDate), bullets: lines(e.bullets) }))),
+    projects: longer(h.projects, rows(a.projects, (e) => ({ startDate: day(e.startDate), endDate: day(e.endDate), bullets: lines(e.bullets), skills: (e.skills ?? []).filter(says).map((s: string) => skillName(s)) }))),
+    education: longer(h.education, rows(a.education, (e) => ({ organization: said(e.organization), startDate: day(e.startDate), endDate: day(e.endDate), grade: said(e.grade, 60) }))),
+    certifications: longer(h.certifications, rows(a.certifications, (e) => ({ organization: said(e.organization), startDate: null }))),
+    skills: [...new Map([...h.skills, ...(a.skills ?? []).filter((s: any) => says(s?.name)).map((s: any) => ({ name: skillName(s.name).slice(0, 80), category: s.category ?? skillCategory(s.name), mentioned: true }))].reverse().map((s: any) => [skillNameKey(s.name), s])).values()].reverse(),
+  });
 }
 
 /** Without the earlier states, which can be large. */
@@ -565,6 +636,16 @@ export class ResumeController {
   @Post(':id/profile-changes')
   takeOver(@CurrentUser() u: AuthUser, @Param('id', ObjectIdPipe) id: string, @Body(new ZodPipe(takeOverSchema)) b: { ids?: string[] }) {
     return this.svc.drafts.takeOver(u.id, id, b.ids).then(slim);
+  }
+  /** What was read from an uploaded file, beside the profile of today. */
+  @Get(':id/import')
+  readAgain(@CurrentUser() u: AuthUser, @Param('id', ObjectIdPipe) id: string) {
+    return this.svc.readAgain(u.id, id);
+  }
+  /** The same for what you corrected. Nothing is saved. */
+  @Post(':id/import/compare')
+  compareEdited(@CurrentUser() u: AuthUser, @Param('id', ObjectIdPipe) id: string, @Body(new ZodPipe(compareSchema)) b: z.infer<typeof compareSchema>) {
+    return this.svc.readAgain(u.id, id, b.parsed);
   }
   @Post(':id/import')
   import(@CurrentUser() u: AuthUser, @Param('id', ObjectIdPipe) id: string, @Body(new ZodPipe(importSchema)) body: z.infer<typeof importSchema>) {

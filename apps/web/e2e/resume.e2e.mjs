@@ -271,11 +271,44 @@ describe('Resume studio', () => {
     await page.waitForURL(new RegExp(`/resume-studio/${id}`));
   });
 
+  test('import: conflicts wait for you, a doubtful entry is corrected, and the file becomes an editable resume', async () => {
+    await page.goto(`${WEB}/resume-studio`);
+    await page.getByRole('link', { name: 'Import a file' }).click();
+    const cv = `FIXTURE Mira Example\nTeam lead\nmira.example@example.com | +49 30 1111111 | Berlin\nWork Experience\nHead nurse Jun 2019 - Present\nFIXTURE Lake Clinic\n• Wrote the emergency plan.\nSchool nurse 2012 - 2014\nFIXTURE School\n• Looked after 300 pupils.\nSkills\nCare: First aid, Wound care\nLanguages\nTurkish (fluent)\n`;
+    await page.getByLabel('Resume file').setInputFiles({ name: 'old_cv.txt', mimeType: 'text/plain', buffer: Buffer.from(cv) });
+    await page.getByText('old_cv.txt was read').waitFor();
+    // The profile says "Nurse"; the file does not win by itself.
+    const clash = page.getByRole('group', { name: /Headline: your profile says something else/ });
+    assert.equal(await clash.getByRole('radio').first().isChecked(), true);
+    await page.getByText('In your profile already. Tick what to take over').first().waitFor();
+    await page.getByLabel(/Lines that are not in your profile/).check();
+    await page.getByText('Only the year was found, not the month.').waitFor();
+    await button('Correct School nurse').click();
+    await page.getByLabel(/^Start/).fill('2012-08');
+    await page.getByLabel(/^End/).fill('2014-07');
+    await button('Done').click();
+    await page.getByText('Only the year was found, not the month.').waitFor({ state: 'detached' });
+    await shots(page, 'import');
+    assert.deepEqual(await problems(page), []);
+    await button('Save and open the resume').click();
+    await page.waitForURL(/\/resume-studio\/[a-f0-9]{24}/);
+    await page.getByRole('heading', { level: 1, name: 'old cv' }).waitFor();
+    await page.getByText('Not in the file yet, because you have not confirmed it').waitFor();
+    await step('Experience');
+    await button('This is true').click();
+    await page.getByText('Not confirmed', { exact: true }).waitFor({ state: 'detached' });
+    const p = await api('GET', '/profile');
+    assert.equal(p.headline, 'Nurse');
+    const items = await api('GET', '/profile/items?type=experience');
+    assert.deepEqual(items.find((i) => i.title === 'School nurse').startDate, '2012-08');
+    assert.ok(items.find((i) => i.title === 'Head nurse').bullets.includes('Wrote the emergency plan.'));
+  });
+
   test('phone: one of form and preview, nothing wider than the screen, every step can be reached', async () => {
     const phone = await x.browser.newContext({ viewport: { width: 390, height: 844 }, storageState: await page.context().storageState() });
     const p = await phone.newPage();
     p.setDefaultTimeout(15000);
-    for (const path of ['/resume-studio', '/resume-studio?tab=templates', '/resume-studio?tab=settings', ...Array.from({ length: 10 }, (_, i) => `/resume-studio/${id}?step=${i + 1}`), ...['preview', 'look', 'versions', 'files'].map((n) => `/resume-studio/${id}?panel=${n}`)]) {
+    for (const path of ['/resume-studio', '/resume-studio?tab=templates', '/resume-studio?tab=settings', '/resume-studio?tab=import', ...Array.from({ length: 10 }, (_, i) => `/resume-studio/${id}?step=${i + 1}`), ...['preview', 'look', 'versions', 'files'].map((n) => `/resume-studio/${id}?panel=${n}`)]) {
       await p.goto(`${WEB}${path}`, { waitUntil: 'networkidle' });
       const w = await p.evaluate(() => document.documentElement.scrollWidth);
       assert.ok(w <= 390, `${path} is ${w} wide`);

@@ -220,6 +220,8 @@ export const ResumeSchema = new Schema(
     parseMethod: { type: String, enum: ['heuristic', 'llm', 'llm+heuristic', 'json_resume', null] },
     status: { type: String, enum: ['uploaded', 'parsed', 'reviewed', 'failed', 'draft', 'approved'], default: 'uploaded' },
     parentId: { type: ObjectId, ref: 'Resume' },
+    /** The uploaded file this resume was made from. */
+    importedFrom: { type: ObjectId, ref: 'Resume' },
     version: { type: Number, default: 1 },
     jobId: { type: ObjectId, ref: 'Job' },
     content: Mixed,

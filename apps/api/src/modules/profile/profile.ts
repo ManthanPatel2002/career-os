@@ -1,6 +1,6 @@
 import { BadRequestException, Body, Controller, Delete, Get, Injectable, Module, NotFoundException, Param, Patch, Post, Put, Query } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
-import { PROFILE_ITEM_TYPES, skillName, profileItemSchema, profileItemUpdateSchema, profileSchema, seniorityFromYears, skillCategory, skillKey, type LocationTier, type MatchProfileInput, type ProfileInput, type ProfileItemInput, type ProfileItemType, type WorkMode, DEFAULT_LOCATION_TIERS, cleanLocationPreferences, extraKindMissing, EXTRA_KINDS, type ExtraKind, DEFAULT_LOCATION_PREFERENCES, type LocationPreferences, checkAchievement, coveredMonths, isExpired, skillEvidence, type EvidenceRef, type EvidenceSource, type ResolvedRef } from '@careeros/shared';
+import { PROFILE_ITEM_TYPES, skillName, profileItemSchema, profileItemUpdateSchema, profileSchema, seniorityFromYears, skillCategory, type LocationTier, type MatchProfileInput, type ProfileInput, type ProfileItemInput, type ProfileItemType, type WorkMode, DEFAULT_LOCATION_TIERS, cleanLocationPreferences, extraKindMissing, EXTRA_KINDS, type ExtraKind, DEFAULT_LOCATION_PREFERENCES, type LocationPreferences, checkAchievement, coveredMonths, isExpired, skillEvidence, type EvidenceRef, type EvidenceSource, type ResolvedRef } from '@careeros/shared';
 import { z } from 'zod';
 import { AuthUser, CurrentUser, ObjectIdPipe, ZodPipe, TokenScope } from '../../common/common';
 import { DbService } from '../../database/database.module';
@@ -259,18 +259,21 @@ export class ProfileService {
   /** Merge a list of skill names into the profile (used by resume import and GitHub). */
   async upsertSkills(userId: string, names: Array<{ name: string; category?: string | null }>, source: string, verification: 'extracted' | 'user' | 'verified', evidence?: string) {
     const existing = await this.db.items.find({ userId, type: 'skill', deletedAt: null }).lean();
-    const have = new Map(existing.map((s: any) => [skillKey(s.title), s]));
+    // The same name in another spelling is the same skill. A related one, such as Jenkins beside CI/CD, is another.
+    const key = (s: string) => skillName(s).toLowerCase();
+    const have = new Map(existing.map((s: any) => [key(s.title), s]));
     let created = 0;
     for (const n of names) {
       const title = skillName(n.name);
       if (!title || title.length > 80) continue;
-      const cur: any = have.get(skillKey(title));
+      const cur: any = have.get(key(title));
       if (cur) {
-        if (evidence && !(cur.evidence ?? []).includes(evidence)) await this.db.items.updateOne({ _id: cur._id }, { $addToSet: { evidence } });
+        const confirm = verification === 'verified' && cur.verification === 'extracted';
+        if ((evidence && !(cur.evidence ?? []).includes(evidence)) || confirm) await this.db.items.updateOne({ _id: cur._id }, { ...(evidence ? { $addToSet: { evidence } } : {}), ...(confirm ? { $set: { verification, verifiedAt: new Date() } } : {}) });
         continue;
       }
       const doc = await this.db.items.create({ userId, type: 'skill', title, category: n.category || skillCategory(title), source, verification, evidence: evidence ? [evidence] : [] });
-      have.set(skillKey(title), doc.toObject());
+      have.set(key(title), doc.toObject());
       created++;
     }
     if (created) await this.bumpVersion(userId);

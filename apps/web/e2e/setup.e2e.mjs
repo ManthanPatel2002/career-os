@@ -53,8 +53,8 @@ describe('Setup, profile, portfolio, accounts, alerts and insights', () => {
     await page.waitForURL(/\/onboarding/);
     await step(1);
     const file = page.getByLabel('Resume file');
-    await file.setInputFiles(join(dir, 'notes.txt'));
-    await page.getByText('Choose a PDF, a DOCX or a JSON Resume file.').waitFor();
+    await file.setInputFiles({ name: 'scan.png', mimeType: 'image/png', buffer: Buffer.from('x') });
+    await page.getByText('Choose a PDF, a DOCX, a text file or a JSON Resume file.').waitFor();
     await file.setInputFiles(join(dir, 'resume.pdf'));
     await page.getByText(/resume\.pdf was read: \d+ skills?/).waitFor();
     const skills = page.getByRole('group', { name: /^Skills/ });

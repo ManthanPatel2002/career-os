@@ -224,6 +224,28 @@ export function extractSkills(text: string): string[] {
   return [...found].sort();
 }
 
+/**
+ * Skills that a text names, in its own words: "Jenkins" is Jenkins and not CI/CD. A related word in small letters
+ * ("deployment", "managed people") is not taken as the name of a skill.
+ */
+export function namedSkills(text: string): string[] {
+  const found = new Map<string, string>();
+  const hay = ` ${text} `;
+  for (const { alias, canonical, re } of aliasIndex) {
+    if (BOILERPLATE.has(alias) || WORDS.has(alias)) continue;
+    const at = re.exec(hay);
+    if (!at) continue;
+    const said = hay.slice(at.index + at[1]!.length, at.index + at[0].length);
+    const name = skillName(said);
+    if (name !== canonical && !/^\p{Lu}/u.test(said)) continue;
+    // "Native" inside "React Native" is part of the longer name that was found first.
+    if ([...found.values()].some((n) => n !== name && n.toLowerCase().includes(said.toLowerCase()) && !new RegExp(re.source, 'i').test(hay.replaceAll(n, ' ')))) continue;
+    if (!found.has(name.toLowerCase())) found.set(name.toLowerCase(), name);
+  }
+  for (const c of CAPITAL) if (c.re.test(text)) found.set(c.canonical.toLowerCase(), c.canonical);
+  return [...found.values()].sort();
+}
+
 export function skillKey(name: string): string {
   return normalizeSkill(name).toLowerCase();
 }
