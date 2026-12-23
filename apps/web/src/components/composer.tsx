@@ -57,6 +57,7 @@ function RequestNotice({ data, onReview, onChanged }: { data: ComposerData; onRe
   if (r.approval === 'pending') return <Notice tone="amber"><span className="flex flex-wrap items-center justify-between gap-2"><span>The email to {r.to} waits for your approval. Nothing is sent yet.</span><Button size="sm" onClick={() => onReview(r.approvalId)}>Review it</Button></span></Notice>;
   if (r.status === 'scheduled' && r.scheduledId) return <Notice><span className="flex flex-wrap items-center justify-between gap-2"><span>Approved for {r.to}. It goes out on {fmtDateTime(r.sendAt)}, if CareerOS is running then.</span><Button size="sm" loading={cancel.isPending} onClick={() => cancel.mutate(undefined)}>Cancel sending</Button></span></Notice>;
   if (r.status === 'failed') return <Notice tone="red">The email to {r.to} was not sent. {r.error}</Notice>;
+  if (r.approval === 'approved' && r.status === 'pending_approval') return <Notice tone="amber">You approved the email to {r.to}, but it has not gone out. Send it again below.</Notice>;
   return null;
 }
 

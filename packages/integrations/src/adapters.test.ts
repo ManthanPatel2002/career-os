@@ -29,6 +29,8 @@ describe('job source adapters (fixtures)', () => {
     const atom = '<feed><entry><title>Role B</title><link href="https://example.com/b"/><summary>Text</summary><id>b1</id></entry></feed>';
     expect(parseRss(rss)[0]).toMatchObject({ title: 'Fixture Co: Backend Engineer', link: 'https://example.com/a', guid: 'a1' });
     expect(parseRss(atom)[0]).toMatchObject({ title: 'Role B', link: 'https://example.com/b', guid: 'b1' });
+    // An address with several parameters is escaped in XML; the stored link is the real one.
+    expect(parseRss('<item><title>C</title><link>https://example.com/c?id=1&amp;ref=rss</link></item>')[0]!.link).toBe('https://example.com/c?id=1&ref=rss');
   });
 
   it('parses a "Who is hiring" style comment', () => {

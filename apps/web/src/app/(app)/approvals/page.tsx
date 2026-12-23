@@ -39,7 +39,7 @@ function ListItem({ a, on, history, onOpen }: { a: Approval; on: boolean; histor
 
 function EditEmail({ a, onDone, onCancel }: { a: Approval; onDone: (id: string) => void; onCancel: () => void }) {
   const [f, setF] = useState({ to: a.payload.to as string, subject: a.payload.subject as string, body: a.payload.body as string, at: a.payload.sendAt ? timeInput(a.payload.sendAt) : '' });
-  const save = useAction(() => api<any>(`/email/pending/${a.id}`, { body: { to: f.to, subject: f.subject, body: f.body, ...(f.at ? { sendAt: fromTimeInput(f.at) } : {}) } }), { success: 'Changed. Check it once more, then approve.', invalidate: [['approvals']], onSuccess: (r) => onDone(r.approval.id) });
+  const save = useAction(() => api<any>(`/email/pending/${a.id}`, { body: { to: f.to, subject: f.subject, body: f.body, ...(f.at ? { sendAt: fromTimeInput(f.at) } : {}) } }), { success: 'Changed. Check it once more, then approve.', wait: true, invalidate: [['approvals']], onSuccess: (r) => onDone(r.approval.id) });
   return (
     <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); save.mutate(undefined); }}>
       <Field label="To"><Input type="email" required value={f.to} onChange={(e) => setF({ ...f, to: e.target.value })} /></Field>
@@ -59,8 +59,8 @@ function Detail({ a, onMoved, onCode }: { a: Approval; onMoved: (id: string | nu
     if (how === 'reject') return { message: 'Rejected. Nothing was sent.' };
     if (how === 'code') return { code: r.approvalToken as string };
     return runApproval(a, r.approvalToken);
-  }, { invalidate: refresh, onSuccess: (r: any) => { if (r.code) onCode(r.code); else { toast.success(r.message); onMoved(null); } } });
-  const again = useAction(() => api<any>(`/email/pending/${a.id}`, { body: {} }), { success: 'Prepared again. It waits for your approval.', invalidate: refresh, onSuccess: (r) => onMoved(r.approval.id) });
+  }, { invalidate: refresh, wait: true, onSuccess: (r: any) => { if (r.code) onCode(r.code); else { toast.success(r.message); onMoved(null); } } });
+  const again = useAction(() => api<any>(`/email/pending/${a.id}`, { body: {} }), { success: 'Prepared again. It waits for your approval.', invalidate: refresh, wait: true, onSuccess: (r) => onMoved(r.approval.id) });
   const pending = a.status === 'pending';
   const email = a.action.startsWith('email.');
   return (
@@ -69,7 +69,7 @@ function Detail({ a, onMoved, onCode }: { a: Approval; onMoved: (id: string | nu
         <h2 className="min-w-0 break-words text-xl font-bold leading-snug">{a.detail.title}</h2>
         <Badge tone={a.detail.tone}>{a.detail.kind}</Badge>
       </div>
-      {editing ? <EditEmail a={a} onCancel={() => setEditing(false)} onDone={(id) => { setEditing(false); onMoved(id); }} /> : (
+      {editing ? <EditEmail a={a} onCancel={() => setEditing(false)} onDone={onMoved} /> : (
         <>
           <ApprovalFacts approval={a} />
           {pending ? (

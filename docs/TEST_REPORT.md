@@ -1,23 +1,23 @@
 # Test report (v2)
 
-_Run in a Linux cloud container: Node 22.23.5, MongoDB 7 in Docker, Redis 7, Chromium via Playwright. The summary table is from 2026-12-22; the workflow and live tables below it are from 2026-12-21 unless a row says otherwise. Nothing is estimated._
+_Run in a Linux cloud container: Node 22.23.5, MongoDB 7 in Docker, Redis 7, Chromium via Playwright. The summary table is from 2026-12-23; the workflow and live tables below it are from 2026-12-21 unless a row says otherwise. Nothing is estimated._
 
 ## Summary
 
 | Suite | Command | Result |
 | --- | --- | --- |
 | `@careeros/config` | `pnpm --filter @careeros/config test` | **1 / 1** |
-| `@careeros/shared` | `pnpm --filter @careeros/shared test` | **296 / 296** |
+| `@careeros/shared` | `pnpm --filter @careeros/shared test` | **297 / 297** |
 | `@careeros/ai` (incl. messages, portfolio) | `pnpm --filter @careeros/ai test` | **68 / 68** |
 | `@careeros/document-engine` | `pnpm --filter @careeros/document-engine test` | **16 / 16** |
 | `@careeros/integrations` (adapters, apply, company research) | `pnpm --filter @careeros/integrations test` | **37 / 37** |
 | `@careeros/mcp-client` | `pnpm --filter @careeros/mcp-client test` | **4 / 4** |
 | `@careeros/mcp-servers` | `pnpm --filter @careeros/mcp-servers test` | **8 / 8** |
-| API unit + E2E (real MongoDB; the workflows file uses real Redis/BullMQ) | `cd apps/api && npx vitest run` | **262 / 262** |
-| Web component tests (Vitest + Testing Library, jsdom) | `cd apps/web && npx vitest run` | **24 / 24** |
-| Web browser E2E (Playwright Chromium, isolated API + DB) | `pnpm --filter @careeros/web test:e2e` | **129 / 129** |
+| API unit + E2E (real MongoDB; the workflows file uses real Redis/BullMQ) | `cd apps/api && npx vitest run` | **269 / 269** |
+| Web component tests (Vitest + Testing Library, jsdom) | `cd apps/web && npx vitest run` | **31 / 31** |
+| Web browser E2E (Playwright Chromium, isolated API + DB) | `pnpm --filter @careeros/web test:e2e` | **138 / 138** |
 | TypeScript / production builds | `tsc` (packages, API, web), `next build` | clean |
-| **Total automated tests** | | **845 / 845 passed** (re-run 2026-12-22 for redesign step R7) |
+| **Total automated tests** | | **869 / 869 passed** (re-run 2026-12-23 for redesign step R8) |
 
 Before the API E2E tests, rebuild with `pnpm -r --filter "./packages/*" run build && (cd apps/api && npx tsc -p tsconfig.build.json)`: those tests load `apps/api/dist`.
 
@@ -45,6 +45,50 @@ None of these is evidence of a live integration. The live checks are listed sepa
 | End to end | `apps/web/e2e` | The built web app and API driven through Chromium |
 
 The last browser group follows one person through the whole product: a nurse in Boston signs up, sets roles, places and skills, imports a job, has a resume written from confirmed facts, reviews it, records the application, plans an interview, sees it on the daily list and in the weekly report. It also proves that this account cannot open the first account's jobs.
+
+## The ten scenarios of the redesign plan (R8)
+
+"Both directions" means: a change on the screen reaches the database and the other pages, and a change made by a scan, an automation or a connected program appears on the screen.
+
+| # | Scenario | Browser tests | Result |
+| --- | --- | --- | --- |
+| 1 | New account: setup, resume, first scan, first match | `setup`, `journey`, `scenarios` | passed |
+| 2 | Job found, resume, applied by email, LinkedIn and portal, interview, offer, rejection | `find-work`, `communicate`, `scenarios` | passed |
+| 3 | Email approved, rejected, edited, planned, missed because the computer was off | `communicate`, `scenarios` (**fake** Gmail) | passed |
+| 4 | Freelance post, proposal, project, hours, invoice, payment | `business` | passed |
+| 5 | Achievement without and with proof, in a resume, in a review | `career`, `ui` | passed |
+| 6 | Goal, plan, learning, certificate, skill confirmed | `growth` | passed |
+| 7 | Service missing, sign-in ended, job board down, no AI | `scenarios`, `settings`; every page once with a failing server | passed |
+| 8 | Backup, delete, restore: the same records | `settings` | passed |
+| 9 | A second account sees nothing of the first | `journey`, `career`, `business`, `growth`, `settings` | passed |
+| 10 | Double clicks, two tabs, server stopped while typing, hostile and very long text, empty lists | `scenarios`, `ui` | passed |
+
+**Faults that these tests found, all fixed in R8:**
+
+- An alert about a match opened a page that does not exist.
+- "Approve" could be pressed before the email was on the screen. The approval then counted, but nothing was sent.
+- After an approval that could not be sent, the request stayed without a way to go on.
+- When every job board was down, "Run scan" answered only "server error".
+- One post found by two search words was counted twice.
+- Discover hid a match that an alert had just announced.
+- A page that was open in a second tab kept old data; a reload could wipe text that was typed but not saved.
+- When the server stopped, a page lost its content instead of saying so.
+- One very long word made eight pages wider than a phone.
+- Lists with equal numbers changed their order on every visit.
+
+**Also checked by script, not part of the counts:** 63 pages on desktop and phone for accessibility rules (WCAG 2.1 A and AA, axe): no finding. All 37 designed screens were compared with the design by eye.
+
+## Response times with a lot of data (R8)
+
+Measured on copies of real listings: 3,000 jobs with their matches, 300 applications, 500 contacts, 1,000 alerts, 1,000 journal entries, 5,000 log lines. Cloud container with 4 cores. Your PC will differ.
+
+| What | Time |
+| --- | --- |
+| A page until everything is loaded, 63 pages | 0.33 s in the middle, 1.5 s for the slowest (Reports) |
+| Slowest single answer | 0.6 s (Career report) |
+| Dashboard | 0.35 s |
+| Jobs, 30 per page | 0.2 to 0.3 s |
+| Menu numbers, read on every page | 0.03 s |
 
 ## Response times and size (V3-M9)
 

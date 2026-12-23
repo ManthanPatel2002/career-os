@@ -1,7 +1,7 @@
 // The stack every browser test file runs on: its own API, web server, database and upload folder,
 // so files can run side by side. Queues are off and there is no AI model.
 import { spawn } from 'node:child_process';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { writeFileSync, mkdtempSync, rmSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -60,10 +60,14 @@ export function useStack(name, slot, { env = {} } = {}) {
     x.browser = await chromium.launch();
     x.page = await (await x.browser.newContext({ viewport: { width: 1440, height: 900 } })).newPage();
     x.page.setDefaultTimeout(15000);
+    // Every change the page asked for and every refusal, next to the screenshots.
+    if (process.env.E2E_SHOTS) x.page.on('response', (r) => { const m = r.request().method(); if (r.url().includes('/api/v1/') && (m !== 'GET' || r.status() >= 400)) calls.push(`${new Date().toISOString().slice(11, 23)} ${m} ${r.status()} ${new URL(r.url()).pathname}`); });
   });
+  const calls = [];
   // Screenshot after every test (useful when one fails). E2E_SHOTS=dir to keep them.
   afterEach(async (t) => {
     if (x.page && process.env.E2E_SHOTS) await x.page.screenshot({ path: join(process.env.E2E_SHOTS, `${name}-${t.name.replace(/[^a-z0-9]+/gi, '-').slice(0, 60)}.png`) }).catch(() => {});
+    if (process.env.E2E_SHOTS) writeFileSync(join(process.env.E2E_SHOTS, `${name}-${t.name.replace(/[^a-z0-9]+/gi, '-').slice(0, 60)}.txt`), `${calls.splice(0).join('\n')}\n`);
   });
   after(async () => {
     await x.browser?.close();

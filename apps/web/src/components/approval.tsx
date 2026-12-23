@@ -6,7 +6,7 @@ import { api } from '@/lib/api';
 import { runApproval, type Approval } from '@/lib/approvals';
 import { fmtDateTime } from '@/lib/constants';
 import { useAction, useApi } from '@/lib/hooks';
-import { Badge, Button, Fact, Modal, Notice } from './ui';
+import { Badge, Button, ErrorBox, Fact, Loading, Modal, Notice } from './ui';
 
 /** Render the exact payload the user is approving, readably. Values are text, never HTML. */
 export function PayloadView({ payload }: { payload: unknown }) {
@@ -67,6 +67,8 @@ export function ApprovalDialog({ approval, onClose, onApproved }: { approval: { 
   const id = String(approval.id ?? approval._id);
   const q = useApi<Approval>(['approvals', 'one', id], `/approvals/${id}`);
   const a = q.data ?? (approval as Approval);
+  // Nobody approves what is not on the screen yet.
+  const ready = !!(q.data || a.payload);
   const decide = useAction((approve: boolean) => api<any>(`/approvals/${id}/decision`, { body: { approve } }), {
     invalidate: TOUCHED,
     onSuccess: (r) => {
@@ -83,11 +85,11 @@ export function ApprovalDialog({ approval, onClose, onApproved }: { approval: { 
           <span className="min-w-0 break-words font-semibold">{a.detail?.title ?? a.summary}</span>
           <span className="text-xs text-muted">{preparedBy(a.requestedBy)}{a.expiresAt ? ` · waits until ${fmtDateTime(a.expiresAt)}` : ''}</span>
         </div>
-        {a.detail ? <ApprovalFacts approval={a} /> : <PayloadView payload={a.payload} />}
+        {a.detail ? <ApprovalFacts approval={a} /> : ready ? <PayloadView payload={a.payload} /> : q.isError ? <ErrorBox error={q.error} retry={() => q.refetch()} /> : <Loading />}
         {a.detail?.blocked && <Notice tone="amber">{a.detail.blocked} <Link href="/accounts" className="font-semibold underline">Open Accounts</Link></Notice>}
         <div className="flex flex-wrap justify-end gap-2">
           <Button onClick={() => decide.mutate(false)} disabled={decide.isPending}>Reject</Button>
-          <Button variant="primary" onClick={() => decide.mutate(true)} loading={decide.isPending} disabled={!!a.detail?.blocked}>{a.detail?.approveLabel ?? 'Approve'}</Button>
+          <Button variant="primary" onClick={() => decide.mutate(true)} loading={decide.isPending} disabled={!ready || !!a.detail?.blocked}>{a.detail?.approveLabel ?? 'Approve'}</Button>
         </div>
       </div>
     </Modal>

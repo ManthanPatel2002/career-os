@@ -112,8 +112,8 @@ describe('Learning, interviews, public texts and documents', () => {
     await dialog().getByLabel(/^Rounds in total/).fill('3');
     await button('Save', dialog()).click();
     await toast('Interview logged').waitFor();
-    await button('Open the interview with FIXTURE North').waitFor();
-    assert.match(await button('Open the interview with FIXTURE North').innerText(), /round 1 of 3/);
+    await button(/^Open the interview with FIXTURE North/).waitFor();
+    assert.match(await button(/^Open the interview with FIXTURE North/).innerText(), /round 1 of 3/);
     assert.equal((await api('GET', `/applications/${appId}`)).status ?? (await api('GET', `/applications/${appId}`)).application?.status, 'interview');
     const post = region('From the job description');
     await post.getByText(/Must-haves you meet: .*MongoDB/).waitFor();

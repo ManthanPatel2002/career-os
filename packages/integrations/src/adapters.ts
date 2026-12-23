@@ -623,7 +623,8 @@ export function parseRss(xml: string): Array<{ title: string; link: string; desc
     const linkHref = b.match(/<link[^>]*href="([^"]+)"/i)?.[1];
     items.push({
       title: stripHtml(tag(b, 'title') ?? ''),
-      link: (tag(b, 'link') || linkHref || '').trim(),
+      // In XML an address writes “&” as “&amp;”.
+      link: (tag(b, 'link') || linkHref || '').trim().replace(/&(amp|#38|#x26);/gi, '&'),
       description: stripHtml(tag(b, 'description') ?? tag(b, 'content') ?? tag(b, 'summary') ?? ''),
       pubDate: tag(b, 'pubDate') ?? tag(b, 'published') ?? tag(b, 'updated'),
       guid: tag(b, 'guid') ?? tag(b, 'id'),

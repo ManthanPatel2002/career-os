@@ -80,12 +80,16 @@ describe('Whole journeys, in both directions, and what goes wrong', () => {
     await button('Run scan').click();
     await toast('Scan finished').waitFor();
     assert.equal((await api('GET', '/jobs?limit=50')).items.filter((j) => j.title === 'React Developer').length, 1);
+    // Two search words found the same posts: each counts once, and the history says who started the scan.
+    const [last] = await x.db.collection('job_searches').find({}).sort({ startedAt: -1 }).limit(1).toArray();
+    assert.deepEqual([last.trigger, last.totals.fetched, last.totals.created, !!last.finishedAt], ['manual', 2, 0, true]);
     assert.equal((await api('GET', '/notifications?limit=50')).items.filter((n) => /match: React Developer/.test(n.title)).length, 1);
   });
 
   test('a job board that is down is named, and what was found before stays', async () => {
     file('jobs.json', { status: 503 });
     await button('Run scan').click();
+    await toast('No job source answered (Remotive)').waitFor();
     await main().getByRole('table').getByText(/Remotive/).first().waitFor();
     await menu('Home');
     await page.getByText('Remotive').first().waitFor();

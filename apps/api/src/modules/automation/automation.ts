@@ -1,4 +1,4 @@
-import { BadRequestException, Body, Controller, Delete, Get, Injectable, Logger, Module, NotFoundException, OnApplicationShutdown, Param, Patch, Post, Put, Query } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Delete, Get, HttpException, Injectable, Logger, Module, NotFoundException, OnApplicationShutdown, Param, Patch, Post, Put, Query } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import { Queue, Worker, type Job } from 'bullmq';
 import { createHash } from 'node:crypto';
@@ -42,6 +42,12 @@ interface RunData {
 }
 
 export { nextOccurrence, previousOccurrence, validateCron };
+
+/** A scan in which no source gave an answer. */
+const noneAnswered = (r: { perSource: any[] }) => {
+  const names = r.perSource.filter((s) => s.error).map((s) => s.label ?? s.source);
+  return `No job source answered${names.length ? ` (${names.slice(0, 5).join(', ')}${names.length > 5 ? ` and ${names.length - 5} more` : ''})` : ''}. Nothing new was read, and your jobs are unchanged.`;
+};
 
 /** Runs automation tasks. Shared by the BullMQ worker and the manual "run now" endpoint. */
 @Injectable()
@@ -103,7 +109,7 @@ export class AutomationRunner {
         const until = p.until ?? SCHEDULE_DEFAULTS.incrementalUntil;
         if (hm < from || hm > until) return { skipped: `outside the ${from}-${until} window` };
         const r = await this.sources.run(userId, { sources: p.sources, titles: p.titles, tiers: p.tiers, includeFreelance: p.includeFreelance }, by, undefined, 'incremental');
-        if (r.status === 'failed') throw new Error(`All ${r.attemptedSources} attempted sources failed`);
+        if (r.status === 'failed') throw new Error(noneAnswered(r));
         return { mode: 'incremental', status: r.status, search: r.totals, attempted: r.attemptedSources, skipped: r.skippedSources, failedSources: r.perSource.filter((s: any) => s.error).map((s: any) => s.source) };
       }
       case 'daily_report':
@@ -113,7 +119,7 @@ export class AutomationRunner {
       case 'full_scan':
       case 'daily_research': {
         const r = await this.sources.run(userId, { sources: p.sources, titles: p.titles, tiers: p.tiers, includeFreelance: p.includeFreelance }, by, undefined, 'full');
-        if (r.status === 'failed') throw new Error(`Full scan failed: all ${r.attemptedSources} attempted sources failed`);
+        if (r.status === 'failed') throw new Error(noneAnswered(r));
         const report = await this.analytics.report(userId, 'daily');
         await this.db.reports.create({ userId, type: 'daily', periodStart: report.periodStart, periodEnd: report.periodEnd, data: { ...report, search: r } });
         const failed = r.perSource.filter((s: any) => s.error).length;
@@ -662,7 +668,8 @@ export class AutomationService {
       await this.scheduler.enqueue(data);
       return { queued: true };
     }
-    const res = await this.runner.execute(data);
+    // Run here, so the person waits for it: say what went wrong instead of "server error".
+    const res = await this.runner.execute(data).catch((e: Error) => { throw e instanceof HttpException ? e : new BadRequestException(e.message.slice(0, 500)); });
     return { queued: false, ...res };
   }
 

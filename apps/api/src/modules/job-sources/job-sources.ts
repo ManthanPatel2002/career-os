@@ -254,7 +254,7 @@ export class JobSourcesService {
     for (const key of keys) {
       const a = (await this.adapterFor(userId, key))!;
       const doc: any = enabledDocs.get(key) ?? (await this.db.sources.findOne({ userId, key }).lean());
-      const base = { source: key, fetched: 0, created: 0, updated: 0, duplicates: 0, skipped: 0, durationMs: 0, attempts: 0 };
+      const base = { source: key, label: a.info.label, fetched: 0, created: 0, updated: 0, duplicates: 0, skipped: 0, durationMs: 0, attempts: 0 };
       // Circuit breaker.
       if (doc?.circuitOpenUntil && new Date(doc.circuitOpenUntil).getTime() > now) {
         perSource.push({ ...base, skippedReason: doc.lastStatus === 'blocked' && doc.consecutiveFailures < CIRCUIT_BREAKER_DEFAULTS.failureThreshold ? 'left alone for a day: the site asked for a sign-in or refused CareerOS. Press Test in Job sources to try sooner.' : `circuit open until ${new Date(doc.circuitOpenUntil).toISOString()} after ${doc.consecutiveFailures} failures` });

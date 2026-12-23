@@ -33,4 +33,21 @@ describe('approval components', () => {
     expect(calls.find((c) => c.method === 'POST')!.body).toEqual({ approve: false });
     expect(onApproved).not.toHaveBeenCalled();
   });
+
+  it('cannot be approved before its content is on the screen', async () => {
+    const calls = mockApi([detail, { method: 'POST', path: '/approvals/a1/decision', status: 201, body: { status: 'approved', approvalToken: 'one-time-code' } }]);
+    const onApproved = vi.fn();
+    renderWithQuery(<ApprovalDialog approval={{ id: 'a1' }} onClose={() => {}} onApproved={onApproved} />);
+    expect(screen.getByRole('button', { name: 'Approve' })).toBeDisabled();
+    fireEvent.click(await screen.findByRole('button', { name: 'Send now' }));
+    await waitFor(() => expect(onApproved).toHaveBeenCalledWith('one-time-code', expect.objectContaining({ payload: approval.payload })));
+    expect(calls.filter((c) => c.method === 'POST')).toHaveLength(1);
+  });
+
+  it('says it when the content does not load, and still cannot be approved', async () => {
+    mockApi([{ path: '/approvals/a1', status: 404, body: { message: 'Approval not found' } }]);
+    renderWithQuery(<ApprovalDialog approval={{ id: 'a1' }} onClose={() => {}} onApproved={() => {}} />);
+    await screen.findByText(/Approval not found/);
+    expect(screen.getByRole('button', { name: 'Approve' })).toBeDisabled();
+  });
 });
