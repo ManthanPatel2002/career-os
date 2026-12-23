@@ -23,6 +23,8 @@ export interface UsageRecord {
   prompt?: string | null;
 }
 
+/** One question costs at most this many requests, with every model, every service and every wrong form counted together. */
+export const MAX_TRIES = 2;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 /**
@@ -36,7 +38,6 @@ export class LlmRouter {
     private readonly settings: RouterSettings,
     private readonly onUsage?: (u: UsageRecord) => void | Promise<void>,
     fetchFn?: FetchLike,
-    private readonly maxRetries = 2,
   ) {
     this.providers = new Map(configs.filter((c) => c.enabled).map((c) => [c.id, createProvider(c, fetchFn)]));
   }
@@ -65,7 +66,7 @@ export class LlmRouter {
     return out;
   }
 
-  async chat(req: LlmRequest): Promise<LlmResponse> {
+  async chat(req: LlmRequest, tries = { left: MAX_TRIES }): Promise<LlmResponse> {
     const list = this.candidates(req);
     if (!list.length) throw new NoProviderError(
       req.containsPersonalData && this.providers.size
@@ -75,31 +76,33 @@ export class LlmRouter {
     let lastErr: unknown;
     const signal = req.deadlineMs ? AbortSignal.timeout(req.deadlineMs) : undefined;
     const prompt = promptId(req.prompt ?? req.task);
-    for (const p of list) {
-      for (let attempt = 0; attempt <= this.maxRetries; attempt++) {
-        try {
-          const res = await p.chat(req, signal);
-          await this.onUsage?.({ task: req.task, providerId: p.config.id, model: res.model, ...res.usage, latencyMs: res.latencyMs, ok: true, prompt });
-          return res;
-        } catch (e) {
-          lastErr = e;
-          const retryable = e instanceof LlmError ? e.retryable : true;
-          await this.onUsage?.({ task: req.task, providerId: p.config.id, model: p.config.model, inputTokens: 0, outputTokens: 0, costUsd: 0, latencyMs: 0, ok: false, error: String((e as Error).message).slice(0, 300), prompt });
-          if (signal?.aborted) throw e;
-          if (!retryable) break;
-          if (attempt < this.maxRetries) await sleep(400 * 2 ** attempt + Math.random() * 200);
-        }
+    // The second request goes to the next model where there is one. "Too many requests" is not answered with another request to the same one.
+    for (let i = 0; tries.left > 0; i++) {
+      const p = list[Math.min(i, list.length - 1)]!;
+      tries.left--;
+      try {
+        const res = await p.chat(req, signal);
+        await this.onUsage?.({ task: req.task, providerId: p.config.id, model: res.model, ...res.usage, latencyMs: res.latencyMs, ok: true, prompt });
+        return res;
+      } catch (e) {
+        lastErr = e;
+        await this.onUsage?.({ task: req.task, providerId: p.config.id, model: p.config.model, inputTokens: 0, outputTokens: 0, costUsd: 0, latencyMs: 0, ok: false, error: String((e as Error).message).slice(0, 300), prompt });
+        if (signal?.aborted) throw e;
+        const again = i + 1 < list.length || !(e instanceof LlmError) || (e.retryable && e.status !== 429);
+        if (!again || !tries.left) break;
+        if (i + 1 >= list.length) await sleep(400 + Math.random() * 200);
       }
     }
     throw lastErr instanceof Error ? lastErr : new Error(String(lastErr));
   }
 
-  /** Ask for JSON, validate with zod, and retry once with the validation error as feedback. */
+  /** Ask for JSON and check it. An answer in the wrong form is asked for once more, with what was wrong, if a try is left. */
   async structured<T extends z.ZodTypeAny>(req: LlmRequest, schema: T): Promise<{ data: z.infer<T>; response: LlmResponse }> {
+    const tries = { left: MAX_TRIES };
     let messages = [...req.messages];
     let lastError = '';
-    for (let i = 0; i < 2; i++) {
-      const response = await this.chat({ ...req, messages, json: true });
+    while (tries.left > 0) {
+      const response = await this.chat({ ...req, messages, json: true }, tries);
       const parsed = parseJsonLoose(response.text);
       const result = schema.safeParse(parsed);
       if (result.success) return { data: result.data, response };

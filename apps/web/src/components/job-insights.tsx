@@ -51,7 +51,7 @@ export function ScoreBreakdown({ jobId, match, actions }: { jobId: string; match
   const against = [...new Set<string>([...(r.reasonsNotToApply ?? []), ...(r.concerns ?? [])])];
   return (
     <Card title={match.score == null ? 'What is known about the fit' : `Why ${Math.round(match.score)}%: score breakdown`} actions={<>{actions}<Link href="/settings?tab=matching" className="text-[13px] font-semibold text-brand-2 hover:underline">Edit weights</Link></>}>
-      <p className="-mt-2 mb-4 text-[13px] text-muted">{match.score == null ? 'The post says too little for a match number. These parts could be compared.' : 'How well this job fits your confirmed records. It is not a chance of being hired.'}</p>
+      <p className="-mt-2 mb-4 text-[13px] text-muted">{match.score == null ? 'The text says too little for a match number. These parts could be compared.' : 'How well this job fits your confirmed records. It is not a chance of being hired.'}</p>
       <ul className="space-y-2.5">
         {r.factors.map((f: any) => {
           const pct = Math.round(f.score * 100);

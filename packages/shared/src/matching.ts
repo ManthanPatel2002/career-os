@@ -73,7 +73,7 @@ export interface MatchResult {
 
 export type SimilarityFn = (a: string, b: string) => number;
 
-export const MATCH_ALGORITHM_VERSION = 'v6-deterministic';
+export const MATCH_ALGORITHM_VERSION = 'v7-deterministic';
 
 const TECH_ROLE = /\b(develop(er|ment)|engineer(ing)?|software|programmer|coder|full[- ]?stack|front[- ]?end|back[- ]?end|web|mobile|android|ios|devops|sre|cloud|data|machine learning|ml|ai|llm|architect|sde|qa|test automation|mern|mean|react|node|python|java|typescript|javascript|php|golang|\.net|technical lead|tech lead|cto)\b/i;
 const TITLE_STOP = new Set(['senior', 'junior', 'jr', 'sr', 'lead', 'principal', 'staff', 'associate', 'intern', 'remote', 'the', 'and', 'of', 'for', 'with', 'in', 'a', 'mid', 'level', 'i', 'ii', 'iii', 'f', 'm', 'd', 'w', 'x']);
@@ -309,9 +309,7 @@ export function computeMatch(
   if (role.fit < 0.5) reasonsNotToApply.push('The role appears to be outside your field.');
 
   const nextSteps: string[] = [];
-  if (score >= 70) nextSteps.push('Shortlist and generate a tailored resume and cover letter.');
-  else if (score >= 50) nextSteps.push('Review the missing skills; apply if you can show related experience.');
-  else nextSteps.push('Low fit: consider skipping unless the company is a priority.');
+  nextSteps.push(scoreAdvice(score));
   if (missingSkills.length) nextSteps.push(`Prepare to address: ${missingSkills.slice(0, 5).join(', ')}.`);
   if (unverified.length) nextSteps.push('Verify the unverified skills in Career Profile (add evidence).');
 
@@ -335,6 +333,10 @@ export function computeMatch(
     algorithmVersion: MATCH_ALGORITHM_VERSION,
   };
 }
+
+/** The first of the next steps: what the number suggests. */
+export const scoreAdvice = (score: number): string =>
+  score >= 70 ? 'Shortlist and generate a tailored resume and cover letter.' : score >= 50 ? 'Review the missing skills; apply if you can show related experience.' : 'Low fit: consider skipping unless the company is a priority.';
 
 export function seniorityFromYears(years: number): Seniority {
   if (years < 1) return 'junior';

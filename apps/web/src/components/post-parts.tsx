@@ -32,7 +32,7 @@ export function RiskReasons({ reasons }: { reasons: Array<{ key: string; why: st
 export function KnownFacts({ known }: { known?: { facts: string[]; missing: string[]; of: number } | null }) {
   if (!known) return null;
   const names = known.missing.map((k) => MATCH_FACTS[k as keyof typeof MATCH_FACTS]);
-  return <p className="text-[13px] text-muted">Based on {known.facts.length} of {known.of} facts.{names.length ? ` The post does not say: ${names.join(', ')}.` : ''}</p>;
+  return <p className="text-[13px] text-muted">Based on {known.facts.length} of {known.of} facts.{names.length ? ` The text does not say: ${names.join(', ')}.` : ''}</p>;
 }
 
 export const payWords = (p: { min: number | null; max: number | null; currency: string | null; period: string | null }): string => {

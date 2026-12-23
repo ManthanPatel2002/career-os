@@ -7,6 +7,7 @@ import { z } from 'zod';
 import { AuthUser, CurrentUser, ObjectIdPipe, ZodPipe, paged } from '../../common/common';
 import { nextOccurrence, previousOccurrence, validateCron } from '../../common/cron';
 import { AuditService } from '../../database/audit.service';
+import { markInterrupted } from '../../common/alive';
 import { DbService } from '../../database/database.module';
 import { EmailModule, EmailService, GmailRepliesService } from '../email/email';
 import { AlertsModule, GmailAlertsService } from '../posts/alerts';
@@ -219,7 +220,7 @@ export class AutomationRunner {
     }
     const scans = searches.map((s) => ({ executionId: String(s._id), mode: s.mode ?? 'full', trigger: s.trigger, startedAt: s.startedAt, finishedAt: s.finishedAt, status: s.status, created: s.totals?.created ?? 0 }));
     const attempted = scans.filter((s) => s.status !== 'running');
-    const overall = !attempted.length ? 'no_scans' : attempted.every((s) => s.status === 'failed') ? 'failed' : attempted.some((s) => s.status === 'failed' || s.status === 'partial') ? 'partial' : 'completed';
+    const overall = !attempted.length ? 'no_scans' : attempted.every((s) => s.status === 'failed') ? 'failed' : attempted.some((s) => ['failed', 'partial', 'interrupted'].includes(s.status)) ? 'partial' : 'completed';
     const report = await this.analytics.report(userId, 'daily');
     const fullRule: any = await this.db.rules.findOne({ userId, task: { $in: ['full_scan', 'daily_research'] }, enabled: true }).lean();
     const nextFullScan = fullRule ? nextOccurrence(fullRule.cron, fullRule.timezone || tz) : null;
@@ -350,6 +351,7 @@ export class AutomationScheduler implements OnApplicationShutdown {
       if (busy) return;
       busy = true;
       await this.care.tick().catch((e: Error) => this.log.warn(`backup and clean-up: ${e.message}`));
+      await markInterrupted(this.db.searches).catch(() => 0);
       await this.backup.settled().catch(() => undefined);
       await this.email.runDue().catch((e: Error) => this.log.warn(`scheduled email: ${e.message}`));
       await this.replies.checkAll().catch((e: Error) => this.log.warn(`reading answers: ${e.message}`));

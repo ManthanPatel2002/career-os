@@ -304,7 +304,7 @@ export class JobsService {
       { $unwind: { path: '$match', preserveNullAndEmptyArrays: true } },
     ];
     // A post that says too little has no score. It is not a bad match, so it can stay in the list.
-    if (q.minScore != null) pipeline.push({ $match: q.unscored ? { $or: [{ 'match.score': { $gte: q.minScore } }, { origin: 'post', 'match.score': null }] } : { 'match.score': { $gte: q.minScore } } });
+    if (q.minScore != null) pipeline.push({ $match: q.unscored ? { $or: [{ 'match.score': { $gte: q.minScore } }, { 'match.score': null }] } : { 'match.score': { $gte: q.minScore } } });
     const inLane = [...(q.lane ? [{ $match: laneFilter(q.lane) }] : []), ...(q.origin ? [{ $match: { origin: q.origin } }] : [])];
     const [items, count, lanes] = await Promise.all([
       this.db.jobs.aggregate([...pipeline, ...inLane, { $sort: { ...sort, _id: -1 } }, { $skip: (q.page - 1) * q.limit }, { $limit: q.limit }, { $project: { description: { $substrCP: ['$description', 0, 400] }, title: 1, company: 1, location: 1, locationTier: 1, city: 1, workMode: 1, indiaEligible: 1, kind: 1, source: 1, sourceLabel: 1, sources: 1, url: 1, status: 1, postedAt: 1, firstSeenAt: 1, employmentType: 1, salaryText: 1, saved: 1, budget: 1, duration: 1, origin: 1, platform: 1, authorName: 1, authorUrl: 1, authorType: 1, contactEmail: 1, contactPhone: 1, contactLink: 1, applyUrl: 1, riskLevel: 1, 'trust.own': 1, timesPosted: 1, repostedAt: 1, maybeSame: { $size: { $ifNull: ['$maybeSame', []] } }, skills: { $slice: [{ $ifNull: ['$requirements.requiredSkills', []] }, 8] }, deadline: 1, tags: 1, match: 1, injectionWarnings: 1, wordingWarnings: 1, requirements: { minYears: '$requirements.minYears', maxYears: '$requirements.maxYears' } } }]),
@@ -402,7 +402,7 @@ export class JobsService {
 
   /** Your saved searches, each with how many open listings were found since you last opened it. */
   async savedSearches(userId: string) {
-    const rows: any[] = await this.db.savedSearches.find({ userId }).sort({ createdAt: 1 }).lean();
+    const rows: any[] = await this.db.savedSearches.find({ userId, research: null }).sort({ createdAt: 1 }).lean();
     return Promise.all(rows.map(async (r) => {
       const q = jobQuerySchema.parse({ ...r.params, page: 1, limit: 1 });
       const since = new Date(r.openedAt ?? r.createdAt);
@@ -419,7 +419,8 @@ export class JobsService {
   async saveSearch(userId: string, name: string, params: Record<string, unknown>) {
     const parsed = savedParams.safeParse(params);
     if (!parsed.success) throw new BadRequestException('This search has a filter CareerOS does not know.');
-    if ((await this.db.savedSearches.countDocuments({ userId, name: { $ne: name } })) >= MAX_SAVED_SEARCHES) throw new BadRequestException(`You can keep ${MAX_SAVED_SEARCHES} searches. Delete one first.`);
+    if ((await this.db.savedSearches.countDocuments({ userId, name: { $ne: name }, research: null })) >= MAX_SAVED_SEARCHES) throw new BadRequestException(`You can keep ${MAX_SAVED_SEARCHES} searches. Delete one first.`);
+    if (await this.db.savedSearches.exists({ userId, name, research: { $ne: null } })) throw new BadRequestException('A saved research has this name. Choose another one.');
     const r: any = await this.db.savedSearches.findOneAndUpdate({ userId, name }, { $set: { params: parsed.data, openedAt: new Date() } }, { upsert: true, new: true }).lean();
     return { id: String(r._id), name: r.name, params: r.params, fresh: 0 };
   }
@@ -430,7 +431,7 @@ export class JobsService {
   }
 
   async removeSearch(userId: string, id: string) {
-    await this.db.savedSearches.deleteOne({ _id: id, userId });
+    await this.db.savedSearches.deleteOne({ _id: id, userId, research: null });
     return { ok: true };
   }
 

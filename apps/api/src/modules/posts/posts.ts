@@ -138,10 +138,10 @@ export class PostsService {
    * A post from a source that is read automatically. Clear openings are listed by rule, clear repeats are joined, everything
    * that is not clear waits for you. Nobody becomes a contact this way.
    */
-  async take(userId: string, input: PostInput, rules: ScanRules = NO_SCAN_RULES, opts: { ai?: boolean } = {}): Promise<{ result: 'known' | 'listed' | 'joined' | 'check' | 'filed' | 'left_out'; jobIds: string[]; changed: string[] }> {
+  async take(userId: string, input: PostInput, rules: ScanRules = NO_SCAN_RULES, opts: { ai?: boolean } = {}): Promise<{ result: 'known' | 'listed' | 'joined' | 'check' | 'filed' | 'left_out'; jobIds: string[]; changed: string[]; known?: string[] }> {
     const { id, duplicate } = await this.add(userId, input, opts);
-    if (duplicate) return { result: 'known', jobIds: [], changed: [] };
     const rec = await this.one(userId, id);
+    if (duplicate) return { result: 'known', jobIds: [], changed: [], known: (rec.jobIds ?? []).map(String) };
     const r = readingOf(rec);
     const file = async (reason: string) => void (await this.db.records.updateOne({ _id: rec._id }, { $set: { state: 'filed', reason, decidedBy: 'rule', decidedAt: new Date() } }));
     const over = (rec.found ?? []).find((f: any) => f.closes)?.closes;

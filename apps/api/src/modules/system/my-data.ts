@@ -22,6 +22,7 @@ import { STORAGE_AREAS, StorageService } from '../storage/storage.service';
 const NAMES: Partial<Record<UserCollection, string>> = {
   resumeVersions: 'fixed-resume-versions', resumeExports: 'resume-downloads', resumeChecks: 'resume-checks', resumeSuggestions: 'resume-suggestions', profiles: 'profile', items: 'career-entries-and-skills', appVersions: 'application-versions', appDocs: 'letters-and-answers', recruiters: 'contacts', contactMerges: 'merged-contacts', records: 'original-posts', jobMerges: 'joined-openings', outreach: 'messages', preps: 'interview-preparation', aiUsage: 'ai-usage', agentRuns: 'agent-activity', chunks: 'knowledge-base',
   rules: 'automation-rules', runs: 'automation-runs', cursors: 'source-positions', mcpServers: 'mcp-servers', mcpTools: 'mcp-tools', mcpLogs: 'mcp-calls', freelance: 'freelance-leads', applySessions: 'apply-sessions', apiTokens: 'access-tokens', journalDrafts: 'journal-drafts', promotions: 'promotion-case', presence: 'public-texts', clientProjects: 'freelance-projects', savedSearches: 'saved-searches', scheduled: 'scheduled-emails', inboxMarks: 'inbox-marks', repos: 'github-repositories',
+  researchRuns: 'researches', researchEvents: 'research-steps', researchSync: 'research-positions', rawItems: 'texts-from-sources', llmCache: 'saved-ai-answers',
 };
 
 const README = (name: string, day: string) => `CareerOS export

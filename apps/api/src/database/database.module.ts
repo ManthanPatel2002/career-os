@@ -89,6 +89,13 @@ export class DbService implements OnModuleInit {
   get presence() { return this.m('PresenceText'); }
   get clientProjects() { return this.m('ClientProject'); }
   get invoices() { return this.m('Invoice'); }
+  get researchRuns() { return this.m('ResearchRun'); }
+  get researchEvents() { return this.m('ResearchEvent'); }
+  get researchSync() { return this.m('ResearchSync'); }
+  get rawItems() { return this.m('RawItem'); }
+  /** Shared by all users: the public model list. */
+  get llmModels() { return this.m('LlmModel'); }
+  get llmCache() { return this.m('LlmCache'); }
   get reports() { return this.m('Report'); }
   get audit() { return this.m('AuditLog'); }
   get settings() { return this.m('Settings'); }

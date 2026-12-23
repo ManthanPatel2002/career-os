@@ -452,12 +452,16 @@ export const JobSearchSchema = new Schema(
     trigger: { type: String, enum: ['manual', 'automation'], default: 'manual' },
     mode: { type: String, enum: ['full', 'incremental'], default: 'full' },
     params: Mixed,
-    status: { type: String, enum: ['running', 'completed', 'partial', 'failed', 'skipped'], default: 'running' },
+    status: { type: String, enum: ['running', 'completed', 'partial', 'failed', 'skipped', 'interrupted'], default: 'running' },
     startedAt: Date,
+    /** Written again and again while it runs. An old time means that the program stopped. */
+    aliveAt: Date,
     finishedAt: Date,
     perSource: [{ source: String, fetched: Number, created: Number, updated: Number, duplicates: Number, skipped: Number, error: String, durationMs: Number, attempts: Number, skippedReason: String, olderThanCursor: Number, unchanged: Number, rematched: Number, filtered: Number }],
     totals: { fetched: Number, created: Number, updated: Number, duplicates: Number, filtered: Number },
     automationRunId: ObjectId,
+    /** The research this scan belongs to. */
+    researchRunId: ObjectId,
   },
   { ...opts, collection: 'job_searches' },
 );
@@ -626,7 +630,11 @@ OpportunityMergeSchema.index({ userId: 1, keptId: 1, createdAt: -1 });
 
 /** A search on the Discover page under a name of your own. */
 export const SavedSearchSchema = new Schema(
-  { userId: uid, name: { type: String, required: true }, params: Mixed, openedAt: Date },
+  {
+    userId: uid, name: { type: String, required: true }, params: Mixed, openedAt: Date,
+    /** A saved research: your sentence, the rules made from it, and when it was last run. Not set for a saved filter of the job list. */
+    research: { type: new Schema({ sentence: String, plan: Mixed, sources: [String], mode: String, minScore: Number, scheduled: Boolean, lastRunId: ObjectId, lastRunAt: Date }, { _id: false }), default: undefined },
+  },
   { ...opts, collection: 'saved_searches' },
 );
 SavedSearchSchema.index({ userId: 1, name: 1 }, { unique: true });
@@ -1066,6 +1074,17 @@ export const AiUsageSchema = new Schema(
     error: String,
     /** The CareerOS prompt behind the call and its version, such as `chat@2`. */
     prompt: String,
+    /** The kind of work (AI_WORK) that the model was chosen for. */
+    work: String,
+    /** How many openings were in the request. */
+    items: Number,
+    /** Why it failed, as a fixed word (LlmErrorKind). */
+    why: String,
+    /** Was it a request to a free model? Those count against the daily quota. */
+    free: Boolean,
+    /** Tried again after a first failure. */
+    second: Boolean,
+    researchRunId: ObjectId,
   },
   { ...opts, collection: 'ai_usage' },
 );
@@ -1259,7 +1278,7 @@ export const SourceCursorSchema = new Schema(
   {
     userId: uid,
     key: { type: String, required: true },
-    /** Newest postedAt seen; incremental scans skip older listings. */
+    /** Newest postedAt seen, for information. */
     lastPostedAt: Date,
     etag: String,
     lastModified: String,
@@ -1718,6 +1737,106 @@ export const PromotionCaseSchema = new Schema(
   { ...opts, collection: 'promotion_cases' },
 );
 
+// ------------------------------------------------------------------------------------------
+// AI Job Researcher
+// ------------------------------------------------------------------------------------------
+
+const RUN_STATES = ['running', 'completed', 'partial', 'failed', 'cancelled', 'interrupted'];
+
+/** One research, from your sentence to the report. */
+export const ResearchRunSchema = new Schema(
+  {
+    userId: uid,
+    savedSearchId: ObjectId,
+    trigger: { type: String, enum: ['manual', 'automation'], default: 'manual' },
+    automationRunId: ObjectId,
+    sentence: String,
+    /** The rules made from the sentence and your profile (ResearchPlan). */
+    plan: Mixed,
+    mode: { type: String, enum: ['all', 'new', 'day', 'week', 'dates'], default: 'all' },
+    from: Date,
+    to: Date,
+    minScore: Number,
+    status: { type: String, enum: RUN_STATES, default: 'running' },
+    /** The steps with their times, as they really happened. */
+    steps: [new Schema({ key: String, state: { type: String, enum: ['open', 'running', 'done', 'skipped', 'failed', 'waiting'] }, startedAt: Date, finishedAt: Date, note: String }, { _id: false })],
+    sources: [new Schema({ key: String, label: String, state: { type: String, enum: ['open', 'running', 'done', 'failed', 'skipped', 'link'] }, found: Number, created: Number, updated: Number, duplicates: Number, unchanged: Number, older: Number, filtered: Number, error: String, note: String, ms: Number, startedAt: Date, finishedAt: Date, reachedBack: Date }, { _id: false })],
+    /** Every opening of this run in the order of the page: found by which source, new to this search or not, fits the sentence or not. */
+    results: [new Schema({ jobId: { type: ObjectId, required: true }, source: String, isNew: Boolean, updated: Boolean, fit: Number, score: Number, order: Number, group: { type: String, enum: ['fits', 'check', 'other'] }, why: [String] }, { _id: false })],
+    counts: Mixed,
+    /** Requests, tokens and models. `waiting`: work that waits for quota, with the time it goes on. */
+    ai: { requests: { type: Number, default: 0 }, inputTokens: { type: Number, default: 0 }, outputTokens: { type: Number, default: 0 }, saved: { type: Number, default: 0 }, models: { type: [String], default: [] }, waiting: Mixed, note: String },
+    /** Results of web search as links only. Their titles are not stored. */
+    web: Mixed,
+    report: Mixed,
+    error: String,
+    startedAt: Date,
+    aliveAt: Date,
+    cancelAt: Date,
+    finishedAt: Date,
+    seq: { type: Number, default: 0 },
+  },
+  { ...opts, collection: 'research_runs' },
+);
+ResearchRunSchema.index({ userId: 1, startedAt: -1 });
+ResearchRunSchema.index({ status: 1, aliveAt: 1 });
+
+/** What happened during a research, one line each. Removed after 90 days; the run itself stays. */
+export const ResearchEventSchema = new Schema(
+  { userId: uid, runId: { type: ObjectId, required: true }, seq: { type: Number, required: true }, at: { type: Date, required: true }, kind: { type: String, required: true }, text: String, data: Mixed },
+  { ...opts, collection: 'research_events' },
+);
+ResearchEventSchema.index({ runId: 1, seq: 1 }, { unique: true });
+ResearchEventSchema.index({ at: 1 }, { expireAfterSeconds: 90 * 86400 });
+
+/** For each saved search and source: the last good scan and what it showed. */
+export const ResearchSyncSchema = new Schema(
+  { userId: uid, search: { type: String, required: true }, source: { type: String, required: true }, lastPostedAt: Date, seen: { type: [String], default: [] }, lastFullScanAt: Date, lastIncrementalAt: Date },
+  { ...opts, collection: 'research_sync' },
+);
+ResearchSyncSchema.index({ userId: 1, search: 1, source: 1 }, { unique: true });
+
+/** The words of a source as they came, apart from the cleaned opening. Removed after 180 days. */
+export const RawItemSchema = new Schema(
+  { userId: uid, source: { type: String, required: true }, key: { type: String, required: true }, url: String, title: String, text: String, textHash: { type: String, required: true }, postedAt: Date, foundAt: { type: Date, required: true }, runId: ObjectId, jobId: ObjectId },
+  { ...opts, collection: 'raw_items' },
+);
+RawItemSchema.index({ userId: 1, source: 1, key: 1, textHash: 1 }, { unique: true });
+RawItemSchema.index({ userId: 1, jobId: 1 });
+RawItemSchema.index({ foundAt: 1 }, { expireAfterSeconds: 180 * 86400 });
+
+/** The public model list of OpenRouter as it was last read. It holds nothing about any person. */
+export const LlmModelSchema = new Schema(
+  {
+    id: { type: String, required: true },
+    name: String,
+    free: Boolean,
+    prices: { input: Number, output: Number, request: Number, image: Number },
+    context: Number,
+    maxOutput: Number,
+    kind: { type: String, enum: ['chat', 'decision'] },
+    input: [String],
+    params: [String],
+    reasoning: Mixed,
+    /** Is there a service for it that keeps nothing? */
+    keepsNothing: Boolean,
+    endsAt: Date,
+    alias: Boolean,
+    listedAt: Date,
+    goneAt: Date,
+  },
+  { ...opts, id: false, collection: 'llm_models' },
+);
+LlmModelSchema.index({ id: 1 }, { unique: true });
+
+/** Answers of a model by what was asked, so the same text is never sent twice. */
+export const LlmCacheSchema = new Schema(
+  { userId: uid, key: { type: String, required: true }, task: String, model: String, value: Mixed, expiresAt: { type: Date, required: true } },
+  { ...opts, collection: 'llm_cache' },
+);
+LlmCacheSchema.index({ userId: 1, key: 1 }, { unique: true });
+LlmCacheSchema.index({ expiresAt: 1 }, { expireAfterSeconds: 0 });
+
 export const MODELS = [
   { name: 'User', schema: UserSchema },
   { name: 'Session', schema: SessionSchema },
@@ -1782,6 +1901,12 @@ export const MODELS = [
   { name: 'PresenceText', schema: PresenceTextSchema },
   { name: 'ClientProject', schema: ClientProjectSchema },
   { name: 'Invoice', schema: InvoiceSchema },
+  { name: 'ResearchRun', schema: ResearchRunSchema },
+  { name: 'ResearchEvent', schema: ResearchEventSchema },
+  { name: 'ResearchSync', schema: ResearchSyncSchema },
+  { name: 'RawItem', schema: RawItemSchema },
+  { name: 'LlmModel', schema: LlmModelSchema },
+  { name: 'LlmCache', schema: LlmCacheSchema },
 ] as const;
 
 export type ModelName = (typeof MODELS)[number]['name'];

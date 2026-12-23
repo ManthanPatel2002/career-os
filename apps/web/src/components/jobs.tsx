@@ -81,7 +81,7 @@ export function JobCard({ job }: { job: any }) {
             {res.missingSkills?.length > 0 && <span className="text-muted">Not in your profile: {res.missingSkills.slice(0, 4).join(', ')}.</span>}
           </p>
         )}
-        {job.match && job.match.score == null ? <p className="mt-1.5 text-[13px] text-muted">The post says too little for a match number.</p> : band && <p className="mt-1.5 text-[13px] text-muted" title="From the match score alone">{band.label}</p>}
+        {job.match && job.match.score == null ? <p className="mt-1.5 text-[13px] text-muted">The text says too little for a match number.</p> : band && <p className="mt-1.5 text-[13px] text-muted" title="From the match score alone">{band.label}</p>}
         <p className="mt-1.5 text-xs text-muted">
           {job.postedAt ? `Posted ${fmtDate(job.postedAt)}` : `Found ${ago(job.firstSeenAt)}, post date not given`} · {job.sourceLabel ?? job.source}{job.sources?.length > 1 ? ` and ${plural(job.sources.length - 1, 'more source')}` : ''}{job.timesPosted > 1 ? ` · posted ${job.timesPosted} times` : ''}
           {job.maybeSame > 0 && <> · <Link href={`/job/${job._id}`} className="font-semibold text-brand-2 hover:underline">maybe the same as another</Link></>}

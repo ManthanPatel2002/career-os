@@ -31,6 +31,10 @@ export interface SearchQuery {
   remote: boolean;
   limit: number;
   includeFreelance: boolean;
+  /** How many pages of its answer to read, where a source has pages. Without it: 1. */
+  pages?: number;
+  /** Aborted when you cancel the search. */
+  signal?: AbortSignal;
 }
 
 export type SourceAccess = 'public_api' | 'api_key' | 'company_board' | 'feed' | 'mcp' | 'manual';

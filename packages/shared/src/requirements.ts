@@ -5,6 +5,8 @@ import { canonicalSkill, extractSkills } from './skills';
 export interface ExtractedRequirements {
   requiredSkills: string[];
   preferredSkills: string[];
+  /** Skills named only in the title. They are shown, but a title asks for nothing, so they never count in the match. */
+  titleSkills?: string[];
   minYears: number | null;
   maxYears: number | null;
   seniority: Seniority | null;
@@ -72,7 +74,7 @@ export function detectEmploymentType(text: string): EmploymentType {
 }
 
 /** Raise when extraction changes, so stored requirements are read again when the job is next scored. */
-export const REQUIREMENTS_VERSION = 2;
+export const REQUIREMENTS_VERSION = 3;
 
 /** "GitLab" in GitLab's own posts names the employer, not a skill. Only names that read as a skill are taken out. */
 function withoutEmployerName(text: string, company?: string | null): string {
@@ -87,7 +89,7 @@ function withoutEmployerName(text: string, company?: string | null): string {
 export function extractRequirements(title: string, description: string, company?: string | null): ExtractedRequirements {
   const secs = sections(description);
   const preferredText: string[] = [];
-  const requiredText: string[] = [title];
+  const requiredText: string[] = [];
   const responsibilities: string[] = [];
   for (const s of secs) {
     const body = s.body.join('\n');
@@ -117,6 +119,7 @@ export function extractRequirements(title: string, description: string, company?
   return {
     requiredSkills: required,
     preferredSkills: preferred,
+    titleSkills: extractSkills(withoutEmployerName(title, company)).filter((s) => !required.includes(s) && !preferred.includes(s)),
     minYears: years.min,
     maxYears: years.max,
     seniority: detectSeniority(title, description),

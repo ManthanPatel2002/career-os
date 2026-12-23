@@ -1,8 +1,25 @@
 # Implementation status (v2)
 
-Legend: ✅ implemented and verified by tests or a live run · 🟡 implemented, needs your credentials, sign-in or machine to verify live · ⛔ intentionally not automated.
+Legend: ✅ implemented and verified by tests or a live run · 🟡 implemented, needs your credentials, sign-in or machine to verify live · ⏳ not finished yet · ⛔ intentionally not automated.
 
 _Last updated: 2026-12-23. Plan: [PLAN_V2.md](PLAN_V2.md); all milestones M1–M12 are done. Tests: [TEST_REPORT.md](TEST_REPORT.md)._
+
+## AI Job Researcher progress (branch `feature/ai-researcher`, plan: [AI_RESEARCHER_PLAN.md](AI_RESEARCHER_PLAN.md))
+
+| Step | State | What it delivered |
+| --- | --- | --- |
+| **AR0** repair and base | ✅ | Faults 1, 2, 3, 5 and 7, each shown by a failing test before the repair. Words in a job title no longer count as skills asked for. A listing that says too little has no score, like a short post; saved scores are worked out again once, in parts. A scan that looks only for new listings reaches back 48 hours. A scan that stopped with the app is marked *Interrupted* and keeps what it found. One AI question costs at most two requests. Four sources are asked at the same time. New collections `research_runs`, `research_events`, `research_sync`, `raw_items`, `llm_models`, `llm_cache` |
+| **AR1** OpenRouter | ⏳ | |
+| **AR2** models | ⏳ | |
+| **AR3** quota | ⏳ | |
+| **AR4** AI models page | ⏳ | |
+| **AR5** research run | ⏳ | |
+| **AR6** web search | ⏳ | |
+| **AR7** researcher page | ⏳ | |
+| **AR8** reading and order | ⏳ | |
+| **AR9** only new, schedule | ⏳ | |
+| **AR10** connections | ⏳ | |
+| **AR11** finish | ⏳ | |
 
 ## Resume & CV Studio progress (branch `feature/resume-studio`, plan: [RESUME_STUDIO_PLAN.md](RESUME_STUDIO_PLAN.md))
 

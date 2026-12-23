@@ -6,6 +6,9 @@ import { AuthUser, CurrentUser, ZodPipe, paged } from '../../common/common';
 import { CryptoService } from '../../common/crypto.service';
 import { DbService } from '../../database/database.module';
 import { AuditService } from '../../database/audit.service';
+import type { Model } from 'mongoose';
+import { oneAtATime } from '../../common/one-at-a-time';
+import { keepAlive, markInterrupted } from '../../common/alive';
 import { guardedFetch } from '../../common/public-fetch';
 import { safetyOf } from '../../common/safety';
 import { JobsModule, JobsService } from '../jobs/jobs';
@@ -13,7 +16,7 @@ import { MatchingModule, MatchingService } from '../matching/matching';
 import { NotificationsModule, NotificationsService } from '../notifications/notifications';
 import { PostsModule, PostsService } from '../posts/posts';
 import { ProfileModule, ProfileService } from '../profile/profile';
-import { ADAPTERS, ADAPTER_MAP, BOARD_PROVIDERS, MIN_INTERVAL_MINUTES, type RawJob, HttpError, buildCustomAdapter, discoverBoards, customSourceDefSchema, type AdapterContext, type CustomSourceDef, type JobSourceAdapter } from '@careeros/integrations';
+import { ADAPTERS, ADAPTER_MAP, BOARD_PROVIDERS, MIN_INTERVAL_MINUTES, type RawJob, HttpError, buildCustomAdapter, discoverBoards, customSourceDefSchema, type AdapterContext, type CustomSourceDef, type JobSourceAdapter, type SearchQuery } from '@careeros/integrations';
 import { createHash, randomBytes } from 'node:crypto';
 import { CIRCUIT_BREAKER_DEFAULTS, DEFAULT_MIN_INTERVAL_MINUTES, restMinutes as restFor } from '@careeros/config';
 import { config } from '../../config';
@@ -23,6 +26,45 @@ export interface McpToolCaller {
   callForSource(userId: string, serverId: string, tool: string, args: Record<string, unknown>): Promise<{ structured: unknown; text: string }>;
 }
 export const MCP_CALLER: { current: McpToolCaller | null } = { current: null };
+
+/** A scan that looks only for new listings reaches back this much further than the last good scan. */
+export const LOOK_BACK_MS = 48 * 3600_000;
+
+/** So many sources are asked at the same time. */
+export const SOURCES_AT_ONCE = 4;
+
+export interface SourceEntry {
+  source: string; label: string; fetched: number; created: number; updated: number; duplicates: number; skipped: number; durationMs: number; attempts: number;
+  filtered?: number; toCheck?: number; olderThanCursor?: number; unchanged?: number; rematched?: number; error?: string; skippedReason?: string;
+}
+export interface SourceResult {
+  entry: SourceEntry;
+  createdIds: string[];
+  changedIds: string[];
+  /** Openings you had before and that this source showed again. */
+  sameIds: string[];
+  raws?: RawJob[];
+}
+/** What to ask a source for, and which memory says what is new. */
+export interface SourceScan {
+  query: SearchQuery;
+  onlyNew: boolean;
+  /** Keep the pause a source asks for between two calls. */
+  paced: boolean;
+  memory: { model: Model<any>; where: (key: string) => Record<string, unknown> };
+  /** Published in this time. A listing without a date stays in: its date is not known. */
+  between?: { from: Date | null; to: Date | null };
+}
+
+/** Works through a list, `n` at a time, and keeps the order of the list. */
+export async function inGroups<T, R>(items: T[], n: number, work: (item: T, i: number) => Promise<R>): Promise<R[]> {
+  const out = new Array<R>(items.length);
+  let next = 0;
+  await Promise.all(Array.from({ length: Math.min(n, items.length) }, async () => {
+    for (let i = next++; i < items.length; i = next++) out[i] = await work(items[i]!, i);
+  }));
+  return out;
+}
 
 // Search phrases per tier come from the user's location preferences (tierSearchLocations).
 
@@ -247,121 +289,144 @@ export class JobSourcesService {
     const locations = [...new Set(tiers.flatMap((t) => tierLocs[t] ?? []))];
     const enabled: any[] = await this.db.sources.find({ userId, enabled: true }).lean();
     const enabledDocs = new Map(enabled.map((d) => [d.key, d]));
-    const keys = (params.sources?.length ? params.sources : enabled.map((s) => s.key)).filter((k) => {
+    const keys = [...new Set(params.sources?.length ? params.sources : enabled.map((s) => s.key))].filter((k) => {
       const ad = ADAPTER_MAP.get(k) ?? (enabledDocs.get(k)?.custom ? this.adapterFromDoc(userId, k, enabledDocs.get(k)) : null);
       return !!ad && ad.info.access !== 'manual';
     });
-    const search = await this.db.searches.create({ userId, trigger, mode, params: { titles, tiers, sources: keys, includeFreelance: params.includeFreelance ?? true }, status: 'running', startedAt: new Date(), automationRunId });
-    const saved: any = await this.db.settings.findOne({ userId }).select('scan').lean();
-    const rules: ScanRules = { ...NO_SCAN_RULES, ...saved?.scan };
-    const perSource: any[] = [];
-    const toMatch: string[] = [];
-    const safety = await safetyOf(this.db, userId);
-    const createdIds: string[] = [];
+    const search = await this.db.searches.create({ userId, trigger, mode, params: { titles, tiers, sources: keys, includeFreelance: params.includeFreelance ?? true }, status: 'running', startedAt: new Date(), aliveAt: new Date(), automationRunId });
+    const alive = keepAlive(this.db.searches, search._id);
+    let status = 'failed';
+    try {
+      const plan: SourceScan = {
+        query: { titles, locations, homeCountry: { name: prefs.homeCountry.name, code: prefs.homeCountry.code }, remote: tiers.includes(4) || tiers.includes(6) || tiers.includes(7), limit: 50, includeFreelance: params.includeFreelance ?? true },
+        onlyNew: mode === 'incremental', paced: mode === 'incremental', memory: { model: this.db.cursors, where: (key) => ({ userId, key }) },
+      };
+      const done = await inGroups(keys, SOURCES_AT_ONCE, async (key) => {
+        const r = await this.scanSource(userId, key, plan);
+        await this.db.searches.updateOne({ _id: search._id }, { $push: { perSource: r.entry } });
+        return r;
+      });
+      const perSource = done.map((d) => d.entry);
+      const totals = perSource.reduce((acc, s) => ({ fetched: acc.fetched + s.fetched, created: acc.created + s.created, updated: acc.updated + s.updated, duplicates: acc.duplicates + s.duplicates, filtered: acc.filtered + (s.filtered ?? 0) }), { filtered: 0, fetched: 0, created: 0, updated: 0, duplicates: 0 });
+      const createdIds = done.flatMap((d) => d.createdIds);
+      const toMatch = [...new Set(done.flatMap((d) => [...d.createdIds, ...d.changedIds]))];
+      const attempted = perSource.filter((s) => !s.skippedReason);
+      const errors = attempted.filter((s) => s.error).length;
+      await this.db.searches.updateOne({ _id: search._id }, { $set: { perSource, totals } });
+      // Score new and changed jobs; alert on high matches (once per job). Only then is the scan over: Home shows its matches.
+      if (toMatch.length) await this.matching.matchJobs(userId, toMatch, { force: true });
+      const highMatchAlerts = await this.alertHighMatches(userId, createdIds);
+      await this.alertTargetCompanies(userId, createdIds, String(search._id));
+      // 'skipped': nothing was due (pacing / open circuit). Never reported as a successful search.
+      status = !keys.length ? 'completed' : !attempted.length ? 'skipped' : errors === attempted.length ? 'failed' : errors ? 'partial' : 'completed';
+      return { searchId: String(search._id), mode, status, totals, perSource, highMatchAlerts, noSourcesEnabled: !keys.length, attemptedSources: attempted.length, skippedSources: perSource.length - attempted.length };
+    } finally {
+      alive.stop();
+      await this.db.searches.updateOne({ _id: search._id }, { $set: { status, finishedAt: new Date() } });
+    }
+  }
+
+  /**
+   * Asks one source and stores what it answers. Never throws: a failure is written into `entry`, on the source and as a notice,
+   * and the other sources go on. Sources are asked at the same time; storing happens one after the other, so two sources that
+   * bring the same opening do not both create it.
+   */
+  async scanSource(userId: string, key: string, plan: SourceScan): Promise<SourceResult> {
+    const doc: any = await this.db.sources.findOne({ userId, key }).lean();
+    const a = ADAPTER_MAP.get(key) ?? this.adapterFromDoc(userId, key, doc);
+    const base: SourceEntry = { source: key, label: a?.info.label ?? key, fetched: 0, created: 0, updated: 0, duplicates: 0, skipped: 0, durationMs: 0, attempts: 0 };
+    const result = (extra: Partial<SourceEntry>): SourceResult => ({ entry: { ...base, ...extra }, createdIds: [], changedIds: [], sameIds: [] });
+    if (!a) return result({ skippedReason: 'this source no longer exists' });
     const now = Date.now();
-    for (const key of keys) {
-      const a = (await this.adapterFor(userId, key))!;
-      const doc: any = enabledDocs.get(key) ?? (await this.db.sources.findOne({ userId, key }).lean());
-      const base = { source: key, label: a.info.label, fetched: 0, created: 0, updated: 0, duplicates: 0, skipped: 0, durationMs: 0, attempts: 0 };
-      // Circuit breaker.
-      if (doc?.circuitOpenUntil && new Date(doc.circuitOpenUntil).getTime() > now) {
-        perSource.push({ ...base, skippedReason: doc.lastStatus === 'blocked' && doc.consecutiveFailures < CIRCUIT_BREAKER_DEFAULTS.failureThreshold ? 'left alone for a day: the site asked for a sign-in or refused CareerOS. Press Test in Job sources to try sooner.' : `circuit open until ${new Date(doc.circuitOpenUntil).toISOString()} after ${doc.consecutiveFailures} failures` });
-        continue;
-      }
-      // Per-source pacing (incremental scans only; a manual or full run always goes through).
-      const minInterval = doc?.minIntervalMinutes ?? MIN_INTERVAL_MINUTES[key] ?? DEFAULT_MIN_INTERVAL_MINUTES;
-      if (mode === 'incremental' && doc?.lastFetchAt && now - new Date(doc.lastFetchAt).getTime() < minInterval * 60_000) {
-        perSource.push({ ...base, skippedReason: `rate limit: next call allowed after ${minInterval} min` });
-        continue;
-      }
-      const t0 = Date.now();
-      const ctx = await this.ctx(userId, key);
-      let attempts = 0;
-      try {
-        let raws: RawJob[] = [];
+    // Circuit breaker.
+    if (doc?.circuitOpenUntil && new Date(doc.circuitOpenUntil).getTime() > now)
+      return result({ skippedReason: doc.lastStatus === 'blocked' && doc.consecutiveFailures < CIRCUIT_BREAKER_DEFAULTS.failureThreshold ? 'left alone for a day: the site asked for a sign-in or refused CareerOS. Press Test in Job sources to try sooner.' : `circuit open until ${new Date(doc.circuitOpenUntil).toISOString()} after ${doc.consecutiveFailures} failures` });
+    // Per-source pacing (planned scans only; a run you start yourself always goes through).
+    const minInterval = doc?.minIntervalMinutes ?? MIN_INTERVAL_MINUTES[key] ?? DEFAULT_MIN_INTERVAL_MINUTES;
+    if (plan.paced && doc?.lastFetchAt && now - new Date(doc.lastFetchAt).getTime() < minInterval * 60_000) return result({ skippedReason: `rate limit: next call allowed after ${minInterval} min` });
+
+    const t0 = Date.now();
+    const ctx = await this.ctx(userId, key);
+    let attempts = 0;
+    try {
+      let raws: RawJob[] = await oneAtATime(`source:${userId}:${key}`, async () => {
         for (;;) {
           attempts++;
           try {
-            raws = await a.search({ titles, locations, homeCountry: { name: prefs.homeCountry.name, code: prefs.homeCountry.code }, remote: tiers.includes(4) || tiers.includes(6) || tiers.includes(7), limit: 50, includeFreelance: params.includeFreelance ?? true }, ctx);
-            break;
+            return await a.search(plan.query, ctx);
           } catch (e) {
             const transient = !(e instanceof HttpError) || e.status === 429 || e.status >= 500;
-            if (!transient || attempts >= 2) throw e;
+            if (!transient || attempts >= 2 || plan.query.signal?.aborted) throw e;
             await new Promise((r) => setTimeout(r, 1500));
           }
         }
-        // Several search words can find the same post. It is one post: counted and stored once.
-        raws = [...new Map(raws.map((r) => [r.externalId ?? r.url, r])).values()];
-        // Cursor filtering.
-        const cursor: any = await this.db.cursors.findOne({ userId, key }).lean();
-        const seen = new Set<string>(cursor?.seen ?? []);
-        const sig = (r: RawJob) => createHash('sha1').update(`${r.externalId ?? r.url}|${r.title}|${(r.description ?? '').length}`).digest('hex').slice(0, 16);
-        let olderThanCursor = 0;
-        let unchanged = 0;
-        const fresh = mode === 'incremental'
-          ? raws.filter((r) => {
-              if (seen.has(sig(r))) return void unchanged++, false;
-              if (cursor?.lastPostedAt && r.postedAt && r.postedAt.getTime() < new Date(cursor.lastPostedAt).getTime() - 3600_000) return void olderThanCursor++, false;
-              return true;
-            })
-          : raws;
+      });
+      // Several search words can find the same post. It is one post: counted and stored once.
+      raws = [...new Map(raws.map((r) => [r.externalId ?? r.url, r])).values()];
+      // What this search has seen before.
+      const where = plan.memory.where(key);
+      const memory: any = await plan.memory.model.findOne(where).lean();
+      const seen = new Set<string>(memory?.seen ?? []);
+      const sig = (r: RawJob) => createHash('sha1').update(`${r.externalId ?? r.url}|${r.title}|${(r.description ?? '').length}`).digest('hex').slice(0, 16);
+      // Reaches back from the last good scan, and always to the newest date seen: a source can show a listing late.
+      const lastGood = Math.max(+new Date(memory?.lastFullScanAt ?? 0), +new Date(memory?.lastIncrementalAt ?? 0));
+      const since = lastGood ? Math.min(lastGood - LOOK_BACK_MS, memory?.lastPostedAt ? +new Date(memory.lastPostedAt) : Infinity) : 0;
+      let olderThanCursor = 0;
+      let unchanged = 0;
+      const fresh = raws.filter((r) => {
+        if (plan.between && r.postedAt && ((plan.between.from && r.postedAt < plan.between.from) || (plan.between.to && r.postedAt > plan.between.to))) return void olderThanCursor++, false;
+        if (!plan.onlyNew) return true;
+        if (seen.has(sig(r))) return void unchanged++, false;
+        if (since && r.postedAt && r.postedAt.getTime() < since) return void olderThanCursor++, false;
+        return true;
+      });
+      const out = await oneAtATime(`ingest:${userId}`, async () => {
+        const saved: any = await this.db.settings.findOne({ userId }).select('scan').lean();
+        const rules: ScanRules = { ...NO_SCAN_RULES, ...saved?.scan };
         const r = await this.jobs.ingest(userId, fresh.filter((x) => !x.post), key, a.info.label, rules);
         const p = await this.takePosts(userId, fresh, key, a.info.label, rules);
-        r.createdIds.push(...p.createdIds);
-        createdIds.push(...r.createdIds);
-        toMatch.push(...r.createdIds, ...(r.changedIds ?? []));
-        const newest = raws.reduce<number>((m, x) => Math.max(m, x.postedAt?.getTime() ?? 0), cursor?.lastPostedAt ? new Date(cursor.lastPostedAt).getTime() : 0);
-        const allSigs = [...raws.map(sig), ...(cursor?.seen ?? [])];
-        await this.db.cursors.updateOne(
-          { userId, key },
-          { $set: { seen: [...new Set(allSigs)].slice(0, 3000), ...(newest ? { lastPostedAt: new Date(newest) } : {}), [mode === 'full' ? 'lastFullScanAt' : 'lastIncrementalAt']: new Date() }, $setOnInsert: { userId, key } },
+        const newest = raws.reduce<number>((m, x) => Math.max(m, x.postedAt?.getTime() ?? 0), memory?.lastPostedAt ? new Date(memory.lastPostedAt).getTime() : 0);
+        await plan.memory.model.updateOne(
+          where,
+          { $set: { seen: [...new Set([...raws.map(sig), ...(memory?.seen ?? [])])].slice(0, 3000), ...(newest ? { lastPostedAt: new Date(newest) } : {}), [plan.onlyNew ? 'lastIncrementalAt' : 'lastFullScanAt']: new Date(t0) }, $setOnInsert: where },
           { upsert: true },
         );
-        perSource.push({ ...base, fetched: r.fetched + p.fetched + olderThanCursor + unchanged, created: r.created + p.listed, updated: r.updated + p.updated, duplicates: r.duplicates + p.known, skipped: r.skipped + p.filed, filtered: r.filtered + p.leftOut, toCheck: p.check, olderThanCursor, unchanged, rematched: r.changedIds?.length ?? 0, durationMs: Date.now() - t0, attempts });
-        await this.db.sources.updateOne({ userId, key }, { $set: { lastRunAt: new Date(), lastFetchAt: new Date(), lastOkAt: new Date(), lastStatus: 'ok', lastError: null, lastCount: raws.length, consecutiveFailures: 0, circuitOpenUntil: null, health: { ok: true, detail: `Last run fetched ${raws.length} listings`, checkedAt: new Date() } }, $setOnInsert: { userId, key } }, { upsert: true });
-      } catch (e) {
-        const msg = (e as Error).message.slice(0, 300);
-        const blocked = (e instanceof HttpError && (e.status === 401 || e.status === 403)) || /bot protection|captcha/i.test(msg);
-        const failures = (doc?.consecutiveFailures ?? 0) + 1;
-        const stop = blocked && safety.stopOnBlock;
-        const open = stop || failures >= CIRCUIT_BREAKER_DEFAULTS.failureThreshold;
-        const restMinutes = stop ? 24 * 60 : restFor(failures);
-        perSource.push({ ...base, error: msg, durationMs: Date.now() - t0, attempts });
-        await this.db.sources.updateOne(
-          { userId, key },
-          { $set: { lastRunAt: new Date(), lastFetchAt: new Date(), lastStatus: blocked ? 'blocked' : 'error', lastError: msg, consecutiveFailures: failures, ...(open ? { circuitOpenUntil: new Date(Date.now() + restMinutes * 60_000) } : {}), health: { ok: false, detail: msg, checkedAt: new Date() } }, $setOnInsert: { userId, key } },
-          { upsert: true },
-        );
-        await this.notifications.notify(userId, { type: 'integration_failure', title: stop ? `${a.info.label} ${/bot protection|captcha/i.test(msg) ? 'showed a CAPTCHA' : 'asked for a sign-in or refused CareerOS'}` : open ? `${a.info.label} paused after ${failures} failures` : `${a.info.label} failed`, body: stop ? `${msg} CareerOS leaves it alone for a day. Nothing else was affected.` : open ? `${msg} CareerOS will retry after ${CIRCUIT_BREAKER_DEFAULTS.coolDownMinutes} minutes.` : msg, link: '/integrations', dedupeKey: `source_fail:${key}:${new Date().toISOString().slice(0, 10)}` });
-        this.logger.warn(`source ${key} failed (${failures}x): ${msg}`);
-      }
+        return { r, p };
+      });
+      const { r, p } = out;
+      await this.db.sources.updateOne({ userId, key }, { $set: { lastRunAt: new Date(), lastFetchAt: new Date(), lastOkAt: new Date(), lastStatus: 'ok', lastError: null, lastCount: raws.length, consecutiveFailures: 0, circuitOpenUntil: null, health: { ok: true, detail: `Last run fetched ${raws.length} listings`, checkedAt: new Date() } }, $setOnInsert: { userId, key } }, { upsert: true });
+      return {
+        entry: { ...base, fetched: r.fetched + p.fetched + olderThanCursor + unchanged, created: r.created + p.listed, updated: r.updated + p.updated, duplicates: r.duplicates + p.known, skipped: r.skipped + p.filed, filtered: r.filtered + p.leftOut, toCheck: p.check, olderThanCursor, unchanged, rematched: r.changedIds?.length ?? 0, durationMs: Date.now() - t0, attempts },
+        createdIds: [...r.createdIds, ...p.createdIds], changedIds: r.changedIds ?? [], sameIds: [...(r.sameIds ?? []), ...p.sameIds],
+        raws: fresh,
+      };
+    } catch (e) {
+      if (plan.query.signal?.aborted) return result({ skippedReason: 'stopped by you', durationMs: Date.now() - t0, attempts });
+      const msg = (e as Error).message.slice(0, 300);
+      const blocked = (e instanceof HttpError && (e.status === 401 || e.status === 403)) || /bot protection|captcha/i.test(msg);
+      const failures = (doc?.consecutiveFailures ?? 0) + 1;
+      const stop = blocked && (await safetyOf(this.db, userId)).stopOnBlock;
+      const open = stop || failures >= CIRCUIT_BREAKER_DEFAULTS.failureThreshold;
+      const restMinutes = stop ? 24 * 60 : restFor(failures);
+      await this.db.sources.updateOne(
+        { userId, key },
+        { $set: { lastRunAt: new Date(), lastFetchAt: new Date(), lastStatus: blocked ? 'blocked' : 'error', lastError: msg, consecutiveFailures: failures, ...(open ? { circuitOpenUntil: new Date(Date.now() + restMinutes * 60_000) } : {}), health: { ok: false, detail: msg, checkedAt: new Date() } }, $setOnInsert: { userId, key } },
+        { upsert: true },
+      );
+      await this.notifications.notify(userId, { type: 'integration_failure', title: stop ? `${a.info.label} ${/bot protection|captcha/i.test(msg) ? 'showed a CAPTCHA' : 'asked for a sign-in or refused CareerOS'}` : open ? `${a.info.label} paused after ${failures} failures` : `${a.info.label} failed`, body: stop ? `${msg} CareerOS leaves it alone for a day. Nothing else was affected.` : open ? `${msg} CareerOS will retry after ${CIRCUIT_BREAKER_DEFAULTS.coolDownMinutes} minutes.` : msg, link: '/integrations', dedupeKey: `source_fail:${key}:${new Date().toISOString().slice(0, 10)}` });
+      this.logger.warn(`source ${key} failed (${failures}x): ${msg}`);
+      return result({ error: msg, durationMs: Date.now() - t0, attempts });
     }
-    const totals = perSource.reduce((acc, s) => ({ fetched: acc.fetched + s.fetched, created: acc.created + s.created, updated: acc.updated + s.updated, duplicates: acc.duplicates + s.duplicates, filtered: acc.filtered + (s.filtered ?? 0) }), { filtered: 0, fetched: 0, created: 0, updated: 0, duplicates: 0 });
-    const attempted = perSource.filter((s) => !s.skippedReason);
-    const errors = attempted.filter((s) => s.error).length;
-    // 'skipped': nothing was due (pacing / open circuit). Never reported as a successful search.
-    const status = !keys.length ? 'completed' : !attempted.length ? 'skipped' : errors === attempted.length ? 'failed' : errors ? 'partial' : 'completed';
-    await this.db.searches.updateOne({ _id: search._id }, { $set: { perSource, totals } });
-
-    // Score new and changed jobs; alert on high matches (once per job). Only then is the scan over: Home shows its matches.
-    let highAlerts = 0;
-    try {
-      if (toMatch.length) await this.matching.matchJobs(userId, [...new Set(toMatch)], { force: true });
-      highAlerts = await this.alertHighMatches(userId, createdIds);
-      await this.alertTargetCompanies(userId, createdIds, String(search._id));
-    } finally {
-      await this.db.searches.updateOne({ _id: search._id }, { $set: { status, finishedAt: new Date() } });
-    }
-    return { searchId: String(search._id), mode, status, totals, perSource, highMatchAlerts: highAlerts, noSourcesEnabled: !keys.length, attemptedSources: attempted.length, skippedSources: perSource.length - attempted.length };
   }
 
   /** Posts by people are read one by one, oldest first, so an update meets the post it updates. Rules read them; a model reads only posts you add yourself. */
   private async takePosts(userId: string, raws: RawJob[], key: string, label: string, rules: ScanRules) {
-    const out = { fetched: 0, listed: 0, known: 0, updated: 0, check: 0, filed: 0, leftOut: 0, createdIds: [] as string[] };
+    const out = { fetched: 0, listed: 0, known: 0, updated: 0, check: 0, filed: 0, leftOut: 0, createdIds: [] as string[], sameIds: [] as string[] };
     for (const x of raws.filter((r) => r.post).sort((a, b) => (a.postedAt?.getTime() ?? 0) - (b.postedAt?.getTime() ?? 0))) {
       out.fetched++;
       const r = await this.posts.take(userId, { ...x.post!, url: x.url, postedAt: x.postedAt, channel: 'source', source: key, sourceLabel: label, externalId: x.externalId }, rules, { ai: false });
       out.createdIds.push(...r.jobIds);
+      out.sameIds.push(...r.changed, ...(r.known ?? []));
       out.listed += r.jobIds.length;
       out.updated += r.changed.length;
       if (r.result === 'known') out.known++;
@@ -414,6 +479,7 @@ export class JobSourcesService {
   }
 
   async history(userId: string, page: number, limit: number) {
+    await markInterrupted(this.db.searches, { userId });
     const [items, total] = await Promise.all([this.db.searches.find({ userId }).sort({ startedAt: -1 }).skip((page - 1) * limit).limit(limit).lean(), this.db.searches.countDocuments({ userId })]);
     return paged(items, total, page, limit);
   }

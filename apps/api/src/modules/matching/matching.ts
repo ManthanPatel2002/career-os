@@ -1,7 +1,7 @@
 import { BadRequestException, Body, Controller, Get, Injectable, Logger, Module, NotFoundException, Param, Post, Query } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import { createHash } from 'node:crypto';
-import { MATCH_ALGORITHM_VERSION, REQUIREMENTS_VERSION, applicationStrategy, computeMatch, cosine, extractRequirements, extractSalary, extractSkills, jobQuality, keywordMatch, resumeWords, matchPost, postFacts, questionsToClarify, requirementsFrom, similarSkills, skillEvidence, skillKey, wordingFlags, type EvidenceSource, type MatchProfileInput, type MatchWeights, type Salary } from '@careeros/shared';
+import { MATCH_ALGORITHM_VERSION, REQUIREMENTS_VERSION, applicationStrategy, cosine, extractRequirements, extractSalary, extractSkills, jobQuality, keywordMatch, resumeWords, matchListing, matchPost, postFacts, questionsToClarify, requirementsFrom, similarSkills, skillEvidence, skillKey, wordingFlags, type EvidenceSource, type MatchProfileInput, type MatchWeights, type Salary } from '@careeros/shared';
 import { jobExtractionPrompt, jobExtractionSchema, matchExplanationPrompt } from '@careeros/ai';
 import { z } from 'zod';
 import { AgentTask } from '../../common/agent-run';
@@ -44,16 +44,27 @@ export class MatchingService {
     if (fromPost(job)) return void (job.requirements = requirementsFrom(job.facts));
     if (job.requirements && (job.requirements.version ?? 1) >= REQUIREMENTS_VERSION && job.wordingWarnings) return;
     const refined = String(job.requirements?.method ?? '').startsWith('llm');
-    job.requirements = refined ? { ...job.requirements, version: REQUIREMENTS_VERSION } : extractRequirements(job.title, job.description ?? '', job.company);
+    const now = extractRequirements(job.title, job.description ?? '', job.company);
+    // Skills that stand only in the title were counted as asked for until version 3.
+    const inText = (list: string[] = []) => list.filter((s) => !now.titleSkills?.includes(s));
+    job.requirements = refined ? { ...job.requirements, requiredSkills: inText(job.requirements.requiredSkills), preferredSkills: inText(job.requirements.preferredSkills), titleSkills: now.titleSkills, version: REQUIREMENTS_VERSION } : now;
     job.wordingWarnings = wordingFlags(job.description ?? '').map((f) => f.key);
     await this.db.jobs.updateOne({ _id: job._id }, { $set: { requirements: job.requirements, wordingWarnings: job.wordingWarnings } });
   }
 
   /** After an update: score again the jobs whose match came from an older version of the rules. */
   async refreshOutdated() {
-    const users: unknown[] = await this.db.matches.distinct('userId', { 'result.algorithmVersion': { $ne: MATCH_ALGORITHM_VERSION } });
+    const old = { 'result.algorithmVersion': { $ne: MATCH_ALGORITHM_VERSION } };
     let computed = 0;
-    for (const u of users) computed += (await this.matchJobs(String(u))).computed;
+    for (const u of (await this.db.matches.distinct('userId', old)) as unknown[]) {
+      // Hidden openings are scored again when you show them. The rest goes in parts, each only once.
+      for (let after: unknown = null; ; ) {
+        const rows: any[] = await this.db.matches.find({ userId: u, ...old, ...(after ? { _id: { $gt: after } } : {}) }).sort({ _id: 1 }).limit(500).select('jobId').lean();
+        if (!rows.length) break;
+        after = rows.at(-1)!._id;
+        computed += (await this.matchJobs(String(u), rows.map((r) => String(r.jobId)), { force: true })).computed;
+      }
+    }
     if (computed) this.logger.log(`Scored ${computed} jobs again with ${MATCH_ALGORITHM_VERSION}`);
     return computed;
   }
@@ -63,8 +74,8 @@ export class MatchingService {
     const requirements = { ...(job.requirements ?? extractRequirements(job.title, job.description ?? '', job.company)), salary: this.pay(job) };
     const sim = (a: string, b: string) => Math.max(0, cosine(hashingEmbedding(a), hashingEmbedding(b)));
     const input = { title: job.title, description: job.description ?? '', locationTier: job.locationTier ?? 0, workMode: job.workMode ?? 'unknown', indiaEligible: job.indiaEligible ?? false, requirements };
-    // A post says less than a listing: only what it says counts, and with too little there is no score at all.
-    return fromPost(job) ? matchPost(profile, input, job.facts, weights, sim) : computeMatch(profile, input, weights, sim);
+    // Only what the text says counts, and with too little there is no score at all.
+    return fromPost(job) ? matchPost(profile, input, job.facts, weights, sim) : matchListing(profile, { ...input, company: job.company }, weights, sim);
   }
 
   async matchJobs(userId: string, jobIds?: string[], opts: { force?: boolean } = {}) {

@@ -399,7 +399,7 @@ describe('CareerOS v3 (e2e)', () => {
       await db.matches.updateMany({ userId }, { $set: { 'result.algorithmVersion': 'v5-deterministic', weightsHash: 'old' } });
       expect(await app.get(MatchingService).refreshOutdated()).toBeGreaterThan(4);
       expect((await db.jobs.findById(ids[0]).lean()).requirements.requiredSkills).toEqual(['Negotiation', 'People Management', 'Power BI', 'Tableau']);
-      expect((await db.jobs.findById(ids[1]).lean()).requirements).toMatchObject({ requiredSkills: ['Negotiation'], version: 2 });
+      expect((await db.jobs.findById(ids[1]).lean()).requirements).toMatchObject({ requiredSkills: ['Negotiation'], version: 3 });
       expect(await app.get(MatchingService).refreshOutdated()).toBe(0);
     });
 

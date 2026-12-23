@@ -1,6 +1,6 @@
 /** From a read post to an opening in the list: your corrections, the kind of work, what is asked for, and the match. */
 import type { EmploymentType, MatchWeights, OpportunityKind, WorkMode } from './constants';
-import { computeMatch, type FactorScore, type MatchJobInput, type MatchProfileInput, type MatchResult, type SimilarityFn } from './matching';
+import { computeMatch, scoreAdvice, type FactorScore, type MatchJobInput, type MatchProfileInput, type MatchResult, type SimilarityFn } from './matching';
 import { AUTHOR_TYPES, emptyOpening, hideContacts, knownFacts, plainPost, LISTED_KINDS, MATCH_FACTS, type AuthorType, type Fact, type MatchFact, type OpeningFacts, type PostKind, type PostReading } from './posts';
 import { detectSeniority, REQUIREMENTS_VERSION, type ExtractedRequirements } from './requirements';
 import { formatSalary, type Salary } from './salary';
@@ -83,40 +83,69 @@ export function requirementsFrom(o: OpeningFacts): ExtractedRequirements {
 
 // ---------- the match ----------
 
-/** Below this many facts a post is not scored: the number would only look exact. */
+/** Below this many facts a text is not scored: the number would only look exact. */
 export const MIN_FACTS = 3;
 export interface PostMatch extends Omit<MatchResult, 'score'> {
   score: number | null;
   known: { facts: MatchFact[]; missing: MatchFact[]; of: number };
 }
-const NEEDS: Record<keyof MatchWeights, (o: OpeningFacts) => unknown> = {
-  skills: (o) => o.skills ?? o.preferred, experience: (o) => o.years, projects: (o) => o.skills ?? o.duties, responsibilities: (o) => o.duties, seniority: (o) => o.seniority, location: (o) => o.places ?? o.work, compensation: (o) => o.pay, other: (o) => o.education,
+type Needs = Record<keyof MatchWeights, unknown>;
+const factsOf = (has: Record<MatchFact, unknown>) => {
+  const keys = Object.keys(MATCH_FACTS) as MatchFact[];
+  return { known: keys.filter((k) => has[k]), missing: keys.filter((k) => !has[k]) };
 };
 
 /**
- * The same rules as for a formal job, but only what the post says counts. A part it does not mention gets no points and no
- * weight, instead of a middle value. The number of known facts is always shown beside the score.
+ * Only what the text says counts. A part it does not mention gets no points and no weight, instead of a middle value. Role,
+ * company and place alone say nothing about the work, so skills, tasks or experience must be among the known facts.
  */
-export function matchPost(profile: MatchProfileInput & { employmentTypes?: string[] }, job: MatchJobInput, facts: OpeningFacts, weights?: Partial<MatchWeights> | null, sim?: SimilarityFn): PostMatch {
-  const r = computeMatch(profile, job, weights, sim);
-  const { known, missing } = knownFacts(facts);
-  const counted = r.factors.filter((f) => NEEDS[f.key](facts));
-  const total = counted.reduce((n, f) => n + f.weight, 0);
+function onlyKnown(r: MatchResult, needs: Needs, { known, missing }: { known: MatchFact[]; missing: MatchFact[] }, what: 'post' | 'listing'): PostMatch {
+  const total = r.factors.filter((f) => needs[f.key]).reduce((n, f) => n + f.weight, 0);
   const factors: FactorScore[] = r.factors.map((f) => {
-    const on = counted.includes(f);
+    const on = !!needs[f.key] && total > 0;
     const weight = on ? Math.round((f.weight / total) * 1000) / 10 : 0;
-    return { ...f, weight, points: on ? Math.round(f.score * weight * 10) / 10 : 0, score: on ? f.score : 0, detail: on ? f.detail : 'The post does not say' };
+    return { ...f, weight, points: on ? Math.round(f.score * weight * 10) / 10 : 0, score: on ? f.score : 0, detail: on ? f.detail : `The ${what} does not say` };
   });
-  const enough = known.length >= MIN_FACTS && !!facts.title && total > 0;
+  const enough = known.length >= MIN_FACTS && known.includes('title') && (['skills', 'duties', 'years'] as const).some((k) => known.includes(k)) && total > 0;
   const score = enough ? Math.min(100, Math.round(factors.reduce((n, f) => n + f.points, 0))) : null;
-  const concerns = r.concerns.filter((c) => facts.skills || !/^Could not detect specific skills/.test(c));
+  const ask = (n: number) => missing.slice(0, n).map((k) => MATCH_FACTS[k]).join(', ');
+  // The advice of the raw comparison is replaced where it was made from the raw number.
+  const next = enough ? [scoreAdvice(score!), ...r.nextSteps.slice(1)] : [];
+  return {
+    ...r, score, factors,
+    concerns: r.concerns.filter((c) => known.includes('skills') || !/^Could not detect specific skills/.test(c)),
+    reasonsNotToApply: r.reasonsNotToApply.filter((x) => needs.location || !/^Location/.test(x)),
+    locationCompatibility: needs.location ? r.locationCompatibility : `The ${what} does not say where.`,
+    nextSteps: enough ? [...(missing.length ? [`Ask about: ${ask(3)}.`] : []), ...next] : [`The ${what} says too little to score. Ask about: ${ask(4)}.`],
+    known: { facts: known, missing, of: Object.keys(MATCH_FACTS).length },
+  };
+}
+
+/** The match of an opening read from a post. */
+export function matchPost(profile: MatchProfileInput & { employmentTypes?: string[] }, job: MatchJobInput, o: OpeningFacts, weights?: Partial<MatchWeights> | null, sim?: SimilarityFn): PostMatch {
+  const m = onlyKnown(computeMatch(profile, job, weights, sim), {
+    skills: o.skills ?? o.preferred, experience: o.years, projects: o.skills ?? o.duties, responsibilities: o.duties, seniority: o.seniority, location: o.places ?? o.work, compensation: o.pay, other: o.education,
+  }, knownFacts(o), 'post');
   const wanted = profile.employmentTypes ?? [];
-  const employment = facts.employment?.value;
-  if (employment && wanted.length && !wanted.includes(employment)) concerns.push(`The type of work (${employment.replace('_', '-')}) is not among those you look for.`);
-  const nextSteps = enough
-    ? [...(missing.length ? [`Ask about: ${missing.slice(0, 3).map((k) => MATCH_FACTS[k]).join(', ')}.`] : []), ...r.nextSteps]
-    : [`The post says too little to score. Ask about: ${missing.slice(0, 4).map((k) => MATCH_FACTS[k]).join(', ')}.`];
-  return { ...r, score, factors, concerns, reasonsNotToApply: r.reasonsNotToApply.filter((x) => facts.places || facts.work || !/^Location/.test(x)), locationCompatibility: facts.places || facts.work ? r.locationCompatibility : 'The post does not say where.', nextSteps, known: { facts: known, missing, of: Object.keys(MATCH_FACTS).length } };
+  const employment = o.employment?.value;
+  if (employment && wanted.length && !wanted.includes(employment)) m.concerns.push(`The type of work (${employment.replace('_', '-')}) is not among those you look for.`);
+  return m;
+}
+
+/** From this length on, the text of a listing itself can be compared with your experience, also without a list of tasks. */
+const TEXT_ENOUGH = 400;
+
+/** The match of a formal listing. Many feeds send only a title and a line of text; those get no score, like a short post. */
+export function matchListing(profile: MatchProfileInput, job: MatchJobInput & { company?: string | null }, weights?: Partial<MatchWeights> | null, sim?: SimilarityFn): PostMatch {
+  const q = job.requirements;
+  const skills = q.requiredSkills.length + q.preferredSkills.length > 0;
+  const years = q.minYears !== null || q.maxYears !== null;
+  const place = job.locationTier !== 0 || job.workMode !== 'unknown';
+  const duties = q.responsibilities.length > 0;
+  const text = duties || job.description.length >= TEXT_ENOUGH;
+  return onlyKnown(computeMatch(profile, job, weights, sim), {
+    skills, experience: years, projects: skills || text, responsibilities: text, seniority: q.seniority, location: place, compensation: q.salary, other: q.degreeRequired || q.certifications.length,
+  }, factsOf({ title: job.title.trim(), skills, years, place, employment: q.employmentType !== 'unknown', pay: q.salary, company: job.company, duties: text }), 'listing');
 }
 export type { MatchFact };
 

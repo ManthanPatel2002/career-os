@@ -177,7 +177,7 @@ function Runs() {
                     <td className={`${table.td} text-soft`}>{duration(r.startedAt, r.finishedAt) ?? '—'}</td>
                     <td className={`${table.td} tabular-nums text-soft`}>{t.fetched ?? 0}{t.filtered ? <span className="block text-xs text-muted">{t.filtered} left out by your rules</span> : null}</td>
                     <td className={`${table.td} font-bold tabular-nums`}>{t.created ?? 0}</td>
-                    <td className={table.td}>{r.status === 'running' ? <Badge tone="blue">Running</Badge> : failed.length ? <Badge tone="amber" title={failed.map((x: any) => `${name(x.source)}: ${x.error}`).join('\n')}>{failed.length === 1 ? `${name(failed[0].source)} did not answer` : `${failed.length} sources did not answer`}</Badge> : r.status === 'failed' ? <Badge tone="red">Failed</Badge> : r.status === 'skipped' ? <Badge>Nothing was due</Badge> : <Badge tone="green">Complete</Badge>}</td>
+                    <td className={table.td}>{r.status === 'running' ? <Badge tone="blue">Running</Badge> : failed.length && r.status !== 'interrupted' ? <Badge tone="amber" title={failed.map((x: any) => `${name(x.source)}: ${x.error}`).join('\n')}>{failed.length === 1 ? `${name(failed[0].source)} did not answer` : `${failed.length} sources did not answer`}</Badge> : r.status === 'failed' ? <Badge tone="red">Failed</Badge> : r.status === 'interrupted' ? <Badge tone="amber" title="CareerOS was stopped during this scan. What it had found is saved.">Interrupted</Badge> : r.status === 'skipped' ? <Badge>Nothing was due</Badge> : <Badge tone="green">Complete</Badge>}</td>
                   </tr>
                 );
               })}

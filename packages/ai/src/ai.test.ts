@@ -38,7 +38,7 @@ describe('LlmRouter', () => {
       if (url.includes('11434')) return new Response('boom', { status: 400 });
       return ok({ choices: [{ message: { content: 'hello' } }], usage: { prompt_tokens: 1000, completion_tokens: 500 } });
     });
-    const r = new LlmRouter([base, hosted], { defaultProviderId: 'local', fallbackProviderIds: ['hosted'] }, (u) => void usage.push(u), fetchMock as any, 0);
+    const r = new LlmRouter([base, hosted], { defaultProviderId: 'local', fallbackProviderIds: ['hosted'] }, (u) => void usage.push(u), fetchMock as any);
     const res = await r.chat({ task: 't', messages: [{ role: 'user', content: 'hi' }], containsPersonalData: false });
     expect(res.text).toBe('hello');
     expect(res.providerId).toBe('hosted');
@@ -52,7 +52,7 @@ describe('LlmRouter', () => {
       n++;
       return ok({ message: { content: n === 1 ? '{"wrong":1}' : '```json\n{"name":"x"}\n```' }, prompt_eval_count: 1, eval_count: 1 });
     });
-    const r = new LlmRouter([base], {}, undefined, fetchMock as any, 0);
+    const r = new LlmRouter([base], {}, undefined, fetchMock as any);
     const { data } = await r.structured({ task: 't', messages: [{ role: 'user', content: 'x' }], containsPersonalData: true }, z.object({ name: z.string() }));
     expect(data.name).toBe('x');
     expect(n).toBe(2);
