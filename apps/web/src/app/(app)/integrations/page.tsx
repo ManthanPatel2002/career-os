@@ -69,6 +69,8 @@ function Sources() {
                 <dt className="text-muted">Terms</dt><dd>{s.terms}</dd>
                 {s.missingCredentials.length > 0 && (<><dt className="text-muted">Missing</dt><dd className="text-warn">{s.missingCredentials.join(', ')}</dd></>)}
                 <dt className="text-muted">Last run</dt><dd>{s.lastRunAt ? `${fmtDateTime(s.lastRunAt)} · ${s.lastStatus}${s.lastCount != null ? ` · ${s.lastCount} jobs` : ''}` : 'never'}</dd>
+                {s.lastOkAt && s.lastStatus !== 'ok' && (<><dt className="text-muted">Last good run</dt><dd>{fmtDateTime(s.lastOkAt)}</dd></>)}
+                {s.circuitOpenUntil && new Date(s.circuitOpenUntil) > new Date() && (<><dt className="text-muted">Rests until</dt><dd>{fmtDateTime(s.circuitOpenUntil)}</dd></>)}
                 {s.health && (<><dt className="text-muted">Health</dt><dd className={s.health.ok ? 'text-ok' : 'text-accent'}>{s.health.ok ? 'OK' : 'Failed'} · {s.health.detail}</dd></>)}
                 {s.lastError && (<><dt className="text-muted">Last error</dt><dd className="text-accent">{s.lastError}</dd></>)}
               </dl>
@@ -129,7 +131,7 @@ function History() {
               {q.data.items.map((r: any) => (
                 <tr key={r._id} className="border-t border-line align-top">
                   <td className="py-1.5">{fmtDateTime(r.startedAt ?? r.createdAt)}</td><td>{r.trigger}</td><td>{r.status}</td><td>{r.totals?.fetched ?? "—"}</td><td>{r.totals?.created ?? "—"}</td>
-                  <td className="text-xs">{(r.perSource ?? []).map((p: any) => <div key={p.source} className={p.error ? 'text-accent' : ''}>{p.source}: {p.error ? p.error : `${p.fetched ?? 0} fetched, ${p.created ?? 0} new`}</div>)}</td>
+                  <td className="text-xs">{(r.perSource ?? []).map((p: any) => <div key={p.source} className={p.error ? 'text-accent' : ''}>{p.source}: {p.error ? p.error : `${p.fetched ?? 0} fetched, ${p.created ?? 0} new${p.toCheck ? `, ${p.toCheck} to check` : ''}`}</div>)}</td>
                 </tr>
               ))}
             </tbody>

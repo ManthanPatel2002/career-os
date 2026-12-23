@@ -269,7 +269,7 @@ describe('Where posts come from (e2e)', () => {
       const me = await join();
       const all = (await me.get('/accounts').expect(200)).body.accounts;
       const of = (id: string) => all.find((a: any) => a.id === id)?.service;
-      expect([of('gmail'), of('linkedin'), of('reddit'), of('chat_groups'), of('browser_button'), of('source:adzuna'), of('google_calendar')]).toEqual(['available', 'restricted', 'not_supported', 'not_supported', 'available', 'requires_credentials', 'not_supported']);
+      expect([of('gmail'), of('linkedin'), of('reddit'), of('chat_groups'), of('browser_button'), of('source:adzuna'), of('google_calendar'), of('indeed'), of('dice')]).toEqual(['requires_authorisation', 'restricted', 'not_supported', 'not_supported', 'available', 'requires_credentials', 'not_supported', 'requires_authorisation', 'available']);
       expect(all.filter((a: any) => a.service === 'connected').map((a: any) => a.id)).toEqual(['database']);
     });
   });

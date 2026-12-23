@@ -139,6 +139,32 @@ const LABELS: Record<string, RegExp> = {
 };
 type Label = keyof typeof LABELS;
 interface Labelled { value: string; quote: string; at: number }
+const WORK_CELL = /\b(?:remote|hybrid|on-?site|in[- ](?:person|office)|full[- ]?time|part[- ]?time|contract|freelance|intern(?:ship)?)\b/i;
+/**
+ * A listing in the short form of job feeds: "💼 Accountant @ Tidewell", "Accountant - Tidewell - Remote",
+ * or a role in one line and "🏢 Tidewell" in the next.
+ */
+function cardIn(t: string): { title: Line; company: Line } | null {
+  const lines = linesOf(t).filter((l) => l.text.trim()).slice(0, 8);
+  const part = (l: Line, text: string): Line => ({ text: text.trim(), at: l.at + l.text.indexOf(text) });
+  for (const [i, l] of lines.entries()) {
+    const at = l.text.match(/^[^\p{L}\p{N}]*(\p{L}.{2,120}?)\s+@\s+(\p{L}[^@|]{1,60}?)\s*$/u);
+    if (at && titlesIn(at[1]!).length) return { title: part(l, at[1]!), company: part(l, at[2]!) };
+    const house = l.text.match(/^\s*🏢\s*(\p{L}[^:|]{1,60}?)\s*$/u);
+    const role = house && lines.slice(0, i).reverse().find((x) => titlesIn(x.text).length > 0);
+    if (house && role) return { title: part(role, role.text.replace(/^[^\p{L}\p{N}]+/u, '').replace(/^.{2,60}? is hiring /i, '')), company: part(l, house[1]!) };
+  }
+  const cells = lines[0]?.text.split(/\s[-–—]\s/) ?? [];
+  if (cells.length > 2 && cells.length < 6 && /^\W*(?:remote|hybrid|on-?site)\b/i.test(cells.at(-1)!) && titlesIn(cells[0]!).length && /^\s*\p{Lu}[^:]{1,50}$/u.test(cells.at(-2)!) && !WORK_CELL.test(cells.at(-2)!) && !placesIn(cells.at(-2)!).length) return { title: part(lines[0]!, cells[0]!), company: part(lines[0]!, cells.at(-2)!) };
+  return null;
+}
+/** Does the post open like a listing? Then words further down ("how we work", "Series B") do not make it an article. */
+function listingHead(t: string): Line | null {
+  if (cardIn(t)) return linesOf(t).find((l) => l.text.trim()) ?? null;
+  const head = linesOf(t)[0]!;
+  const cells = head.text.length < 300 ? head.text.split(/\s+\|\s+/) : [];
+  return cells.length > 2 && !/\b(?:seeking work|for hire|available)\b/i.test(head.text) && cells.some((x) => WORK_CELL.test(x) || placesIn(x).length > 0) ? head : null;
+}
 /** "Exp - 2 to 3 yrs", "📍 Pune": label, value and the whole line. */
 function labelled(t: string): Partial<Record<Label, Labelled>> {
   const out: Partial<Record<Label, Labelled>> = {};
@@ -148,18 +174,22 @@ function labelled(t: string): Partial<Record<Label, Labelled>> {
     const m = l.text.match(/^[^\p{L}\p{N}]*([\p{L}][\p{L} .-]{1,32}?)\s*(?::|\s[-–—]|=)\s*(.+)$/u);
     if (m) for (const [k, re] of Object.entries(LABELS)) if (re.test(m[1]!.trim())) put(k as Label, m[2]!, l);
     const icon = l.text.match(/^\s*(📍|💰|💼|🎓|⏳|🛠)\s*(.+)$/u);
-    if (icon && !/^[\p{L} ]{2,30}:/u.test(icon[2]!)) put(({ '📍': 'place', '💰': 'pay', '💼': 'years', '🎓': 'education', '⏳': 'duration', '🛠': 'skills' } as Record<string, Label>)[icon[1]!]!, icon[2]!, l);
+    if (icon && !/^[\p{L} ]{2,30}:/u.test(icon[2]!) && !(icon[1] === '💼' && !yearsIn(icon[2]!))) put(({ '📍': 'place', '💰': 'pay', '💼': 'years', '🎓': 'education', '⏳': 'duration', '🛠': 'skills' } as Record<string, Label>)[icon[1]!]!, icon[2]!, l);
   }
+  const card = cardIn(t);
+  if (card) { put('title', card.title.text, card.title); put('company', card.company.text, card.company); }
   // "Fogwich Labs | Backend Engineer | Remote (EU) | Full-time": the first line of many forum posts.
   const head = linesOf(t)[0];
   const cells = head && head.text.length < 300 ? head.text.split(/\s+\|\s+/).map((x) => x.trim()).filter(Boolean) : [];
-  if (cells.length > 2 && !cells.some((x) => /^(?!https?:)[\p{L} ]{2,30}:/u.test(x))) {
-    const role = cells.findIndex((x) => titlesIn(x).length > 0);
-    if (role >= 0) {
-      put('title', cells[role]!, head!);
+  if (cells.length > 2 && !cells.some((x) => /^(?!https?:|roles?:)[\p{L} ]{2,30}:/iu.test(x))) {
+    const later = cells.findIndex((x, i) => i > 0 && titlesIn(x).length > 0);
+    const role = later > 0 ? later : titlesIn(cells[0]!).length ? 0 : -1;
+    if (role >= 0 || cells.some((x) => WORK_CELL.test(x))) {
+      if (role >= 0) put('title', cells[role]!, head!);
       const name = cells[0]!.replace(/\s*\([^)]*\)\s*$/, '');
+      const nameless = /\bstealth\b/i.test(cells[0]!);
       const other = /\b(?:remote|hybrid|on-?site|full[- ]?time|part[- ]?time|contract|freelanc\w*|intern\w*|seeking|hiring)\b/i;
-      if (role > 0 && /\p{L}/u.test(name) && name.length <= 60 && !other.test(name) && !placesIn(name).length && !/https?:|@/.test(name)) put('company', name, head!);
+      if (role !== 0 && !nameless && /\p{L}/u.test(name) && name.length <= 60 && !other.test(name) && !placesIn(name).length && !/https?:|@/.test(name)) put('company', name, head!);
       const place = cells.find((x, i) => i !== role && (i > 0 || role === 0) && placesIn(x).length > 0);
       if (place) put('place', place, head!);
     }
@@ -182,12 +212,13 @@ const PLACE_WORDS = new Set([...CITIES, ...COUNTRIES, ...REGIONS].map((p) => p.t
 interface TitleHit { title: string; at: number; end: number; loose: boolean }
 /** Every job title in a piece of text. `loose` also takes unknown small words, for text right behind "hiring a …". */
 function titlesIn(s: string, loose = false): TitleHit[] {
-  const ws = wordsIn(s);
+  // The words of a web address are no title.
+  const ws = wordsIn(s.replace(LINK, (x) => ' '.repeat(x.length)));
   const out: TitleHit[] = [];
   const next = (i: number) => { const gap = s.slice(ws[i]!.end, ws[i + 1]!.at); return /^\s$/.test(gap) || (gap === '. ' && /^(?:sr|jr|asst|snr|exec)$/.test(ws[i]!.low)); };
   const mod = (w: Word) => !SMALL.has(w.low) && (ROLE_MODIFIERS.has(w.low) || (w.low.includes('/') && w.low.split('/').every((x) => ROLE_MODIFIERS.has(x))) || isHead(w) || (capital(w.w) && !NOT_A_NAME.has(w.low)) || (loose && /^\p{L}/u.test(w.w)));
   for (let i = 0; i < ws.length; i++) {
-    if (!isHead(ws[i]!)) continue;
+    if (!isHead(ws[i]!) || s[ws[i]!.at - 1] === '#') continue;
     let end = i;
     // "Data Analyst Intern", "Support Engineer Lead": the last such word closes the title.
     for (let j = i; j + 1 < ws.length && j - i < 3 && next(j) && (ROLE_MODIFIERS.has(ws[j + 1]!.low) || isHead(ws[j + 1]!)) && !SMALL.has(ws[j + 1]!.low); j++) if (isHead(ws[j + 1]!)) end = j + 1;
@@ -271,12 +302,15 @@ const dedupe = <T extends { title: string }>(xs: T[]) => xs.filter((x, i) => xs.
 
 const CLOSED: RegExp[] = [
   /\b(?:positions?|roles?|vacanc(?:y|ies)|jobs?|seats?|openings?|applications?|hiring|requirement)\b[^.!?\n]{0,28}\b(?:(?:is|are|has been|have been|was|now|been) (?:now )?(?:closed|filled|taken|on hold|paused)|on hold|no (?:more|longer) (?:available|open|accepting))\b/i,
-  /\b(?:no longer accepting|not accepting|stopped accepting|closing the) applications\b/i, /^\W*(?:update\W+)?(?:applications? |hiring |positions? |role |vacancy )?(?:closed|filled)\b/im, /\b(?:position|role|vacancy|job|hiring|applications?) (?:closed|filled)\b(?! (?:by|on) (?:us|our))/i,
+  /\b(?:no longer accepting|not accepting|stopped accepting|closing the) (?:any |new |more |further )*applications\b/i, /^\W*(?:update\W+)?(?:applications? |hiring |positions? |role |vacancy )?(?:closed|filled)\b/im, /\b(?:position|role|vacancy|job|hiring|applications?) (?:closed|filled)\b(?! (?:by|on) (?:us|our))/i,
   /\bwe(?:'ve| have) (?:already )?(?:found (?:someone|our|the right)|filled (?:the|this|our)|made an offer|closed (?:the|this) (?:role|position))/i, /\bthis (?:job|role|position|post) is (?:no longer|not) (?:open|available|active)\b/i, /\bpaus(?:ing|ed) (?:the )?(?:hiring|recruitment)\b/i,
 ];
 /** What a person looks for when they look for work. */
 const WORK = '(?:an? |any |some |my |the |your |her |his )?(?:[\\w-]+ ){0,4}?(?:job|jobs|role|roles|position|positions|opportunit(?:y|ies)|internships?|employment|challenge|gigs?|work|projects?)';
 const SEEKER: RegExp[] = [
+  /\bin search of (?:employment|work|a (?:new )?job)\b/i, /\blooking for (?:our|my) next (?:opportunity|role|job|challenge)\b/i, /\b(?:restart|start|continue|begin)\w* (?:the|my) job (?:hunt|search)\b/i, /\bif any(?:one|body) (?:is|needs?)\b[^.!?\n]{0,80}[.!]?\s*(?:please )?(?:ping|dm|message|contact|hire) me\b/i,
+  /\b(?:i|i've|i was|i got|i have)\b[^.!?\n]{0,40}\blaid off\b|(?:^|[.!?\n]\s*)(?:well[.,]? )?got laid off\b/i, /\bif (?:you|anyone)\b[^.!?\n]{0,40}\bknows? of (?:a|an|any)\b[^.!?\n]{0,60}\b(?:in need of|that needs?|who needs?|looking for|hiring)\b/i,
+  /^\W*willing to relocate\s*:/im, /^\W*seeking work\b/im,
   /\bwho(?:'s| is) hiring\b(?! \()/i, /\bI(?:'ve| have)(?: got)? \d+\+? years?\b[^\n]{0,80}\b(?:can join|looking for|available)\b/i,
   /#?open ?to ?(?:new )?(?:work|opportunities)\b/i, /\[?\bfor hire\]?\b/i, /\b(?:available for|open for) (?:work|hire|new projects|freelance)/i, /\bfreelancer available\b/i, /\bopen to (?:contract|full[- ]time|freelance|remote|new)\b/i,
   new RegExp(`\\b(?:I(?:'m| am| was|'ve been)?|and am|also|student|friend|brother|sister|wife|husband|daughter|son|she|he|colleague|candidate)\\b[^.!?\\n]{0,70}?\\b(?:looking|searching|seeking|hunting)(?: (?:for|out for))? (${WORK})\\b`, 'i'),
@@ -310,8 +344,15 @@ function classify(t: string, titles: ReturnType<typeof offered>, lab: ReturnType
   const labels = Object.keys(lab).length;
   const apply = own.match(APPLY);
   const content = CONTENT.map(([why, re]) => [why, t.match(re)] as const).find(([, m]) => m);
-  if (seeker) return { kind: 'not_opening', sure: say('The author looks for work, or somebody they know does', seeker), reasons };
+  const listing = listingHead(t);
+  if (seeker && !listing) return { kind: 'not_opening', sure: say('The author looks for work, or somebody they know does', seeker), reasons };
   const strong = labels >= 3 || (labels >= 2 && titles.length > 0) || (!!apply && facts.contact && facts.details >= 1);
+  if (listing && titles.length) {
+    reasons.push({ why: 'It names a role and its conditions', quote: listing.text.trim().slice(0, 180) });
+    if (/\bfreelanc\w*\b/i.test(listing.text)) return { kind: 'project', sure: 'high', reasons };
+    return { kind: 'opening', sure: titles[0]!.sure === 'low' ? 'medium' : 'high', reasons };
+  }
+  if (listing) { reasons.push({ why: 'Somebody may be wanted, but no role is named', quote: listing.text.trim().slice(0, 180) }); return { kind: 'unclear', sure: 'medium', reasons }; }
   if (content && !(titles.length && near && (apply || strong))) return { kind: 'not_opening', sure: say(`It reads as ${content[0]}`, content[1]!, near ? 'medium' : 'high'), reasons };
   if (titles.length && (near || (strong && (facts.details >= 2 || labels >= 2)) || (apply && facts.contact && facts.details >= 1))) {
     const first = titles[0]!;
@@ -418,6 +459,11 @@ function loosePay(s: string): Salary | null {
 }
 /** The period only when it is written: "per video" or a fixed price has none. */
 function periodFor(s: string, p: Salary): Salary['period'] {
+  const unit = periodSaid(s, p);
+  // "$76k-98k / $22-27/h" names two rates: the unit of the second is not the unit of the first.
+  return (unit === 'hour' || unit === 'day') && p.currency !== 'INR' && (p.max ?? p.min ?? 0) >= 10_000 ? null : unit;
+}
+function periodSaid(s: string, p: Salary): Salary['period'] {
   const next = s.match(/\d\s?(?:k|lakhs?)?\s?(?:INR|USD|EUR|GBP|AED|SGD|€)?\s?(?:\/|per|an?)\s?(h|hr|hour|day|week|wk|month|mo|mth|year|yr)\b/i)?.[1]?.toLowerCase();
   if (next) return next[0] === 'h' ? 'hour' : next[0] === 'd' ? 'day' : next[0] === 'w' ? 'week' : next[0] === 'm' ? 'month' : 'year';
   if (/\b(?:lpa|ctc|per annum|p\.a|a year|per year|\/ ?ye?a?r)\b/i.test(s)) return 'year';
@@ -450,12 +496,12 @@ function companyIn(t: string, lab: ReturnType<typeof labelled>, titles: TitleHit
     while (ws.length && NOT_A_NAME.has(ws[0]!.toLowerCase())) ws = ws.slice(1);
     while (ws.length && (NOT_A_NAME.has(ws.at(-1)!.toLowerCase()) || /^(?:&|of|and)$/.test(ws.at(-1)!) || (ws.length > 2 && isPlace(ws.at(-1)!)))) ws = ws.slice(0, -1);
     const name = ws.join(' ');
-    if (name.length < 2 || !/\p{L}/u.test(name) || isPlace(name) || (ws.filter((w) => !/^(?:&|and|of)$/.test(w)).every((w) => postSkills(w).length > 0 || /^(?:Go|R|C|Swift|Rust|Scala|Express|Spring|Spark)$/.test(w))) || /^\d|\s\d+$/.test(name) || /@|\d{4,}/.test(name)) return null;
+    if (name.length < 2 || /^(?:we|i|you|they)(?:'|$)|^(?:AI-powered|APIs?|Finance|America|ICD-[\w-]+)$|\bICD-/i.test(name) || /^AI Systems$/i.test(name) || !/\p{L}/u.test(name) || isPlace(name) || (ws.filter((w) => !/^(?:&|and|of)$/.test(w)).every((w) => postSkills(w).length > 0 || /^(?:Go|R|C|Swift|Rust|Scala|Express|Spring|Spark)$/.test(w))) || /^\d|\s\d+$/.test(name) || /@|\d{4,}/.test(name)) return null;
     if (titles.some((x) => (x.at <= at && x.end > at) || titleKey(x.title) === titleKey(name)) || (titlesIn(name).some((x) => x.end === name.length) && !/&/.test(name))) return null;
     if (new RegExp(`^(?:${DEGREE})$`, 'iu').test(name) || /^(?:CV|CTC|LPA|HR|CEO|CTO|B2B|IT|AI|QA|UX|UI|API|GST|DM|ASAP|Exp|WFO|WFH|CVs|DMs?|Resumes?|YouTube|Instagram|LinkedIn|WhatsApp|Telegram|Facebook|Twitter|Google|Zoom|Excel|English|Hindi)$|^(?:Rs|INR|USD|EUR)\b/i.test(name)) return null;
     return name;
   };
-  if (lab.company) { const v = lab.company.value.split(/\s[|(–-]/)[0]!.trim(); if (!/^(?:confidential|our client|undisclosed)/i.test(v)) return fact(v, lab.company.quote); }
+  if (lab.company) { const v = lab.company.value.split(/\s[|(–-]/)[0]!.trim(); if (v.length <= 70 && !/^(?:confidential|stealth|our client|undisclosed)/i.test(v)) return fact(v, lab.company.quote); }
   const tries: Array<[RegExp, Sure]> = [
     [new RegExp(`(?:^|[.!?\\n] ?|\\W{2,})(?:We at |Here at |My (?:company|employer),? |Our (?:company|agency),? )?(?:The )?(${NAME})(?: \\([^)\\n]*\\)|, (?:my|our) [\\w ]+,|, ${NAME},?)? (?:clinic |school |salon |agency |(?:[\\w-]+ )?in ${NAME} )?${VERB} (?:\\w+ ){0,3}?(?:hiring|recruiting|looking|searching|an?\\b|\\d|openings?|invit|applications|growing|expanding|open|to|on the|needed|making|Drivers?|Sales|\\p{Lu})`, 'gmu'), 'high'],
     [new RegExp(`\\b(?:We at|here at|team at|company|employer|(?:manager|HR|specialist|partner|founder|co-founder|CEO|CTO|lead|recruiter|works?|executive|acquisition|hiring|engineers?|developers?|openings?|Engineers|Manager|refer(?:ral)?) (?:at|of|with|for)|building|to join|positions? at|roles? at|join) (?:the )?(${NAME})`, 'gu'), 'high'],
@@ -478,7 +524,8 @@ function companyIn(t: string, lab: ReturnType<typeof labelled>, titles: TitleHit
   if (plain && !/\b(?:we|i|who|which|he|she|it|they|company|team|client|startup|friend|agency|my|our|the|this|everyone|nobody|anyone)\b/.test(plain[1]!)) return fact(plain[1]!.replace(/(?<![\w&-])\w/g, (x) => x.toUpperCase()), around(t, plain.index!, plain[0].length), 'medium');
   // "Civil Site Engineer - Stonebridge Infra", "Role: Accountant | Shree Traders", or a first line that is only a name.
   for (const l of linesOf(t).slice(0, 5)) {
-    const parts = l.text.replace(/\([^)]*\)/g, ' ').split(/\s[-–—|]\s|,\s|\s\(|:\s/).map((x) => x.replace(/[()!*]/g, '').trim());
+    // What stands before a colon is a label, and a hashtag is no name.
+    const parts = l.text.replace(/\([^)]*\)|#[\p{L}\p{N}_]+|^[^\p{L}]*\p{L}[\p{L} ]{1,30}:/gu, ' ').split(/\s[-–—|]\s|,\s|\s\(|:\s/).map((x) => x.replace(/[()!*]/g, '').trim());
     const only = parts.length === 1;
     if (titles.length > 1 && titles.some((x) => x.at >= l.at && x.at < l.at + l.text.length)) continue;
     if (only && l.at > 0 && !linesOf(t).slice(0, 1).includes(l) && !titles.length) continue;
@@ -489,7 +536,7 @@ function companyIn(t: string, lab: ReturnType<typeof labelled>, titles: TitleHit
       const at = l.at + l.text.indexOf(m[1]!);
       if (only && (m[1]!.split(' ').length < 2 || (l.at > 0 && !titles.some((x) => x.at < l.at + 200)))) continue;
       const name = clean(m[1]!, at);
-      if (name && !placesIn(name).length && !yearsIn(p) && !/^#/.test(p) && !/\b(?:nights?|shift|interns?|hours?|joiner|requirement|hiring|alert|opening|skills?|family)\b/i.test(name)) return fact(name, l.text.trim().slice(0, 180), 'medium');
+      if (name && !placesIn(name).length && !yearsIn(p) && !/^#/.test(p) && !/\b(?:nights?|shift|interns?|hours?|joiner|requirement|hiring|alert|opening|skills?|family|senior|junior|staff|director|remote|fully|role|jobs?|platform|security|engineering|infrastructure|integrations?|operations|analytics|support|vehicles|personali[sz]ation|time|day|week|person|worldwide)\b/i.test(name)) return fact(name, l.text.trim().slice(0, 180), 'medium');
     }
   }
   return null;

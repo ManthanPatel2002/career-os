@@ -16,7 +16,9 @@ const SCOPE_INFO: Record<string, string> = {
 
 /** Settings → MCP access tokens: create (shown once), list, revoke. */
 export function McpTokensTab() {
-  const tokens = useApi<any[]>(['mcp-tokens'], '/mcp-tokens');
+  const all = useApi<any[]>(['mcp-tokens'], '/mcp-tokens');
+  // Keys of the browser button are kept with it, in Accounts.
+  const tokens = { isLoading: all.isLoading, data: all.data?.filter((t) => !t.scopes.includes('capture')) };
   const [form, setForm] = useState({ name: '', scopes: ['read'] as string[], expiresInDays: 90 });
   const [shown, setShown] = useState<string | null>(null);
   const create = useAction(() => api<any>('/mcp-tokens', { body: form }), { invalidate: [['mcp-tokens']], onSuccess: (r) => { setShown(r.token); setForm({ name: '', scopes: ['read'], expiresInDays: 90 }); } });

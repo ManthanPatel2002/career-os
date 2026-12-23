@@ -729,7 +729,7 @@ export const hackerNews: JobSourceAdapter = {
       const comments = await getJson(ctx, `https://hn.algolia.com/api/v1/search?tags=comment,story_${story.objectID}&hitsPerPage=300`);
       for (const c of comments.hits ?? []) {
         if (c.parent_id !== Number(story.objectID)) continue; // top-level only
-        const text = stripHtml(c.comment_text ?? '');
+        const text = stripHtml(String(c.comment_text ?? '').replace(/<p>/gi, '\n\n'));
         if (!titleRelevant(text, q.titles) || (isSoftware(q.titles) && !/(react|node|typescript|javascript|full[\s-]?stack|backend|nest)/i.test(text))) continue;
         if (t.kind === 'freelance' && !/SEEKING FREELANCER/i.test(text)) continue;
         const p = parseHnComment(c.comment_text ?? '');
@@ -792,6 +792,51 @@ export const mastodon: JobSourceAdapter = {
   },
 };
 
+/** Bluesky shortens links in the text and keeps the whole address beside it, counted in bytes. */
+const blueskyText = (r: any): string => {
+  let b = Buffer.from(String(r?.text ?? ''));
+  const links = (r?.facets ?? []).flatMap((f: any) => (f.features ?? []).filter((x: any) => /^https?:\/\//.test(x.uri ?? '')).map((x: any) => ({ from: Number(f.index?.byteStart), to: Number(f.index?.byteEnd), uri: String(x.uri) })));
+  for (const l of links.sort((a: any, c: any) => c.from - a.from)) if (l.from >= 0 && l.to <= b.length && l.from < l.to) b = Buffer.concat([b.subarray(0, l.from), Buffer.from(l.uri), b.subarray(l.to)]);
+  return b.toString('utf8');
+};
+const BLUESKY = 'https://api.bsky.app/xrpc/app.bsky.feed.searchPosts';
+
+export const bluesky: JobSourceAdapter = {
+  info: {
+    key: 'bluesky',
+    label: 'Bluesky',
+    access: 'public_api',
+    optIn: true,
+    website: 'https://docs.bsky.app/docs/api/app-bsky-feed-search-posts',
+    description: 'Public posts under hashtags of your choice, through the official search of Bluesky.',
+    authentication: 'None today. Bluesky may ask for a sign-in at any time; then CareerOS says so.',
+    credentials: [],
+    rateLimit: 'About 3,000 requests in 5 minutes per address. CareerOS asks once per hashtag and scan.',
+    freeTier: 'Free.',
+    terms: 'Only public posts. Authors who want to be seen by signed-in people only, and answers to others, are left out.',
+    coverage: 'Worldwide, all professions.',
+    options: [{ key: 'hashtags', label: 'Hashtags', help: `Separated by commas. Default: ${TAGS.join(', ')}` }],
+  },
+  async search(q, ctx) {
+    const out = new Map<string, RawJob>();
+    for (const tag of hashtags(ctx.options.hashtags)) {
+      for (const p of (await getJson(ctx, `${BLUESKY}?q=${enc(`#${tag}`)}&sort=latest&limit=100`)).posts ?? []) {
+        const a = p.author ?? {};
+        if (p.record?.reply || [...(a.labels ?? []), ...(p.labels ?? [])].some((l: any) => /^!(?:no-unauthenticated|hide|takedown)$/.test(l.val ?? ''))) continue;
+        const text = blueskyText(p.record).trim();
+        if (text.length < 20 || !titleRelevant(text, q.titles)) continue;
+        const id = String(p.uri).split('/').pop();
+        out.set(p.uri, asPost({ id: p.uri, url: a.did && id ? `https://bsky.app/profile/${a.did}/post/${id}` : null, text, at: dateOrNull(p.record?.createdAt ?? p.indexedAt), authorName: a.displayName?.trim() || a.handle || null, authorUrl: a.did ? `https://bsky.app/profile/${a.did}` : null, platform: 'bluesky' }));
+      }
+    }
+    return [...out.values()].slice(0, q.limit * 3);
+  },
+  async healthCheck(ctx) {
+    const r = await getJson(ctx, `${BLUESKY}?q=${enc(`#${hashtags(ctx.options.hashtags)[0]}`)}&limit=1`);
+    return { ok: Array.isArray(r.posts), detail: Array.isArray(r.posts) ? 'The official search answers without a sign-in' : 'Unexpected answer' };
+  },
+};
+
 // ---------------------------------------------------------------------------------------------
 // Manual-only platforms (no permitted public search API). Deep links + import workflows.
 // ---------------------------------------------------------------------------------------------
@@ -842,5 +887,5 @@ export const MANUAL_SOURCES: JobSourceAdapter[] = [
 ];
 
 /** v1 adapters; the full registry (with worldwide sources) is in registry.ts. */
-export const CORE_ADAPTERS: JobSourceAdapter[] = [remotive, arbeitnow, remoteok, himalayas, jobicy, hackerNews, mastodon, rss, greenhouse, lever, ashby, adzuna, jooble, googleCse];
+export const CORE_ADAPTERS: JobSourceAdapter[] = [remotive, arbeitnow, remoteok, himalayas, jobicy, hackerNews, mastodon, bluesky, rss, greenhouse, lever, ashby, adzuna, jooble, googleCse];
 export { HttpError };

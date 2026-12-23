@@ -14,9 +14,9 @@ _Last updated: 2026-12-23. Plan: [PLAN_V2.md](PLAN_V2.md); all milestones M1–M
 | **S3** judging | ✅ | Match with the number of known facts, risk level with reasons and your own report, joins, reposts, updates, closing. The job page shows every source with its text and can undo a join |
 | **S4** people and messages | ✅ | Contacts from an opening, new statuses, stages and relationship counted from the records, WhatsApp text (opened by you, never sent), proposal from a post, and a second yes before documents go to a contact whose opening looks suspicious |
 | **S5** one list | ✅ | *Job research* holds formal jobs and hiring posts: switch with counts, all filters, list and cards |
-| **S6** job alerts by email | ⬜ | Reading an alert file works. Gmail labels follow |
-| **S7** browser button | ⬜ | |
-| **S8** public sources, schedule | ⬜ | |
+| **S6** job alerts by email | ✅ | `posts/alerts.ts`, `gmail-alerts.tsx`. Only Gmail labels the user chose, every 30 minutes. Tested with a fake Google; no real mailbox was used |
+| **S7** browser button | ✅ | `apps/browser-button`, `posts/capture.ts`. Real extension tested in Chromium. The click in the right-click menu itself is raised by the test; Edge and Brave were not tried |
+| **S8** public sources, schedule | ✅ | Mastodon, Bluesky, Hacker News and news feeds through the post reader. The first three tested live on 2026-12-23. Evening round at 21:00, service states on *Accounts* |
 | **S9** finish | ⬜ | |
 
 ## Redesign progress (branch `feature/ui-redesign`, plan: [REDESIGN_PLAN.md](REDESIGN_PLAN.md))

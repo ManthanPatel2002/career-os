@@ -52,6 +52,9 @@ describe('duplicate contacts', () => {
     expect(sameContact(c('1', 'Asha Rao', { email: 'A@x.test' }), c('2', 'A. Rao', { email: 'a@x.test' }))).toEqual({ why: 'Same email address', sure: true });
     expect(sameContact(c('1', 'Asha', { linkedinUrl: 'https://in.linkedin.com/in/asha/?a=1' }), c('2', 'Rao', { linkedinUrl: 'https://www.linkedin.com/in/asha' }))?.why).toBe('Same LinkedIn page');
     expect(linkedinKey('https://www.linkedin.com/in/asha/')).toBe('linkedin.com/in/asha');
+    expect(linkedinKey('https://www.linkedin.com/in/asha?utm_source=x&trk=y')).toBe('linkedin.com/in/asha');
+    // Two people of a forum are two people.
+    expect(linkedinKey('https://news.ycombinator.com/user?id=mira')).not.toBe(linkedinKey('https://news.ycombinator.com/user?id=omar'));
     expect(sameContact(c('1', 'A', { phone: '+91 98765 43210' }), c('2', 'B', { phone: '098765-43210' }))?.why).toBe('Same phone number');
     expect(sameContact(c('1', 'Asha Rao', { company: 'Kaveri Tech' }), c('2', 'asha rao', { company: 'Kaveri Technologies' }))?.why ?? 'Same name and company').toBe('Same name and company');
     expect(sameContact(c('1', 'Asha Rao (Kaveri)'), c('2', 'Asha Rao', { company: 'Kaveri Labs' }))?.why).toBe('Same name, with the company in brackets');

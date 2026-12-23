@@ -168,3 +168,28 @@ describe('the first line of a forum post', () => {
     expect(readPost('We are hiring a backend engineer. You will work with Go and PostgreSQL. Send your CV to jobs@fogwich.example.com').openings[0]?.company).toBeNull();
   });
 });
+
+describe('the short form of job feeds and forums', () => {
+  const first = (text: string) => { const r = readPost(text); const o = r.openings[0]; return [r.kind, o?.title?.value ?? null, o?.company?.value ?? null]; };
+  it.each([
+    ['💰 $95,000 - $99,000 / yr | 🌍 Remote (USA)\n💼 Payroll Accountant @ Tidewell Clinic\nKey Focus: Healthcare', ['opening', 'Payroll Accountant', 'Tidewell Clinic']],
+    ['🎯 Staff Software Engineer (Go), Security Platform (Remote)\n🏢 Fogwich Labs\n\n#RemoteJobs #Hiring #DevOps', ['opening', 'Staff Software Engineer', 'Fogwich Labs']],
+    ['Data Engineer - Harbour Mills - Remote\nConnecting people with opportunities #DevJobs', ['opening', 'Data Engineer', 'Harbour Mills']],
+    ['Fogwich Labs | Senior Nurse, Night Nurse | Leeds, UK | ONSITE | Full-time\n\nHow we work: Series B, 40 people. Email jobs@fogwich.example.com', ['opening', 'Senior Nurse', 'Fogwich Labs']],
+    ['Fogwich Labs (4M teachers) | Product Designer | Remote (EU) | Full-time', ['opening', 'Product Designer', 'Fogwich Labs']],
+    ['Fogwich Labs | https://fogwich.example.com/engineer | Multiple roles | Full-time', ['unclear', null, null]],
+    ['Quiet shop (stealth name) | Barista | Pune | Part-time', ['opening', 'Barista', null]],
+    ['🔥 Hiring Alert! | AI Quality Analyst, Turkish Personalization\nRemote contract, $15/hr', ['opening', 'AI Quality Analyst', null]],
+  ])('%s', (text, want) => expect(first(text)).toEqual(want));
+  it.each([
+    'Location: Nagpur, India\nRemote: Yes\nWilling to relocate: Yes\nTechnologies: React Native, Node.js\nI was an engineer at Fogwich Labs.',
+    'Well. Got laid off this week. If anyone is looking for a front-end engineer with 12 years of experience, ping me.',
+    'If you know of a business that needs an experienced tech leader, I am in search of employment!',
+    'We are two software engineers with 11 years behind us, now looking for our next opportunity.',
+  ])('is somebody who looks for work: %s', (text) => expect(readPost(text).kind).toBe('not_opening'));
+});
+
+it('two rates in one line do not make a yearly pay an hourly one, and a closed post is closed', () => {
+  expect(readPost('Fogwich Labs | Software Engineer | REMOTE | Full-time | $76k-98k / $22-27/h').openings[0]!.pay?.value).toMatchObject({ min: 76_000, max: 98_000, period: null });
+  expect(readPost('*No longer accepting new applications*\n\nFogwich Labs | Software Engineer | REMOTE | Full-time').kind).toBe('closed');
+});

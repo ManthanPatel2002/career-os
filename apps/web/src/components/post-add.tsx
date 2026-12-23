@@ -1,6 +1,7 @@
 'use client';
 
 import { FileUp } from 'lucide-react';
+import Link from 'next/link';
 import { useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { Button, Field, Input, Modal, Segmented, Textarea } from '@/components/ui';
@@ -67,7 +68,7 @@ export function AddPost({ open, onClose, onAdded }: { open: boolean; onClose: ()
             <Field label="Date of the post"><Input type="date" value={f.postedAt} onChange={set('postedAt')} /></Field>
           </div>
         </details>
-        <p className="text-[13px] text-muted">CareerOS does not open LinkedIn, Naukri, Indeed and similar sites. With only an address from there, it keeps the address and asks you for the text.</p>
+        <p className="text-[13px] text-muted">CareerOS does not open LinkedIn, Naukri, Indeed and similar sites. With only an address from there, it keeps the address and asks you for the text. Faster ways: the <Link className="font-semibold text-brand-2 hover:underline" href="/accounts?open=browser_button">browser button</Link> and <Link className="font-semibold text-brand-2 hover:underline" href="/accounts?open=gmail">job alerts from Gmail</Link>.</p>
         <div className="flex justify-end gap-2"><Button type="button" onClick={onClose}>Cancel</Button><Button type="submit" variant="primary" disabled={!ready} loading={busy}>{send.isPending ? 'Reading the file' : 'Read the post'}</Button></div>
       </form>
     </Modal>

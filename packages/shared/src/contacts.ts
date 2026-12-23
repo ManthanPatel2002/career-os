@@ -3,7 +3,13 @@ import { RESTING_STATUSES, type RecruiterStatus } from './constants';
 import { normalizeCompany } from './text';
 
 export const contactName = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N} ]/gu, ' ').replace(/\s+/g, ' ').trim();
-export const linkedinKey = (u?: string | null) => (u ? u.toLowerCase().replace(/^https?:\/\/([a-z]{2,3}\.)?/, '').replace(/^www\./, '').split(/[?#]/)[0]!.replace(/\/+$/, '') : null);
+export const linkedinKey = (u?: string | null) => {
+  if (!u) return null;
+  const [path, query] = u.toLowerCase().replace(/#.*$/, '').replace(/^https?:\/\/([a-z]{2,3}\.)?/, '').replace(/^www\./, '').split('?') as [string, string?];
+  // On LinkedIn the rest is tracking. Elsewhere it can name the person: "news.ycombinator.com/user?id=…".
+  const who = query && !path.startsWith('linkedin.com') ? query.split('&').filter((x) => !/^(?:utm_|ref=|fbclid|gclid)/.test(x)).join('&') : '';
+  return path.replace(/\/+$/, '') + (who && `?${who}`);
+};
 const phoneKey = (p?: string | null) => {
   const d = (p ?? '').replace(/\D/g, '');
   return d.length >= 8 ? d.slice(-10) : null;

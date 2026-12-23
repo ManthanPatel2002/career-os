@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { Suspense, useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
+import { BrowserButton } from '@/components/browser-button';
 import { GMAIL_RESULT, GmailPanel } from '@/components/gmail';
 import { SafetyRules } from '@/components/safety-rules';
 import { Badge, Button, Card, ErrorBox, LinkButton, Loading, Modal, Notice, PageHeader, cn, table, type Tone } from '@/components/ui';
@@ -11,17 +12,19 @@ import { api } from '@/lib/api';
 import { daysAgo, fmtDateTime, plural } from '@/lib/constants';
 import { useAction, useApi } from '@/lib/hooks';
 
+/** What a service is for you now. "Connected" is only said after it really answered. */
 const STATE: Record<string, { label: string; tone: Tone }> = {
-  connected: { label: 'Connected', tone: 'green' }, needs_auth: { label: 'Sign in', tone: 'amber' }, not_connected: { label: 'Not connected', tone: 'default' }, not_configured: { label: 'Not set up', tone: 'default' },
-  error: { label: 'Has a problem', tone: 'red' }, revoked: { label: 'Sign in again', tone: 'amber' }, assisted: { label: 'By hand', tone: 'blue' },
+  connected: { label: 'Connected', tone: 'green' }, available: { label: 'Available', tone: 'default' }, requires_authorisation: { label: 'Needs your sign-in', tone: 'amber' }, requires_credentials: { label: 'Needs a key', tone: 'amber' },
+  restricted: { label: 'By hand', tone: 'blue' }, not_supported: { label: 'Not supported', tone: 'default' }, temporarily_unavailable: { label: 'Not reachable now', tone: 'amber' }, error: { label: 'Has a problem', tone: 'red' },
 };
 const METHOD: Record<string, string> = { official_api: 'Official connection', mcp_tool: 'Official MCP tool', assisted: 'Prepared, you submit', manual: 'By hand, with drafts', none: 'Not possible' };
 const METHOD_TONE: Record<string, Tone> = { official_api: 'green', mcp_tool: 'green', assisted: 'blue', manual: 'amber', none: 'default' };
 const HOW: Record<string, string> = { oauth: 'Sign-in on Google’s page', api_key: 'Your own key', mcp: 'Its official MCP server', link: 'Your public address', assisted: 'No connection exists. You work on the site yourself', local: 'On this computer', none: 'Not part of CareerOS' };
 /** One colour per brand tile, so an account is found at a glance. The name always stands beside it. */
-const TILE: Record<string, string> = { gmail: '#c0382b', github: '#1b2326', portfolio: '#0e7c66', linkedin: '#1f5f8b', naukri: '#34557a', wellfound: '#1b2326', indeed: '#2a4b9b', dice: '#a5402d', upwork: '#3a6b1f', ai: '#5b4a8a', database: '#4c5a55' };
+const TILE: Record<string, string> = { gmail: '#c0382b', github: '#1b2326', portfolio: '#0e7c66', linkedin: '#1f5f8b', naukri: '#34557a', wellfound: '#1b2326', indeed: '#2a4b9b', dice: '#a5402d', upwork: '#3a6b1f', ai: '#5b4a8a', mastodon: '#4a3fa0', bluesky: '#1f5f8b', hackernews: '#a5402d', rss: '#8a5a12', browser_button: '#0e7c66', reddit: '#a5402d', chat_groups: '#3a6b1f', database: '#4c5a55' };
 const GROUPS = [
   { key: 'main', label: 'Your accounts', groups: ['communication', 'code', 'job_platforms', 'ai', 'data', 'calendar'] },
+  { key: 'posts', label: 'Where hiring posts come from', groups: ['posts'] },
   { key: 'mcp', label: 'Other MCP servers you added', groups: ['mcp'] },
   { key: 'keys', label: 'Job search services with a key', groups: ['job_apis'] },
 ];
@@ -29,6 +32,7 @@ const RANK: Record<string, number> = { communication: 0, code: 1, job_platforms:
 
 /** What CareerOS can really do here, said on the card itself. */
 function chip(a: any): { text: string; tone: Tone } {
+  if (a.service === 'not_supported' && a.group === 'posts') return { text: 'Paste or screenshot', tone: 'amber' };
   if (a.state === 'assisted') return { text: 'Apply: manual workflow only', tone: 'amber' };
   if (a.group === 'calendar') return { text: 'Download only', tone: 'default' };
   if (a.group === 'job_platforms' && !a.actions?.connectHref) return { text: 'Not available yet', tone: 'default' };
@@ -44,13 +48,13 @@ function Tile({ a }: { a: any }) {
   return <span aria-hidden className="grid size-10 shrink-0 place-items-center rounded-btn text-[13px] font-bold text-white" style={{ background: TILE[a.platform] ?? '#4c5a55' }}>{(text.length > 1 ? text[0][0] + text[1][0] : text[0].slice(0, 2)).toUpperCase()}</span>;
 }
 
-const mainLabel = (a: any) => (a.state === 'connected' ? 'Manage' : a.state === 'assisted' ? 'Open' : a.state === 'needs_auth' || a.state === 'revoked' ? 'Sign in' : a.state === 'error' ? 'Fix' : a.state === 'not_configured' ? 'Set up' : 'Connect');
+const mainLabel = (a: any) => (a.state === 'connected' ? 'Manage' : a.state === 'assisted' ? 'Open' : a.state === 'needs_auth' || a.state === 'revoked' ? 'Sign in' : a.state === 'error' ? 'Fix' : a.state === 'not_configured' ? 'Set up' : a.group === 'posts' ? 'Set up' : 'Connect');
 
 function AccountCard({ a, onDetails, testing, onTest }: { a: any; onDetails: () => void; testing: boolean; onTest: () => void }) {
-  const st = STATE[a.state] ?? { label: a.state, tone: 'default' as const };
+  const st = STATE[a.service] ?? { label: a.state, tone: 'default' as const };
   const c = chip(a);
   // Everything about Gmail and a connected account is in its details; the rest starts on its own page.
-  const inPlace = a.id === 'gmail' || a.state === 'connected';
+  const inPlace = a.id === 'gmail' || a.id === 'browser_button' || a.state === 'connected';
   return (
     <section aria-label={a.label} className="flex min-w-0 flex-col rounded-card border border-line bg-panel p-4.5" data-testid={`account-${a.id}`}>
       <div className="flex items-start gap-3">
@@ -66,6 +70,7 @@ function AccountCard({ a, onDetails, testing, onTest }: { a: any; onDetails: () 
         <Badge tone={c.tone}>{c.text}</Badge>
         {(a.testable || a.test) && <span className="inline-flex min-h-6 items-center rounded-full border border-line px-2.25 text-xs text-soft" title={a.test ? `${fmtDateTime(a.test.at)}: ${a.test.detail}` : undefined}>{a.test ? `Tested ${daysAgo(a.test.at)}` : 'Not tested yet'}</span>}
       </div>
+      {a.lastError && ['error', 'temporarily_unavailable'].includes(a.service) && <p className="mt-2 break-words text-[13px] text-accent">{a.lastError}</p>}
       {a.test && !a.test.ok && <p className="mt-2 break-words text-[13px] text-accent">{a.test.detail}</p>}
       <div className="mt-auto flex flex-wrap items-center gap-2 pt-4">
         {inPlace ? <Button size="sm" onClick={onDetails}>{mainLabel(a)}</Button> : a.actions?.connectHref && <LinkButton size="sm" href={a.actions.connectHref}>{mainLabel(a)}</LinkButton>}
@@ -82,14 +87,17 @@ function Details({ a, onClose, onRevoke }: { a: any; onClose: () => void; onRevo
     ['Permission', a.scopes?.length ? a.scopes.join(', ') : null],
     ['Last check', a.health && <span className={a.health.ok ? 'text-ok' : 'text-accent'}>{a.health.detail}</span>],
     ['Last test', a.test && <>{a.test.detail} <span className="text-muted">({fmtDateTime(a.test.at)})</span></>],
+    ['Last error', a.lastError && <span className="text-accent">{a.lastError}</span>],
     ['Last used', a.lastSyncAt && fmtDateTime(a.lastSyncAt)],
+    ['Next time', a.nextSyncAt && fmtDateTime(a.nextSyncAt)],
+    ['Limits', a.limits],
     ['Sign-in lasts', a.tokenExpiry],
     ...Object.entries(a.stats ?? {}).map(([k, v]): [string, React.ReactNode] => { const t = k.replace(/([A-Z])/g, ' $1').toLowerCase(); return [t[0].toUpperCase() + t.slice(1), String(v)]; }),
   ];
   return (
     <Modal open onClose={onClose} title={a.label}>
       <div className="space-y-4 text-sm">
-        {a.id === 'gmail' ? <GmailPanel from="accounts" onRevoke={onRevoke} /> : <p className="text-muted">{a.note}</p>}
+        {a.id === 'gmail' ? <GmailPanel from="accounts" onRevoke={onRevoke} /> : a.id === 'browser_button' ? <BrowserButton /> : <p className="text-muted">{a.note}</p>}
         {a.can && (
           <div>
             {a.canCondition && <p className="mb-2 text-[13px] text-warn">{a.canCondition}</p>}
@@ -97,9 +105,9 @@ function Details({ a, onClose, onRevoke }: { a: any; onClose: () => void; onRevo
           </div>
         )}
         <dl className="space-y-1.5 text-[13px]">{rows.filter(([, v]) => v).map(([k, v]) => <div key={k} className="grid grid-cols-[120px_1fr] gap-3"><dt className="text-muted">{k}</dt><dd className="min-w-0 break-words">{v}</dd></div>)}</dl>
-        {a.id !== 'gmail' && (
+        {a.id !== 'gmail' && a.id !== 'browser_button' && (
           <div className="flex flex-wrap justify-end gap-2">
-            {a.actions?.revoke && <Button variant="danger" onClick={onRevoke}>{a.id === 'github' ? 'Remove the token' : a.mode === 'api_key' ? 'Remove the key' : 'Disconnect'}</Button>}
+            {a.actions?.revoke && <Button variant="danger" onClick={onRevoke}>{a.id === 'github' ? 'Remove the token' : a.group === 'posts' ? 'Switch off' : a.mode === 'api_key' ? 'Remove the key' : 'Disconnect'}</Button>}
             {a.actions?.connectHref && <LinkButton href={a.actions.connectHref}>Open its settings</LinkButton>}
           </div>
         )}
@@ -122,7 +130,7 @@ function Revoke({ a, onClose }: { a: any; onClose: () => void }) {
         </div>
       ) : (
         <div className="space-y-3 text-sm">
-          <p>CareerOS deletes the saved sign-in or key{a.id === 'gmail' || a.mode === 'mcp' ? ' and asks the service to end it too' : ''}. What needs it stops until you connect again.</p>
+          <p>{a.group === 'posts' ? 'CareerOS stops reading it' : 'CareerOS deletes the saved sign-in or key'}{a.id === 'gmail' || a.mode === 'mcp' ? ' and asks the service to end it too' : ''}. What needs it stops until you connect again.</p>
           {a.actions?.revokeNote && <Notice tone="amber">{a.actions.revokeNote}</Notice>}
           <div className="flex justify-end gap-2"><Button onClick={onClose}>Cancel</Button><Button variant="danger" loading={revoke.isPending} onClick={() => revoke.mutate(undefined)}>Disconnect</Button></div>
         </div>

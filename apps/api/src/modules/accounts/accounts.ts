@@ -83,6 +83,7 @@ const READS_ACTS: Record<string, [string, string]> = {
   dice: ['Job search through Dice’s own server', 'You apply on the job page'],
   upwork: ['Project search through Upwork’s own server', 'You send the proposal on Upwork'],
   mastodon: ['Public posts under your hashtags', 'Nothing: you answer on Mastodon'],
+  bluesky: ['Public posts under your hashtags', 'Nothing: you answer on Bluesky'],
   hackernews: ['The public hiring threads', 'Nothing: you answer on Hacker News'],
   rss: ['The feeds you name', 'Nothing: you answer on the page'],
   browser_button: ['The text you select, when you click', 'Adds it to your Hiring feed'],
@@ -93,7 +94,7 @@ const READS_ACTS: Record<string, [string, string]> = {
 
 const serviceOf = (c: { state: AccountState; mode: string; actions: { connectHref?: string } }): ServiceState =>
   c.state === 'connected' ? 'connected' : c.state === 'needs_auth' || c.state === 'revoked' ? 'requires_authorisation' : c.state === 'error' ? 'error' : c.state === 'assisted' ? 'restricted'
-    : c.mode === 'none' || !c.actions.connectHref ? 'not_supported' : c.state === 'not_configured' ? 'requires_credentials' : 'available';
+    : c.mode === 'none' || !c.actions.connectHref ? 'not_supported' : c.state === 'not_configured' ? 'requires_credentials' : c.mode === 'oauth' ? 'requires_authorisation' : 'available';
 
 const capOf = (c: PlatformCapability | undefined) => (c ? { discover: c.discover, apply: c.apply, message: c.message, email: c.email } : null);
 
@@ -234,6 +235,8 @@ export class AccountsService {
         label: c.label,
         group: 'job_platforms',
         mode: 'mcp',
+        // Dice works without a sign-in; the others ask for one.
+        ...(!s && key !== 'dice' && c.officialMcp?.url ? { service: 'requires_authorisation' as const } : {}),
         state: !s ? 'not_connected' : s.status === 'connected' ? 'connected' : s.status === 'needs_auth' ? 'needs_auth' : s.status === 'error' ? 'error' : 'not_connected',
         identifier: null,
         scopes: s ? (((MCP_CATALOG.find((x) => x.key === key) as { scope?: string } | undefined)?.scope ?? '').split(' ').filter(Boolean)) : [],
@@ -297,7 +300,7 @@ export class AccountsService {
     }
 
     // Where posts come from: public sources, the browser button, and what no program may read.
-    for (const key of ['mastodon', 'hackernews', 'rss']) {
+    for (const key of ['mastodon', 'bluesky', 'hackernews', 'rss']) {
       const s: any = sourceList.find((x: any) => x.key === key);
       if (!s) continue;
       cards.push({

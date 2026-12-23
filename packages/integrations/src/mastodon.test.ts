@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { hackerNews, mastodon, rss, type AdapterContext, type SearchQuery } from './adapters';
+import { bluesky, hackerNews, mastodon, rss, type AdapterContext, type SearchQuery } from './adapters';
 
 const q = (titles: string[]): SearchQuery => ({ titles, locations: [], remote: true, limit: 50, includeFreelance: true });
 const web = (answers: Record<string, unknown>, options: Record<string, unknown> = {}) => {
@@ -57,5 +57,22 @@ describe('posts of other sources', () => {
     const news = web({ 'news.xml': xml('Our summer party') }, { postFeeds: 'https://x.example/news.xml' });
     expect(await rss.search(q(['React Developer']), news.ctx)).toEqual([]);
     expect(news.asked).toEqual(['https://x.example/news.xml']);
+  });
+});
+
+describe('Bluesky', () => {
+  const post = (id: string, text: string, extra: object = {}, author: object = {}) => ({ uri: `at://did:plc:fixture/app.bsky.feed.post/${id}`, author: { did: 'did:plc:fixture', handle: 'mira.example.com', displayName: 'Mira Fixture', labels: [], ...author }, record: { text, createdAt: '2026-12-20T09:00:00Z', ...extra }, indexedAt: '2026-12-20T09:00:01Z', labels: [] });
+  it('keeps the words with whole links, and leaves out answers and people who want signed-in readers only', async () => {
+    const text = '🚀 Hiring a React developer: fogwich.example/jo...';
+    const at = Buffer.byteLength('🚀 Hiring a React developer: ');
+    const { ctx, asked } = web({ searchPosts: { posts: [
+      post('1', text, { facets: [{ index: { byteStart: at, byteEnd: Buffer.byteLength(text) }, features: [{ uri: 'https://fogwich.example/jobs/12' }] }] }),
+      post('2', 'We are hiring a React developer, as an answer', { reply: { parent: {}, root: {} } }),
+      post('3', 'We are hiring a React developer, for members', {}, { labels: [{ val: '!no-unauthenticated' }] }),
+    ] } }, { hashtags: 'hiring' });
+    const r = await bluesky.search(q(['React Developer']), ctx);
+    expect(asked).toEqual(['https://api.bsky.app/xrpc/app.bsky.feed.searchPosts?q=%23hiring&sort=latest&limit=100']);
+    expect(r).toHaveLength(1);
+    expect(r[0]).toMatchObject({ url: 'https://bsky.app/profile/did:plc:fixture/post/1', post: { text: '🚀 Hiring a React developer: https://fogwich.example/jobs/12', authorName: 'Mira Fixture', platform: 'bluesky' } });
   });
 });
