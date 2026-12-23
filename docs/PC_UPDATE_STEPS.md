@@ -1,0 +1,36 @@
+# Update the PC to the redesign and test it
+
+For a Claude session that runs **on the owner's PC**. This is step R9 of [REDESIGN_PLAN.md](REDESIGN_PLAN.md). Use plain, short sentences: the owner is not a native English speaker.
+
+If `docker inspect careeros-api-1` finds nothing, or `~/.config/careeros/master.key` does not exist, this is not the PC. Stop and say so.
+
+## What is known
+
+- CareerOS runs with Docker Compose, project name `careeros`: web http://localhost:3000, API http://localhost:4000, its MongoDB on 127.0.0.1:27018. The computer's own MongoDB on 27017 belongs to something else. Do not touch it.
+- The master key is in `~/.config/careeros/master.key`. Never print, copy or change it.
+- `docker-compose.override.yml` holds settings of this PC and is not in git. Work in the folder from which the running containers were started: `docker inspect careeros-api-1`, label `com.docker.compose.project.working_dir`.
+- The PC probably still runs version 2 or 3. Both updates to the redesign, and the way back, were rehearsed in Docker without losing a record.
+- The PC has about 6.6 GB of memory. Build one image at a time.
+
+## Steps
+
+1. **Look.** `git status`, commit, containers, free disk space, free memory. If there is uncommitted work, tell the owner and stop. Write down the commit: it is the way back.
+2. **Get the new code, do not start it yet.** `git fetch origin`, then `git switch feature/ui-redesign`. The old version keeps running.
+3. **Backup with the new script.** `infrastructure/scripts/backup.sh`. The script of version 2 leaves out the uploaded files, so step 2 comes first. It must print "Backup written to …" and the number of uploaded files. Then write down the number of records per collection, counts only.
+4. **Update.** `docker compose build api`, then `worker`, then `web`, then `docker compose up -d`. Wait until http://localhost:4000/api/v1/health answers. Look for errors in the logs of `api` and `worker`.
+5. **Compare.** No collection may have fewer records, except `sessions`. From version 2, `automation_rules` grows by 4. If something is missing, go back and tell the owner:
+   `docker compose stop api worker web`, `infrastructure/scripts/restore.sh <backup folder>`, `git switch --detach <old commit>`, `docker compose up -d --build`.
+6. **Sign-in.** Open a visible browser window that you can control (Playwright, installed outside the repository, with its own empty profile folder outside the repository). The owner types the password there. Never ask for it in the chat. Do not print cookies or keys. Delete that profile folder at the end.
+7. **Pages.** Open every page of the table in section 2 of [REDESIGN_REPORT.md](REDESIGN_REPORT.md), in desktop and phone width. Each one loads, shows the owner's real records or a clear empty state, and has no failed request.
+8. **Scenarios.** Go through section 3 of that report as far as it is possible here, in both directions. Every record you create starts with `TEST`. Do not change or delete records of the owner. Do not use "Delete everything" or "Restore" in the app here: both were tested in the cloud. Run one real scan with the job sources that are switched on.
+9. **Services.** For Gmail, GitHub, Indeed, Upwork, Adzuna, Jooble, Claude and Ollama: does the page say honestly whether it is connected? Test a connected one for real, reading only. List what is missing and where the owner enters it.
+10. **Clean up.** Remove the `TEST` records. Compare the counts with step 5 and explain each difference.
+11. **Report.** Add a section "Tested on the owner's PC" to `docs/REDESIGN_REPORT.md`: every page and scenario as passed, failed and fixed, or not testable with the reason. Update its section 7. Commit and push `feature/ui-redesign`.
+
+## Rules
+
+- No email, message or application goes to anyone. The only exception is one email to the owner's own address, after they say yes to it.
+- Never submit an application. Never get around a CAPTCHA or a login.
+- The repository is public. Nothing personal goes into it: no name, email address, phone number, resume text, pictures of real records, keys.
+- A small, clear fault: fix it with a test. Anything bigger: describe it in the report.
+- Push only `feature/ui-redesign`. Do not merge into `main`: the owner decides that after their review.

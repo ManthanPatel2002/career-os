@@ -9,7 +9,7 @@ Date: 2026-12-23. Branch: `feature/ui-redesign`. Plan: [REDESIGN_PLAN.md](REDESI
 | Are all 37 screens built and connected to the backend? | Yes |
 | Do they show sample data? | No. Real records, or a clear empty state |
 | Automated tests | 869 of 869 pass, 138 of them in a real browser |
-| Update from version 3 to the redesign | Rehearsed in Docker: no record lost, still signed in, going back works |
+| Update from version 2 or 3 to the redesign | Rehearsed in Docker: no record lost, still signed in, going back works |
 | Tested with your own account on your PC | **Not yet.** The PC was not connected to this session. Section 7 says how |
 | Tested with real Gmail, GitHub, Indeed, Upwork, Claude or Ollama accounts | **Not yet.** They need your sign-in or key. Until then they were tested with fakes |
 
@@ -98,12 +98,13 @@ A change on the screen reaches the database and the other pages. A change by a s
 
 ## 5. The update, rehearsed
 
-Done in Docker with the same setup as on your PC, first version 3, then the redesign:
+Done in Docker with the same setup as on your PC, once from version 3 and once directly from version 2:
 
-- Records before and after: the same. Session, settings, switched-off tasks and uploaded files: kept.
+- Records before and after: none lost. From version 2, four new automatic tasks are added to the list. Session, settings, switched-off tasks and uploaded files: kept.
 - 40 pages opened with that account: no crash, no failed request.
-- Scan through the separate worker, PDF and Word export, backup, check and restore: work.
-- Going back to version 3 from the backup: the same counts as before.
+- From version 3 also tested: scan through the separate worker, PDF and Word export, backup, check and restore: work.
+- Going back to the old version from the backup: the same counts as before.
+- The backup script of version 2 leaves out uploaded files. The backup must be made with the new script; the steps for the PC do that.
 - Memory of all five parts together: about 520 MB when idle.
 
 With 3,000 jobs, 300 applications and 500 contacts a page takes 0.33 s in the middle and 1.5 s at most on the test machine. Your PC will differ.
@@ -125,7 +126,7 @@ The complete list of limits is in [IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STAT
 
 | # | Step | Who |
 | --- | --- | --- |
-| 1 | Update the PC: backup first, then version 3 and the redesign, compare the counts | A Claude session on your PC |
+| 1 | Update the PC: backup first, then the redesign, compare the counts ([PC_UPDATE_STEPS.md](PC_UPDATE_STEPS.md)) | A Claude session on your PC |
 | 2 | Test with your account. Records marked `TEST`, removed at the end; nothing is sent to anyone | You sign in, the session on your PC tests |
 | 3 | Sign in to Gmail, Indeed and Upwork; add keys for GitHub, Adzuna, Jooble and AI | You, in CareerOS under *Accounts* and *Settings* |
 | 4 | Your final review, then the branch goes into `main` | You decide |
