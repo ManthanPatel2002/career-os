@@ -4,6 +4,21 @@ Legend: ✅ implemented and verified by tests or a live run · 🟡 implemented,
 
 _Last updated: 2026-12-23. Plan: [PLAN_V2.md](PLAN_V2.md); all milestones M1–M12 are done. Tests: [TEST_REPORT.md](TEST_REPORT.md)._
 
+## Social hiring progress (branch `feature/social-hiring`, plan: [SOCIAL_DISCOVERY_PLAN.md](SOCIAL_DISCOVERY_PLAN.md))
+
+| Step | State | What it delivered |
+| --- | --- | --- |
+| **S0** base | ✅ | `origin` (listing or post) apart from the kind of work, `source_records` for original texts, an upgrade that can run twice, 200 labelled example posts and a measuring script |
+| **S1** reading posts | ✅ | Rules decide what a post is and read its details, each with its quote and sureness. A model may help when you allow it; what it says must stand in the post |
+| **S2** adding posts | 🟡 | API done: text, address, picture (read on this computer), PDF, Word, text and email files, corrections, *To check*. The page follows |
+| **S3** judging | 🟡 | API done: match with the number of known facts, risk level with reasons, joins, reposts, updates, closing, undo. The page follows |
+| **S4** people and messages | ⬜ | |
+| **S5** one list | ⬜ | |
+| **S6** job alerts by email | ⬜ | Reading an alert file works. Gmail labels follow |
+| **S7** browser button | ⬜ | |
+| **S8** public sources, schedule | ⬜ | |
+| **S9** finish | ⬜ | |
+
 ## Redesign progress (branch `feature/ui-redesign`, plan: [REDESIGN_PLAN.md](REDESIGN_PLAN.md))
 
 | Step | State | What it delivered |

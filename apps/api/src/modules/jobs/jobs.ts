@@ -19,7 +19,7 @@ import {
   detectEmploymentType,
   extractRequirements,
   extractSalary,
-  extractSkills,
+  canonicalSkill,
   fixEncoding,
   hiringPostSchema as hiringPostInputSchema,
   jobFingerprint,
@@ -41,8 +41,17 @@ import {
   budgetIn,
   durationIn,
   mentions,
+  LISTED_KINDS,
+  emptyOpening,
+  formatSalary,
+  kindOfWork,
+  placeLine,
+  platformOf,
+  annualPay,
 } from '@careeros/shared';
-import { detectInjection, hiringPostPrompt, hiringPostSchema } from '@careeros/ai';
+import { detectInjection } from '@careeros/ai';
+import { LifecycleService } from './lifecycle';
+import { PostReader, postInstructions } from './post-reader';
 import { ProfileModule, ProfileService } from '../profile/profile';
 import { z } from 'zod';
 import { AgentTask } from '../../common/agent-run';
@@ -66,6 +75,8 @@ export interface IngestResult {
   /** New listings left out by the user's own scan rules. */
   filtered: number;
   createdIds: string[];
+  /** Openings that were there already. */
+  sameIds?: string[];
 }
 
 /** An application in one of these states has been sent. */
@@ -73,7 +84,7 @@ const SENT = ['applied', 'assessment', 'interview', 'offer', 'rejected', 'withdr
 const MAX_SAVED_SEARCHES = 20;
 /** The filters a saved search may hold, as they stand in the address of the page. */
 const leadQuery = z.object({ view: z.enum(['all', 'budget', 'home', 'contacted', 'hidden']).default('all'), sort: z.enum(['newest', 'score']).default('newest'), page: z.coerce.number().int().min(1).default(1), limit: z.coerce.number().int().min(1).max(50).default(20), open: z.string().regex(/^[a-f0-9]{24}$/).optional() });
-const savedParams = z.partialRecord(z.enum(['lane', 'q', 'source', 'postedWithinDays', 'maxYears', 'minScore', 'hideApplied', 'workMode', 'employmentType', 'saved', 'startup', 'fresh', 'sort']), z.union([z.string().max(200), z.number(), z.boolean()]).transform(String));
+const savedParams = z.partialRecord(z.enum(['origin', 'platform', 'title', 'company', 'recruiter', 'skills', 'place', 'payMin', 'payMax', 'payCurrency', 'minYears', 'hasContact', 'hasLink', 'risk', 'verified', 'over', 'kind', 'lane', 'q', 'source', 'postedWithinDays', 'maxYears', 'minScore', 'hideApplied', 'workMode', 'employmentType', 'saved', 'startup', 'fresh', 'sort']), z.union([z.string().max(200), z.number(), z.boolean()]).transform(String));
 
 @Injectable()
 export class JobsService {
@@ -84,6 +95,8 @@ export class JobsService {
     private readonly matching: MatchingService,
     private readonly audit: AuditService,
     private readonly profile: ProfileService,
+    private readonly reader: PostReader,
+    private readonly life: LifecycleService,
   ) {}
 
   /** Normalise one raw job into the common schema, classified with the user's location preferences. */
@@ -93,13 +106,16 @@ export class JobsService {
     const title = stripHtml(raw.title).slice(0, 300);
     const requirements = extractRequirements(title, description, raw.company);
     const employmentType = raw.kind === 'freelance' ? 'freelance' : raw.kind === 'contract' ? 'contract' : detectEmploymentType(`${raw.employmentType ?? ''} ${title} ${description.slice(0, 1500)}`);
-    const kind = raw.kind ?? (employmentType === 'freelance' ? 'freelance' : employmentType === 'contract' ? 'contract' : 'job');
+    // Where it was announced and what kind of work it is are two things.
+    const kind = (raw.kind === 'hiring_post' ? null : raw.kind) ?? (employmentType === 'freelance' ? 'freelance' : employmentType === 'contract' ? 'contract' : 'job');
     // Some feeds put markup in location/company (seen: "Remote (HQ </strong> Remote - India)").
     const rawLocation = raw.location ? stripHtml(raw.location).slice(0, 300) || null : null;
     const loc = classifyLocation({ location: rawLocation, remote: raw.remote, country: raw.country, description, kind }, prefs);
     const ageDays = raw.postedAt ? (now.getTime() - raw.postedAt.getTime()) / 86400_000 : null;
     return {
       kind,
+      origin: (raw.kind === 'hiring_post' ? 'post' : 'listing') as 'post' | 'listing',
+      platform: platformOf(raw.url),
       source,
       sourceLabel,
       externalId: raw.externalId ?? null,
@@ -136,7 +152,7 @@ export class JobsService {
     };
   }
 
-  async ingest(userId: string, raws: RawJob[], source: string, sourceLabel: string, rules: ScanRules = NO_SCAN_RULES): Promise<IngestResult> {
+  async ingest(userId: string, raws: RawJob[], source: string, sourceLabel: string, rules: ScanRules = NO_SCAN_RULES, opts: { short?: boolean; platform?: string } = {}): Promise<IngestResult> {
     const now = new Date();
     const res: IngestResult = { fetched: raws.length, created: 0, updated: 0, duplicates: 0, skipped: 0, filtered: 0, createdIds: [] };
     const seenBatch = new Set<string>();
@@ -169,7 +185,10 @@ export class JobsService {
         existing = candidates.find((c) => sameVacancy({ source: c.source, title: c.title, company: c.company, location: c.location, description: c.description }, { source, title: n.title, company: n.company, location: n.location, description: n.description }) === 'content') ?? null;
         reason = existing ? 'content' : null;
       }
+      // An opening that was joined with another one lives on in that one.
+      if (existing?.mergedInto) existing = (await this.db.jobs.findOne({ _id: existing.mergedInto, userId })) ?? existing;
       if (existing) {
+        (res.sameIds ??= []).push(String(existing._id));
         const sources: any[] = existing.sources ?? [];
         const s = sources.find((x) => x.source === source && (x.externalId ?? null) === (n.externalId ?? null));
         if (s) s.lastSeenAt = now;
@@ -177,13 +196,19 @@ export class JobsService {
         const set: Record<string, unknown> = { sources, lastSeenAt: now };
         // A feed re-sighting refreshes status; a manual re-import never upgrades an unverified listing.
         if (!source.startsWith('manual') && !existing.importedManually && (existing.status === 'possibly_active' || existing.status === 'unverified')) set.status = n.status;
-        const changed = reason === 'source_id' && n.descriptionHash !== existing.descriptionHash;
-        if (changed) Object.assign(set, { description: n.description, descriptionHash: n.descriptionHash, requirements: n.requirements, wordingWarnings: n.wordingWarnings });
+        const changed = reason === 'source_id' && n.descriptionHash !== existing.descriptionHash && !opts.short;
+        // An alert named it with a line or two. Now the listing itself is here.
+        const fuller = !opts.short && existing.facts && existing.origin !== 'post' && n.description.length > (existing.description ?? '').length;
+        // The words of every place are kept: another site's text, or the text before a change.
+        if (changed || fuller) await this.keepText(userId, existing, existing.source, existing.sourceLabel, existing.url, existing.description, 'Text before a change');
+        else if (!s && n.descriptionHash !== existing.descriptionHash) await this.keepText(userId, existing, source, sourceLabel, n.url, n.description, 'The same opening in another place');
+        if (fuller) Object.assign(set, { facts: null, salary: n.salary, salaryText: n.salaryText ?? existing.salaryText });
+        if (changed || fuller) Object.assign(set, { description: n.description, descriptionHash: n.descriptionHash, requirements: n.requirements, wordingWarnings: n.wordingWarnings });
         await this.db.jobs.updateOne({ _id: existing._id }, { $set: set });
         if (reason === 'source_id') res.updated++;
         else res.duplicates++;
         // Re-match only when the description really changed.
-        if (changed) (res.changedIds ??= []).push(String(existing._id));
+        if (changed || fuller) (res.changedIds ??= []).push(String(existing._id));
         continue;
       }
       if (leaveOut({ title: n.title, description: n.description, minYears: n.requirements.minYears, postedAt: n.postedAt }, rules, now)) {
@@ -191,7 +216,8 @@ export class JobsService {
         continue;
       }
       try {
-        const doc = await this.db.jobs.create({ userId, ...n, sources: [link], firstSeenAt: now, lastSeenAt: now, lastVerifiedAt: now });
+        const trust = await this.life.trust(userId, n);
+        const doc = await this.db.jobs.create({ userId, ...n, ...(opts.platform ? { platform: opts.platform } : {}), ...(opts.short ? { facts: this.shortFacts(raw, n) } : {}), trust, riskLevel: trust.level, sources: [link], firstSeenAt: now, lastSeenAt: now, lastVerifiedAt: now });
         res.created++;
         res.createdIds.push(String(doc._id));
       } catch (e) {
@@ -202,6 +228,19 @@ export class JobsService {
     return res;
   }
 
+  /** What one line of an alert says. The match counts only this, so it does not look more certain than it is. */
+  private shortFacts(raw: RawJob, n: ReturnType<JobsService['normalize']>) {
+    const fact = <T>(value: T, quote: string) => ({ value, quote, sure: 'high' as const, by: 'rules' as const });
+    return { ...emptyOpening(), title: fact(n.title, n.title), seniority: n.requirements.seniority, company: n.company ? fact(n.company, n.company) : null, places: n.location ? fact([n.location], n.location) : null, work: n.workMode === 'remote' || n.workMode === 'hybrid' ? fact(n.workMode, n.location ?? '') : null, pay: n.salary && raw.salaryText ? fact(n.salary, raw.salaryText) : null };
+  }
+
+  private async keepText(userId: string, job: any, source: string, sourceLabel: string, url: string | null, text: string | null, reason: string) {
+    if (!text) return;
+    const textHash = createHash('sha1').update(text).digest('hex');
+    if (await this.db.records.exists({ userId, jobIds: job._id, textHash })) return;
+    await this.db.records.create({ userId, platform: platformOf(url), channel: 'source', source, sourceLabel, url, text, textHash, postedAt: job.postedAt ?? null, capturedAt: new Date(), state: 'listed', reason, jobIds: [job._id], decidedAt: new Date(), decidedBy: 'rule' });
+  }
+
   async list(userId: string, q: JobQuery) {
     const filter: Record<string, unknown> = { userId: oid(userId), hidden: { $ne: true } };
     const all: object[] = [];
@@ -209,7 +248,8 @@ export class JobsService {
     if (q.kind) filter.kind = q.kind;
     if (q.kinds) filter.kind = { $in: q.kinds.split(',').filter((k) => (OPPORTUNITY_KINDS as readonly string[]).includes(k)) };
     if (q.status) filter.status = q.status;
-    else filter.status = { $nin: ['expired', 'closed'] };
+    else if (q.over === 'only') filter.status = { $in: ['expired', 'closed'] };
+    else if (q.over !== 'with') filter.status = { $nin: ['expired', 'closed'] };
     if (q.source) filter.source = q.source;
     if (q.workMode) filter.workMode = q.workMode;
     if (q.employmentType) filter.employmentType = q.employmentType;
@@ -221,6 +261,28 @@ export class JobsService {
     }
     if (q.fresh) filter.createdAt = { $gte: new Date(Date.now() - 86400_000) };
     if (q.maxYears !== undefined) all.push({ $or: [{ 'requirements.minYears': null }, { 'requirements.minYears': { $lte: q.maxYears } }] });
+    if (q.minYears !== undefined) all.push({ 'requirements.minYears': { $gte: q.minYears } });
+    if (q.origin) filter.origin = q.origin;
+    if (q.platform) filter.platform = q.platform;
+    const has = (s: string) => new RegExp(escapeRegex(s), 'i');
+    if (q.title) all.push({ title: has(q.title) });
+    if (q.company) all.push({ company: has(q.company) });
+    if (q.place) all.push({ $or: [{ location: has(q.place) }, { city: has(q.place) }] });
+    if (q.recruiter) all.push({ $or: [{ authorName: has(q.recruiter) }, { _id: { $in: (await this.db.recruiters.distinct('jobIds', { userId, deletedAt: null, name: has(q.recruiter) })) as unknown[] } }] });
+    for (const s of (q.skills ?? '').split(',').map((x) => x.trim()).filter(Boolean).slice(0, 10)) {
+      const name = canonicalSkill(s) ?? s;
+      const rx = new RegExp(`^${escapeRegex(name)}$`, 'i');
+      all.push({ $or: [{ 'requirements.requiredSkills': rx }, { 'requirements.preferredSkills': rx }] });
+    }
+    if (q.hasContact) all.push({ $or: [{ contactEmail: { $nin: [null, ''] } }, { contactPhone: { $nin: [null, ''] } }, { contact: { $nin: [null, ''] } }, { 'contactWays.0': { $exists: true } }] });
+    if (q.hasLink) all.push({ $or: [{ contactLink: { $nin: [null, ''] } }, { applyUrl: { $nin: [null, ''] } }] });
+    if (q.risk) filter.riskLevel = q.risk === 'ask' ? { $in: ['suspicious', 'high'] } : q.risk;
+    if (q.verified !== undefined) all.push({ 'trust.own.verdict': q.verified ? 'real' : { $ne: 'real' } });
+    if (q.payMin !== undefined || q.payMax !== undefined) {
+      const rows: any[] = await this.db.jobs.find({ userId, hidden: { $ne: true }, 'salary.currency': q.payCurrency ?? 'INR' }).select('salary').lean();
+      const fits = rows.filter((r) => { const y = annualPay(r.salary); const [lo, hi] = [y?.min ?? y?.max, y?.max ?? y?.min]; return lo != null && hi != null && (q.payMin === undefined || hi >= q.payMin) && (q.payMax === undefined || lo <= q.payMax); });
+      all.push({ _id: { $in: fits.map((r) => r._id) } });
+    }
     if (q.hideApplied) all.push({ _id: { $nin: await this.db.applications.distinct('jobId', { userId, deletedAt: null, jobId: { $ne: null }, status: { $in: SENT } }) } });
     if (q.q) {
       const rx = new RegExp(escapeRegex(q.q), 'i');
@@ -238,7 +300,7 @@ export class JobsService {
     // The match is joined first where it narrows the list, so the lanes can be counted under the same filters.
     const pipeline: any[] = [
       { $match: { ...filter, ...(all.length ? { $and: all } : {}) } },
-      { $lookup: { from: 'job_matches', let: { jid: '$_id' }, pipeline: [{ $match: { $expr: { $eq: ['$jobId', '$$jid'] } } }, { $project: { score: 1, 'result.matchedSkills': 1, 'result.missingSkills': 1 } }], as: 'match' } },
+      { $lookup: { from: 'job_matches', let: { jid: '$_id' }, pipeline: [{ $match: { $expr: { $eq: ['$jobId', '$$jid'] } } }, { $project: { score: 1, 'result.matchedSkills': 1, 'result.missingSkills': 1, 'result.known': 1 } }], as: 'match' } },
       { $unwind: { path: '$match', preserveNullAndEmptyArrays: true } },
     ];
     if (q.minScore != null) pipeline.push({ $match: { 'match.score': { $gte: q.minScore } } });
@@ -246,13 +308,13 @@ export class JobsService {
     const [items, count, lanes] = await Promise.all([
       this.db.jobs.aggregate([...pipeline, ...inLane, { $sort: { ...sort, _id: -1 } }, { $skip: (q.page - 1) * q.limit }, { $limit: q.limit }, { $project: { description: { $substrCP: ['$description', 0, 400] }, title: 1, company: 1, location: 1, locationTier: 1, city: 1, workMode: 1, indiaEligible: 1, kind: 1, source: 1, sourceLabel: 1, sources: 1, url: 1, status: 1, postedAt: 1, firstSeenAt: 1, employmentType: 1, salaryText: 1, saved: 1, budget: 1, authorName: 1, deadline: 1, tags: 1, match: 1, injectionWarnings: 1, wordingWarnings: 1, requirements: { minYears: '$requirements.minYears', maxYears: '$requirements.maxYears' } } }]),
       this.db.jobs.aggregate([...pipeline, ...inLane, { $count: 'n' }]),
-      q.counts ? this.db.jobs.aggregate([...pipeline, { $group: { _id: { kind: '$kind', tier: '$locationTier' }, n: { $sum: 1 } } }]) : null,
+      q.counts ? this.db.jobs.aggregate([...pipeline, { $group: { _id: { kind: '$kind', tier: '$locationTier', origin: '$origin' }, n: { $sum: 1 } } }]) : null,
     ]);
     const apps: any[] = items.length ? await this.db.applications.find({ userId, deletedAt: null, jobId: { $in: items.map((j: any) => j._id) } }).select('jobId status appliedAt').lean() : [];
     const appOf = new Map(apps.map((x) => [String(x.jobId), { id: String(x._id), status: x.status, appliedAt: x.appliedAt ?? null }]));
     const rows = (items as any[]).map((j) => ({ ...j, lane: laneOf(j), application: appOf.get(String(j._id)) ?? null }));
     const n = (l: Lane) => (lanes ?? []).filter((r: any) => laneOf({ kind: r._id.kind, locationTier: r._id.tier }) === l).reduce((t: number, r: any) => t + r.n, 0);
-    return { ...paged(rows, count[0]?.n ?? 0, q.page, q.limit), ...(lanes ? { lanes: Object.fromEntries(LANES.map((l) => [l, n(l)])) } : {}) };
+    return { ...paged(rows, count[0]?.n ?? 0, q.page, q.limit), ...(lanes ? { lanes: Object.fromEntries(LANES.map((l) => [l, n(l)])), origins: Object.fromEntries((['listing', 'post'] as const).map((o) => [o, (lanes as any[]).filter((r) => (r._id.origin ?? 'listing') === o).reduce((t, r) => t + r.n, 0)])) } : {}) };
   }
 
   async get(userId: string, id: string) {
@@ -263,7 +325,12 @@ export class JobsService {
       this.db.applications.find({ userId, jobId: id, deletedAt: null }).select('status title company updatedAt').lean(),
       this.db.recruiters.find({ userId, jobIds: id, deletedAt: null }).select('name role company linkedinUrl email').lean(),
     ]);
+    if (job.mergedInto) return { ...job, match, applications, recruiters, mergedInto: String(job.mergedInto) };
     return { ...job, match, applications, recruiters };
+  }
+
+  score(userId: string, ids: string[]) {
+    return this.matching.matchJobs(userId, ids, { force: true });
   }
 
   async update(userId: string, id: string, patch: { saved?: boolean; hidden?: boolean; status?: string; notes?: string }) {
@@ -284,7 +351,7 @@ export class JobsService {
   /** Hiring posts and projects, with what the post says and what you already did about it. */
   async leads(userId: string, q: z.infer<typeof leadQuery>) {
     const [rows, prefs] = await Promise.all([
-      this.db.jobs.find({ userId, status: { $nin: ['expired', 'closed'] }, ...laneFilter('freelance') }).select('title company authorName location country city workMode kind source sourceLabel url contact description budget salaryText postedAt firstSeenAt status saved hidden requirements injectionWarnings wordingWarnings').sort({ postedAt: -1, firstSeenAt: -1 }).limit(500).lean() as Promise<any[]>,
+      this.db.jobs.find({ userId, mergedInto: null, status: { $nin: ['expired', 'closed'] }, ...laneFilter('freelance') }).select('title company authorName location country city workMode kind source sourceLabel url contact description budget salaryText postedAt firstSeenAt status saved hidden requirements injectionWarnings wordingWarnings').sort({ postedAt: -1, firstSeenAt: -1 }).limit(500).lean() as Promise<any[]>,
       this.profile.locationPrefs(userId),
     ]);
     const ids = rows.map((r) => r._id);
@@ -384,7 +451,7 @@ export class JobsService {
     const id = r.createdIds[0] ?? String((await this.db.jobs.findOne({ userId, $or: [{ canonicalUrl: canonicalizeUrl(input.url) ?? '__none__' }, { title: input.title, company: input.company ?? null }] }).sort({ updatedAt: -1 }).lean() as any)?._id ?? '');
     if (r.createdIds[0]) {
       // Manually imported listings are unverified until the user confirms they are open.
-      await this.db.jobs.updateOne({ _id: id }, { $set: { status: 'unverified', importedManually: true, contact: input.contact ?? null, deadline: toDate(input.deadline), postedAt: toDate(input.postedAt) } });
+      await this.db.jobs.updateOne({ _id: id }, { $set: { status: 'unverified', importedManually: true, ...(input.kind === 'hiring_post' || input.authorName || input.contact ? { origin: 'post' } : {}), contact: input.contact ?? null, deadline: toDate(input.deadline), postedAt: toDate(input.postedAt) } });
       await this.matching.matchJobs(userId, [id], { force: true });
     }
     await this.audit.log({ userId, action: 'job.import', entity: 'job', entityId: id, meta: { duplicate: !r.createdIds[0], kind: input.kind } });
@@ -403,10 +470,10 @@ export class JobsService {
       throw new BadRequestException('Invalid URL');
     }
     if (u.protocol !== 'https:' && u.protocol !== 'http:') throw new BadRequestException('Only http(s) URLs');
-    if (!(await isPublicHost(u.hostname))) throw new BadRequestException('Private or local addresses are not allowed');
     if (NO_FETCH_HOSTS.test(u.hostname)) {
       return { fetched: false, reason: `${u.hostname} does not allow automated access. Open the page, copy the job description, and paste it below.`, draft: { url, title: '', company: '', location: '', description: '' } };
     }
+    if (!(await isPublicHost(u.hostname))) throw new BadRequestException('Private or local addresses are not allowed');
     const ua = config().HTTP_USER_AGENT;
     try {
       const robots = await fetch(`${u.origin}/robots.txt`, { headers: { 'user-agent': ua }, signal: AbortSignal.timeout(8000) });
@@ -443,50 +510,26 @@ export class JobsService {
     };
   }
 
-  /** Parse a pasted public hiring post into a draft opportunity for review. */
+  /** The first opening of a post as a flat draft. Kept for tools that use this address; the Hiring feed shows every detail with its quote. */
   async parseHiringPost(userId: string, text: string, url?: string | null) {
-    const warnings = detectInjection(text);
-    if (await this.ai.canRun(userId, false)) {
-      try {
-        const { data, response } = await this.ai.structured(userId, { task: 'hiring_post_extraction', messages: hiringPostPrompt(text), containsPersonalData: false, temperature: 0 }, hiringPostSchema);
-        // Contact details must literally appear in the post.
-        const contact = data.contact && text.includes(data.contact.trim()) ? data.contact : null;
-        return { method: 'llm', providerId: response.providerId, warnings, draft: { ...data, contact, url: url ?? null, description: data.description || text.slice(0, 4000) } };
-      } catch (e) {
-        warnings.push(`AI extraction failed: ${(e as Error).message.slice(0, 120)}`);
-      }
-    }
-    const lines = text.split('\n').map((l) => l.trim()).filter(Boolean);
-    const titleLine = lines.find((l) => /(hiring|looking for|need|seeking|wanted|opening)/i.test(l)) ?? lines[0] ?? 'Hiring post';
-    const role = titleLine.match(/(?:hiring|looking for|need|seeking)\s+(?:an?\s+)?(.{3,80}?)(?:[.!,:]|$| to | for | who )/i)?.[1] ?? titleLine.slice(0, 100);
-    const email = text.match(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/i)?.[0] ?? null;
-    const budget = budgetIn(text);
-    const freelance = /(freelanc|contract|project basis|part[\s-]time|gig|one[\s-]time)/i.test(text);
-    const loc = classifyLocation({ location: text.slice(0, 500), description: text }, await this.profile.locationPrefs(userId));
+    const { reading, readBy, providerId, warnings } = await this.reader.read(userId, text, { platform: platformOf(url) });
+    const o = reading.openings[0];
+    const p = reading.publisher;
+    const how: Record<string, string> = { hour: 'hourly', day: 'daily', week: 'weekly', month: 'monthly', year: 'yearly' };
+    const kind = o ? kindOfWork(o, reading.kind) : 'job';
     return {
-      method: 'heuristic',
-      warnings,
+      method: readBy === 'rules' ? ('heuristic' as const) : ('llm' as const),
+      ...(providerId ? { providerId } : {}),
+      warnings: [...warnings, ...postInstructions(text), ...((LISTED_KINDS as readonly string[]).includes(reading.kind) ? [] : [`This does not read like an open position: ${reading.reasons[0]?.why ?? reading.kind}`])],
+      postKind: reading.kind,
       draft: {
-        title: role.replace(/^(a|an)\s/i, '').trim(),
-        company: null,
-        authorName: null,
-        description: text.slice(0, 6000),
-        skills: extractSkills(text),
-        experience: text.match(/\d+\+?\s*(?:years|yrs)[^.\n]*/i)?.[0] ?? null,
-        budget,
-        paymentType: /hour|\/hr/i.test(text) ? 'hourly' : budget ? 'fixed' : null,
-        duration: durationIn(text),
-        location: loc.city ?? (/remote/i.test(text) ? 'Remote' : null),
-        remote: /remote|wfh|work from home/i.test(text),
-        deadline: null,
-        contact: email,
-        kind: freelance ? 'freelance' : 'hiring_post',
-        url: url ?? null,
+        title: o?.title?.value ?? '', company: o?.company?.value ?? null, authorName: p.name?.value ?? null, description: text, skills: [...(o?.skills?.value ?? []), ...(o?.preferred?.value ?? [])], experience: o?.years?.quote || null,
+        budget: o?.pay ? o.pay.quote || formatSalary(o.pay.value) : null, paymentType: o?.pay?.value.period ? how[o.pay.value.period]! : o?.pay && kind === 'freelance' ? 'fixed' : null, duration: o?.duration?.value ?? null, location: o ? placeLine(o) : null, remote: o?.work?.value === 'remote',
+        deadline: o?.deadline?.value ?? null, contact: p.email?.value ?? p.phone?.value ?? p.link?.value ?? null, kind: kind === 'job' ? ('hiring_post' as const) : kind, url: url ?? null,
       },
     };
   }
 
-  /** Mark stale listings. Never deletes: application history is preserved. */
   /** Location settings for the UI: the saved (or default) preferences, tier labels, presets and career fields. */
   async locationSettings(userId: string) {
     const prefs = await this.profile.locationPrefs(userId);
@@ -517,21 +560,23 @@ export class JobsService {
   /** Re-classify stored jobs with the given preferences. Keeps an explicit remote flag from the source. */
   async reclassifyAll(userId: string, prefs: LocationPreferences) {
     let n = 0;
-    const cursor = this.db.jobs.find({ userId }).select('location country description kind source title workMode').lean().cursor();
+    const cursor = this.db.jobs.find({ userId }).select('location country description kind source title workMode facts.title').lean().cursor();
     for await (const j of cursor as AsyncIterable<any>) {
-      const loc = classifyLocation({ location: j.location, country: j.country, description: j.description, kind: j.kind, remote: j.workMode === 'remote' ? true : null }, prefs);
+      const loc = classifyLocation({ location: j.location, country: j.country, description: j.facts?.title ? '' : j.description, kind: j.kind, remote: j.workMode === 'remote' ? true : null }, prefs);
+      if (j.facts?.title) loc.workMode = j.workMode;
       await this.db.jobs.updateOne({ _id: j._id }, { $set: { locationTier: loc.tier, workMode: loc.workMode, indiaEligible: loc.indiaEligible, city: loc.city, relocation: loc.relocation } });
       n++;
     }
     return n;
   }
 
+  /** Mark stale listings. Never deletes: application history is preserved. */
   async expiryCheck(userId: string) {
     const now = Date.now();
     const r1 = await this.db.jobs.updateMany({ userId, status: { $in: ['active', 'possibly_active', 'unverified'] }, expiresAt: { $lt: new Date(now) } }, { $set: { status: 'expired' } });
     const r2 = await this.db.jobs.updateMany({ userId, status: 'active', importedManually: { $ne: true }, lastSeenAt: { $lt: new Date(now - 7 * 86400_000) } }, { $set: { status: 'possibly_active' } });
     const r3 = await this.db.jobs.updateMany({ userId, status: 'possibly_active', importedManually: { $ne: true }, lastSeenAt: { $lt: new Date(now - 30 * 86400_000) } }, { $set: { status: 'expired' } });
-    const r4 = await this.db.jobs.updateMany({ userId, kind: { $in: ['freelance', 'hiring_post'] }, deadline: { $lt: new Date(now) }, status: { $nin: ['expired', 'closed'] } }, { $set: { status: 'expired' } });
+    const r4 = await this.db.jobs.updateMany({ userId, $or: [{ kind: 'freelance' }, { origin: 'post' }], deadline: { $lt: new Date(now) }, status: { $nin: ['expired', 'closed'] } }, { $set: { status: 'expired' } });
     return { expiredByDate: r1.modifiedCount, possiblyActive: r2.modifiedCount, expiredUnseen: r3.modifiedCount, expiredDeadline: r4.modifiedCount };
   }
 
@@ -575,13 +620,20 @@ export function extractJobPosting(html: string): { title: string; company: strin
 const updateSchema = z.object({ saved: z.boolean().optional(), hidden: z.boolean().optional(), status: z.enum(JOB_STATUSES).optional() });
 const bulkSchema = z.object({ ids: z.array(z.string().regex(/^[a-f0-9]{24}$/)).min(1).max(100), action: z.enum(['save', 'unsave', 'hide', 'unhide']) });
 const savedSearchSchema = z.object({ name: z.string().trim().min(1).max(60), params: z.record(z.string(), z.unknown()) });
+const objectId = z.string().regex(/^[a-f0-9]{24}$/);
+const mergeSchema = z.object({ otherId: objectId, /** They are not the same: do not offer the pair again. */ apart: z.boolean().optional() });
+const splitSchema = z.object({ mergeId: objectId.optional() });
+const reportSchema = z.object({ verdict: z.enum(['suspicious', 'real']).nullable(), note: z.string().trim().max(1000).optional().nullable() });
 const urlSchema = z.object({ url: z.string().url().max(2000) });
 const locationSettingsSchema = z.object({ locations: locationPreferencesSchema, careerFields: z.array(z.string().max(40)).max(5).optional() });
 
 @ApiTags('jobs')
 @Controller('jobs')
 export class JobsController {
-  constructor(private readonly svc: JobsService) {}
+  constructor(
+    private readonly svc: JobsService,
+    private readonly life: LifecycleService,
+  ) {}
   @TokenScope('read')
   @Get()
   list(@CurrentUser() u: AuthUser, @Query(new ZodPipe(jobQuerySchema)) q: JobQuery) {
@@ -649,6 +701,29 @@ export class JobsController {
   get(@CurrentUser() u: AuthUser, @Param('id', ObjectIdPipe) id: string) {
     return this.svc.get(u.id, id);
   }
+  /** Every place where this opening was seen, with the original text, and what was joined into it. */
+  @TokenScope('read')
+  @Get(':id/sources')
+  sources(@CurrentUser() u: AuthUser, @Param('id', ObjectIdPipe) id: string) {
+    return this.life.sources(u.id, id);
+  }
+  @AgentTask('lifecycle', 'Join two openings')
+  @Post(':id/merge')
+  merge(@CurrentUser() u: AuthUser, @Param('id', ObjectIdPipe) id: string, @Body(new ZodPipe(mergeSchema)) b: z.infer<typeof mergeSchema>) {
+    return b.apart ? this.life.apart(u.id, id, b.otherId) : this.life.join(u.id, id, b.otherId, { why: ['You said so'], by: 'you' });
+  }
+  @Post(':id/split')
+  async split(@CurrentUser() u: AuthUser, @Param('id', ObjectIdPipe) id: string, @Body(new ZodPipe(splitSchema)) b: z.infer<typeof splitSchema>) {
+    const r = await this.life.split(u.id, id, b.mergeId);
+    await this.svc.score(u.id, [r.keptId, r.otherId]);
+    return r;
+  }
+  /** Mark as suspicious, say that you checked it, or take that back. */
+  @AgentTask('risk_check', 'Check an opening')
+  @Post(':id/report')
+  report(@CurrentUser() u: AuthUser, @Param('id', ObjectIdPipe) id: string, @Body(new ZodPipe(reportSchema)) b: z.infer<typeof reportSchema>) {
+    return this.life.report(u.id, id, b);
+  }
   @Patch(':id')
   update(@CurrentUser() u: AuthUser, @Param('id', ObjectIdPipe) id: string, @Body(new ZodPipe(updateSchema)) body: z.infer<typeof updateSchema>) {
     return this.svc.update(u.id, id, body);
@@ -693,5 +768,5 @@ export class LocationMigration implements OnApplicationBootstrap {
   }
 }
 
-@Module({ imports: [AiModule, MatchingModule, ProfileModule], providers: [JobsService, LocationMigration], controllers: [JobsController], exports: [JobsService] })
+@Module({ imports: [AiModule, MatchingModule, ProfileModule], providers: [JobsService, PostReader, LifecycleService, LocationMigration], controllers: [JobsController], exports: [JobsService, PostReader, LifecycleService] })
 export class JobsModule {}

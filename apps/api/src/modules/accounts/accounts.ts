@@ -99,7 +99,7 @@ export class AccountsService {
       this.db.repos.findOne({ userId }).sort({ updatedAt: -1 }).select('updatedAt').lean() as Promise<any>,
       this.countBySite(this.db.jobs, userId, 'url'),
       this.countAppsBySite(userId),
-      this.db.jobs.countDocuments({ userId, kind: 'hiring_post' }),
+      this.db.jobs.countDocuments({ userId, origin: 'post', mergedInto: null }),
     ]);
     const cards: Omit<AccountCard, 'reads' | 'acts' | 'testable' | 'test'>[] = [];
 

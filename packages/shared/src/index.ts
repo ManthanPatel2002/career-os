@@ -45,3 +45,4 @@ export * from './data-care';
 export * from './posts';
 export * from './post-risk';
 export * from './post-same';
+export * from './post-opening';

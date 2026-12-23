@@ -30,6 +30,8 @@ export interface RiskInput {
   sameTextElsewhere?: number;
   /** You marked it yourself. */
   reported?: boolean;
+  /** A formal listing. Its long legal text is read only for clear requests, so an employer is not marked for a standard sentence. */
+  listing?: boolean;
   now?: Date;
 }
 
@@ -47,7 +49,8 @@ export function assessRisk(i: RiskInput): { level: RiskLevel; reasons: RiskReaso
   const t = plainPost(i.text);
   const reasons: RiskReason[] = [];
   const add = (key: RiskKey, weight: RiskReason['weight'], why: string, quote: string | null = null) => { if (!reasons.some((r) => r.key === key)) reasons.push({ key, why, quote: quote && cut(quote), weight }); };
-  const said = (re: RegExp, deny = true) => sentences(t).find((s) => re.test(s) && !(deny && DENIES.test(s)));
+  const all = i.listing ? [] : sentences(t);
+  const said = (re: RegExp, deny = true) => all.find((s) => re.test(s) && !(deny && DENIES.test(s)));
 
   const flags = new Map(wordingFlags(t).map((f) => [f.key, f.quote]));
   const pays = flags.get('fee') ?? said(/\b(?:registration|training|processing|onboarding|security|joining|documentation|verification|laptop|kit|id card|course|placement)\s?(?:fees?|charges?|deposits?|amount)\b/i) ?? said(/\b(?:pay|deposit|transfer|send)\b[^.\n]{0,25}(?:rs\.?|₹|inr|\$|usd|€|£)\s?\d[\d,]*[^.\n]{0,40}\b(?:to (?:start|join|register|apply|confirm|book|get)|before (?:joining|the interview)|refundable|for (?:the )?(?:training|registration|kit|laptop|id))\b/i);
@@ -85,7 +88,7 @@ export function assessRisk(i: RiskInput): { level: RiskLevel; reasons: RiskReaso
   const chat = flags.get('chat_only') ?? hosts.find(({ h }) => CHAT.test(h))?.u;
   if (chat && !mail) add('chat_only', 1, 'The only way to apply is a chat app', chat);
   if (!i.company && !i.agency) add('no_company', 1, 'It does not name the company');
-  const clash = contradiction(t);
+  const clash = i.listing ? null : contradiction(t);
   if (clash) add('contradiction', 1, clash.why, clash.quote);
   const push = said(/\b(?:limited (?:seats|slots)|hurry|act (?:now|fast)|only (?:\d+ )?(?:hours|seats|slots) left|before it'?s too late|last chance)\b/i);
   if (push) add('pressure', 1, 'It puts you under time pressure', push);

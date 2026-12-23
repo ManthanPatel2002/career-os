@@ -1,4 +1,4 @@
-import { figuresIn } from '@careeros/shared';
+import { POST_KINDS, figuresIn } from '@careeros/shared';
 import { z } from 'zod';
 import { UNTRUSTED_DATA_RULES, wrapUntrusted } from './safety';
 import type { LlmMessage } from './types';
@@ -83,30 +83,23 @@ export function jobExtractionPrompt(title: string, description: string): LlmMess
   ];
 }
 
-// ---------- Hiring post extraction ----------
+// ---------- Hiring posts ----------
+const said = z.object({ value: z.string().max(300), quote: z.string().max(500) }).nullable().optional().catch(null);
 export const hiringPostSchema = z.object({
-  title: z.string(),
-  company: z.string().nullable().optional(),
-  authorName: z.string().nullable().optional(),
-  description: z.string(),
-  skills: z.array(z.string()).default([]),
-  experience: z.string().nullable().optional(),
-  budget: z.string().nullable().optional(),
-  paymentType: z.string().nullable().optional(),
-  duration: z.string().nullable().optional(),
-  location: z.string().nullable().optional(),
-  remote: z.boolean().nullable().optional(),
-  deadline: z.string().nullable().optional(),
-  contact: z.string().nullable().optional(),
-  kind: z.enum(['job', 'freelance', 'contract', 'hiring_post']).default('hiring_post'),
+  kind: z.enum(POST_KINDS).nullable().optional().catch(null),
+  kindQuote: z.string().max(500).nullable().optional().catch(null),
+  openings: z.array(z.object({ title: said, company: said, place: said, work: said, employment: said, years: said, pay: said, education: said, duration: said, skills: z.array(z.object({ value: z.string().max(80), quote: z.string().max(500) })).max(30).nullable().optional().catch(null) })).max(12).nullable().optional().catch(null),
 });
 
+/** The model only points at words of the post. What it returns is checked against the text, and contact details are never asked for. */
 export function hiringPostPrompt(text: string): LlmMessage[] {
   return [
-    { role: 'system', content: sys('an analyst extracting hiring requirements from public posts') + '\nOnly copy contact details that are written in the post. Output JSON only.' },
+    { role: 'system', content: `${sys('an analyst who reads public posts about work')}\nEvery value needs a quote: words copied exactly from the post that contain the value. When the post does not say something, use null. Never guess. Never return names of people, email addresses or phone numbers. Output JSON only.` },
     {
       role: 'user',
-      content: `Extract JSON with keys: title, company, authorName, description (clean summary of the requirement, max 1200 chars), skills[], experience, budget, paymentType, duration, location, remote, deadline (YYYY-MM-DD or null), contact (only if explicitly written), kind (job|freelance|contract|hiring_post).\n\n${wrapUntrusted('post', text, 12000)}`,
+      content: `First decide what the post is (kind): opening (somebody hires now), project (freelance work is offered), referral (an employee offers to refer), closed (the position is filled or closed), not_opening (a person looks for work, advice, news, an advertisement for a course), unclear.
+Then list every role in the post as its own entry.
+Return {"kind", "kindQuote", "openings":[{"title","company","place","work","employment","years","pay","education","duration","skills":[]}]}. Each of these fields is {"value","quote"} or null; skills is a list of {"value","quote"}. work is remote, hybrid or onsite. employment is full_time, part_time, contract, freelance, internship or temporary.\n\n${wrapUntrusted('post', text, 12000)}`,
     },
   ];
 }

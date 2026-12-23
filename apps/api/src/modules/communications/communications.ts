@@ -178,7 +178,7 @@ export class CommunicationsService {
         const mail = newest((i) => (i.other?.includes('@') ? i.other : null)) as string | null;
         const who = newest((i) => (i.other && !i.other.includes('@') ? i.other : null)) as string | null;
         const due = [p?.nextFollowUpAt, a && ['applied', 'assessment', 'interview'].includes(a.status) ? a.followUpAt : null].filter(Boolean).sort((x: Date, y: Date) => +x - +y)[0] ?? null;
-        const freelance = !!j && ['freelance', 'hiring_post'].includes(j.kind);
+        const freelance = !!j && j.kind === 'freelance';
         return {
           key,
           name: p?.name ?? who ?? j?.authorName ?? a?.company ?? j?.company ?? mail ?? 'Unknown',

@@ -7,7 +7,8 @@ describe('lanes', () => {
     expect([4, 6].map((t) => laneOf({ kind: 'contract', locationTier: t }))).toEqual(['remote', 'remote']);
     expect([0, 5, 8, null].map((t) => laneOf({ kind: 'job', locationTier: t }))).toEqual(['other', 'other', 'other', 'other']);
     expect(laneOf({ kind: 'freelance', locationTier: 1 })).toBe('freelance');
-    expect(laneOf({ kind: 'hiring_post', locationTier: 4 })).toBe('freelance');
+    // Where a job was announced does not make it freelance work.
+    expect(laneOf({ kind: 'hiring_post', locationTier: 4 })).toBe('remote');
     expect(laneOf({ kind: 'job', locationTier: 7 })).toBe('freelance');
   });
 

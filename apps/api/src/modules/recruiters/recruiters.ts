@@ -38,6 +38,7 @@ export class RecruitersService {
     if (r.company !== undefined) d.companyNorm = r.company ? normalizeCompany(r.company) : null;
     if (r.email !== undefined) d.email = r.email ? r.email.toLowerCase() : null;
     if (r.linkedinUrl !== undefined) d.linkedinNorm = linkedinKey(r.linkedinUrl);
+    if (r.profileUrl !== undefined) d.profileNorm = linkedinKey(r.profileUrl);
     if (r.nextFollowUpAt !== undefined) d.nextFollowUpAt = toDate(r.nextFollowUpAt);
     return d;
   }

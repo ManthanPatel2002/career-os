@@ -36,6 +36,14 @@ export const JOB_STATUSES = ['active', 'possibly_active', 'expired', 'closed', '
 export type JobStatus = (typeof JOB_STATUSES)[number];
 
 export const OPPORTUNITY_KINDS = ['job', 'freelance', 'contract', 'hiring_post'] as const;
+/** Where an opening was announced, apart from the kind of work: a formal listing, or a post by a person. */
+export const JOB_ORIGINS = ['listing', 'post'] as const;
+export type JobOrigin = (typeof JOB_ORIGINS)[number];
+/** How a post came in. */
+export const POST_CHANNELS = ['paste', 'link', 'file', 'picture', 'email', 'button', 'source'] as const;
+export type PostChannel = (typeof POST_CHANNELS)[number];
+export const RECORD_STATES = ['check', 'listed', 'dismissed', 'filed'] as const;
+export type RecordState = (typeof RECORD_STATES)[number];
 export type OpportunityKind = (typeof OPPORTUNITY_KINDS)[number];
 
 export const EMPLOYMENT_TYPES = [

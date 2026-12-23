@@ -414,7 +414,7 @@ describe('CareerOS redesign: settings, backup, privacy and reports (e2e)', () =>
       await job('Still open', { status: 'active' });
       await job('Closed lately', { lastSeenAt: new Date(Date.now() - 20 * DAY) });
       await db.agentRuns.collection.insertOne({ userId: new mongoose.Types.ObjectId(me.id), task: 'old', status: 'ok', trigger: 'page', createdAt: old });
-      expect((await me.get('/retention/preview?closedJobDays=90&logDays=90').expect(200)).body).toEqual({ jobs: 1, logs: 1 });
+      expect((await me.get('/retention/preview?closedJobDays=90&logDays=90').expect(200)).body).toEqual({ jobs: 1, logs: 1, posts: 0 });
       await me.get('/retention/preview?closedJobDays=1').expect(400);
       const care = app.get(DataCareService);
       await care.tick();
@@ -593,7 +593,7 @@ describe('CareerOS redesign: settings, backup, privacy and reports (e2e)', () =>
       const me = await filled();
       const agents = (await me.get('/agents').expect(200)).body;
       const of = (k: string) => agents.find((a: any) => a.key === k);
-      expect(of('orchestrator')).toMatchObject({ may: 'read', prompts: [{ name: 'agent_routing', version: 4 }, { name: 'chat', version: 2 }] });
+      expect(of('orchestrator')).toMatchObject({ may: 'read', prompts: [{ name: 'agent_routing', version: 5 }, { name: 'chat', version: 2 }] });
       expect(of('application').may).toBe('prepare');
       expect(of('communication').may).toBe('external');
       expect(of('analytics')).toMatchObject({ may: 'read', prompts: [] });

@@ -1,0 +1,150 @@
+/** From a read post to an opening in the list: your corrections, the kind of work, what is asked for, and the match. */
+import type { EmploymentType, MatchWeights, OpportunityKind, WorkMode } from './constants';
+import { computeMatch, type FactorScore, type MatchJobInput, type MatchProfileInput, type MatchResult, type SimilarityFn } from './matching';
+import { AUTHOR_TYPES, emptyOpening, hideContacts, knownFacts, plainPost, LISTED_KINDS, MATCH_FACTS, type AuthorType, type Fact, type MatchFact, type OpeningFacts, type PostKind, type PostReading } from './posts';
+import { detectSeniority, REQUIREMENTS_VERSION, type ExtractedRequirements } from './requirements';
+import type { Salary } from './salary';
+
+// ---------- your corrections ----------
+
+/** A value you entered. Null empties the field; a field that is missing stays as it was read. */
+export interface OpeningEdit {
+  title?: string;
+  company?: string | null;
+  places?: string[] | null;
+  work?: WorkMode | null;
+  employment?: EmploymentType | null;
+  years?: { min: number | null; max: number | null } | null;
+  pay?: Salary | null;
+  skills?: string[] | null;
+  preferred?: string[] | null;
+  education?: string | null;
+  duration?: string | null;
+  deadline?: string | null;
+  joining?: string | null;
+  /** This one is not an opening. */
+  removed?: boolean;
+}
+export interface PostEdits {
+  kind?: PostKind;
+  /** By the title as it was read, so a correction finds its opening again after a new reading. */
+  openings?: Record<string, OpeningEdit>;
+  added?: Array<OpeningEdit & { title: string }>;
+  publisher?: { name?: string | null; type?: AuthorType | null; email?: string | null; phone?: string | null; link?: string | null };
+}
+export const editKey = (title: string | null | undefined): string => (title ?? '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim() || 'untitled';
+const mine = <T>(value: T): Fact<T> => ({ value, quote: '', sure: 'high', by: 'you' });
+
+export function applyEdit(o: OpeningFacts, e: OpeningEdit | undefined): OpeningFacts {
+  if (!e) return o;
+  const out = { ...o } as Record<string, unknown>;
+  const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+  for (const k of ['title', 'company', 'places', 'work', 'employment', 'years', 'pay', 'skills', 'preferred', 'education', 'duration', 'deadline', 'joining'] as const) {
+    const v = e[k];
+    if (v === undefined) continue;
+    const empty = v === null || v === '' || (Array.isArray(v) && !v.length) || v === 'unknown';
+    // A value you only confirmed keeps its quote.
+    if (!empty && same((o[k] as Fact<unknown> | null)?.value, v)) out[k] = { ...(o[k] as Fact<unknown>), sure: 'high' };
+    else out[k] = empty ? null : mine(v);
+  }
+  if (e.title) out.seniority = detectSeniority(e.title);
+  return out as unknown as OpeningFacts;
+}
+
+export type EditedOpening = OpeningFacts & { key: string };
+/** The reading as it stands after your corrections. */
+export function withEdits(r: PostReading, e: PostEdits | null | undefined): Omit<PostReading, 'openings'> & { openings: EditedOpening[] } {
+  const openings = r.openings.map((o) => ({ ...applyEdit(o, e?.openings?.[editKey(o.title?.value)]), key: editKey(o.title?.value) })).filter((o) => !e?.openings?.[o.key]?.removed);
+  for (const a of e?.added ?? []) openings.push({ ...applyEdit(emptyOpening(), a), key: `+${editKey(a.title)}` });
+  const p = { ...r.publisher };
+  for (const k of ['name', 'email', 'phone', 'link'] as const) if (e?.publisher?.[k] !== undefined) p[k] = e.publisher[k] ? (p[k]?.value === e.publisher[k] ? p[k] : mine(e.publisher[k]!)) : null;
+  if (e?.publisher?.type !== undefined) p.type = e.publisher.type && (AUTHOR_TYPES as readonly string[]).includes(e.publisher.type) ? mine(e.publisher.type) : null;
+  return { ...r, kind: e?.kind ?? r.kind, sure: e?.kind ? 'high' : r.sure, openings, publisher: p };
+}
+
+export const isListed = (k: PostKind): boolean => (LISTED_KINDS as readonly string[]).includes(k);
+
+// ---------- the opening ----------
+
+export function kindOfWork(o: OpeningFacts, post: PostKind): OpportunityKind {
+  const e = o.employment?.value;
+  if (e === 'freelance' || (post === 'project' && e !== 'contract')) return 'freelance';
+  return e === 'contract' ? 'contract' : 'job';
+}
+
+export function requirementsFrom(o: OpeningFacts): ExtractedRequirements {
+  const skills = o.skills?.value ?? [];
+  return {
+    requiredSkills: skills, preferredSkills: (o.preferred?.value ?? []).filter((s) => !skills.includes(s)), minYears: o.years?.value.min ?? null, maxYears: o.years?.value.max ?? null,
+    seniority: o.seniority, responsibilities: o.duties?.value ?? [], employmentType: o.employment?.value ?? 'unknown', degreeRequired: !!o.education && /\b(?:bachelor|master|degree|graduat|b\.?\s?(?:e|tech|sc|com|a)\b|m\.?\s?(?:e|tech|sc|com|a|ba)\b|mca|bca|mba|ph\.?d)/i.test(o.education.value),
+    certifications: [], salary: o.pay?.value ?? null, method: 'deterministic', version: REQUIREMENTS_VERSION,
+  };
+}
+
+// ---------- the match ----------
+
+/** Below this many facts a post is not scored: the number would only look exact. */
+export const MIN_FACTS = 3;
+export interface PostMatch extends Omit<MatchResult, 'score'> {
+  score: number | null;
+  known: { facts: MatchFact[]; missing: MatchFact[]; of: number };
+}
+const NEEDS: Record<keyof MatchWeights, (o: OpeningFacts) => unknown> = {
+  skills: (o) => o.skills ?? o.preferred, experience: (o) => o.years, projects: (o) => o.skills ?? o.duties, responsibilities: (o) => o.duties, seniority: (o) => o.seniority, location: (o) => o.places ?? o.work, compensation: (o) => o.pay, other: (o) => o.education,
+};
+
+/**
+ * The same rules as for a formal job, but only what the post says counts. A part it does not mention gets no points and no
+ * weight, instead of a middle value. The number of known facts is always shown beside the score.
+ */
+export function matchPost(profile: MatchProfileInput & { employmentTypes?: string[] }, job: MatchJobInput, facts: OpeningFacts, weights?: Partial<MatchWeights> | null, sim?: SimilarityFn): PostMatch {
+  const r = computeMatch(profile, job, weights, sim);
+  const { known, missing } = knownFacts(facts);
+  const counted = r.factors.filter((f) => NEEDS[f.key](facts));
+  const total = counted.reduce((n, f) => n + f.weight, 0);
+  const factors: FactorScore[] = r.factors.map((f) => {
+    const on = counted.includes(f);
+    const weight = on ? Math.round((f.weight / total) * 1000) / 10 : 0;
+    return { ...f, weight, points: on ? Math.round(f.score * weight * 10) / 10 : 0, score: on ? f.score : 0, detail: on ? f.detail : 'The post does not say' };
+  });
+  const enough = known.length >= MIN_FACTS && !!facts.title && total > 0;
+  const score = enough ? Math.min(100, Math.round(factors.reduce((n, f) => n + f.points, 0))) : null;
+  const concerns = r.concerns.filter((c) => facts.skills || !/^Could not detect specific skills/.test(c));
+  const wanted = profile.employmentTypes ?? [];
+  const employment = facts.employment?.value;
+  if (employment && wanted.length && !wanted.includes(employment)) concerns.push(`The type of work (${employment.replace('_', '-')}) is not among those you look for.`);
+  const nextSteps = enough
+    ? [...(missing.length ? [`Ask about: ${missing.slice(0, 3).map((k) => MATCH_FACTS[k]).join(', ')}.`] : []), ...r.nextSteps]
+    : [`The post says too little to score. Ask about: ${missing.slice(0, 4).map((k) => MATCH_FACTS[k]).join(', ')}.`];
+  return { ...r, score, factors, concerns, reasonsNotToApply: r.reasonsNotToApply.filter((x) => facts.places || facts.work || !/^Location/.test(x)), locationCompatibility: facts.places || facts.work ? r.locationCompatibility : 'The post does not say where.', nextSteps, known: { facts: known, missing, of: Object.keys(MATCH_FACTS).length } };
+}
+export type { MatchFact };
+
+// ---------- where a post came from ----------
+
+const PLATFORMS: Array<[string, string, RegExp]> = [
+  ['linkedin', 'LinkedIn', /(^|\.)linkedin\.com$|^lnkd\.in$/], ['naukri', 'Naukri', /(^|\.)naukri\.com$/], ['indeed', 'Indeed', /(^|\.)indeed\.(com|co\.[a-z]+)$/], ['foundit', 'Foundit', /(^|\.)foundit\.in$/],
+  ['wellfound', 'Wellfound', /(^|\.)(wellfound\.com|angel\.co)$/], ['cutshort', 'Cutshort', /(^|\.)cutshort\.io$/], ['instahyre', 'Instahyre', /(^|\.)instahyre\.com$/], ['internshala', 'Internshala', /(^|\.)internshala\.com$/], ['glassdoor', 'Glassdoor', /(^|\.)glassdoor\.[a-z.]+$/],
+  ['x', 'X', /(^|\.)(x|twitter)\.com$/], ['facebook', 'Facebook', /(^|\.)facebook\.com$/], ['instagram', 'Instagram', /(^|\.)instagram\.com$/], ['threads', 'Threads', /(^|\.)threads\.(net|com)$/], ['reddit', 'Reddit', /(^|\.)reddit\.com$/],
+  ['whatsapp', 'WhatsApp', /(^|\.)whatsapp\.com$|^wa\.me$/], ['telegram', 'Telegram', /(^|\.)(telegram\.(org|me)|t\.me)$/], ['bluesky', 'Bluesky', /(^|\.)bsky\.app$/], ['hackernews', 'Hacker News', /^news\.ycombinator\.com$/], ['upwork', 'Upwork', /(^|\.)upwork\.com$/], ['discord', 'Discord', /(^|\.)discord\.(com|gg)$/], ['slack', 'Slack', /(^|\.)slack\.com$/],
+];
+const MORE: Record<string, string> = { mastodon: 'Mastodon', email: 'Email', web: 'Web page', rss: 'News feed' };
+export const POST_PLATFORMS = [...PLATFORMS.map(([k]) => k), ...Object.keys(MORE)];
+export const platformLabel = (k: string | null | undefined): string | null => (k ? (PLATFORMS.find(([x]) => x === k)?.[1] ?? MORE[k] ?? k.charAt(0).toUpperCase() + k.slice(1)) : null);
+export function platformOf(address: string | null | undefined): string | null {
+  try {
+    const h = new URL(address!).hostname.replace(/^www\./, '').toLowerCase();
+    return PLATFORMS.find(([, , re]) => re.test(h))?.[0] ?? 'web';
+  } catch {
+    return null;
+  }
+}
+/** The same words give the same key, whatever the spacing, signs and contact details. */
+export const postWords = (text: string): string => hideContacts(plainPost(text)).toLowerCase().replace(/https?:\/\/\S+/g, ' ').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+/** Where the work is, in one line. Null when the post does not say. */
+export function placeLine(o: OpeningFacts): string | null {
+  const at = o.places?.value.join(', ') ?? '';
+  const w = o.work?.value;
+  if (w === 'remote') return ['Remote', o.remoteFrom?.value ?? at].filter(Boolean).join(', ');
+  return [at, w === 'hybrid' ? '(Hybrid)' : ''].filter(Boolean).join(' ') || null;
+}

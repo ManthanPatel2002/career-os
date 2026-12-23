@@ -1,5 +1,5 @@
 import { Injectable, Logger, OnApplicationBootstrap } from '@nestjs/common';
-import { DEFAULT_MATCH_WEIGHTS, LEGACY_MATCH_WEIGHTS, fixEncoding } from '@careeros/shared';
+import { DEFAULT_MATCH_WEIGHTS, LEGACY_MATCH_WEIGHTS, classifyLocation, cleanLocationPreferences, fixEncoding } from '@careeros/shared';
 import { DbService } from './database.module';
 
 /**
@@ -19,6 +19,7 @@ export class DataUpgrades implements OnApplicationBootstrap {
       const weights = await this.db.settings.updateMany({ ...untouched, 'matchWeights.compensation': { $exists: false } }, { $set: { matchWeights: { ...DEFAULT_MATCH_WEIGHTS } } });
       if (contacts.modifiedCount || weights.modifiedCount) this.log.log(`Upgraded ${contacts.modifiedCount} contacts and ${weights.modifiedCount} settings to v3 M2`);
       await this.repairJobText();
+      await this.splitOrigin();
     } catch (e) {
       this.log.error(`Data upgrade failed: ${(e as Error).message}`);
     }
@@ -36,5 +37,31 @@ export class DataUpgrades implements OnApplicationBootstrap {
       await this.db.jobs.bulkWrite(ops, { timestamps: false });
       this.log.log(`Repaired garbled characters in ${ops.length} saved jobs`);
     }
+  }
+
+  /**
+   * Where an opening was announced and what kind of work it is were one field. A permanent job from a post stood under freelance.
+   * The old kind stays in `wasKind`; an older version of CareerOS can read these records as they are.
+   */
+  private async splitOrigin() {
+    const todo: any[] = await this.db.jobs.distinct('userId', { origin: { $exists: false } });
+    let posts = 0;
+    for (const userId of todo) {
+      const p: any = await this.db.profiles.findOne({ userId }).select('preferences.locations').lean();
+      const prefs = p?.preferences?.locations ? cleanLocationPreferences(p.preferences.locations) : undefined;
+      const moved: unknown[] = [];
+      for await (const j of this.db.jobs.find({ userId, origin: { $exists: false }, kind: 'hiring_post' }).select('location country description employmentType workMode').lean().cursor() as AsyncIterable<any>) {
+        const kind = j.employmentType === 'freelance' || j.employmentType === 'contract' ? j.employmentType : 'job';
+        const loc = classifyLocation({ location: j.location, country: j.country, description: j.description, kind, remote: j.workMode === 'remote' ? true : null }, prefs);
+        await this.db.jobs.updateOne({ _id: j._id }, { $set: { origin: 'post', kind, wasKind: 'hiring_post', locationTier: loc.tier, city: loc.city, indiaEligible: loc.indiaEligible } }, { timestamps: false });
+        moved.push(j._id);
+      }
+      posts += moved.length;
+      if (moved.length) await this.db.matches.updateMany({ userId, jobId: { $in: moved } }, { $set: { weightsHash: 'stale-origin' } });
+      const written = await this.db.jobs.updateMany({ userId, origin: { $exists: false }, importedManually: true, $or: [{ authorName: { $nin: [null, ''] } }, { contact: { $nin: [null, ''] } }] }, { $set: { origin: 'post' } }, { timestamps: false });
+      posts += written.modifiedCount;
+      await this.db.jobs.updateMany({ userId, origin: { $exists: false } }, { $set: { origin: 'listing' } }, { timestamps: false });
+    }
+    if (todo.length) this.log.log(`Marked ${posts} openings as read from a post, all others as listings`);
   }
 }

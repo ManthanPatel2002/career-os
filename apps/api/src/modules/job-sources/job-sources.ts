@@ -356,7 +356,7 @@ export class JobSourcesService {
       const job: any = await this.db.jobs.findOne({ _id: m.jobId }).select('title company kind locationTier notifiedScore').lean();
       if (!job || (job.notifiedScore != null && Math.abs(job.notifiedScore - m.score) < 5)) continue;
       const created = await this.notifications.notify(userId, {
-        type: job.kind === 'freelance' || job.kind === 'hiring_post' ? 'freelance' : 'high_match',
+        type: job.kind === 'freelance' ? 'freelance' : 'high_match',
         title: `${m.score}% match: ${job.title}`,
         body: `${job.company ?? 'Unknown company'} · ${labels[job.locationTier as 0] ?? ''}`,
         link: `/job/${job._id}`,
