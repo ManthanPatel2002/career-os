@@ -5,7 +5,7 @@ import { GENERAL_ASKS, INTERVIEW_TOPICS, RUBRIC, calendarFile, exerciseFor, extr
 import type { Response } from 'express';
 import { z } from 'zod';
 import { AgentTask } from '../../common/agent-run';
-import { AuthUser, CurrentUser, ObjectIdPipe, ZodPipe, toDate } from '../../common/common';
+import { AuthUser, CurrentUser, ObjectIdPipe, ZodPipe, toDate, fileHeader } from '../../common/common';
 import { DbService } from '../../database/database.module';
 import { AiModule, AiService } from '../ai/ai';
 import { ProfileModule, ProfileService, TRUSTED } from '../profile/profile';
@@ -356,7 +356,7 @@ export class InterviewsController {
   @Get(':id/calendar')
   async calendar(@CurrentUser() u: AuthUser, @Param('id', ObjectIdPipe) id: string, @Res({ passthrough: true }) res: Response) {
     const f = await this.svc.calendar(u.id, id);
-    res.set({ 'Content-Type': 'text/calendar; charset=utf-8', 'Content-Disposition': `attachment; filename*=UTF-8''${encodeURIComponent(f.name)}` });
+    res.set({ 'Content-Type': 'text/calendar; charset=utf-8', 'Content-Disposition': fileHeader(f.name) });
     return new StreamableFile(f.buf);
   }
   @Get(':id')

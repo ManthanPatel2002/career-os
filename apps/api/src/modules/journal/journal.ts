@@ -20,7 +20,7 @@ import {
 } from '@careeros/shared';
 import { z } from 'zod';
 import { AgentTask } from '../../common/agent-run';
-import { AuthUser, CurrentUser, ObjectIdPipe, TokenScope, ZodPipe } from '../../common/common';
+import { AuthUser, CurrentUser, ObjectIdPipe, TokenScope, ZodPipe, fileHeader } from '../../common/common';
 import { oneAtATime } from '../../common/one-at-a-time';
 import { AuditService } from '../../database/audit.service';
 import { DbService } from '../../database/database.module';
@@ -613,7 +613,7 @@ export class JournalController {
   @Get('reviews/:id/export')
   async exportReview(@CurrentUser() u: AuthUser, @Param('id', ObjectIdPipe) id: string, @Query(new ZodPipe(reviewExportSchema)) q: z.infer<typeof reviewExportSchema>, @Res({ passthrough: true }) res: Response) {
     const f = await this.svc.exportReview(u.id, id, q.format);
-    res.set({ 'Content-Type': f.mime, 'Content-Disposition': `attachment; filename="${f.name}"` });
+    res.set({ 'Content-Type': f.mime, 'Content-Disposition': fileHeader(f.name) });
     return new StreamableFile(f.buf);
   }
   @Patch('reviews/:id')

@@ -4,7 +4,7 @@ import type { Response } from 'express';
 import { emailSendSchema, limitText } from '@careeros/shared';
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
-import { AuthUser, CurrentUser, ObjectIdPipe, ZodPipe, TokenScope } from '../../common/common';
+import { AuthUser, CurrentUser, ObjectIdPipe, ZodPipe, TokenScope, fileHeader } from '../../common/common';
 import { recordReceived, recordSent } from '../../common/sent-log';
 import { assertEmailLimit, limitsOf } from '../../common/safety';
 import { CryptoService } from '../../common/crypto.service';
@@ -74,7 +74,7 @@ export function buildMime(m: { from?: string | null; to: string; subject: string
   } else {
     const b = `careeros_${Date.now().toString(36)}`;
     const parts = [`--${b}`, 'Content-Type: text/plain; charset="UTF-8"', 'Content-Transfer-Encoding: base64', '', Buffer.from(m.body).toString('base64')];
-    for (const a of m.attachments) parts.push(`--${b}`, `Content-Type: ${a.mime}; name="${safe(a.name)}"`, `Content-Disposition: attachment; filename="${safe(a.name)}"`, 'Content-Transfer-Encoding: base64', '', a.buf.toString('base64'));
+    for (const a of m.attachments) parts.push(`--${b}`, `Content-Type: ${a.mime}`, `Content-Disposition: ${fileHeader(safe(a.name))}`, 'Content-Transfer-Encoding: base64', '', a.buf.toString('base64'));
     parts.push(`--${b}--`);
     raw = [...headers, `Content-Type: multipart/mixed; boundary="${b}"`, '', ...parts].join('\r\n');
   }

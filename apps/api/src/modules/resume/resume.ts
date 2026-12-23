@@ -37,7 +37,7 @@ import {
 import { resumeExtractionPrompt, resumeExtractionSchema } from '@careeros/ai';
 import { PRESENCE_TYPES, keywordDemand, keywordMatch, normalizeSkill, openClaims, profileItemSchema, profileItemUpdateSchema, profileSchema, resumeCreateSchema, resumePatchSchema, resumeVersionSchema, resumeWords, compareResumes, extraKindMissing, skillCategory, skillKey, type OpenClaim, type PresenceType, type ProfileInput, type ProfileItemInput, type ResumeCreate, type ResumePatch, type ResumeVersionInput } from '@careeros/shared';
 import { AgentTask } from '../../common/agent-run';
-import { AuthUser, CurrentUser, ObjectIdPipe, ZodPipe, TokenScope, oid } from '../../common/common';
+import { AuthUser, CurrentUser, ObjectIdPipe, ZodPipe, TokenScope, oid, fileHeader } from '../../common/common';
 import { config } from '../../config';
 import { DbService } from '../../database/database.module';
 import { AuditService } from '../../database/audit.service';
@@ -329,7 +329,8 @@ export class ResumeService {
     if (r && r.kind !== 'version') throw new BadRequestException('Only resume versions can be exported');
     const fixed = which.fixedId ? await this.drafts.fixed(userId, which.fixedId) : which.number ? await this.drafts.byNumber(userId, id, which.number) : r.status === 'approved' ? await this.drafts.latest(userId, id) : null;
     const doc: ResumeDocument = fixed?.document ?? (await this.buildDocument(userId, r));
-    const buf = format === 'pdf' ? await renderResumePdf(doc) : format === 'docx' ? await renderResumeDocx(doc) : Buffer.from(renderResumeText(doc), 'utf8');
+    const look = this.drafts.look(fixed ?? r);
+    const buf = format === 'pdf' ? await renderResumePdf(doc, look) : format === 'docx' ? await renderResumeDocx(doc, look) : Buffer.from(renderResumeText(doc, look.order), 'utf8');
     await this.audit.log({ userId, action: 'resume.export', entity: 'resume', entityId: id, meta: { format, number: fixed?.number ?? null } });
     const base = `${doc.name.replace(/\s+/g, '_')}_${String(fixed?.name ?? r.name).replace(/[^\w]+/g, '_')}`.slice(0, 80);
     return { buf, name: `${base}.${format}`, mime: format === 'pdf' ? 'application/pdf' : format === 'txt' ? 'text/plain; charset=utf-8' : 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' };
@@ -437,7 +438,7 @@ export class ResumeController {
   @Get('versions/:id/export')
   async export(@CurrentUser() u: AuthUser, @Param('id', ObjectIdPipe) id: string, @Query(new ZodPipe(exportQuery)) q: { format: 'pdf' | 'docx' | 'txt'; number?: number }, @Res({ passthrough: true }) res: Response) {
     const f = await this.svc.export(u.id, id, q.format, { number: q.number });
-    res.set({ 'Content-Type': f.mime, 'Content-Disposition': `attachment; filename="${f.name}"` });
+    res.set({ 'Content-Type': f.mime, 'Content-Disposition': fileHeader(f.name) });
     return new StreamableFile(f.buf);
   }
   @TokenScope('read')
@@ -448,7 +449,7 @@ export class ResumeController {
   @Get(':id/file')
   async file(@CurrentUser() u: AuthUser, @Param('id', ObjectIdPipe) id: string, @Res({ passthrough: true }) res: Response) {
     const f = await this.svc.original(u.id, id);
-    res.set({ 'Content-Type': f.mime, 'Content-Disposition': `attachment; filename="${f.name}"` });
+    res.set({ 'Content-Type': f.mime, 'Content-Disposition': fileHeader(f.name) });
     return new StreamableFile(f.buf);
   }
   @Post()

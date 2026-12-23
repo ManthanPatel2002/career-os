@@ -36,7 +36,7 @@ import {
 import type { Response } from 'express';
 import { z } from 'zod';
 import { AgentTask } from '../../common/agent-run';
-import { AuthUser, CurrentUser, ObjectIdPipe, TokenScope, ZodPipe } from '../../common/common';
+import { AuthUser, CurrentUser, ObjectIdPipe, TokenScope, ZodPipe, fileHeader } from '../../common/common';
 import { AuditService } from '../../database/audit.service';
 import { DbService } from '../../database/database.module';
 import { AiService } from '../ai/ai';
@@ -406,7 +406,7 @@ export class PresenceController {
   @Get(':id/export')
   async export(@CurrentUser() u: AuthUser, @Param('id', ObjectIdPipe) id: string, @Query(new ZodPipe(exportQuery)) q: { format: 'pdf' | 'docx' | 'md' }, @Res({ passthrough: true }) res: Response) {
     const f = await this.svc.export(u.id, id, q.format);
-    res.set({ 'Content-Type': f.mime, 'Content-Disposition': `attachment; filename*=UTF-8''${encodeURIComponent(f.name)}` });
+    res.set({ 'Content-Type': f.mime, 'Content-Disposition': fileHeader(f.name) });
     return new StreamableFile(f.buf);
   }
   @Delete(':id')

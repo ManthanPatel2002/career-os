@@ -9,8 +9,8 @@ _Last updated: 2026-12-23. Plan: [PLAN_V2.md](PLAN_V2.md); all milestones M1–M
 | Step | State | What it delivered |
 | --- | --- | --- |
 | **CV0** repair and base | ✅ | Faults 2, 3, 4 and 8, each shown by a test before the repair. `resume_versions` (complete, append-only), facts copied into each resume, changes of the profile shown and taken over on request, source per field, entry kind `extra`, upgrade that can run twice |
-| **CV1** files | ⏳ | |
-| **CV2** templates | | |
+| **CV1** files | ✅ | Faults 1, 5 and 6, each shown by a test before the repair. PDF with embedded free fonts, clickable links, headings, lists and language; Word with real heading styles, lists and links; text in every section. Letters and plain documents use the same fonts. Six invented sample persons, and `read-back.ts`, which reads each file again and compares it with its content. Also repaired: a skill was printed under a related name ("GitHub Actions" as "CI/CD"), and a download failed for names such as "Łucja". Known limit: some readers show the Hindi vowel sign ि before its consonant |
+| **CV2** templates | ⏳ | |
 | **CV3** builder | | |
 | **CV4** import | | |
 | **CV5** the check | | |

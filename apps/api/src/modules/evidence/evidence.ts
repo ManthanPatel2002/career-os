@@ -17,7 +17,7 @@ import {
 } from '@careeros/shared';
 import { z } from 'zod';
 import { AgentTask } from '../../common/agent-run';
-import { AuthUser, CurrentUser, ObjectIdPipe, ZodPipe } from '../../common/common';
+import { AuthUser, CurrentUser, ObjectIdPipe, ZodPipe, fileHeader } from '../../common/common';
 import { AuditService } from '../../database/audit.service';
 import { DbService } from '../../database/database.module';
 import { AiModule, AiService } from '../ai/ai';
@@ -404,7 +404,7 @@ export class EvidenceController {
   @Get('timeline/export')
   async exportProfile(@CurrentUser() u: AuthUser, @Query(new ZodPipe(exportSchema)) q: z.infer<typeof exportSchema>, @Res({ passthrough: true }) res: Response) {
     const f = await this.svc.exportProfile(u.id, q.format);
-    res.set({ 'Content-Type': f.mime, 'Content-Disposition': `attachment; filename="${f.name}"` });
+    res.set({ 'Content-Type': f.mime, 'Content-Disposition': fileHeader(f.name) });
     return new StreamableFile(f.buf);
   }
   @Get('options')

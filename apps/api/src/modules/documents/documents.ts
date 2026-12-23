@@ -6,7 +6,7 @@ import { renderLetterDocx, renderLetterPdf } from '@careeros/document-engine';
 import { SKILL_TAXONOMY, generateDocSchema, skillKey, type ResumeVersionInput } from '@careeros/shared';
 import { z } from 'zod';
 import { AgentTask } from '../../common/agent-run';
-import { AuthUser, CurrentUser, ObjectIdPipe, ZodPipe, TokenScope } from '../../common/common';
+import { AuthUser, CurrentUser, ObjectIdPipe, ZodPipe, TokenScope, fileHeader } from '../../common/common';
 import { DbService } from '../../database/database.module';
 import { AuditService } from '../../database/audit.service';
 import { AiModule, AiService } from '../ai/ai';
@@ -191,7 +191,7 @@ export class DocumentsService {
     const d: any = await this.get(userId, id);
     if (d.type !== 'cover_letter') throw new BadRequestException('Only cover letters can be exported as files');
     const p: any = await this.profile.get(userId);
-    const letter = { name: p.fullName ?? '', contact: [p.email, p.phone, p.location].filter(Boolean), date: new Date().toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: await this.db.timeZone(userId) }), body: String(d.content) };
+    const letter = { name: p.fullName ?? '', contact: [p.email, p.phone, p.location].filter(Boolean), contacts: [...(p.email ? [{ kind: 'email' as const, text: p.email, url: `mailto:${p.email}` }] : []), ...(p.phone ? [{ kind: 'phone' as const, text: p.phone, url: `tel:${p.phone.replace(/[^\d+]/g, '')}` }] : []), ...(p.location ? [{ kind: 'location' as const, text: p.location }] : [])], date: new Date().toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: await this.db.timeZone(userId) }), body: String(d.content) };
     const buf = format === 'pdf' ? await renderLetterPdf(letter) : await renderLetterDocx(letter);
     return { buf, name: `Cover_Letter_${(d.title ?? 'job').replace(/[^\w]+/g, '_').slice(0, 60)}.${format}`, mime: format === 'pdf' ? 'application/pdf' : 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' };
   }
@@ -248,7 +248,7 @@ export class DocumentsController {
   @Get(':id/export')
   async export(@CurrentUser() u: AuthUser, @Param('id', ObjectIdPipe) id: string, @Query('format') format: string, @Res({ passthrough: true }) res: Response) {
     const f = await this.svc.export(u.id, id, format === 'docx' ? 'docx' : 'pdf');
-    res.set({ 'Content-Type': f.mime, 'Content-Disposition': `attachment; filename="${f.name}"` });
+    res.set({ 'Content-Type': f.mime, 'Content-Disposition': fileHeader(f.name) });
     return new StreamableFile(f.buf);
   }
   @Delete(':id')

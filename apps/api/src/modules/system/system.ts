@@ -8,7 +8,7 @@ import type { Connection } from 'mongoose';
 import { extractText, sniffDocument } from '@careeros/document-engine';
 import { DOCUMENT_CATEGORIES, dayIn, paginationSchema } from '@careeros/shared';
 import { z } from 'zod';
-import { AuthUser, CurrentUser, ObjectIdPipe, Public, ZodPipe, paged } from '../../common/common';
+import { AuthUser, CurrentUser, ObjectIdPipe, Public, ZodPipe, paged, fileHeader } from '../../common/common';
 import { DbService } from '../../database/database.module';
 import { AuditService } from '../../database/audit.service';
 import { config } from '../../config';
@@ -156,7 +156,7 @@ export class CareerDocumentsController {
   @Get(':id/file')
   async file(@CurrentUser() u: AuthUser, @Param('id', ObjectIdPipe) id: string, @Query(new ZodPipe(fileQuery)) q: z.infer<typeof fileQuery>, @Res({ passthrough: true }) res: Response) {
     const f = await this.svc.file(u.id, id, q.version);
-    res.set({ 'Content-Type': f.mime, 'Content-Disposition': `attachment; filename="${f.name}"`, 'X-Content-Type-Options': 'nosniff' });
+    res.set({ 'Content-Type': f.mime, 'Content-Disposition': fileHeader(f.name), 'X-Content-Type-Options': 'nosniff' });
     return new StreamableFile(f.buf);
   }
   @Delete(':id')

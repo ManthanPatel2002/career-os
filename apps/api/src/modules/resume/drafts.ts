@@ -7,6 +7,7 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { createHash } from 'node:crypto';
 import { buildResume, changeSummary, compareResumes, entryIds, factChanges, itemFacts, personFacts, skillKey, RESUME_ENTRY_KEYS, type ItemFacts, type LeftOut, type ProfileItemInput, type ResumeContent, type ResumeCreate, type ResumeDocument, type ResumeFacts, type ResumePatch, type ResumeVersionInput } from '@careeros/shared';
+import { resolveLook, type Look } from '@careeros/document-engine';
 import { AuditService } from '../../database/audit.service';
 import { DbService } from '../../database/database.module';
 import { ProfileService, TRUSTED } from '../profile/profile';
@@ -208,7 +209,12 @@ export class ResumeDrafts {
     return v;
   }
 
-  private look = (c: ResumeContent): unknown => ({ template: c.template ?? null, design: c.design ?? null });
+  /** Template and settings with every value filled in, so that a later change of a template does not change an old version. */
+  look(r: ResumeParts & { look?: any }): Look {
+    if (r.look?.font) return r.look;
+    const c = r.content;
+    return resolveLook(c?.template, c?.design, c?.country ?? r.facts?.person?.country, c?.language);
+  }
 
   /** Writes down the complete resume. The same text and look is not written twice. */
   async freeze(userId: string, r: any, reason: 'approved' | 'sent'): Promise<any> {
@@ -218,7 +224,7 @@ export class ResumeDrafts {
       const names = [...open.map((e) => e.title), ...leftOut.skills];
       throw new BadRequestException({ message: `Confirm or remove first: ${names.slice(0, 5).join(', ')}${names.length > 5 ? ` and ${names.length - 5} more` : ''}. ${names.length === 1 ? 'It is' : 'They are'} not confirmed in your profile.`, code: 'UNCONFIRMED', entries: open, skills: leftOut.skills });
     }
-    const look = this.look(r.content);
+    const look = this.look(r);
     const hash = contentHash({ document, look });
     for (let attempt = 0; ; attempt++) {
       const last = await this.latest(userId, r._id);

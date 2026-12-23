@@ -12,7 +12,15 @@
   },
   "dependencies": {
     "@careeros/shared": "workspace:*",
+    "@expo-google-fonts/arimo": "^0.4.3",
+    "@expo-google-fonts/carlito": "^0.4.1",
+    "@expo-google-fonts/noto-sans": "^0.4.2",
+    "@expo-google-fonts/noto-sans-devanagari": "^0.4.2",
+    "@expo-google-fonts/noto-sans-gujarati": "^0.4.2",
+    "@expo-google-fonts/tinos": "^0.4.2",
+    "@napi-rs/canvas": "^1.2.1",
     "docx": "^9.18.0",
+    "fflate": "^0.8.4",
     "mammoth": "^1.13.1",
     "pdfkit": "^0.21.0",
     "unpdf": "^3.1.0"

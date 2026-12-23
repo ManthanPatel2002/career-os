@@ -18,7 +18,7 @@ import {
 } from '@careeros/shared';
 import { z } from 'zod';
 import { AgentTask } from '../../common/agent-run';
-import { AuthUser, CurrentUser, ObjectIdPipe, TokenScope, ZodPipe, toDate } from '../../common/common';
+import { AuthUser, CurrentUser, ObjectIdPipe, TokenScope, ZodPipe, toDate, fileHeader } from '../../common/common';
 import { AuditService } from '../../database/audit.service';
 import { DbService } from '../../database/database.module';
 import { AiModule, AiService } from '../ai/ai';
@@ -496,7 +496,7 @@ export class GrowthController {
   @Get('plan/export')
   async exportPlan(@CurrentUser() u: AuthUser, @Query(new ZodPipe(planExportSchema)) q: z.infer<typeof planExportSchema>, @Res({ passthrough: true }) res: Response) {
     const f = await this.svc.exportPlan(u.id, q);
-    res.set({ 'Content-Type': f.mime, 'Content-Disposition': `attachment; filename="${f.name}"` });
+    res.set({ 'Content-Type': f.mime, 'Content-Disposition': fileHeader(f.name) });
     return new StreamableFile(f.buf);
   }
   @AgentTask('growth', 'Spread the development plan over weeks')

@@ -143,7 +143,7 @@ describe('rendering', () => {
     const pdf = await renderDocPdf(d);
     expect(sniffDocument(pdf)).toBe('pdf');
     const text = (await extractText(pdf, 'pdf')).text.replace(/\s+/g, ' ');
-    expect(text).toContain('INR 500 -> soon');
+    expect(text).toContain('₹500 → soon');
     expect(text).toContain('Line 80');
     expect(text).toContain('Not advice.');
     const docx = await renderDocDocx(d);

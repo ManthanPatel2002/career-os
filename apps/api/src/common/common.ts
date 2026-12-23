@@ -137,3 +137,9 @@ export function toDate(v: string | null | undefined): Date | null {
   const d = new Date(v.length === 7 ? `${v}-01` : v);
   return isNaN(d.getTime()) ? null : d;
 }
+
+/** `attachment; …` with a name in any script: a plain form for old programs and the real one behind it. A sign outside Latin-1 breaks a header. */
+export function fileHeader(name: string, how: 'attachment' | 'inline' = 'attachment'): string {
+  const plain = name.replace(/ł/g, 'l').replace(/Ł/g, 'L').normalize('NFKD').replace(/\p{M}/gu, '').replace(/[^\x20-\x7e]|["\\]/g, '_');
+  return `${how}; filename="${plain}"${plain === name ? '' : `; filename*=UTF-8''${encodeURIComponent(name).replace(/['()*]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`)}`}`;
+}

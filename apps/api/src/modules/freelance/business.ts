@@ -41,7 +41,7 @@ import {
 import type { Response } from 'express';
 import { z } from 'zod';
 import { AgentTask } from '../../common/agent-run';
-import { AuthUser, CurrentUser, ObjectIdPipe, TokenScope, ZodPipe } from '../../common/common';
+import { AuthUser, CurrentUser, ObjectIdPipe, TokenScope, ZodPipe, fileHeader } from '../../common/common';
 import { AuditService } from '../../database/audit.service';
 import { DbService } from '../../database/database.module';
 import { AiService } from '../ai/ai';
@@ -467,7 +467,7 @@ const sentSchema = z.object({ on: dayInput, confirmSentByUser: z.literal(true) }
 const briefSchema = z.object({ text: z.string().trim().min(10, 'Paste the brief').max(40000) });
 const kindPipe = new ZodPipe(z.enum(['time', 'cost', 'feedback']));
 function file(res: Response, f: { buf: Buffer; name: string; mime: string }) {
-  res.set({ 'Content-Type': f.mime, 'Content-Disposition': `attachment; filename*=UTF-8''${encodeURIComponent(f.name)}` });
+  res.set({ 'Content-Type': f.mime, 'Content-Disposition': fileHeader(f.name) });
   return new StreamableFile(f.buf);
 }
 

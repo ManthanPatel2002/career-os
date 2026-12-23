@@ -5,7 +5,7 @@ import { analyseBrief, compareProposals, FREELANCE_STATUSES, FREELANCE_STATUS_LA
 import type { Response } from 'express';
 import { z } from 'zod';
 import { AgentTask } from '../../common/agent-run';
-import { AuthUser, CurrentUser, ObjectIdPipe, ZodPipe, TokenScope } from '../../common/common';
+import { AuthUser, CurrentUser, ObjectIdPipe, ZodPipe, TokenScope, fileHeader } from '../../common/common';
 import { oneAtATime } from '../../common/one-at-a-time';
 import { AuditService } from '../../database/audit.service';
 import { DbService } from '../../database/database.module';
@@ -434,7 +434,7 @@ export class FreelanceController {
   @Get(':id/proposal/export')
   async exportProposal(@CurrentUser() u: AuthUser, @Param('id', ObjectIdPipe) id: string, @Query(new ZodPipe(exportQuery)) q: z.infer<typeof exportQuery>, @Res({ passthrough: true }) res: Response) {
     const f = await this.svc.exportProposal(u.id, id, q.format, q.v);
-    res.set({ 'Content-Type': f.mime, 'Content-Disposition': `attachment; filename*=UTF-8''${encodeURIComponent(f.name)}` });
+    res.set({ 'Content-Type': f.mime, 'Content-Disposition': fileHeader(f.name) });
     return new StreamableFile(f.buf);
   }
   @AgentTask('freelance', 'Suggest a scope from a brief')

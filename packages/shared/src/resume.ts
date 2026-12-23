@@ -3,7 +3,7 @@
  * belongs to the resume (summary, lines, order). The copy is what keeps a resume from changing by itself. This file has no
  * access to a database, so the server, the upgrade and the tests build exactly the same document.
  */
-import { normalizeSkill, skillCategory, skillKey } from './skills';
+import { skillCategory, skillKey } from './skills';
 
 export const RESUME_TYPES = {
   general: 'General professional',
@@ -285,24 +285,29 @@ export function buildResume(c: ResumeContent, facts: ResumeFacts, opt: BuildOpti
   const more = (id: string, f: ItemFacts) => compact({ id, intro: c.intros?.[id]?.trim() || null, details: details(id, f), links: links(id, f) }) as Partial<ResumeEntry>;
 
   // Skills: only those that are confirmed in the profile, under your groups or their categories.
-  const own = new Map(opt.skills.map((s) => [skillKey(s.title), s]));
+  // The name is printed as the profile has it: "GitHub Actions" and "Jenkins" are related, but not the same thing.
+  const low = (s: string) => s.trim().toLowerCase();
+  const own = new Map([...opt.skills.map((s) => [skillKey(s.title), s] as const), ...opt.skills.map((s) => [low(s.title), s] as const)]);
+  const mineOf = (s: string) => own.get(low(s)) ?? own.get(skillKey(s));
   const groups = new Map<string, string[]>();
   if (!hidden.has('skills')) {
-    const group = new Map((c.skillGroups ?? []).flatMap((g) => g.items.map((s): [string, string] => [skillKey(s), g.name])));
+    const name = (s: string) => low(mineOf(s)?.title ?? s);
+    const group = new Map((c.skillGroups ?? []).flatMap((g) => g.items.map((s): [string, string] => [name(s), g.name])));
     for (const g of c.skillGroups ?? []) groups.set(g.name, []);
     const put = new Set<string>();
-    const wanted = [...(c.skillGroups ?? []).flatMap((g) => g.items).filter((s) => c.skills.some((x) => skillKey(x) === skillKey(s))), ...c.skills];
+    const chosen = new Set(c.skills.map(name));
+    const wanted = [...(c.skillGroups ?? []).flatMap((g) => g.items).filter((s) => chosen.has(name(s))), ...c.skills];
     for (const s of wanted) {
-      const key = skillKey(s);
+      const key = name(s);
       if (put.has(key)) continue;
       put.add(key);
-      const mine = own.get(key);
+      const mine = mineOf(s);
       if (!mine && !opt.all) {
         leftOut.skills.push(s);
         continue;
       }
       const cat = group.get(key) ?? mine?.category ?? skillCategory(s);
-      groups.set(cat, [...(groups.get(cat) ?? []), normalizeSkill(s)]);
+      groups.set(cat, [...(groups.get(cat) ?? []), (mine?.title ?? s).trim()]);
     }
   }
 
