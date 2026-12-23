@@ -204,7 +204,7 @@ export class JobsService {
         if (changed || fuller) await this.keepText(userId, existing, existing.source, existing.sourceLabel, existing.url, existing.description, 'Text before a change');
         else if (!s && n.descriptionHash !== existing.descriptionHash) await this.keepText(userId, existing, source, sourceLabel, n.url, n.description, 'The same opening in another place');
         if (fuller) Object.assign(set, { facts: null, salary: n.salary, salaryText: n.salaryText ?? existing.salaryText });
-        if (changed || fuller) Object.assign(set, { description: n.description, descriptionHash: n.descriptionHash, requirements: n.requirements, wordingWarnings: n.wordingWarnings });
+        if (changed || fuller) Object.assign(set, { description: n.description, descriptionHash: n.descriptionHash, requirements: n.requirements, wordingWarnings: n.wordingWarnings, aiRead: null });
         await this.db.jobs.updateOne({ _id: existing._id }, { $set: set });
         if (reason === 'source_id') res.updated++;
         else res.duplicates++;
@@ -571,10 +571,11 @@ export class JobsService {
   /** Re-classify stored jobs with the given preferences. Keeps an explicit remote flag from the source. */
   async reclassifyAll(userId: string, prefs: LocationPreferences) {
     let n = 0;
-    const cursor = this.db.jobs.find({ userId }).select('location country description kind source title workMode facts.title').lean().cursor();
+    const cursor = this.db.jobs.find({ userId }).select('location country description kind source title workMode facts.title aiRead.facts').lean().cursor();
     for await (const j of cursor as AsyncIterable<any>) {
       const loc = classifyLocation({ location: j.location, country: j.country, description: j.facts?.title ? '' : j.description, kind: j.kind, remote: j.workMode === 'remote' ? true : null }, prefs);
-      if (j.facts?.title) loc.workMode = j.workMode;
+      // What a post, or a model with a quote, says about it stays.
+      if (j.facts?.title || (loc.workMode === 'unknown' && j.aiRead?.facts?.some((f: any) => f.field === 'work'))) loc.workMode = j.workMode;
       await this.db.jobs.updateOne({ _id: j._id }, { $set: { locationTier: loc.tier, workMode: loc.workMode, indiaEligible: loc.indiaEligible, city: loc.city, relocation: loc.relocation } });
       n++;
     }

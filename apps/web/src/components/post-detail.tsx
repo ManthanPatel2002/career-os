@@ -38,6 +38,8 @@ function Opening({ o, choice, onChoice, onEdit, onRemove, open, single, onTailor
 }
 
 /** A post: what it is, what was read with the words it comes from, and your decision. */
+const HINT: Record<string, string> = { opening: 'a job opening', project: 'an offer of freelance work', not_opening: 'something else than an opening' };
+
 export function PostDetail({ id, onDone }: { id: string; onDone: () => void }) {
   const q = useApi<any>(['posts', 'one', id], `/posts/${id}`);
   const lists = [['posts'], ['jobs'], ['recruiters'], ['contacts']];
@@ -76,6 +78,7 @@ export function PostDetail({ id, onDone }: { id: string; onDone: () => void }) {
           </div>
         </div>
         {p.reasons.length > 0 && <ul className="mt-3 space-y-1 text-[13px] text-soft">{p.reasons.slice(0, 4).map((r: any) => <li key={`${r.why}${r.quote}`} className="break-words">{r.why}{r.quote ? <span className="text-muted">: “{r.quote}”</span> : null}</li>)}</ul>}
+        {p.hint && p.state === 'check' && <p className="mt-2 text-[13px] text-soft">An AI model takes it for {HINT[p.hint.kind] ?? 'an unclear text'}, {Math.round(p.hint.sure * 100)}% sure of itself. You decide.</p>}
         {p.warnings.length > 0 && <div className="mt-3"><Notice tone="amber">{p.warnings.join(' ')}</Notice></div>}
         {p.readBy === 'model' && <p className="mt-2 text-xs text-muted">Read by rules and an AI model. Every value it added stands in the post.</p>}
       </section>

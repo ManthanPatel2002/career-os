@@ -76,6 +76,7 @@ export function SeenCard({ job }: { job: any }) {
         <div key={m._id} className="mt-3 rounded-btn bg-panel-2 p-3 text-sm">
           <p>Maybe the same opening: <Link href={`/job/${m._id}`} className="font-semibold text-brand-2 hover:underline">{m.title}{m.company ? `, ${m.company}` : ''}</Link></p>
           <p className="mt-0.5 text-[13px] text-muted">{m.why.join('. ')}</p>
+          {m.ai && <p className="mt-0.5 text-[13px] text-muted">An AI model takes them for {m.ai.same ? 'the same opening' : 'two openings'}, {Math.round(m.ai.sure * 100)}% sure of itself. You decide.</p>}
           <div className="mt-2 flex flex-wrap gap-2">
             <Button size="sm" disabled={decide.isPending} onClick={() => decide.mutate({ otherId: m._id, apart: false })}>Join them</Button>
             <Button size="sm" variant="ghost" disabled={decide.isPending} onClick={() => decide.mutate({ otherId: m._id, apart: true })}>Two openings</Button>

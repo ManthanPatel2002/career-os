@@ -10,6 +10,9 @@ export interface RoutingCase {
 }
 
 export const ROUTING_CASES: RoutingCase[] = [
+  { q: 'Show my saved researches', want: ['planner'] },
+  { q: 'What did my last research find?', want: ['report'] },
+  { q: 'Is web search switched on?', want: ['web_research'] },
   { q: 'What are my best job matches in my priority area?', want: ['matching'] },
   { q: 'Which of these jobs fit me best?', want: ['matching'] },
   { q: 'Why did the staff nurse job score so low?', want: ['matching'] },

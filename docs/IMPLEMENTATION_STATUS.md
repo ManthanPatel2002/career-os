@@ -16,8 +16,8 @@ _Last updated: 2026-12-23. Plan: [PLAN_V2.md](PLAN_V2.md); all milestones M1–M
 | **AR5** research run | ✅ | Sentence to plan by rules (60 sentences tested), run in the background with live steps, cancel, go on, failed sources again, only new, own dates, original words kept apart, report counted by the program. One real research with 8 open sources on 2026-12-23: 515 listings read, 24 seconds |
 | **AR6** web search | 🟡 | Brave with your own key, researches only. Nothing of its answer is stored; original pages are read under their own rules. Tested with a fake, because no key was given. The Google source is removed, because Google ends it on 1 January 2027 |
 | **AR7** researcher page | ✅ | `/researcher` with sentence, plan preview, modes, sources and history; `/researcher/:id` with real steps, live results, cancel, go on, failed sources again and report; ten views on Job research. Looked at on desktop and phone while running, finished, cancelled and partly failed; no accessibility finding |
-| **AR8** reading and order | ⏳ | |
-| **AR9** only new, schedule | ⏳ | |
+| **AR8** reading and order | ✅ | AI reads openings in groups of 10, only where rules found too little; every detail needs its quote. Hints for unclear posts and doubtful pairs, a sentence for the best ones, a short text in the report. Quota used up: nothing is lost, the rest waits with a time. 13 agent contracts in code. Tested with a **fake** model only: no key was given, so the reading quality of the real free models and the best group size are **not measured** |
+| **AR9** only new, schedule | ✅ | Memory for each search and source. Up to 3 saved researches run every day at 08:00 (everything) and 15:00 (only new), changeable. Hourly scans use rules only. Missed, failed and caught-up runs are shown as what they are. A notice for each run that found something new. AI work that waited goes on by itself, also without Redis, and is given up after three days |
 | **AR10** connections | ⏳ | |
 | **AR11** finish | ⏳ | |
 

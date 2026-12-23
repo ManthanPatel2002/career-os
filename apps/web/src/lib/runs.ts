@@ -1,7 +1,7 @@
 /** What a scheduled run did, in words. The stored result keeps every figure; this shows the ones that say something. */
 
 export const TASK_NAMES: Record<string, string> = {
-  full_scan: 'Full scan', incremental_scan: 'Hourly scan', email_digest: 'Daily email to yourself', daily_report: 'Daily report', daily_research: 'Job research', match_refresh: 'Match scores', expiry_check: 'Expiry check',
+  full_scan: 'Full scan', incremental_scan: 'Hourly scan', email_digest: 'Daily email to yourself', daily_report: 'Daily report', daily_research: 'Job research', research_full: 'Your researches', research_new: 'Your researches, only new', match_refresh: 'Match scores', expiry_check: 'Expiry check',
   follow_up_reminders: 'Follow-up reminders', growth_reminders: 'Growth reminders', journal_weekly: 'Journal week', weekly_report: 'Weekly report', monthly_report: 'Monthly report', portfolio_review: 'Resume and portfolio check',
 };
 export const RUN_STATUS: Record<string, string> = { queued: 'waiting', running: 'running', succeeded: 'done', failed: 'failed', dead_letter: 'gave up', missed: 'missed' };
@@ -9,6 +9,7 @@ export const TRIGGERS: Record<string, string> = { schedule: 'on schedule', manua
 
 /** [key in the result, one, more than one] */
 const COUNTS: Array<[string, string, string]> = [
+  ['researches', 'research', 'researches'], ['newOpenings', 'new opening', 'new openings'], ['waitingForAi', 'opening waits for AI', 'openings wait for AI'],
   ['newListings', 'new listing', 'new listings'], ['newJobs', 'new job', 'new jobs'], ['computed', 'job scored', 'jobs scored'],
   ['expiredByDate', 'listing past its date', 'listings past their date'], ['expiredDeadline', 'listing past its deadline', 'listings past their deadline'], ['expiredUnseen', 'listing gone from its source', 'listings gone from their source'], ['possiblyActive', 'listing not seen lately', 'listings not seen lately'],
   ['applications', 'application to follow up', 'applications to follow up'], ['recruiters', 'contact to reach', 'contacts to reach'], ['interviews', 'interview', 'interviews'], ['interviewFollowUps', 'interview to follow up', 'interviews to follow up'],

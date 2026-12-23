@@ -546,7 +546,7 @@ export const automationRuleSchema = z.object({
   cron: z.string().trim().min(9).max(100),
   /** Left out: the person's own time zone. */
   timezone: timeZoneSchema.optional(),
-  task: z.enum(['full_scan', 'incremental_scan', 'daily_report', 'daily_research', 'match_refresh', 'expiry_check', 'follow_up_reminders', 'growth_reminders', 'journal_weekly', 'weekly_report', 'monthly_report', 'email_digest', 'portfolio_review']),
+  task: z.enum(['full_scan', 'incremental_scan', 'daily_report', 'daily_research', 'match_refresh', 'expiry_check', 'follow_up_reminders', 'growth_reminders', 'journal_weekly', 'weekly_report', 'monthly_report', 'email_digest', 'portfolio_review', 'research_full', 'research_new']),
   params: z
     .object({
       sources: z.array(z.string()).optional(),

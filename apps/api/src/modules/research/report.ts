@@ -14,7 +14,7 @@ export function countsOf(run: any, jobs: any[]) {
     results: rows.length, fits: n((x) => x.r.group === 'fits'), check: n((x) => x.r.group === 'check'), other: rows.length - main.length,
     isNew: n((x) => x.r.isNew), updated: n((x) => x.r.updated), remote: n((x) => x.j.workMode === 'remote'), freelance: n((x) => ['freelance', 'contract'].includes(x.j.kind)), posts: n((x) => x.j.origin === 'post'),
     recruiters: n((x) => x.j.origin === 'post' && ['recruiter', 'hr', 'agency'].includes(x.j.authorType)),
-    listings: n((x) => x.j.origin !== 'post'), withContact: n((x) => !!(x.j.contactEmail || x.j.contactPhone)), warn: n((x) => ['suspicious', 'high'].includes(x.j.riskLevel)), unscored: n((x) => x.r.score == null), undated: n((x) => !x.j.postedAt),
+    listings: n((x) => x.j.origin !== 'post'), withContact: n((x) => !!(x.j.contactEmail || x.j.contactPhone)), warn: n((x) => ['suspicious', 'high'].includes(x.j.riskLevel)), unscored: n((x) => x.r.score == null), mine: n((x) => x.r.source === 'list'), undated: n((x) => !x.j.postedAt),
   };
 }
 export type ResearchCounts = ReturnType<typeof countsOf>;
@@ -30,11 +30,12 @@ export function reportOf(run: any, jobs: any[], c: ResearchCounts) {
   const lines = [
     `${s(c.sources.done, 'source')} of ${c.sources.all} answered. ${s(c.read, 'listing')} were read.`,
     c.fits || c.check ? `${s(c.fits, 'opening fits', 'openings fit')} your question. ${c.check ? `${s(c.check, 'more does', 'more do')} not say enough and ${c.check === 1 ? 'needs' : 'need'} your look.` : ''}`.trim() : 'Nothing fits your question. The openings that came near are listed under "Others", with the reason.',
+    ...(c.mine ? [`${s(c.mine, 'of them was', 'of them were')} in your list before, from another search.`] : []),
     `${s(c.isNew, 'is', 'are')} new for this question${c.updated ? `, ${c.updated} changed` : ''}.`,
   ];
   const limits = [
     ...failed.map((x: any) => `${x.label} did not answer: ${x.error ?? 'no reason given'}`),
-    ...skipped.map((x: any) => `${x.label} was not asked: ${x.note ?? 'the research stopped before'}`),
+    ...skipped.map((x: any) => `${x.label} was not asked: ${x.note ?? 'the research stopped before'}.`.replace(/\.\.$/, '.')),
     'LinkedIn, Naukri, Indeed and similar sites do not allow automatic reading. Use the links, the browser button or email alerts for them.',
     'Other sites were not searched. This is not every opening on the internet.',
     ...(c.undated ? [`${s(c.undated, 'opening gives', 'openings give')} no date.`] : []),

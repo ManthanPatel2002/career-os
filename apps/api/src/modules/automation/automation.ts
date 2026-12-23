@@ -28,7 +28,9 @@ import { ClientWorkService } from '../freelance/business';
 import { FreelanceModule } from '../freelance/freelance';
 import { GrowthModule, GrowthService } from '../growth/growth';
 import { JournalModule, JournalService } from '../journal/journal';
-import { GROWTH_RULE, JOURNAL_RULE, MONTHLY_RULES, V2_SCHEDULE_RULES } from '../auth/bootstrap.service';
+import { GROWTH_RULE, JOURNAL_RULE, MONTHLY_RULES, RESEARCH_RULES, V2_SCHEDULE_RULES } from '../auth/bootstrap.service';
+import { ResearchModule } from '../research/research';
+import { ResearchService } from '../research/research.service';
 import { SCHEDULE_DEFAULTS } from '@careeros/config';
 
 export const QUEUE = 'careeros-automation';
@@ -72,6 +74,7 @@ export class AutomationRunner {
     private readonly email: EmailService,
     private readonly backup: BackupService,
     private readonly life: LifecycleService,
+    private readonly research: ResearchService,
   ) {}
 
   async execute(data: RunData, attempt = 1): Promise<{ runId: string; result: unknown }> {
@@ -86,7 +89,7 @@ export class AutomationRunner {
       { upsert: true, new: true },
     );
     try {
-      const result = await this.perform(data.userId, rule, data.trigger === 'manual' ? 'manual' : 'automation');
+      const result = await this.perform(data.userId, rule, data.trigger === 'manual' ? 'manual' : 'automation', String(run._id));
       await this.db.runs.updateOne({ _id: run._id }, { status: 'succeeded', finishedAt: new Date(), result, error: null });
       await this.db.rules.updateOne({ _id: rule._id }, { lastRunAt: new Date(), lastScheduledFor: scheduledFor });
       return { runId: String(run._id), result };
@@ -103,7 +106,7 @@ export class AutomationRunner {
     }
   }
 
-  private async perform(userId: string, rule: any, by: 'manual' | 'automation'): Promise<unknown> {
+  private async perform(userId: string, rule: any, by: 'manual' | 'automation', runId: string): Promise<unknown> {
     const p = rule.params ?? {};
     const tz = rule.timezone || (await this.db.timeZone(userId));
     switch (rule.task) {
@@ -138,6 +141,9 @@ export class AutomationRunner {
         });
         return { search: r.totals, status: r.status, failedSources: r.perSource.filter((s: any) => s.error).map((s: any) => s.source) };
       }
+      case 'research_full':
+      case 'research_new':
+        return this.research.scheduled(userId, rule.task === 'research_new' ? 'new' : 'all', runId);
       case 'match_refresh':
         return this.matching.matchJobs(userId, undefined, { force: false }).then(({ computed, total }) => ({ computed, total }));
       case 'expiry_check':
@@ -335,6 +341,7 @@ export class AutomationScheduler implements OnApplicationShutdown {
     private readonly backup: BackupService,
     private readonly alerts: GmailAlertsService,
     private readonly ai: AiService,
+    private readonly research: ResearchService,
   ) {
     // Schedules follow the rules a restore brought back.
     backup.onRestored = async () => {
@@ -360,6 +367,7 @@ export class AutomationScheduler implements OnApplicationShutdown {
       await this.replies.checkAll().catch((e: Error) => this.log.warn(`reading answers: ${e.message}`));
       await this.alerts.checkAll().catch((e: Error) => this.log.warn(`reading job alerts: ${e.message}`));
       await this.runner.interviewReminders().catch((e: Error) => this.log.warn(`interview reminders: ${e.message}`));
+      await this.research.resumeAi().catch((e: Error) => this.log.warn(`AI work that waited: ${e.message}`));
       const day = new Date().toISOString().slice(0, 10);
       if (aiDay !== day) await this.ai.daily().then(() => (aiDay = day), (e: Error) => this.log.warn(`AI models: ${e.message}`));
       busy = false;
@@ -416,8 +424,8 @@ export class AutomationScheduler implements OnApplicationShutdown {
       }
       await this.db.settings.updateOne({ userId }, { $set: { scheduleVersion: 2 } }, { upsert: true });
     }
-    // v3: goals, learning and certificates (3), the work week summary (4), the monthly pair (5). Also once per user.
-    for (const [version, rules] of [[3, [GROWTH_RULE]], [4, [JOURNAL_RULE]], [5, MONTHLY_RULES]] as const) {
+    // v3: goals, learning and certificates (3), the work week summary (4), the monthly pair (5), the saved researches (6). Also once per user.
+    for (const [version, rules] of [[3, [GROWTH_RULE]], [4, [JOURNAL_RULE]], [5, MONTHLY_RULES], [6, RESEARCH_RULES]] as const) {
       for (const userId of users) {
         if (await this.db.settings.exists({ userId, scheduleVersion: { $gte: version } })) continue;
         for (const r of rules) await this.db.rules.updateOne({ userId, task: r.task }, { $setOnInsert: { userId, enabled: true, timezone: await this.db.timeZone(String(userId)), ...r } }, { upsert: true });
@@ -545,6 +553,34 @@ export class AutomationService {
     const rules: any[] = await this.db.rules.find({ userId, task: { $in: ['full_scan', 'daily_research', 'incremental_scan', 'email_digest'] } }).sort({ createdAt: 1 }).lean();
     const pick = (...t: string[]) => rules.find((r) => t.includes(r.task) && r.enabled) ?? rules.find((r) => t.includes(r.task)) ?? null;
     return { full: pick('full_scan', 'daily_research'), recheck: pick('incremental_scan'), digest: pick('email_digest') };
+  }
+
+  /** When your saved researches run by themselves, and what happened the last time: done, failed or missed. */
+  async researchTimes(userId: string) {
+    const [zone, rules, n]: [string, any[], number] = await Promise.all([this.db.timeZone(userId), this.db.rules.find({ userId, task: { $in: ['research_full', 'research_new'] } }).sort({ createdAt: 1 }).lean() as Promise<any[]>, this.db.savedSearches.countDocuments({ userId, 'research.scheduled': true })]);
+    const one = async (task: string) => {
+      const r = rules.find((x) => x.task === task);
+      if (!r) return null;
+      const last: any = await this.db.runs.findOne({ ruleId: r._id }).sort({ scheduledFor: -1 }).select('status scheduledFor finishedAt trigger error result').lean();
+      const at = r.cron.match(/^(\d+) (\d+) \* \* \*$/);
+      return {
+        on: r.enabled, time: at ? `${at[2]!.padStart(2, '0')}:${at[1]!.padStart(2, '0')}` : null, nextRunAt: r.enabled && this.scheduler.enabled ? nextOccurrence(r.cron, r.timezone || zone) : null,
+        last: last ? { status: last.status, scheduledFor: last.scheduledFor, finishedAt: last.finishedAt ?? null, trigger: last.trigger, error: last.error ?? null, skipped: last.result?.skipped ?? null } : null,
+      };
+    };
+    return { timeZone: zone, automatic: this.scheduler.enabled, scheduled: n, full: await one('research_full'), fresh: await one('research_new') };
+  }
+
+  async saveResearchTimes(userId: string, b: z.infer<typeof researchTimes>) {
+    const zone = await this.db.timeZone(userId);
+    for (const [task, v, name] of [['research_full', b.full, 'Your researches'], ['research_new', b.fresh, 'Your researches, only new']] as const) {
+      if (!v) continue;
+      const [h, m] = v.time.split(':').map(Number);
+      const rule = await this.db.rules.findOneAndUpdate({ userId, task }, { $set: { name: `${name} (${v.time})`, cron: `${m} ${h} * * *`, enabled: v.on }, $setOnInsert: { timezone: zone, params: {} } }, { new: true, upsert: true }).lean();
+      await this.scheduler.syncRule(rule);
+    }
+    await this.audit.log({ userId, action: 'research.times', entity: 'automation_rule' });
+    return this.researchTimes(userId);
   }
 
   /** Everything about the daily scan on one page: when it runs, what it looks for, what it leaves out and who is told. */
@@ -714,6 +750,8 @@ export class AutomationService {
 const runsQuery = paginationSchema.extend({ ruleId: z.string().regex(/^[a-f0-9]{24}$/).optional() });
 const ruleUpdate = updateOf(automationRuleSchema);
 const zoneBody = z.object({ timeZone: timeZoneSchema });
+const atTime = z.object({ on: z.boolean(), time: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/) }).strict();
+const researchTimes = z.object({ full: atTime.optional(), fresh: atTime.optional() }).strict();
 const scanBody = z.object({
   schedule: scanScheduleSchema.optional(),
   paused: z.boolean().optional(),
@@ -732,6 +770,15 @@ export class AutomationController {
     private readonly svc: AutomationService,
     private readonly scheduler: AutomationScheduler,
   ) {}
+  /** When your saved researches run by themselves. */
+  @Get('research')
+  researchTimes(@CurrentUser() u: AuthUser) {
+    return this.svc.researchTimes(u.id);
+  }
+  @Put('research')
+  saveResearchTimes(@CurrentUser() u: AuthUser, @Body(new ZodPipe(researchTimes)) b: z.infer<typeof researchTimes>) {
+    return this.svc.saveResearchTimes(u.id, b);
+  }
   @Get('rules')
   list(@CurrentUser() u: AuthUser) {
     return this.svc.list(u.id);
@@ -791,7 +838,7 @@ export class AutomationController {
 }
 
 @Module({
-  imports: [AiModule, JobSourcesModule, JobsModule, MatchingModule, AnalyticsModule, NotificationsModule, GrowthModule, JournalModule, FreelanceModule, HomeModule, EmailModule, AlertsModule, ProfileModule, DataCareModule],
+  imports: [AiModule, ResearchModule, JobSourcesModule, JobsModule, MatchingModule, AnalyticsModule, NotificationsModule, GrowthModule, JournalModule, FreelanceModule, HomeModule, EmailModule, AlertsModule, ProfileModule, DataCareModule],
   providers: [AutomationRunner, AutomationScheduler, AutomationService],
   controllers: [AutomationController],
   exports: [AutomationRunner, AutomationScheduler],

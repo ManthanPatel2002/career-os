@@ -6,7 +6,7 @@ CareerOS works without AI. AI improves parsing, wording and conversation. Scores
 
 An agent is a named responsibility with a fixed list of tools. There is no autonomous loop: nothing decides on its own to act again, and nothing an agent does can send, submit, publish or delete.
 
-One catalogue (`packages/ai/src/agents.ts`) lists the 24 agents, what each is for, its page and whether it uses a model. One registry (`apps/api/src/modules/agents/tools.ts`) lists their tools. The page **Agent activity** (`/agents`) shows both, with the prompt versions each agent uses and when it last ran.
+One catalogue (`packages/ai/src/agents.ts`) lists the 27 agents, what each is for, its page and whether it uses a model. One registry (`apps/api/src/modules/agents/tools.ts`) lists their tools. The page **Agent activity** (`/agents`) shows both, with the prompt versions each agent uses and when it last ran.
 
 | Level | Meaning | Who can start it |
 | --- | --- | --- |

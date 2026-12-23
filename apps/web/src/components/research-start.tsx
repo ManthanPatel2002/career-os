@@ -131,7 +131,7 @@ export function ResearchStart() {
           </form>
         </Card>
         <Card title="What CareerOS understood">
-          {plan?.lines.length ? <PlanView {...plan} /> : <p className="flex items-center gap-2 text-sm text-muted"><Search className="size-4 shrink-0" aria-hidden /> Write which work you look for, or add target roles to your <Link href="/profile" className="underline">profile</Link>.</p>}
+          {plan?.lines.length ? <PlanView {...plan} /> : <p className="flex items-center gap-2 text-sm text-muted"><Search className="size-4 shrink-0" aria-hidden /> <span>Write which work you look for, or add target roles to your <Link href="/profile" className="underline">profile</Link>.</span></p>}
         </Card>
       </div>
       <div className="space-y-4">

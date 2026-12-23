@@ -443,6 +443,7 @@ Indexes: `{"userId":1}`; `{"userId":1,"startedAt":-1}`
 | `wasKind` | String |
 | `platform` | String |
 | `facts` | Mixed |
+| `aiRead` | Mixed |
 | `trust` | Mixed |
 | `riskLevel` | String (low \| check \| suspicious \| high) |
 | `authorUrl` | String |
@@ -453,7 +454,7 @@ Indexes: `{"userId":1}`; `{"userId":1,"startedAt":-1}`
 | `contactWays` | [String] |
 | `timesPosted` | Number |
 | `repostedAt` | Date |
-| `maybeSame` | [jobId, relation, why] |
+| `maybeSame` | [jobId, relation, why, ai] |
 | `apartFrom` | [ObjectId] |
 | `mergedInto` | ObjectId |
 
@@ -496,6 +497,7 @@ Indexes: `{"userId":1}`; `{"userId":1,"jobId":1}` unique; `{"userId":1,"score":-
 | `capturedAt` | Date |
 | `reading` | Mixed |
 | `readBy` | String |
+| `ai` | Mixed |
 | `edits` | Mixed |
 | `state` | String (check \| listed \| dismissed \| filed) |
 | `reason` | String |
@@ -1620,6 +1622,7 @@ Indexes: `{"userId":1}`; `{"userId":1,"number":1}` unique; `{"userId":1,"project
 | `trigger` | String (manual \| automation) |
 | `automationRunId` | ObjectId |
 | `sentence` | String |
+| `input` | Mixed |
 | `plan` | Mixed |
 | `search` | String |
 | `mode` | String (all \| new \| day \| week \| dates) |
@@ -1629,7 +1632,7 @@ Indexes: `{"userId":1}`; `{"userId":1,"number":1}` unique; `{"userId":1,"project
 | `status` | String (running \| completed \| partial \| failed \| cancelled \| interrupted) |
 | `steps` | [key, state, startedAt, finishedAt, note] |
 | `sources` | [key, label, state, found, created, updated, duplicates, unchanged, older, filtered, error, note, ms, startedAt, finishedAt, reachedBack] |
-| `results` | [jobId, source, isNew, updated, fit, score, order, group, why] |
+| `results` | [jobId, source, isNew, updated, fit, score, order, group, why, byAi, words] |
 | `counts` | Mixed |
 | `ai.requests` | Number |
 | `ai.inputTokens` | Number |

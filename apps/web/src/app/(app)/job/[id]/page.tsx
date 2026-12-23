@@ -4,7 +4,7 @@ import { ExternalLink, Sparkles } from 'lucide-react';
 import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
 import { useState } from 'react';
-import { EmployerWords, InjectionWarning, JobApproach, ListingQuality, Requirements, ScoreBreakdown, WhoToContact, useInsights } from '@/components/job-insights';
+import { EmployerWords, InjectionWarning, JobApproach, ListingQuality, ReadByAi, Requirements, ScoreBreakdown, WhoToContact, useInsights } from '@/components/job-insights';
 import { MergedNotice, OriginBadge, PublisherActions, RiskCard, SeenCard } from '@/components/job-post';
 import { KnownFacts, MODE, RiskBadge, TYPE } from '@/components/post-parts';
 import { ProjectsForJob } from '@/components/portfolio-health';
@@ -98,6 +98,7 @@ export default function JobDetail() {
         <div className="min-w-0 space-y-4">
           <ScoreBreakdown jobId={id} match={j.match} actions={j.match && j.match.score != null && <Button size="sm" onClick={() => explain.mutate(undefined)} loading={explain.isPending}><Sparkles className="size-3.5" /> Explain with AI</Button>} />
           <Requirements jobId={id} />
+          <ReadByAi read={j.aiRead} />
           <Card title="About the role" actions={j.url && <LinkButton size="sm" external href={j.url} rel="noopener noreferrer nofollow"><ExternalLink className="size-3.5" /> Original listing</LinkButton>}>
             <InjectionWarning show={j.injectionWarnings?.length > 0} />
             <div className="max-h-[70vh] overflow-y-auto whitespace-pre-wrap break-words text-sm leading-relaxed" tabIndex={0} role="region" aria-label="Job description">{j.description}</div>

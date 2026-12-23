@@ -3,6 +3,7 @@ import { AGENTS, ANSWER_CASES, ROUTING_CASES, agentDef, checkAnswer, checkBrief,
 import { MESSAGE_TYPES, messageVariantsPrompt, type MessageFacts } from './messages';
 import { AGENT_PROMPTS, PROMPTS, promptId } from './prompt-registry';
 import * as P from './prompts';
+import * as R from './research';
 import { LlmRouter } from './router';
 import { OpenRouterClient, modelOf } from './openrouter';
 import { hashText } from './safety';
@@ -125,6 +126,10 @@ describe('prompt versions', () => {
     achievement_line: P.achievementLinePrompt('standard', 'RECORD'),
     presence_text: P.presencePrompt('KIND', { max: 220, voice: 'third', name: 'N', headings: true }, [{ n: 1, label: 'LABEL', text: 'RECORD' }]),
     brief_scope: P.briefScopePrompt('TITLE', 'BRIEF'),
+    research_plan: R.researchPlanPrompt(['WORD'], 'KNOWN'),
+    research_read: R.researchReadPrompt([{ n: 1, text: 'LISTING' }]),
+    research_explain: R.researchExplainPrompt([{ n: 1, title: 'TITLE', matched: ['A'], missing: ['B'], asksYears: '3+ years', yours: '4 years' }]),
+    research_report: R.researchReportPrompt(['FACT'], ['TITLE']),
     match_explanation: P.matchExplanationPrompt({ title: 'TITLE', company: 'COMPANY' }, { score: 70, factors: [{ label: 'F', score: 0.5, detail: 'D' }], matchedSkills: ['A'], missingSkills: ['B'], concerns: ['C'] }, 'PROFILE'),
   };
   it('every prompt belongs to exactly one agent that may use a model', () => {

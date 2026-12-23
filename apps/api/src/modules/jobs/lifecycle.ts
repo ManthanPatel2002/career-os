@@ -279,7 +279,7 @@ export class LifecycleService {
     return {
       sources: [...list, ...seen],
       joined: merges.map((m) => ({ mergeId: String(m._id), title: m.otherTitle ?? null, relation: m.relation, why: m.why ?? [], by: m.by, at: m.createdAt })),
-      maybeSame: maybe.map((x) => ({ ...x, _id: String(x._id), relation: (by.get(String(x._id)) as any)?.relation ?? 'similar', why: (by.get(String(x._id)) as any)?.why ?? [] })),
+      maybeSame: maybe.map((x) => ({ ...x, _id: String(x._id), relation: (by.get(String(x._id)) as any)?.relation ?? 'similar', why: (by.get(String(x._id)) as any)?.why ?? [], ai: (by.get(String(x._id)) as any)?.ai ?? null })),
       timesPosted: job.timesPosted ?? 1, repostedAt: job.repostedAt ?? null,
     };
   }
@@ -287,15 +287,15 @@ export class LifecycleService {
   // ---------- the evening round ----------
 
   /** Looks at what came in lately: joins what is surely the same, offers what may be, ages old posts. */
-  async round(userId: string, now = new Date(), days = 2) {
+  async round(userId: string, now = new Date(), days = 2, only?: string[]) {
     return agentStep('lifecycle', 'lifecycle.round', async () => {
       const out = { joined: 0, offered: 0, closed: 0, checked: 0 };
-      const missing: any[] = await this.db.jobs.find({ userId, mergedInto: null, trust: null, status: { $nin: ['expired', 'closed'] } }).select('title company description contactEmail contactLink applyUrl salary origin authorName authorType trust').limit(3000).lean();
+      const missing: any[] = only ? [] : await this.db.jobs.find({ userId, mergedInto: null, trust: null, status: { $nin: ['expired', 'closed'] } }).select('title company description contactEmail contactLink applyUrl salary origin authorName authorType trust').limit(3000).lean();
       for (const j of missing) {
         const trust = await this.trust(userId, await this.withHash(userId, j));
         await this.db.jobs.updateOne({ _id: j._id }, { $set: { trust, riskLevel: trust.level } }, { timestamps: false });
       }
-      const fresh: any[] = await this.db.jobs.find({ userId, mergedInto: null, hidden: { $ne: true }, createdAt: { $gte: new Date(+now - days * DAY) } }).select(LIKE).sort({ createdAt: 1 }).limit(1000).lean();
+      const fresh: any[] = await this.db.jobs.find({ userId, mergedInto: null, hidden: { $ne: true }, ...(only ? { _id: { $in: only } } : { createdAt: { $gte: new Date(+now - days * DAY) } }) }).select(LIKE).sort({ createdAt: 1 }).limit(1000).lean();
       const gone = new Set<string>();
       for (const j of fresh) {
         const id = String(j._id);
@@ -314,6 +314,7 @@ export class LifecycleService {
           out.joined++;
         } else if (!other.hidden && (await this.offer(userId, id, hit))) out.offered++;
       }
+      if (only) return out;
       // A post has no list that says whether it is still there. After a month it may be over, after three it is taken as over.
       const posts = { userId, origin: 'post', mergedInto: null };
       const age = (n: number) => ({ $or: [{ repostedAt: { $lt: new Date(+now - n * DAY) } }, { repostedAt: null, postedAt: { $lt: new Date(+now - n * DAY) } }, { repostedAt: null, postedAt: null, firstSeenAt: { $lt: new Date(+now - n * DAY) } }] });

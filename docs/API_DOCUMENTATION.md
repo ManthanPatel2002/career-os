@@ -385,6 +385,8 @@ _modules/automation/automation.ts_
 | Method | Path | Auth |
 | --- | --- | --- |
 | `ANY` | `/automation/automation` | session |
+| `GET` | `/automation/research` | session |
+| `PUT` | `/automation/research` | session |
 | `GET` | `/automation/rules` | session |
 | `POST` | `/automation/rules` | session |
 | `PATCH` | `/automation/rules/:id` | session |

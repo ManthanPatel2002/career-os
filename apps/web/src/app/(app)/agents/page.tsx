@@ -42,6 +42,14 @@ function AgentModal({ a, onClose }: { a: any; onClose: () => void }) {
           const tools = a.tools.filter((t: any) => t.level === l);
           return tools.length ? <div key={l}><h3 className={cn('text-xs font-semibold', l === 'external' ? 'text-warn' : 'text-muted')}>{TOOL_LEVEL_LABELS[l]}</h3><ul className="mt-1 space-y-0.5">{tools.map((t: any) => <li key={t.name}>{t.label} <code className="text-xs text-muted">{t.name}</code></li>)}</ul></div> : null;
         })}
+        {a.contract && (
+          <div>
+            <h3 className="text-xs font-semibold text-muted">In a research</h3>
+            <dl className="mt-1 space-y-1">
+              {([['Task', a.contract.task], ['Gets', a.contract.input], ['Gives', a.contract.output], ['Without AI', a.contract.without], ['When it fails', a.contract.onFailure], ['Limits', `${plural(a.contract.minutes, 'minute')}${a.contract.tries ? `, at most ${plural(a.contract.tries, 'request')} for one question` : ''}`]] as const).map(([k, v]) => <div key={k}><dt className="inline text-muted">{k}: </dt><dd className="inline">{v}</dd></div>)}
+            </dl>
+          </div>
+        )}
         <div>
           <h3 className="text-xs font-semibold text-muted">Prompts</h3>
           {a.prompts.length ? <ul className="mt-1 space-y-0.5">{a.prompts.map((p: any) => <li key={p.name}>{p.name.replace(/_/g, ' ')} <span className="text-muted">version {p.version}</span></li>)}</ul> : <p className="mt-1">None. This agent works in regular code only.</p>}

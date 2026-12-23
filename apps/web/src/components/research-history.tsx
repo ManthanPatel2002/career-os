@@ -6,9 +6,10 @@ import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { api } from '@/lib/api';
 import { fmtDateTime, plural } from '@/lib/constants';
+import { RUN_STATUS as RUN_WORDS } from '@/lib/runs';
 import { useAction, useApi } from '@/lib/hooks';
 import { RESEARCH_KEYS, RUN_STATUS, modeText, type RunRow, type SavedResearch } from '@/lib/research';
-import { Badge, Button, Card, Empty, ErrorBox, LinkButton, Loading, Pager } from './ui';
+import { Badge, Button, Card, Empty, ErrorBox, Input, LinkButton, Loading, Pager } from './ui';
 
 const LIMIT = 10;
 
@@ -59,11 +60,14 @@ export function ResearchHistory() {
 export function SavedResearches() {
   const q = useApi<SavedResearch[]>(['research', 'saved'], '/research/saved');
   const again = useAgain();
+  const daily = useAction((x: { id: string; scheduled: boolean }) => api(`/research/saved/${x.id}`, { method: 'PATCH', body: { scheduled: x.scheduled } }), { invalidate: [['research', 'saved'], ['automation', 'research']] });
   const del = useAction((id: string) => api(`/research/saved/${id}`, { method: 'DELETE' }), { invalidate: [['research', 'saved']], success: 'Deleted' });
   if (q.isError) return <ErrorBox error={q.error} retry={() => q.refetch()} />;
   if (!q.data) return <Loading rows={3} />;
   if (!q.data.length) return <Empty title="No saved research" body="Open a finished research and press Save. Then you can run it again with one click, and see only what is new." action={<LinkButton href="/researcher?tab=history">Open the history</LinkButton>} />;
   return (
+    <div className="space-y-3">
+    <DailyTimes />
     <ul className="space-y-3">
       {q.data.map((s) => (
         <li key={s.id}>
@@ -71,7 +75,7 @@ export function SavedResearches() {
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div className="min-w-0 flex-1 basis-64">
                 <h3 className="break-words font-sans text-[15px] font-semibold">{s.name}</h3>
-                <p className="mt-0.5 break-words text-sm text-soft">{s.lines.map((l) => l.value).join(' · ')}</p>
+                <p className="mt-0.5 break-words text-sm text-soft">{[...new Set(s.lines.map((l) => l.value))].join(' · ')}</p>
                 <p className="mt-1 text-[13px] text-muted">{s.lastRunAt ? <>Last run {fmtDateTime(s.lastRunAt)}{s.lastNew != null ? `, ${s.lastNew} new` : ''}{s.lastRunId && <> · <Link className="underline" href={`/researcher/${s.lastRunId}`}>open</Link></>}</> : 'Not run yet'}</p>
               </div>
               {s.lastStatus && <Badge tone={RUN_STATUS[s.lastStatus].tone}>{RUN_STATUS[s.lastStatus].label}</Badge>}
@@ -79,11 +83,48 @@ export function SavedResearches() {
             <div className="mt-3 flex flex-wrap gap-2">
               <Button size="sm" variant="primary" loading={again.isPending} onClick={() => again.mutate({ savedSearchId: s.id, mode: 'new' })}>Show only new</Button>
               <Button size="sm" onClick={() => again.mutate({ savedSearchId: s.id, mode: s.mode })}>Run all</Button>
+              <label className="flex items-center gap-2 px-1 text-sm"><input type="checkbox" checked={s.scheduled} disabled={daily.isPending} onChange={(e) => daily.mutate({ id: s.id, scheduled: e.target.checked })} /> Run every day</label>
               <Button size="sm" variant="ghost" aria-label={`Delete ${s.name}`} onClick={() => confirm(`Delete “${s.name}”? Its past runs stay in the history.`) && del.mutate(s.id)}><Trash2 className="size-4" /></Button>
             </div>
           </Card>
         </li>
       ))}
     </ul>
+    </div>
   );
 }
+
+interface At { on: boolean; time: string | null; nextRunAt: string | null; last: { status: string; scheduledFor: string; trigger: string; error: string | null; skipped: string | null } | null }
+interface Times { timeZone: string; automatic: boolean; scheduled: number; full: At | null; fresh: At | null }
+const WHAT = [['full', 'Everything'], ['fresh', 'Only new']] as const;
+
+/** When the chosen researches run by themselves, and what really happened the last time. */
+function DailyTimes() {
+  const q = useApi<Times>(['automation', 'research'], '/automation/research');
+  const save = useAction((b: object) => api('/automation/research', { method: 'PUT', body: b }), { invalidate: [['automation'], ['rules']], success: 'Saved' });
+  if (!q.data) return null;
+  const { full, fresh, automatic, scheduled, timeZone } = q.data;
+  const of = { full, fresh };
+  return (
+    <Card title="Every day">
+      <p className="-mt-2 mb-3 text-[13px] text-muted">{scheduled ? `${plural(scheduled, 'research', 'researches')} below ${scheduled === 1 ? 'runs' : 'run'} at these times (${timeZone.replace(/_/g, ' ')}).` : 'Switch on “Run every day” at a research below. Then it runs at these times.'} The hourly scans use rules only, so they cost no AI requests.</p>
+      <ul className="space-y-3">
+        {WHAT.map(([k, label]) => {
+          const x = of[k];
+          const time = x?.time ?? (k === 'full' ? '08:00' : '15:00');
+          return (
+            <li key={k} className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">
+              <label className="flex min-w-32 items-center gap-2 font-medium"><input type="checkbox" checked={!!x?.on} disabled={save.isPending} onChange={(e) => save.mutate({ [k]: { on: e.target.checked, time } })} /> {label}</label>
+              <Input key={time} type="time" aria-label={`Time for: ${label}`} className="!w-32" defaultValue={time} onBlur={(e) => /^\d\d:\d\d$/.test(e.target.value) && e.target.value !== time && save.mutate({ [k]: { on: !!x?.on, time: e.target.value } })} />
+              <span className="min-w-0 basis-52 grow text-[13px] text-muted">
+                {!automatic ? 'Automatic runs are switched off on this computer.' : x?.nextRunAt ? `Next: ${fmtDateTime(x.nextRunAt)}.` : 'Does not run.'}
+                {x?.last && !x.last.skipped && <> Last: {fmtDateTime(x.last.scheduledFor)}, <b className={x.last.status === 'succeeded' ? 'font-semibold' : 'font-semibold text-warn'}>{RUN_WORDS[x.last.status] ?? x.last.status}</b>{x.last.trigger === 'catch_up' && x.last.status === 'succeeded' ? ' (caught up later)' : ''}.{x.last.status === 'missed' ? ' CareerOS was not running then.' : x.last.error ? ` ${x.last.error}` : ''}</>}
+              </span>
+            </li>
+          );
+        })}
+      </ul>
+    </Card>
+  );
+}
+

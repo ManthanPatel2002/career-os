@@ -4,7 +4,7 @@
  */
 import { Body, Controller, Delete, Get, Injectable, Module, NotFoundException, Param, Post, Query, Res, StreamableFile } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
-import { AGENTS, AGENT_KEYS, AGENT_PROMPTS, PROMPTS, ROUTING_CASES, agentDef, chatSystemPrompt, checkAnswer, detectInjection, fitContext, routeByRules, routingPrompt, routingSchema, type AgentKey } from '@careeros/ai';
+import { AGENTS, AGENT_KEYS, contractOf, AGENT_PROMPTS, PROMPTS, ROUTING_CASES, agentDef, chatSystemPrompt, checkAnswer, detectInjection, fitContext, routeByRules, routingPrompt, routingSchema, type AgentKey } from '@careeros/ai';
 import { RESTING_STATUSES, KNOWLEDGE_SOURCES, chatSchema, dayIn, paginationSchema, type KnowledgeSource } from '@careeros/shared';
 import type { Response } from 'express';
 import { z } from 'zod';
@@ -223,6 +223,7 @@ export class AgentsService {
       key: a.key,
       name: a.name,
       role: a.role,
+      contract: contractText(a.key),
       page: a.page,
       usesLlm: a.usesLlm,
       ai: a.usesLlm === 'no' ? 'not used' : aiReady ? 'on' : 'off',
@@ -306,6 +307,12 @@ export class AgentsController {
   remove(@CurrentUser() u: AuthUser, @Param('id', ObjectIdPipe) id: string) {
     return this.svc.remove(u.id, id);
   }
+}
+
+/** What an agent has to do in a research, as it is written down in the code that runs it. */
+function contractText(key: string) {
+  const c = contractOf(key);
+  return c ? { task: c.task, input: c.input, output: c.output, without: c.without, onFailure: c.onFailure, minutes: Math.max(1, Math.round(c.timeMs / 60_000)), tries: c.tries } : null;
 }
 
 @Module({

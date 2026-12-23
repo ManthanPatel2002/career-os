@@ -232,7 +232,7 @@ export class PostsService {
     const edited = !!rec.edits && Object.keys(rec.edits).length > 0;
     return {
       id: String(rec._id), platform: rec.platform ?? null, platformLabel: rec.sourceLabel ?? platformLabel(rec.platform) ?? 'Pasted text', channel: rec.channel, url: rec.url ?? null, author: { name: r?.publisher.name?.value ?? rec.authorName ?? null, url: rec.authorUrl ?? r?.publisher.profileUrl ?? null, headline: rec.authorHeadline ?? null },
-      postedAt: rec.postedAt ?? null, capturedAt: rec.capturedAt, state: rec.state, reason: rec.reason ?? null, decidedBy: rec.decidedBy ?? null, readBy: rec.readBy ?? null, warnings: rec.warnings ?? [], edited, fileName: rec.fileName ?? null, textRemoved: !!rec.textRemovedAt, hasText: !!rec.text,
+      postedAt: rec.postedAt ?? null, capturedAt: rec.capturedAt, state: rec.state, reason: rec.reason ?? null, decidedBy: rec.decidedBy ?? null, readBy: rec.readBy ?? null, hint: rec.ai ? { kind: rec.ai.kind, sure: rec.ai.sure } : null, warnings: rec.warnings ?? [], edited, fileName: rec.fileName ?? null, textRemoved: !!rec.textRemovedAt, hasText: !!rec.text,
       text: full ? rec.text : (rec.text ?? '').slice(0, 280), kind: r?.kind ?? null, sure: r?.sure ?? null, reasons: r?.reasons ?? [], tags: r?.tags ?? [], publisher: r?.publisher ?? null,
       openings: (r?.openings ?? []).map((o) => ({ ...o, ...((rec.found ?? []).find((f: any) => f.key === o.key) ?? {}) })), closes: (rec.found ?? []).find((f: any) => f.closes)?.closes ?? null,
       jobs: (rec.jobIds ?? []).map((id: unknown) => jobs.get(String(id))).filter(Boolean), contactId: rec.contactId ? String(rec.contactId) : null,

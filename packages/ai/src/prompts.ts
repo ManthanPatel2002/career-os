@@ -84,7 +84,7 @@ export function jobExtractionPrompt(title: string, description: string): LlmMess
 }
 
 // ---------- Hiring posts ----------
-const said = z.object({ value: z.string().max(300), quote: z.string().max(500) }).nullable().optional().catch(null);
+export const said = z.object({ value: z.string().max(300), quote: z.string().max(500) }).nullable().optional().catch(null);
 export const hiringPostSchema = z.object({
   kind: z.enum(POST_KINDS).nullable().optional().catch(null),
   kindQuote: z.string().max(500).nullable().optional().catch(null),

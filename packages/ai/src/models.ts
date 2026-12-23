@@ -32,7 +32,7 @@ export const WORKS: Record<AiWork, WorkDef> = {
 };
 
 const TASK_WORK: Record<string, AiWork> = {
-  research_plan: 'understand', job_extraction: 'read', hiring_post_extraction: 'read', research_read: 'read', research_sort: 'sort', company_brief: 'short', match_explanation: 'explain', research_report: 'report',
+  research_plan: 'understand', job_extraction: 'read', hiring_post_extraction: 'read', research_read: 'read', research_sort: 'sort', company_brief: 'short', match_explanation: 'explain', research_report: 'report', research_explain: 'explain',
 };
 /** Everything that is not named works with your own texts. */
 export const workOf = (task: string, data?: TextClass): AiWork => TASK_WORK[task] ?? (data === 'public' ? 'short' : 'write');

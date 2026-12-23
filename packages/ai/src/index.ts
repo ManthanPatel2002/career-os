@@ -11,3 +11,5 @@ export * from './portfolio';
 export * from './agents';
 export * from './agent-cases';
 export * from './prompt-registry';
+export * from './research';
+export * from './contracts';

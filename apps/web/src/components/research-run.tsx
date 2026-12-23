@@ -57,8 +57,9 @@ function Facts({ x }: { x: any }) {
       <div className="flex flex-wrap items-center gap-1.5">
         {x.updated ? <Badge tone="blue">Changed</Badge> : x.isNew ? <Badge tone="green">New</Badge> : <Badge>Shown before</Badge>}
         <Badge tone={x.group === 'fits' ? 'green' : x.group === 'check' ? 'amber' : 'default'}>{x.group === 'fits' ? 'Fits your question' : x.group === 'check' ? 'To check' : 'Does not fit'}</Badge>
-        {x.byAi && <Badge tone="blue" title="A model filled in details that the rules did not find. Each one has its quote.">Read with AI</Badge>}
+        {x.byAi?.length > 0 && <Badge tone="blue" title={`A model read: ${x.byAi.join(', ')}. Each detail has its quote on the page of the opening.`}>Read with AI</Badge>}
       </div>
+      {x.words && <p className="break-words">{x.words} <span className="text-muted">(worded by AI)</span></p>}
       {!!x.why.length && <p className="break-words text-soft">{x.why.join('. ')}.</p>}
       <dl className="flex flex-wrap gap-x-4 gap-y-0.5">
         <div><dt className="inline text-muted">Age: </dt><dd className="inline">{x.freshness.label}</dd></div>

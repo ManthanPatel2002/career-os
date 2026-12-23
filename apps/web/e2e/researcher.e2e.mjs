@@ -114,6 +114,19 @@ describe('AI Job Researcher', { concurrency: false }, () => {
     sites({ himalayas: { jobs: [job('9', 'Customer Support Specialist', 'Marlowe & Finch'), job('10', 'Customer Support Lead', 'Oakmere'), job('11', 'Customer Support Night Team', 'Fogwich')] } });
     await page.goto(`${WEB}/researcher?tab=saved`);
     await page.getByRole('heading', { name: 'Support, remote' }).waitFor();
+    // Every day: switched on here, with the time you choose.
+    const daily = page.getByLabel('Run every day').first();
+    await daily.click();
+    await page.getByText('1 research below runs').waitFor();
+    const time = page.getByLabel('Time for: Everything');
+    await time.fill('07:30');
+    await time.blur();
+    await toastOf(page, 'Saved').waitFor();
+    const times = await call(page, WEB, 'GET', '/automation/research');
+    assert.equal((times.body ?? times).full.time, '07:30');
+    await page.reload();
+    await page.getByText('Automatic runs are switched off on this computer.').first().waitFor();
+    assert.ok(await page.getByLabel('Run every day').first().isChecked());
     await both(page, 'saved');
     await page.getByRole('button', { name: 'Show only new' }).click();
     await page.waitForURL(/\/researcher\/[a-f0-9]{24}/);

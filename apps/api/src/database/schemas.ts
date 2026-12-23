@@ -525,6 +525,8 @@ export const JobSchema = new Schema(
     platform: String,
     /** Details of a post, each with its quote (OpeningFacts). */
     facts: Mixed,
+    /** Details a model added, each with its words from this very listing: { at, model, facts: [{ field, value, quote }], refused }. */
+    aiRead: Mixed,
     /** Risk level with reasons, and what you found out yourself. It never touches the match. */
     trust: Mixed,
     riskLevel: { type: String, enum: RISK_LEVELS },
@@ -538,7 +540,7 @@ export const JobSchema = new Schema(
     timesPosted: Number,
     repostedAt: Date,
     /** Openings that may be the same one. You decide. */
-    maybeSame: { type: [{ _id: false, jobId: ObjectId, relation: String, why: [String] }], default: undefined },
+    maybeSame: { type: [{ _id: false, jobId: ObjectId, relation: String, why: [String], ai: Mixed }], default: undefined },
     /** Openings you said are another one. */
     apartFrom: { type: [ObjectId], default: undefined },
     /** Set on an opening that was joined with another one. It stays here, so the join can be undone. */
@@ -581,6 +583,8 @@ export const SourceRecordSchema = new Schema(
     capturedAt: Date,
     reading: Mixed,
     readBy: String,
+    /** What a sorting model makes of an unclear post. A hint: it changes nothing. */
+    ai: Mixed,
     /** Your corrections. They win over the reading, and the reading stays as it was. */
     edits: Mixed,
     /** check: waits for you · listed: led to an opening · dismissed: by you · filed: read as something else than an opening. */
@@ -1788,7 +1792,7 @@ export const ResearchRunSchema = new Schema(
     steps: [new Schema({ key: String, state: { type: String, enum: ['open', 'running', 'done', 'skipped', 'failed', 'waiting'] }, startedAt: Date, finishedAt: Date, note: String }, { _id: false })],
     sources: [new Schema({ key: String, label: String, state: { type: String, enum: ['open', 'running', 'done', 'failed', 'skipped', 'link'] }, found: Number, created: Number, updated: Number, duplicates: Number, unchanged: Number, older: Number, filtered: Number, error: String, note: String, ms: Number, startedAt: Date, finishedAt: Date, reachedBack: Date }, { _id: false })],
     /** Every opening of this run in the order of the page: found by which source, new to this search or not, fits the sentence or not. */
-    results: [new Schema({ jobId: { type: ObjectId, required: true }, source: String, isNew: Boolean, updated: Boolean, fit: Number, score: Number, order: Number, group: { type: String, enum: ['fits', 'check', 'other'] }, why: [String] }, { _id: false, suppressReservedKeysWarning: true })],
+    results: [new Schema({ jobId: { type: ObjectId, required: true }, source: String, isNew: Boolean, updated: Boolean, fit: Number, score: Number, order: Number, group: { type: String, enum: ['fits', 'check', 'other'] }, why: [String], byAi: { type: [String], default: undefined }, words: String }, { _id: false, suppressReservedKeysWarning: true })],
     counts: Mixed,
     /** Requests, tokens and models. `waiting`: work that waits for quota, with the time it goes on. */
     ai: { requests: { type: Number, default: 0 }, inputTokens: { type: Number, default: 0 }, outputTokens: { type: Number, default: 0 }, saved: { type: Number, default: 0 }, models: { type: [String], default: [] }, waiting: Mixed, note: String },

@@ -14,6 +14,8 @@ const TASKS: Record<string, string> = {
   email_digest: 'Email yourself the new matches and what is due (needs Gmail and your approval above)',
   daily_report: 'Daily report: every scan today, per-source successes and failures, top matches, next run (21:00)',
   daily_research: 'Job research (enabled sources) + match refresh + notifications',
+  research_full: 'Run your saved researches (those set to every day)',
+  research_new: 'Run your saved researches, only what is new',
   match_refresh: 'Recompute match scores for active jobs',
   expiry_check: 'Mark stale listings as possibly expired',
   follow_up_reminders: 'Create follow-up reminders (applications, contacts and interviews)',

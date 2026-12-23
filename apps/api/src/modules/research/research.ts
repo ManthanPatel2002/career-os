@@ -16,7 +16,8 @@ import { MatchingModule } from '../matching/matching';
 import { NotificationsModule } from '../notifications/notifications';
 import { ProfileModule, ProfileService } from '../profile/profile';
 import { researchInput, type ResearchInput } from './plan';
-import { ResearchService } from './research.service';
+import { ResearchAi } from './ai-work';
+import { MAX_DAILY, ResearchService } from './research.service';
 
 const MAX_SAVED = 20;
 const pageQuery = z.object({ page: z.coerce.number().int().min(1).default(1), limit: z.coerce.number().int().min(1).max(50).default(20) });
@@ -80,7 +81,7 @@ export class ResearchReader {
     if (running) rows.sort((a: any, b: any) => Number(b.group === 'fits') - Number(a.group === 'fits') || (b.score ?? -1) - (a.score ?? -1));
     const part = rows.slice((q.page - 1) * q.limit, q.page * q.limit);
     const cards = new Map((await this.jobs.byIds(userId, part.map((r: any) => String(r.jobId)))).map((j: any) => [String(j._id), j]));
-    const items = part.map((r: any) => ({ job: cards.get(String(r.jobId)), isNew: r.isNew, updated: r.updated, fit: r.fit, group: r.group, why: r.why, foundBy: r.source, freshness: freshness(cards.get(String(r.jobId))?.postedAt) })).filter((x: any) => x.job);
+    const items = part.map((r: any) => ({ job: cards.get(String(r.jobId)), isNew: r.isNew, updated: r.updated, fit: r.fit, group: r.group, why: r.why, foundBy: r.source, byAi: r.byAi ?? [], words: r.words ?? null, freshness: freshness(cards.get(String(r.jobId))?.postedAt) })).filter((x: any) => x.job);
     return { ...paged(items, rows.length, q.page, q.limit), counts, dismissed: inGroup.length - there.length };
   }
 
@@ -131,6 +132,7 @@ export class ResearchReader {
 
   async change(userId: string, id: string, b: z.infer<typeof savedPatch>) {
     if (b.name && (await this.db.savedSearches.exists({ userId, name: b.name, _id: { $ne: id } }))) throw new BadRequestException('You have a saved search with this name. Choose another one.');
+    if (b.scheduled && (await this.db.savedSearches.countDocuments({ userId, 'research.scheduled': true, _id: { $ne: id } })) >= MAX_DAILY) throw new BadRequestException(`At most ${MAX_DAILY} researches can run every day. Switch one off first.`);
     const r = await this.db.savedSearches.updateOne({ _id: id, userId, research: { $ne: null } }, { $set: { ...(b.name ? { name: b.name } : {}), ...(b.scheduled !== undefined ? { 'research.scheduled': b.scheduled } : {}) } });
     if (!r.matchedCount) throw new NotFoundException('This saved research no longer exists');
     return { ok: true };
@@ -230,7 +232,7 @@ export class ResearchController {
 
 @Module({
   imports: [AiModule, JobSourcesModule, JobsModule, MatchingModule, NotificationsModule, ProfileModule],
-  providers: [AgentRuns, ResearchService, ResearchReader],
+  providers: [AgentRuns, ResearchAi, ResearchService, ResearchReader],
   controllers: [ResearchController],
   exports: [ResearchService],
 })

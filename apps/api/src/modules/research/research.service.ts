@@ -2,7 +2,8 @@ import { BadRequestException, ConflictException, Injectable, Logger, NotFoundExc
 import { ADAPTERS, abilitiesOf, type RawJob, type WebLink } from '@careeros/integrations';
 import { DEFAULT_LOCATION_TIERS, chosenTitles, orderResults, planFit, planLines, readInstruction, titlesFromProfile, startOfDayIn, zonedTime, shiftDay, type PlanFit, type ResearchPlan } from '@careeros/shared';
 import { createHash } from 'node:crypto';
-import { AgentRuns } from '../../common/agent-run';
+import { CONTRACTS, contractOf, type AgentKey } from '@careeros/ai';
+import { AgentRuns, agentStep } from '../../common/agent-run';
 import { keepAlive, markInterrupted } from '../../common/alive';
 import { oid } from '../../common/common';
 import { NO_FETCH_HOSTS, publicReader } from '../../common/public-fetch';
@@ -11,15 +12,17 @@ import { AuditService } from '../../database/audit.service';
 import { DbService } from '../../database/database.module';
 import { JobSourcesService, SOURCES_AT_ONCE, inGroups, type SourceResult } from '../job-sources/job-sources';
 import { JobsService } from '../jobs/jobs';
+import { LifecycleService } from '../jobs/lifecycle';
 import { MatchingService } from '../matching/matching';
 import { NotificationsService } from '../notifications/notifications';
 import { ProfileService } from '../profile/profile';
+import { ResearchAi, WAIT_TRIES, type Waiting } from './ai-work';
 import { placesToAsk, searchKey, window, type ResearchInput } from './plan';
 import { countsOf, reportOf } from './report';
 
 export const STEPS = ['profile', 'plan', 'words', 'sources', 'posts', 'web', 'read', 'duplicates', 'match', 'risk', 'order', 'report'] as const;
 export type StepKey = (typeof STEPS)[number];
-export interface ResearchResult { jobId: string; source: string; isNew: boolean; updated: boolean; fit: number; score: number | null; order: number; group: PlanFit['group']; why: string[] }
+export interface ResearchResult { jobId: string; source: string; isNew: boolean; updated: boolean; fit: number; score: number | null; order: number; group: PlanFit['group']; why: string[]; byAi?: string[]; words?: string }
 
 /** Pages read of one source in a research. A normal scan reads one to three. */
 const PAGES = 3;
@@ -45,6 +48,8 @@ export class ResearchService {
     private readonly notifications: NotificationsService,
     private readonly audit: AuditService,
     private readonly runs: AgentRuns,
+    private readonly ai: ResearchAi,
+    private readonly life: LifecycleService,
   ) {}
 
   // ---------- the plan ----------
@@ -148,7 +153,7 @@ export class ResearchService {
     watch.unref();
     let status = 'failed';
     try {
-      status = await this.runs.track({ userId, trigger: 'page', task: 'research', agents: ['orchestrator', 'discovery'], entityId: id }, () => this.steps(userId, id, stop.signal));
+      status = await this.runs.track({ userId, trigger: 'page', task: 'research', agents: CONTRACTS.filter((c) => c.when === 'research').map((c) => c.agent), entityId: id }, () => this.steps(userId, id, stop.signal));
     } catch (e) {
       status = e instanceof Stopped || stop.signal.aborted ? 'cancelled' : 'failed';
       if (status === 'failed') {
@@ -168,12 +173,22 @@ export class ResearchService {
   private async steps(userId: string, id: string, signal: AbortSignal): Promise<string> {
     const check = () => { if (signal.aborted) throw new Stopped(); };
     let run: any = await this.one(userId, id);
-    const plan: ResearchPlan = run.plan;
+    let plan: ResearchPlan = run.plan;
     const [p, prefs]: [any, any] = await Promise.all([this.profile.get(userId), this.profile.locationPrefs(userId)]);
 
     await this.step(id, userId, 'profile', async () => `Your profile: ${chosenTitles(p.preferences?.jobTitles).length} target roles, ${(await this.profile.matchInput(userId)).skills.filter((s) => s.verified).length} confirmed skills.`);
     check();
-    await this.step(id, userId, 'plan', async () => planLines(plan).map((l) => `${l.label}: ${l.value}`).join('. ') + (plan.unread.length ? `. Not understood: ${plan.unread.join(', ')}` : ''));
+    await this.step(id, userId, 'plan', async () => {
+      // Your saved research was understood when it ran first. Only words that are still open are asked about.
+      const r = plan.byAi.length ? { plan, added: 0 } : await this.ai.understand(userId, id, plan, signal);
+      if (r.added) {
+        plan = r.plan;
+        await this.db.researchRuns.updateOne({ _id: id }, { $set: { plan, search: searchKey(plan) } });
+        run.search = searchKey(plan);
+        await this.ai.tally(userId, id);
+      }
+      return planLines(plan).map((l) => `${l.label}: ${l.value}`).join('. ') + (plan.unread.length ? `. Not understood: ${plan.unread.join(', ')}` : '') + (r.added ? `. ${r.added} ${r.added === 1 ? 'word was' : 'words were'} sorted by AI` : '');
+    });
     check();
     const now = new Date(run.startedAt);
     const time = window(run.mode, plan, run, now);
@@ -188,13 +203,15 @@ export class ResearchService {
     // What earlier researches with the same question have shown.
     const shown = new Set((await this.db.researchRuns.distinct('results.jobId', { userId, search: run.search, _id: { $ne: run._id } })).map(String));
     const part = (key: string): 'sources' | 'posts' | 'web' => (key === WEB ? 'web' : isPost(key) ? 'posts' : 'sources');
+    // Each part has the time that its contract names. What has not answered by then is named in the report.
+    const limit = Object.fromEntries((['sources', 'posts', 'web'] as const).map((k) => [k, AbortSignal.any([signal, AbortSignal.timeout(CONTRACTS.find((c) => c.steps.includes(k))!.timeMs)])]));
     const left = { sources: 0, posts: 0, web: 0 };
     for (const s of todo) left[part(s.key)]++;
     for (const k of ['sources', 'posts', 'web'] as const) if (!left[k]) await this.mark(id, k, 'skipped', run.sources.some((s: any) => part(s.key) === k) ? 'Done before' : k === 'web' ? 'Web search is not set up or not chosen' : 'None of these is chosen');
     // Posts first: they are few, slow to be read and most often missed.
     const mark = async (key: string) => { const k = part(key); if (--left[k]) return; const r = (await this.one(userId, id)).sources.filter((s: any) => part(s.key) === k); await this.mark(id, k, 'done', `${r.filter((s: any) => s.state === 'done').length} of ${r.length} answered.`); };
     await inGroups([...todo].sort((a, b) => Number(isPost(b.key)) - Number(isPost(a.key))), SOURCES_AT_ONCE, async (s) => {
-      if (signal.aborted) return;
+      if (limit[part(s.key)]!.aborted) return;
       await this.mark(id, part(s.key), 'running');
       await this.source(id, s.key, { state: 'running', startedAt: new Date() });
       await this.event(id, userId, 'source', `${s.label}: asked.`, { key: s.key, state: 'running' });
@@ -212,13 +229,17 @@ export class ResearchService {
 
     await this.step(id, userId, 'read', async () => {
       const [posts, open] = await Promise.all([this.db.records.countDocuments({ userId, createdAt: { $gte: now } }), this.db.records.countDocuments({ userId, state: 'check', createdAt: { $gte: now } })]);
-      return posts ? `${posts} new posts were read by rules. ${open} are unclear and wait for you in the hiring feed.` : 'Rules read every listing when it came in.';
+      const byRules = posts ? `${posts} new posts were read by rules. ${open} are unclear and wait for you in the hiring feed.` : 'Rules read every listing when it came in.';
+      const hints = await this.ai.sortPosts(userId, id, now, signal);
+      const r = await this.aiRead(userId, id, { plan, prefs, now, time, shown }, signal);
+      return `${byRules}${hints.answered ? ` AI gave a hint for ${hints.answered} unclear ones.` : ''}${r ? ` ${r}` : ''}`;
     });
     check();
     await this.step(id, userId, 'duplicates', async () => {
       const n = run.sources.reduce((t: number, s: any) => t + (s.duplicates ?? 0), 0);
+      const pairs = await this.compare(userId, id, signal);
       const list = await this.fromList(userId, id, { plan, prefs, now, time, shown });
-      return `${n} were in your list already or came twice. ${list} more in your list fit this question.`;
+      return `${n} were in your list already or came twice. ${list} more in your list fit this question.${pairs}`;
     });
     check();
     await this.step(id, userId, 'match', async () => {
@@ -232,13 +253,13 @@ export class ResearchService {
       return n ? `${n} have signs to check before you answer.` : 'No warning signs of a higher level.';
     });
     check();
-    await this.finishResults(userId, id);
+    await this.finishResults(userId, id, signal);
     const after: any = await this.one(userId, id);
     const created = after.results.filter((x: any) => x.isNew).map((x: any) => String(x.jobId));
     await this.sources.alertHighMatches(userId, created.slice(0, 500));
     const asked = after.sources.filter((s: any) => s.state !== 'skipped');
     const failed = asked.filter((s: any) => s.state === 'failed').length;
-    return asked.length && failed === asked.length ? 'failed' : failed || after.sources.some((s: any) => s.state === 'skipped') ? 'partial' : 'completed';
+    return asked.length && failed === asked.length ? 'failed' : failed || after.sources.some((s: any) => s.state === 'skipped' && s.note !== RESTED) ? 'partial' : 'completed';
   }
 
   /** Stores what a source brought, scores it, and adds it to the results that the page shows. */
@@ -251,7 +272,7 @@ export class ResearchService {
     await this.linkRaw(userId, s.key, ids);
     const state = e.error ? 'failed' : e.skippedReason ? 'skipped' : 'done';
     const dates = (r.raws ?? []).map((x) => x.postedAt?.getTime()).filter((x): x is number => !!x);
-    await this.source(id, s.key, { state, found: e.fetched, created: e.created, updated: e.updated, duplicates: e.duplicates, older: e.olderThanCursor ?? 0, filtered: e.filtered ?? 0, error: e.error, note: e.skippedReason === 'stopped by you' ? STOPPED : e.skippedReason, ms: e.durationMs, finishedAt: new Date(), reachedBack: dates.length ? new Date(Math.min(...dates)) : undefined });
+    await this.source(id, s.key, { state, found: e.fetched, created: e.created, updated: e.updated, duplicates: e.duplicates, older: e.olderThanCursor ?? 0, filtered: e.filtered ?? 0, error: e.error, note: e.skippedReason === 'stopped by you' ? STOPPED : e.skippedReason?.startsWith('rate limit') ? RESTED : e.skippedReason, ms: e.durationMs, finishedAt: new Date(), reachedBack: dates.length ? new Date(Math.min(...dates)) : undefined });
     await this.event(id, userId, 'source', e.error ? `${s.label}: failed. ${e.error}` : e.skippedReason ? `${s.label}: not asked. ${e.skippedReason}` : `${s.label}: ${e.fetched} read, ${e.created} new in your list, ${n} fit or need a look.`, { key: s.key, state });
   }
 
@@ -260,7 +281,7 @@ export class ResearchService {
   }
 
   /** Compares openings with the question and adds them. An opening that two sources bring is one result. Returns how many fit or need a look. */
-  private async add(userId: string, id: string, ids: string[], from: { source: string; created: Set<string>; changed: Set<string> }, ctx: FitContext, only?: PlanFit['group']): Promise<number> {
+  private async add(userId: string, id: string, ids: string[], from: { source: string; created: Set<string>; changed: Set<string> }, ctx: FitContext, only?: Array<PlanFit['group']>): Promise<number> {
     let n = 0;
     for (let i = 0; i < ids.length; i += 400) {
       const part = ids.slice(i, i + 400);
@@ -274,7 +295,7 @@ export class ResearchService {
         if (ctx.plan.onlyNew && !isNew && !updated) continue;
         const score = scoreOf.get(key) ?? null;
         const fit = judge(j, score, ctx);
-        if (only && fit.group !== only) continue;
+        if (only && !only.includes(fit.group)) continue;
         if (fit.group !== 'other') n++;
         add.push({ jobId: key, source: from.source, isNew, updated, score, ...fit });
       }
@@ -293,11 +314,151 @@ export class ResearchService {
     const have = ((await this.one(userId, id)).results as any[]).map((r) => r.jobId);
     const since = new Date(ctx.now.getTime() - 30 * 86400_000);
     const rows: any[] = await this.db.jobs.find({ userId, _id: { $nin: have }, hidden: { $ne: true }, mergedInto: null, status: { $nin: ['closed', 'expired'] }, firstSeenAt: { $gte: since } }).select('_id').sort({ firstSeenAt: -1 }).limit(5000).lean();
-    return this.add(userId, id, rows.map((r) => String(r._id)), { source: 'list', created: new Set(), changed: new Set() }, ctx, 'fits');
+    // Sources that were asked a short time ago: what came in then counts like an answer.
+    const run: any = await this.one(userId, id);
+    const pause = run.sources.filter((x: any) => x.note === RESTED).map((x: any) => x.key);
+    const rested = pause.length ? ((await this.db.jobs.distinct('_id', { userId, _id: { $in: rows.map((r) => r._id) }, source: { $in: pause }, firstSeenAt: { $gte: new Date(ctx.now.getTime() - 86400_000) } })) as unknown[]).map(String) : [];
+    return (await this.add(userId, id, rows.map((r) => String(r._id)), { source: 'list', created: new Set(), changed: new Set() }, ctx, ['fits'])) + (await this.add(userId, id, rested, { source: 'list', created: new Set(), changed: new Set() }, ctx, ['check']));
+  }
+
+  // ---------- the part a model helps with ----------
+
+  /** Compares results again after their details changed. */
+  private async judgeAgain(userId: string, id: string, ids: string[], ctx: FitContext) {
+    if (!ids.length) return;
+    await this.score(userId, ids, true);
+    const [jobs, matches]: [any[], any[]] = await Promise.all([this.db.jobs.find({ userId, _id: { $in: ids } }).select(`${JOB_FIELDS} aiRead`).lean(), this.db.matches.find({ userId, jobId: { $in: ids } }).select('jobId score').lean()]);
+    const scoreOf = new Map(matches.map((m) => [String(m.jobId), m.score ?? null]));
+    const ops = jobs.map((j) => {
+      const score = scoreOf.get(String(j._id)) ?? null;
+      const fit = judge(j, score, ctx);
+      return { updateOne: { filter: { _id: oid(id), 'results.jobId': j._id }, update: { $set: { 'results.$.score': score, 'results.$.fit': fit.fit, 'results.$.group': fit.group, 'results.$.why': fit.why, 'results.$.byAi': [...new Set<string>((j.aiRead?.facts ?? []).map((f: any) => f.field))] } } } };
+    });
+    if (ops.length) await this.db.researchRuns.bulkWrite(ops);
+  }
+
+  /** Reads what the rules left open, or writes down what waits. Returns one line about what really happened. */
+  private async aiRead(userId: string, id: string, ctx: FitContext, signal: AbortSignal, tries = 0): Promise<string> {
+    const run: any = await this.one(userId, id);
+    const list = await this.ai.candidates(userId, run.results);
+    const st = await this.ai.ready(userId, 'read');
+    if (!list.length) {
+      await this.ai.note(userId, id, st.ready ? null : st.text, null);
+      return '';
+    }
+    const wait = (left: number, why: string, at: Date | null): Waiting | null => (at && left && tries < WAIT_TRIES ? { left, why, at, tries } : null);
+    if (!st.ready) {
+      await this.ai.note(userId, id, st.text, wait(list.length, st.text, st.at));
+      return st.at ? `${list.length} openings wait for AI, because ${st.text.charAt(0).toLowerCase()}${st.text.slice(1)}` : '';
+    }
+    const told = new Set<string>();
+    const r = await this.ai.read(userId, id, list, ctx.prefs, signal, async () => void (told.size || (told.add('x'), await this.event(id, userId, 'ai', 'AI reads details in groups of ten.'))));
+    await this.judgeAgain(userId, id, r.changed, ctx);
+    const text = `AI read ${r.read} openings and added details to ${r.changed.length}, each with a quote.${r.refused ? ` ${r.refused} details were not used, because the listing does not say so.` : ''}`;
+    const w = r.stop ? wait(r.left, r.stop.why, r.stop.at) : null;
+    await this.ai.note(userId, id, r.stop && !w ? `${r.stop.why} ${r.left} openings stay as the rules read them.` : null, w);
+    return r.read ? `${text}${r.left ? ` ${r.left} are left.` : ''}` : '';
+  }
+
+  private async explain(userId: string, id: string, signal: AbortSignal) {
+    const words = await this.ai.explain(userId, id, (await this.one(userId, id)).results, signal);
+    if (words.size) await this.db.researchRuns.bulkWrite([...words].map(([jobId, text]) => ({ updateOne: { filter: { _id: oid(id), 'results.jobId': oid(jobId) }, update: { $set: { 'results.$.words': text } } } })));
+  }
+
+  /** New openings against your whole list: what is surely the same is joined by rule, doubtful pairs get a hint. */
+  private async compare(userId: string, id: string, signal: AbortSignal): Promise<string> {
+    const run: any = await this.one(userId, id);
+    const ids = run.results.filter((r: any) => r.isNew && r.group !== 'other').slice(0, 200).map((r: any) => String(r.jobId));
+    if (!ids.length) return '';
+    const r = await this.life.round(userId, new Date(), 2, ids);
+    if (r.joined) {
+      const gone: any[] = await this.db.jobs.find({ userId, _id: { $in: run.results.map((x: any) => x.jobId) }, mergedInto: { $ne: null } }).select('mergedInto').lean();
+      const have = new Set(run.results.map((x: any) => String(x.jobId)));
+      for (const g of gone) {
+        const kept = String(g.mergedInto);
+        // The opening it was joined with takes its place, once.
+        if (have.has(kept)) await this.db.researchRuns.updateOne({ _id: id }, { $pull: { results: { jobId: g._id } } });
+        else { have.add(kept); await this.db.researchRuns.updateOne({ _id: id, 'results.jobId': g._id }, { $set: { 'results.$.jobId': g.mergedInto } }); }
+      }
+    }
+    const s = await this.ai.sortPairs(userId, id, ids, signal);
+    return `${r.joined ? ` ${r.joined} were joined with one you had.` : ''}${r.offered ? ` ${r.offered} may be the same as another one: you decide.` : ''}${s.answered ? ` AI gave a hint for ${s.answered} pairs.` : ''}`;
+  }
+
+  // ---------- by itself ----------
+
+  /** Every saved research that is set to run each day, one after the other. A repeated try goes on where the first one stopped. */
+  async scheduled(userId: string, mode: 'all' | 'new', automationRunId: string) {
+    const rows: any[] = await this.db.savedSearches.find({ userId, 'research.scheduled': true }).sort({ createdAt: 1 }).limit(MAX_DAILY).lean();
+    if (!rows.length) return { skipped: 'No saved research is set to run every day' };
+    const out = { researches: 0, newOpenings: 0, waitingForAi: 0, failedSources: [] as string[] };
+    const failed: string[] = [];
+    for (const s of rows) {
+      const before: any = await this.db.researchRuns.findOne({ userId, automationRunId, savedSearchId: s._id }).select('status').lean();
+      let id: string;
+      if (before && ['completed', 'partial', 'cancelled'].includes(before.status)) id = String(before._id);
+      else {
+        await this.free(userId);
+        const r = before ? await this.goOn(userId, String(before._id), before.status === 'failed' ? 'failed' : 'rest') : await this.start(userId, { sentence: '', mode: mode === 'new' ? 'new' : s.research.mode, savedSearchId: String(s._id) }, { trigger: 'automation', automationRunId });
+        await r.done;
+        id = r.id;
+      }
+      const run: any = await this.one(userId, id);
+      out.researches++;
+      out.newOpenings += run.counts?.isNew ?? 0;
+      out.waitingForAi += run.ai?.waiting?.left ?? 0;
+      out.failedSources.push(...run.sources.filter((x: any) => x.state === 'failed').map((x: any) => x.label));
+      if (run.status === 'failed') failed.push(s.name);
+      else if (run.counts?.isNew) {
+        const n = run.counts.isNew;
+        await this.notifications.notify(userId, { type: 'daily_report', title: `${s.name}: ${n} new ${n === 1 ? 'opening' : 'openings'}`, body: `${run.counts.sources.done} of ${run.counts.sources.all} sources answered. ${run.counts.fits} openings fit, ${run.counts.check} need a look.`, link: `/researcher/${id}`, dedupeKey: `research:${id}` });
+      }
+    }
+    out.failedSources = [...new Set(out.failedSources)];
+    if (failed.length === rows.length) throw new Error(`No job source answered for ${failed.join(', ')}. What was found before stays.`);
+    return out;
+  }
+  /** Waits for a research you started yourself. */
+  private async free(userId: string) {
+    for (let i = 0; i < 180; i++) {
+      await markInterrupted(this.db.researchRuns, { userId });
+      if (!(await this.db.researchRuns.exists({ userId, status: 'running' }))) return;
+      await new Promise((r) => setTimeout(r, 5000));
+    }
+  }
+
+  /** AI work whose time has come. Each is claimed first, so that two programs never do it twice. */
+  async resumeAi(now = new Date()): Promise<number> {
+    const old = new Date(+now - 3 * 86400_000);
+    await this.db.researchRuns.updateMany({ 'ai.waiting.at': { $lte: now }, startedAt: { $lt: old } }, { $set: { 'ai.waiting': null, 'ai.note': 'The AI part was given up after three days. The openings stay as the rules read them.' } });
+    let n = 0;
+    for (; n < 3; n++) {
+      const run: any = await this.db.researchRuns.findOneAndUpdate({ 'ai.waiting.at': { $lte: now }, status: { $ne: 'running' } }, { $set: { 'ai.waiting.at': new Date(+now + 30 * 60_000) } }, { sort: { startedAt: -1 } }).select('userId').lean();
+      if (!run) break;
+      await this.goOnWithAi(String(run.userId), String(run._id)).catch((e: Error) => this.log.warn(`AI part of research ${run._id}: ${e.message}`));
+    }
+    return n;
+  }
+
+  /** Takes up AI work that waited for quota or a model. The openings, scores and the report were there all the time. */
+  async goOnWithAi(userId: string, id: string): Promise<void> {
+    const run: any = await this.one(userId, id);
+    if (run.status === 'running') return;
+    const tries = (run.ai?.waiting?.tries ?? 0) + 1;
+    const [prefs, shown] = [await this.profile.locationPrefs(userId), new Set<string>()];
+    const now = new Date(run.startedAt);
+    const ctx: FitContext = { plan: run.plan, prefs, now, time: window(run.mode, run.plan, run, now), shown };
+    const signal = AbortSignal.timeout(contractOf('job_intelligence' satisfies AgentKey)!.timeMs * 2);
+    await this.runs.track({ userId, trigger: 'page', task: 'research_ai', agents: ['job_intelligence', 'matching', 'report'], entityId: id }, async () => {
+      const said = await this.aiRead(userId, id, ctx, signal, tries);
+      if (said) await this.event(id, userId, 'ai', `Went on by itself. ${said}`);
+      if (!(await this.one(userId, id)).ai?.waiting) await this.finishResults(userId, id, signal);
+      await this.ai.tally(userId, id);
+    });
   }
 
   /** The order of the page, the counts and the report. Also after a cancel, for what is there. */
-  private async finishResults(userId: string, id: string) {
+  private async finishResults(userId: string, id: string, signal?: AbortSignal) {
     await this.step(id, userId, 'order', async () => {
       const run: any = await this.one(userId, id);
       const dates = new Map(((await this.db.jobs.find({ userId, _id: { $in: run.results.map((r: any) => r.jobId) } }).select('postedAt').lean()) as any[]).map((j) => [String(j._id), j.postedAt]));
@@ -309,8 +470,16 @@ export class ResearchService {
       const run: any = await this.one(userId, id);
       const jobs: any[] = await this.db.jobs.find({ userId, _id: { $in: run.results.map((r: any) => r.jobId) } }).select(JOB_FIELDS).lean();
       const counts = countsOf(run, jobs);
-      await this.db.researchRuns.updateOne({ _id: id }, { $set: { counts, report: reportOf(run, jobs, counts) } });
-      return 'All numbers are counted by CareerOS.';
+      const report = reportOf(run, jobs, counts);
+      let words: string | null = null;
+      if (signal && !signal.aborted && run.results.some((r: any) => r.group !== 'other')) {
+        await this.explain(userId, id, signal);
+        const top = new Map(jobs.map((j) => [String(j._id), j.title]));
+        words = await this.ai.wordsOfReport(userId, id, [...report.lines, ...report.limits], run.results.filter((r: any) => r.group === 'fits').slice(0, 25).map((r: any) => top.get(String(r.jobId))).filter(Boolean), signal);
+        await this.ai.tally(userId, id);
+      }
+      await this.db.researchRuns.updateOne({ _id: id }, { $set: { counts, report: { ...report, words } } });
+      return `All numbers are counted by CareerOS.${words ? ' A short text was written by AI.' : ''}`;
     });
   }
 
@@ -348,8 +517,9 @@ export class ResearchService {
   /** One step with its times and one line about what it really did. */
   private async step(id: string, userId: string, key: StepKey, work: () => Promise<string>) {
     await this.mark(id, key, 'running');
+    const agent = CONTRACTS.find((c) => c.steps.includes(key))!.agent;
     try {
-      const note = await work();
+      const note = await agentStep(agent, `research.${key}`, work, 'prepare');
       await this.mark(id, key, 'done', note);
       await this.event(id, userId, 'step', note, { key });
     } catch (e) {
@@ -364,7 +534,11 @@ export class ResearchService {
   }
 }
 
+/** Saved researches that run every day. Each may use 6 to 11 of the 50 free AI requests. */
+export const MAX_DAILY = 3;
 const WEB = 'brave_search';
+/** A scan asked this source a short time ago. What it showed is in the list, and the list is compared as well. */
+export const RESTED = 'It was asked a short time ago. What it showed then is in your list and was compared';
 const STOPPED = 'Stopped before it answered';
 interface FitContext { plan: ResearchPlan; prefs: any; now: Date; time: { from: Date | null; to: Date | null }; shown: Set<string> }
 

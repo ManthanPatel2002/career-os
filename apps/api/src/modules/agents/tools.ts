@@ -137,6 +137,33 @@ export class AgentTools {
         say: (d) => [`**Jobs:** ${d.open} open, ${d.newIn24h} new in the last 24 hours.${d.lastScan ? ` Last scan ${d.lastScan.at}${d.lastScan.failedSources.length ? `; no answer from ${d.lastScan.failedSources.join(', ')}` : ''}.` : ' No scan has run yet.'}`, ...d.newest.slice(0, 5).map((j: any) => `- ${j.title}${j.company ? `, ${j.company}` : ''}${j.location ? ` (${j.location})` : ''}${j.score != null ? `: ${j.score}/100` : ''}`)],
       },
       {
+        name: 'research.saved', agent: 'planner', level: 'read', label: 'Read your saved researches',
+        output: z.object({ saved: n, researches: z.array(z.object({ name: s, asks: s, daily: z.boolean(), last: s.nullable() })) }),
+        run: async (u) => {
+          const [tz, rows]: [string, any[]] = await Promise.all([this.db.timeZone(u), this.db.savedSearches.find({ userId: u, research: { $ne: null } }).select('name research.sentence research.scheduled research.lastRunAt').sort({ createdAt: 1 }).limit(20).lean() as Promise<any[]>]);
+          return { saved: rows.length, researches: rows.map((r) => ({ name: r.name, asks: r.research.sentence || 'your profile', daily: !!r.research.scheduled, last: r.research.lastRunAt ? when(tz, r.research.lastRunAt) : null })) };
+        },
+        say: (d) => [d.saved ? `**Saved researches:** ${d.saved}.` : 'You have no saved research. Run one under AI Job Researcher and save it.', ...d.researches.slice(0, 6).map((r: any) => `- ${r.name}: ${r.asks}${r.daily ? ', every day' : ''}${r.last ? `. Last run ${r.last}` : ''}`)],
+      },
+      {
+        name: 'research.latest', agent: 'report', level: 'read', label: 'Read the report of your last research',
+        output: z.object({ there: z.boolean(), asks: s, at: s, status: s, lines: z.array(s), limits: z.array(s) }),
+        run: async (u) => {
+          const [tz, r]: [string, any] = await Promise.all([this.db.timeZone(u), this.db.researchRuns.findOne({ userId: u }).sort({ startedAt: -1 }).select('sentence startedAt status report').lean()]);
+          return r ? { there: true, asks: r.sentence || 'your profile', at: when(tz, r.startedAt), status: r.status, lines: r.report?.lines ?? [], limits: r.report?.limits ?? [] } : { there: false, asks: '', at: '', status: '', lines: [], limits: [] };
+        },
+        say: (d) => (d.there ? [`**Last research:** ${d.asks}, ${d.at} (${d.status}).`, ...d.lines.map((l: string) => `- ${l}`), ...d.limits.slice(0, 3).map((l: string) => `- Not covered: ${l}`)] : ['You have not run a research yet. Start one under AI Job Researcher.']),
+      },
+      {
+        name: 'web.state', agent: 'web_research', level: 'read', label: 'See whether web search is set up',
+        output: z.object({ on: z.boolean(), last: s.nullable(), error: s.nullable() }),
+        run: async (u) => {
+          const [tz, x]: [string, any] = await Promise.all([this.db.timeZone(u), this.db.sources.findOne({ userId: u, key: 'brave_search' }).select('enabled lastStatus lastFetchAt lastError').lean()]);
+          return { on: !!x?.enabled, last: x?.lastStatus === 'ok' && x.lastFetchAt ? when(tz, x.lastFetchAt) : null, error: x?.lastStatus === 'ok' ? null : x?.lastError ?? null };
+        },
+        say: (d) => [d.on ? `**Web search** is switched on.${d.last ? ` It last answered ${d.last}.` : ' It has not answered yet.'}${d.error ? ` Last problem: ${d.error}` : ''}` : 'Web search is off. It needs your own key for Brave Search under Job Sources. A model never searches the internet.'],
+      },
+      {
         name: 'posts.feed', agent: 'hiring_posts', level: 'read', label: 'See which hiring posts wait for you',
         output: z.object({ waiting: n, listed: n, posts: z.array(z.object({ platform: s, title: s, kind: s, why: s.nullable() })) }),
         run: async (u) => {
@@ -364,6 +391,21 @@ export class AgentTools {
       { name: 'check.run', agent: 'resume_check', level: 'prepare', label: 'Make the files, read them back, compare them' },
       { name: 'resume.tailor', agent: 'resume', level: 'prepare', label: 'Tailor a resume draft for a job' },
       { name: 'evidence.assist', agent: 'evidence', level: 'prepare', label: 'Sort a note into an achievement draft' },
+      { name: 'research.order', agent: 'orchestrator', level: 'prepare', label: 'Put the results of a research in order' },
+      { name: 'research.profile', agent: 'planner', level: 'prepare', label: 'Read your target roles and skills for a research' },
+      { name: 'research.plan', agent: 'planner', level: 'prepare', label: 'Turn your sentence into a search plan' },
+      { name: 'research.words', agent: 'planner', level: 'prepare', label: 'Choose the search words' },
+      { name: 'research.sources', agent: 'discovery', level: 'prepare', label: 'Ask your job sources' },
+      { name: 'research.posts', agent: 'hiring_posts', level: 'prepare', label: 'Ask places with hiring posts' },
+      { name: 'research.web', agent: 'web_research', level: 'prepare', label: 'Search the web with your own key' },
+      { name: 'research.read', agent: 'job_intelligence', level: 'prepare', label: 'Read details the rules left open, with quotes' },
+      { name: 'research.match', agent: 'matching', level: 'prepare', label: 'Compare results with your record' },
+      { name: 'research.explain', agent: 'matching', level: 'prepare', label: 'Say in a sentence why the best ones fit' },
+      { name: 'research.duplicates', agent: 'lifecycle', level: 'prepare', label: 'Find openings that are the same' },
+      { name: 'research.risk', agent: 'risk_check', level: 'prepare', label: 'Count results with warning signs' },
+      { name: 'research.report', agent: 'report', level: 'prepare', label: 'Write the report from counted numbers' },
+      { name: 'research.words_of_report', agent: 'report', level: 'prepare', label: 'Word a short text about the report' },
+      { name: 'research.sort', agent: 'hiring_posts', level: 'prepare', label: 'Give a hint for unclear posts' },
       { name: 'posts.classify', agent: 'hiring_posts', level: 'prepare', label: 'Decide what a post is' },
       { name: 'posts.extract', agent: 'hiring_posts', level: 'prepare', label: 'Read the details of a post' },
       { name: 'risk.assess', agent: 'risk_check', level: 'prepare', label: 'Check an opening for warning signs' },

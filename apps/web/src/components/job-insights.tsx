@@ -103,6 +103,21 @@ export function Requirements({ jobId }: { jobId: string }) {
   );
 }
 
+const READ_LABELS: Record<string, string> = { work: 'Way of working', place: 'Place', company: 'Company', pay: 'Pay', employment: 'Employment', education: 'Education', years: 'Experience asked for', skill: 'Skill' };
+/** Details that a model found and the rules did not, each with the words of the listing. */
+export function ReadByAi({ read }: { read?: { facts: Array<{ field: string; value: string; quote: string }>; refused: number } | null }) {
+  if (!read?.facts?.length) return null;
+  return (
+    <Card title="Read by AI">
+      <p className="-mt-2 mb-3 text-[13px] text-muted">The rules did not find these. Each one stands in the listing in these words.</p>
+      <dl className="space-y-2 text-sm">
+        {read.facts.map((f) => <div key={`${f.field}${f.value}`} className="break-words"><dt className="inline text-muted">{READ_LABELS[f.field] ?? f.field}: </dt><dd className="inline"><b className="font-semibold">{f.value}</b>{f.quote && <span className="text-soft"> “{f.quote}”</span>}</dd></div>)}
+      </dl>
+      {read.refused > 0 && <p className="mt-2 text-[13px] text-muted">{read.refused === 1 ? '1 detail was' : `${read.refused} details were`} not used, because the listing does not say so.</p>}
+    </Card>
+  );
+}
+
 /** A suggested approach and your achievements that fit. It never sends anything. */
 export function JobApproach({ jobId }: { jobId: string }) {
   const q = useInsights(jobId);

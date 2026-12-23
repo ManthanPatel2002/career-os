@@ -6,7 +6,7 @@ import type { AgentKey } from './agents';
  * fails a test.
  */
 export const PROMPTS = {
-  agent_routing: { version: 6, fingerprint: 'f1331c11b4bf' },
+  agent_routing: { version: 7, fingerprint: '8ae6fd6648c6' },
   chat: { version: 2, fingerprint: 'ca2c0105a9cb' },
   company_brief: { version: 1, fingerprint: '07693867aef9' },
   resume_extraction: { version: 1, fingerprint: '8012605fd88b' },
@@ -27,6 +27,10 @@ export const PROMPTS = {
   brief_scope: { version: 1, fingerprint: '0d8ec790f331' },
   achievement_assist: { version: 1, fingerprint: 'f233400d970b' },
   match_explanation: { version: 1, fingerprint: '8d82d88c04cb' },
+  research_plan: { version: 1, fingerprint: 'd879378a80fe' },
+  research_read: { version: 1, fingerprint: '593419ef4c8f' },
+  research_explain: { version: 1, fingerprint: '86f0ce591721' },
+  research_report: { version: 1, fingerprint: '8dce527a40a3' },
 } as const satisfies Record<string, { version: number; fingerprint: string }>;
 
 /** `chat@2`, or null for a call without a CareerOS prompt (a health check). */
@@ -42,8 +46,10 @@ export const AGENT_PROMPTS: Partial<Record<AgentKey, Array<keyof typeof PROMPTS>
   resume_check: ['resume_clarity'],
   evidence: ['achievement_line', 'achievement_assist'],
   hiring_posts: ['hiring_post_extraction'],
-  job_intelligence: ['job_extraction'],
-  matching: ['match_explanation'],
+  job_intelligence: ['job_extraction', 'research_read'],
+  planner: ['research_plan'],
+  report: ['research_report'],
+  matching: ['match_explanation', 'research_explain'],
   company: ['company_brief'],
   portfolio: ['presence_text'],
   application: ['cover_letter', 'application_answers'],

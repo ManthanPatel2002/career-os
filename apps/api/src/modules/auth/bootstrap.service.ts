@@ -16,6 +16,12 @@ export const GROWTH_RULE = { name: 'Goals, learning and certificates', cron: '15
 /** v3 M7: Friday afternoon, a look at what the work journal holds for the week. Silent for people who do not keep one. */
 export const JOURNAL_RULE = { name: 'Work week summary', cron: '5 17 * * 5', task: 'journal_weekly', params: {} };
 
+/** The researches you saved and set to run every day. Without one, both do nothing. */
+export const RESEARCH_RULES = [
+  { name: 'Your researches (08:00)', cron: '0 8 * * *', task: 'research_full', params: {} },
+  { name: 'Your researches, only new (15:00)', cron: '0 15 * * *', task: 'research_new', params: {} },
+];
+
 /** v3 M9: the last complete month, and a look at the resume and the portfolio. */
 export const MONTHLY_RULES = [
   { name: 'Monthly career report', cron: '25 8 1 * *', task: 'monthly_report', params: {} },
@@ -40,7 +46,7 @@ export class BootstrapService {
         $setOnInsert: {
           userId,
           timeZone,
-          scheduleVersion: 5, // new users get the current rules directly
+          scheduleVersion: 6, // new users get the current rules directly
           matchWeights: { ...DEFAULT_MATCH_WEIGHTS },
           notifications: { inApp: true, browser: false, highMatchThreshold: 75, types: {} },
           onboarding: { step: 1, startedAt: new Date() },
@@ -56,6 +62,7 @@ export class BootstrapService {
       JOURNAL_RULE,
       { name: 'Weekly career report', cron: '20 18 * * 0', task: 'weekly_report', params: {} },
       ...MONTHLY_RULES,
+      ...RESEARCH_RULES,
     ];
     for (const r of rules) {
       await this.db.rules.updateOne({ userId, task: r.task }, { $setOnInsert: { userId, enabled: true, timezone: timeZone, ...r } }, { upsert: true });
