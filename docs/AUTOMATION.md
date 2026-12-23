@@ -8,6 +8,8 @@ CareerOS runs job discovery on a schedule in your time zone. A new account takes
 | --- | --- | --- |
 | Full scan (`full_scan`) | `0 8 * * *` (08:00) | Calls every enabled source, normalizes and deduplicates, re-matches against your profile, notifies about strong matches. Updates each source's cursor. |
 | Incremental scan (`incremental_scan`) | `0 9-20 * * *` (hourly 09:00–20:00) | Calls only sources that are **due** (see pacing), keeps only jobs that are new or changed since the cursor, and re-matches only those. Outside 08:00–21:00 it does nothing. |
+| Saved researches, everything (`research_full`) | `0 8 * * *` (08:00) | Runs the saved researches you ticked with “Run every day”, at most three. Uses AI if it is set up. Nothing ticked: no source is asked and the run says so. |
+| Saved researches, only new (`research_new`) | `0 15 * * *` (15:00) | The same researches, but only what came since the last time. |
 | Daily report (`daily_report`) | `0 21 * * *` (21:00) | Saves a report with every scan of the day, per-source successes / failures / skips / retries / new jobs, top new matches, and the next full scan. Shown in **Reports**. |
 | Evening round, part of the daily report (21:00) | same rule | Joins openings that are the same, ages posts (uncertain after 30 days, closed after 90), and counts what came in as posts. See [HIRING_POSTS.md](HIRING_POSTS.md#schedule). |
 | Job alerts from Gmail | every 30 minutes, needs no rule | Only when switched on, only the chosen labels. After failures the pause doubles, up to 6 hours. |
@@ -17,7 +19,7 @@ CareerOS runs job discovery on a schedule in your time zone. A new account takes
 | Resume and portfolio check (`portfolio_review`) | `35 9 5 * *` (the 5th, 09:35) | Says when your newest resume is older than facts you confirmed since, or a shown project lacks something. Silent when nothing changed since the last notice this quarter. |
 | Follow-up reminders, expiry check, weekly report | as in v1 | Follow-up reminders also cover the follow-up date on an interview or meeting, your own meeting actions, overdue invoices, client milestones due within two days, and proposals without an answer for a week. |
 
-Rules from v1 are migrated on start-up: the v1 `daily_research` rule at its default time becomes `full_scan`; the two new rules are added if missing. This runs once per user (recorded as `scheduleVersion` in settings; version 3 adds `growth_reminders`, version 4 `journal_weekly`, version 5 the two monthly rules), so a rule you edit or delete later stays as you left it. Minimum interval for any rule is hourly.
+Rules from v1 are migrated on start-up: the v1 `daily_research` rule at its default time becomes `full_scan`; the two new rules are added if missing. This runs once per user (recorded as `scheduleVersion` in settings; version 3 adds `growth_reminders`, version 4 `journal_weekly`, version 5 the two monthly rules, version 6 the two for researches), so a rule you edit or delete later stays as you left it. Minimum interval for any rule is hourly.
 
 Changing the time zone moves every rule that used the old one: a rule at 08:00 stays at 08:00, now in the new zone. A rule with a zone of its own is left alone.
 
@@ -35,6 +37,14 @@ Changing the time zone moves every rule that used the old one: a rule at 08:00 s
 | Desktop alert | Shown by the browser while CareerOS is open |
 
 "Run scan" (`POST /automation/scan/run`) starts a full scan at once.
+
+## Daily researches
+
+- Tick “Run every day” at a saved research under **AI Job Researcher → History**. Change both times or switch them off there (`GET/PUT /automation/research`).
+- The hourly scans use rules only, so they cost no AI request.
+- A source that was asked a moment ago is not asked again. What it brought in the last 24 hours is compared, and the report says so.
+- You get one notice for each run that found something new. A missed, failed or caught-up run is shown as what it is.
+- When the free requests are used up, the AI part waits and goes on by itself after 05:30 India time (00:00 UTC). It is given up after three days. The openings are there from the start.
 
 ## Run history
 

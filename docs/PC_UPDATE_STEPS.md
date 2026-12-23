@@ -62,3 +62,18 @@ The way back needs the backup. The old version also ran on the upgraded data in 
 - Step 11: write the result into section 14 of [RESUME_STUDIO_REPORT.md](RESUME_STUDIO_REPORT.md).
 
 The way back needs the backup and was rehearsed. Files made by the new version stay in the storage folder under `exports/`; they do no harm.
+
+## The update to the AI Job Researcher (branch `feature/ai-researcher`)
+
+**Only after the owner has said yes to this update.** The steps above stay the same, with these differences:
+
+- Step 2: `git switch feature/ai-researcher`, or `main` if it was merged. If the PC runs an older version than the Resume studio, the sections above count too.
+- Step 3: write down the old commit and keep the backup. The way back needs it.
+- Step 5: `automation_rules` grows by 2 for each account (08:00 and 15:00). `research_runs`, `research_events`, `research_sync`, `raw_items`, `llm_models` and `llm_cache` are new and empty. The log of `api` says "Scored N jobs again". Scores change, because words in a title no longer count as skills and a listing that says too little has no score. A scan that hung is now *Interrupted*. No collection may have fewer records, except `sessions`.
+- **Ollama and Anthropic are no longer used.** Their entries stay stored, switched off. If the owner used Ollama, tell them before the update: until they enter an OpenRouter key, templates write the texts. The `ollama` container is not needed any more. Do not remove it or its models without asking.
+- Step 7: also open *AI Job Researcher* with *History*, *AI models* with its four tabs, and the ten views on *Job research*.
+- Step 8: run one research with the owner's own sentence. Watch the steps, open one result and its original page. Press nothing that sends. Then delete the research under *History*.
+- Step 9: the owner enters an OpenRouter key under **AI models → Add key**. Never ask for it in the chat. Then *Test connection and models*. Write down which free models passed, and run one research with AI. This was **not** tested in the cloud, because there was no key.
+- Step 11: write the result into section 24 of [AI_RESEARCHER_REPORT.md](AI_RESEARCHER_REPORT.md).
+
+The way back was rehearsed. The old version also runs on the new data, but does not know the researches.

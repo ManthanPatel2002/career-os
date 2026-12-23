@@ -43,7 +43,7 @@ export default function ApplicationDetail() {
         subtitle={<>{a.company}{a.job && <> · <Link className="text-brand-2 underline" href={`/job/${a.job._id}`}>view job</Link></>}</>}
         actions={
           <>
-            <Select value={a.status} onChange={(e) => changeStatus(e.target.value)} className="w-48" aria-label="Status">
+            <Select value={a.status} onChange={(e) => changeStatus(e.target.value)} className="w-48" aria-label="Status" disabled={setStatus.isPending}>
               {APPLICATION_STATUSES.map((s) => <option key={s} value={s}>{APPLICATION_STATUS_LABELS[s]}</option>)}
             </Select>
             <Button variant="ghost" aria-label="Delete" onClick={() => confirm('Delete this application?') && remove.mutate(undefined)}><Trash2 className="size-4" /></Button>

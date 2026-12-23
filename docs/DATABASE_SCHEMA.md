@@ -1633,6 +1633,7 @@ Indexes: `{"userId":1}`; `{"userId":1,"number":1}` unique; `{"userId":1,"project
 | `status` | String (running \| completed \| partial \| failed \| cancelled \| interrupted) |
 | `steps` | [key, state, startedAt, finishedAt, note] |
 | `sources` | [key, label, state, found, created, updated, duplicates, unchanged, older, filtered, error, note, ms, startedAt, finishedAt, reachedBack] |
+| `full` | Boolean |
 | `results` | [jobId, source, isNew, updated, fit, score, order, group, why, byAi, words] |
 | `counts` | Mixed |
 | `ai.requests` | Number |

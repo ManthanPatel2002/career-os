@@ -52,6 +52,9 @@ CareerOS stores sensitive personal data (resume, contact details, applications, 
 - Private texts go only to models that keep nothing, after your yes, with name, email, phone and address replaced. The server enforces "Free models only" (see [AI_AGENT_ARCHITECTURE.md](AI_AGENT_ARCHITECTURE.md)).
 - Job descriptions, hiring posts, retrieved documents and uploaded files are treated as untrusted: they are wrapped in delimited data blocks with instructions not to follow them, scanned by `detectInjection`, and warnings are shown to you.
 - Generated documents are checked by `checkGrounding` for facts not present in your profile, and remain drafts until you approve them.
+- In a research a model has no tool. It may fill in fields, sort and word texts. A field without a quote from its own listing is dropped. Emails, phone numbers and links are read by rules only.
+- A model may give a hint for an unclear post or a doubtful pair. It never puts a post into your list and never joins two openings.
+- A report text with a number that CareerOS did not count is thrown away.
 - LLMs cannot trigger actions: sending email, submitting applications and messaging recruiters always require your explicit action.
 
 ## Audit log
@@ -65,6 +68,13 @@ Security-relevant actions (login, password change, provider and source changes, 
 - Company research sends the company's name and website address to the sites it reads. It sends nothing about you.
 - It reads https pages on public addresses only and follows robots.txt. People are never looked up.
 - Contacts are searchable by the assistant only after you switch that on, and never with email addresses or phone numbers.
+
+## Research
+
+- The start of a research takes only its own fields. A model, a price or another person cannot be slipped in. One person has at most one running research.
+- Addresses from sources become a link only when they start with `http` or `https`. Anything else, such as `javascript:`, is dropped when it comes in.
+- Web search opens a page only when it is public, on a public address, and its robots.txt allows it. LinkedIn, Naukri and Indeed pages are never opened. The answer of the search service is not stored.
+- Tested with invented attacks in `apps/api/test/research-attacks.e2e-spec.ts`. This lowers the risk. No program is safe against everything.
 
 ## Your data
 

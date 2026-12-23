@@ -144,7 +144,7 @@ export function ListingQuality({ jobId, quotes = true }: { jobId: string; /** Of
   const { quality } = q.data;
   return (
     <Card title="Listing quality" actions={<Badge tone={quality.warnings ? 'amber' : 'default'}>{quality.warnings ? `${quality.warnings} to check` : `${quality.good} of ${quality.signals.length} fine`}</Badge>}>
-      <p className="-mt-2 text-[13px] text-muted">Signs only. No employer is called fraudulent here.</p>
+      <p className="-mt-2 text-[13px] text-muted">Signs only. Nobody is called dishonest here.</p>
       <ul className="mt-2">
         {quality.signals.map((s) => (
           <li key={s.key} className="flex items-start gap-3 border-t border-line py-2.5 text-sm">

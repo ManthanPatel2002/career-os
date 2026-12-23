@@ -105,6 +105,8 @@ describe('Hiring posts', () => {
     await page.goto(`${WEB}/job/${id}`);
     const risk = page.locator('section').filter({ has: page.getByRole('heading', { name: 'Worth checking' }) }).last();
     await risk.getByText(/registration fee/i).first().waitFor();
+    // All cards are there before the words are counted.
+    await page.getByText('Nobody is called dishonest here').nth(1).waitFor();
     assert.equal(await page.getByText(/fraud|scam/i).count(), 0);
     await risk.getByRole('button', { name: 'Report as suspicious' }).click();
     await risk.getByText(/You reported this opening/).waitFor();

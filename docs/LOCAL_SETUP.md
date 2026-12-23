@@ -56,7 +56,8 @@ The setup leads you through resume, accounts, preferences and the first scan. Yo
 4. **Automation → Run scan now**, then open **Discover jobs**.
 5. **Automation**: set the time of the daily scan.
    Hiring posts: **Hiring feed → Add a post**. The browser button, Gmail alerts and public posts are optional: [HIRING_POSTS.md](HIRING_POSTS.md).
-6. Optional: **AI models → Add key** (see below), and Gmail (see INTEGRATIONS.md).
+6. **AI Job Researcher**: write one sentence, look at the plan, press *Start research*.
+7. Optional: **AI models → Add key** (see below), and Gmail (see INTEGRATIONS.md).
 
 ## 6. Optional: AI through OpenRouter
 
@@ -79,7 +80,7 @@ To run the tests against the compose MongoDB, prefix them with `E2E_MONGODB_URI=
 | Symptom | Fix |
 | --- | --- |
 | API exits with "Invalid environment" | Check `.env`; `CAREEROS_MASTER_KEY` needs 32+ characters |
-| "AI offline mode" badge | No working LLM provider; everything still works with templates |
+| "AI offline mode" badge | No OpenRouter key, or no free request left; everything still works with templates |
 | A source shows *Error* | Open Integrations → Run history for the message; check its key or rate limit |
 | Login loops back to /login | Over plain HTTP on a LAN IP in production mode, set `COOKIE_SECURE=false` (trusted networks only) or use HTTPS |
 | Automation shows "Scheduler: unavailable" | Redis is not reachable at `REDIS_URL` |

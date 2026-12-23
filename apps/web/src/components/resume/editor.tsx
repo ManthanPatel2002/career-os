@@ -152,9 +152,20 @@ export function ResumeEditor({ id, parts }: { id: string; parts?: EditorParts })
   const place = useCallback((p: CheckPlace) => {
     go(p.step, false);
     setSide('edit');
+    // The line is on the screen as soon as its step and entry are open. How long that takes depends on the computer.
+    const until = Date.now() + 5000;
+    const seek = () => {
+      const line = p.entry && p.line !== undefined ? `[data-line="${CSS.escape(p.entry)}:${p.line}"]` : null;
+      const el = line ? document.querySelector<HTMLElement>(line) : null;
+      if (line && !el && main.current && Date.now() < until) { setTimeout(seek, 40); return; }
+      // Never take the cursor away from somebody who started typing meanwhile.
+      if (line && !el && main.current?.contains(document.activeElement)) return;
+      (el ?? main.current)?.focus();
+      (el ?? main.current)?.scrollIntoView({ block: 'center' });
+    };
     setTimeout(() => {
       if (p.entry) setOpen(p.entry);
-      setTimeout(() => { const el = p.entry && p.line !== undefined ? document.querySelector<HTMLElement>(`[data-line="${p.entry}:${p.line}"]`) : null; (el ?? main.current)?.focus(); (el ?? main.current)?.scrollIntoView({ block: 'center' }); }, 60);
+      setTimeout(seek, 60);
     }, 0);
   }, [go]);
   useEffect(() => {

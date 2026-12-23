@@ -207,7 +207,7 @@ function Discover() {
           <Button size="sm" variant="primary" disabled={here.length > 10} title={here.length > 10 ? 'At most 10 at once' : undefined} onClick={() => draft.mutate(undefined)} loading={draft.isPending}>Draft applications</Button>
         </div>
       )}
-      {res.isLoading || profile.isLoading ? <Loading rows={6} /> : res.isError ? <ErrorBox error={res.error} retry={() => res.refetch()} /> : !items.length ? (
+      {res.isLoading || profile.isLoading ? <Loading rows={6} /> : res.isError ? <ErrorBox error={res.error} retry={() => { if (profile.isError) void profile.refetch(); void res.refetch(); }} /> : !items.length ? (
         <Empty title={stats.data && !Object.keys(stats.data.bySource ?? {}).length ? 'No listings yet' : 'No listing fits these filters'} body={Number(min) ? `Only listings from ${min}% are shown. The score comes from the skills in your profile.` : 'Run a search below, or import a listing you found yourself.'} action={Number(min) ? <Button variant="primary" onClick={() => go({ minScore: '0' })}>Show every score</Button> : narrowed ? <Button onClick={() => router.replace('/jobs?minScore=0')}>Clear the filters</Button> : undefined} />
       ) : (
         <>

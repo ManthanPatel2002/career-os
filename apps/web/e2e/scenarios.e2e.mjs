@@ -158,7 +158,8 @@ describe('Whole journeys, in both directions, and what goes wrong', () => {
     await page.getByLabel('Status', { exact: true }).selectOption('applied');
     await dialog().getByRole('checkbox').first().check();
     await dialog().getByRole('button', { name: /applied|submitted|Confirm/i }).last().click();
-    await toast('Status updated').waitFor();
+    // Not the message: the one of the step before may still be there.
+    await main().getByText('Confirmed by').waitFor();
     await page.getByLabel('Status', { exact: true }).selectOption('rejected');
     await main().getByText(/Rejected after Applied/).waitFor();
     // The numbers elsewhere, visited before, count both.
@@ -198,7 +199,7 @@ describe('Whole journeys, in both directions, and what goes wrong', () => {
     const mail = await api('POST', '/email/preview', { to: 'hr@nova.example', subject: 'FIXTURE thank you', body: 'Thank you for the talk.', attachmentIds: [] });
     file('google.json', { token: 'ended' });
     await page.goto(`${WEB}/approvals?open=${mail.approval.id}`);
-    await button(/Approve/, main()).last().click();
+    await button(/^Approve\b/, main()).last().click();
     await toast('Google ended the sign-in. Nothing was sent.').waitFor();
     assert.equal(mails().length, 0);
     // It says so in the alerts and on the card, and the way back is one click.
@@ -215,7 +216,7 @@ describe('Whole journeys, in both directions, and what goes wrong', () => {
     await page.getByText('You approved it, but it has not gone out.').waitFor();
     await button('Prepare again').click();
     await toast('Prepared again').waitFor();
-    await button(/Approve/, main()).last().click();
+    await button(/^Approve\b/, main()).last().click();
     await toast('Sent to hr@nova.example').waitFor();
     assert.equal(mails().length, 1);
   });
@@ -224,7 +225,7 @@ describe('Whole journeys, in both directions, and what goes wrong', () => {
     const later = new Date(Date.now() + 3600_000).toISOString();
     const r = await api('POST', '/email/schedule', { to: 'hr@late.example', subject: 'FIXTURE planned', body: 'On time or not at all.', attachmentIds: [], sendAt: later });
     await page.goto(`${WEB}/approvals?open=${r.approval.id}`);
-    await button(/Approve/, main()).last().click();
+    await button(/^Approve\b/, main()).last().click();
     await toast('Scheduled for').waitFor();
     await x.stopApi();
     // The planned time passes while it is off.
@@ -239,7 +240,7 @@ describe('Whole journeys, in both directions, and what goes wrong', () => {
     assert.equal(mails().length, 1);
     await planned.getByRole('link', { name: 'Decide again' }).click();
     await main().getByText('FIXTURE planned').first().click();
-    await button(/Approve/, main()).last().click();
+    await button(/^Approve\b/, main()).last().click();
     await toast('Sent to hr@late.example').waitFor();
     assert.equal(mails().length, 2);
   });
@@ -264,6 +265,27 @@ describe('Whole journeys, in both directions, and what goes wrong', () => {
     await x.startApi();
     await main().getByRole('button', { name: /Try again|Retry/ }).first().click();
     await page.getByRole('link', { name: 'Node Developer', exact: true }).first().waitFor();
+  });
+
+  test('after an outage "Retry" reads the search settings again too, not only the list', async () => {
+    let down = true, settings = 0;
+    const scan = /\/api\/v1\/automation\/scan$/, list = /\/api\/v1\/jobs\?/;
+    const gate = (r) => { if (scan.test(r.request().url())) settings++; return down ? r.fulfill({ status: 503, json: { message: 'CareerOS does not answer' } }) : r.continue(); };
+    await page.route(scan, gate);
+    await page.route(list, gate);
+    try {
+      await page.goto(`${WEB}/jobs`);
+      const retry = main().getByRole('button', { name: 'Retry' }).first();
+      await retry.waitFor({ timeout: 40_000 });
+      down = false;
+      const before = settings;
+      await retry.click();
+      await page.getByRole('link', { name: 'Node Developer', exact: true }).first().waitFor();
+      assert.ok(settings > before, 'the settings were asked for again');
+    } finally {
+      await page.unroute(scan, gate);
+      await page.unroute(list, gate);
+    }
   });
 
   test('hostile and very long text: nothing runs, everything is shown as text, and no page gets wider than a phone', async () => {
@@ -323,7 +345,7 @@ describe('Whole journeys, in both directions, and what goes wrong', () => {
     const mail = await api('POST', '/email/preview', { to: 'twin@example.com', subject: 'FIXTURE once', body: 'Only once.', attachmentIds: [] });
     const n = mails().length;
     await Promise.all([page.goto(`${WEB}/approvals?open=${mail.approval.id}`), two.goto(`${WEB}/approvals?open=${mail.approval.id}`)]);
-    const yes = (p) => button(/Approve/, p.getByRole('main')).last();
+    const yes = (p) => button(/^Approve\b/, p.getByRole('main')).last();
     await Promise.all([yes(page).waitFor(), yes(two).waitFor()]);
     await Promise.all([yes(page).click(), yes(two).click()]);
     for (let i = 0; i < 60 && mails().length === n; i++) await page.waitForTimeout(100);

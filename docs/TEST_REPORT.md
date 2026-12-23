@@ -7,22 +7,24 @@ _Run in a Linux cloud container: Node 22.23.5, MongoDB 7 in Docker, Redis 7, Chr
 | Suite | Command | Result |
 | --- | --- | --- |
 | `@careeros/config` | `pnpm --filter @careeros/config test` | **1 / 1** |
-| `@careeros/shared` | `pnpm --filter @careeros/shared test` | **412 / 412** |
-| `@careeros/ai` (incl. messages, portfolio) | `pnpm --filter @careeros/ai test` | **68 / 68** |
+| `@careeros/shared` | `pnpm --filter @careeros/shared test` | **488 / 488** |
+| `@careeros/ai` (incl. messages, portfolio) | `pnpm --filter @careeros/ai test` | **117 / 117** |
 | `@careeros/document-engine` | `pnpm --filter @careeros/document-engine test` | **138 / 138** |
-| `@careeros/integrations` (adapters, apply, company research) | `pnpm --filter @careeros/integrations test` | **50 / 50** |
+| `@careeros/integrations` (adapters, apply, company research) | `pnpm --filter @careeros/integrations test` | **54 / 54** |
 | `@careeros/mcp-client` | `pnpm --filter @careeros/mcp-client test` | **4 / 4** |
 | `@careeros/mcp-servers` | `pnpm --filter @careeros/mcp-servers test` | **8 / 8** |
-| API unit + E2E (real MongoDB; the workflows file uses real Redis/BullMQ) | `cd apps/api && npx vitest run` | **363 / 363** |
+| API unit + E2E (real MongoDB; the workflows file uses real Redis/BullMQ) | `cd apps/api && npx vitest run` | **430 / 430** |
 | Web component tests (Vitest + Testing Library, jsdom) | `cd apps/web && npx vitest run` | **35 / 35** |
-| Web browser E2E (Playwright Chromium, isolated API + DB) | `pnpm --filter @careeros/web test:e2e` | **186 / 186** |
+| Web browser E2E (Playwright Chromium, isolated API + DB) | `pnpm --filter @careeros/web test:e2e` | **201 / 201** |
 | TypeScript / production builds | `tsc` (packages, API, web), `next build` | clean |
-| **Total automated tests** | | **1,265 / 1,265 passed** (re-run 2026-12-23 for the Resume studio, none skipped) |
+| **Total automated tests** | | **1,476 / 1,476 passed** (re-run 2026-12-23 for the AI Job Researcher, none skipped) |
 
 Before the API E2E tests, rebuild with `pnpm -r --filter "./packages/*" run build && (cd apps/api && npx tsc -p tsconfig.build.json)`: those tests load `apps/api/dist`.
 
 **Mocked, and marked as such in each test:**
 
+- OpenRouter in all AI tests (`openrouter.test.ts`, `ai.e2e`, `research-ai.e2e`, the browser files `ai-models` and `researcher-ai`): a fake that follows its documents. **No real model has answered yet**;
+- Brave web search and the pages it leads to (`research-run.e2e`), and the job sources in the research tests;
 - LLM provider HTTP calls (`ai` unit);
 - the LLM provider in the v3 E2E test (a fake local server that also returns an invented number, to prove it is refused);
 - the AI model in the R7 privacy tests (a fake local server that records exactly what it is sent);
@@ -39,6 +41,8 @@ None of these is evidence of a live integration. The live checks are listed sepa
 Hiring posts: how well the reader does, the 18 points of the owner and the live run are in [SOCIAL_DISCOVERY_REPORT.md](SOCIAL_DISCOVERY_REPORT.md).
 
 Resume studio: the 22 points of the owner, each with its test, the rehearsal of the update, speed and limits are in [RESUME_STUDIO_REPORT.md](RESUME_STUDIO_REPORT.md).
+
+AI Job Researcher: the 29 points of the owner, each with its test, the real run, the rehearsal of the update and the changed expectations are in [AI_RESEARCHER_REPORT.md](AI_RESEARCHER_REPORT.md).
 
 ## By kind of test
 
