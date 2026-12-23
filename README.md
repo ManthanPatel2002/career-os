@@ -71,7 +71,7 @@ pnpm --filter @careeros/web test           # web component tests (Vitest + Testi
 pnpm --filter @careeros/web test:e2e       # browser end-to-end (Playwright/Chromium)
 ```
 
-Latest results: [docs/TEST_REPORT.md](docs/TEST_REPORT.md).
+Latest results: [docs/TEST_REPORT.md](docs/TEST_REPORT.md). Report on the new design: [docs/REDESIGN_REPORT.md](docs/REDESIGN_REPORT.md).
 
 ## Principles
 
