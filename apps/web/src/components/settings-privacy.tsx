@@ -6,12 +6,12 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useState, type ReactNode } from 'react';
 import { toast } from 'sonner';
+import { AI_KEYS, type AiState } from '@/lib/ai';
 import { api, download, qs } from '@/lib/api';
 import { CLOSED_JOB_DAYS, LOCK_MINUTES, LOG_DAYS, POST_DAYS, fmtDateTime, plural } from '@/lib/constants';
 import { useAction, useApi } from '@/lib/hooks';
 import { lockNow } from './lock';
-import { ProviderModal } from './settings-ai';
-import { Badge, Button, Card, ErrorBox, Field, Input, Loading, Modal, Notice, Select, Tick } from './ui';
+import { Badge, Button, Card, ErrorBox, Field, Input, LinkButton, Loading, Modal, Notice, Select, Tick } from './ui';
 
 /** One setting: what it is on the left, its switch or button on the right. */
 export function Row({ label, hint, children, htmlFor }: { label: ReactNode; hint?: ReactNode; children: ReactNode; htmlFor?: string }) {
@@ -23,50 +23,35 @@ export function Row({ label, hint, children, htmlFor }: { label: ReactNode; hint
   );
 }
 
-const isLocal = (p: any) => p.kind === 'ollama';
-
-/** Which AI writes for you, and what it may be told. */
-export function AiPrivacy({ s, onServices }: { s: any; onServices: () => void }) {
+/** Whether AI works for you, and what it may be told. The models themselves are on their own page. */
+export function AiPrivacy() {
   const safety = useApi<any>(['safety'], '/settings/safety');
-  const [adding, setAdding] = useState(false);
-  const inv = [['settings'], ['safety'], ['accounts'], ['agents'], ['sharing']];
-  const rules = useAction((b: object) => api('/settings/safety', { method: 'PUT', body: b }), { success: 'Saved', invalidate: inv, wait: true });
-  const pick = useAction(async (id: string) => {
-    if (id !== 'off') await api('/settings/ai', { method: 'PUT', body: { defaultProviderId: id } });
-    if (id === 'off' || safety.data?.aiOff) await api('/settings/safety', { method: 'PUT', body: { aiOff: id === 'off' } });
-  }, { success: 'Saved', invalidate: inv, wait: true });
-  const consent = useAction((v: { id: string; on: boolean }) => api(`/settings/ai/providers/${v.id}`, { method: 'PUT', body: { allowPersonalData: v.on } }), { success: 'Saved', invalidate: inv, wait: true });
-  const on = (s.ai.providers as any[]).filter((p) => p.enabled);
-  const off = !!safety.data?.aiOff;
-  const cur = off ? null : (on.find((p) => p.id === s.ai.defaultProviderId) ?? on[0] ?? null);
-  const blocked = cur && !isLocal(cur) && safety.data?.localOnly;
+  const ai = useApi<AiState>(['ai'], '/ai');
+  const rules = useAction((b: object) => api('/settings/safety', { method: 'PUT', body: b }), { success: 'Saved', invalidate: AI_KEYS, wait: true });
+  const consent = useAction((v: boolean) => api('/ai', { method: 'PUT', body: { allowPrivate: v } }), { success: 'Saved', invalidate: AI_KEYS, wait: true });
+  const failed = safety.isError ? safety : ai.isError ? ai : null;
+  if (failed) return <Card title="AI & privacy"><ErrorBox error={failed.error} retry={() => failed.refetch()} /></Card>;
+  if (!safety.data || !ai.data) return <Card title="AI & privacy"><Loading rows={4} /></Card>;
+  const [s, a] = [safety.data, ai.data];
   const allow = (v: boolean) => {
-    if (v && !isLocal(cur) && !confirm(`${cur.label} is an online service. Your resume text, profile and records then leave this computer when you use AI, under the terms of that service. Allow this?`)) return false;
-    consent.mutate({ id: cur.id, on: v });
+    if (v && !confirm('OpenRouter is an online service. Your resume lines, letters and messages may then be sent to models there that keep nothing. Your name, email, phone and address are taken out first. Allow this?')) return false;
+    consent.mutate(v);
   };
-  if (safety.isError) return <Card title="AI & privacy"><ErrorBox error={safety.error} retry={() => safety.refetch()} /></Card>;
-  if (!safety.data) return <Card title="AI & privacy"><Loading rows={4} /></Card>;
   return (
     <Card title="AI & privacy">
-      <Row htmlFor="ai-provider" label="AI service" hint={off ? 'Off. CareerOS works with rules and templates.' : cur ? `Used for reading, sorting and drafting. ${isLocal(cur) ? 'It runs on this computer.' : 'It is an online service.'}` : 'None set up yet. CareerOS works with rules and templates.'}>
-        {on.length > 0 && (
-          <Select id="ai-provider" className="w-52" value={off ? 'off' : cur!.id} disabled={pick.isPending} onChange={(e) => pick.mutate(e.target.value)}>
-            {on.map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}
-            <option value="off">Off</option>
-          </Select>
-        )}
-        {!s.ai.providers.length ? <Button size="sm" onClick={() => setAdding(true)}>Set up…</Button> : <Button size="sm" variant="ghost" onClick={onServices}>Manage</Button>}
+      <Row htmlFor="ai-on" label="Use AI" hint={s.aiOff ? 'Off. CareerOS works with rules and templates.' : a.public.ready ? 'On: OpenRouter reads and sorts job texts. It is an online service.' : a.public.text}>
+        <LinkButton size="sm" variant={a.key.set ? 'ghost' : 'secondary'} href="/ai-models">{a.key.set ? 'AI models' : 'Set up…'}</LinkButton>
+        <Tick id="ai-on" checked={!s.aiOff} busy={rules.isPending} onChange={(v) => rules.mutate({ aiOff: !v })} />
       </Row>
-      {blocked && <div className="pb-3"><Notice tone="amber">{cur.label} is not used now: “Keep all data on this computer” is on under <Link href="/accounts" className="underline">Accounts</Link>.</Notice></div>}
-      <Row htmlFor="ai-personal" label="Send my resume and records to the AI service" hint={!cur ? 'No AI service is in use, so nothing is sent.' : cur.allowPersonalData ? 'On: resume text, profile facts and short excerpts of documents can be sent when you use AI. Files are never sent.' : 'Off: only text without personal data is sent, such as a job post. The rest uses templates.'}>
-        <Tick id="ai-personal" checked={!!cur?.allowPersonalData} disabled={!cur} busy={consent.isPending} onChange={allow} />
+      <Row htmlFor="ai-personal" label="AI may read my resume and records" hint={!a.key.set ? 'No AI service is in use, so nothing is sent.' : a.allowPrivate ? 'On: resume lines, profile facts and short excerpts can be sent when you use AI, only to models that keep nothing. Files are never sent.' : 'Off: only public text is sent, such as a job post. The rest uses templates.'}>
+        <Tick id="ai-personal" checked={a.allowPrivate} disabled={!a.key.set && !a.allowPrivate} busy={consent.isPending} onChange={allow} />
       </Row>
-      <Row htmlFor="ai-hide" label="Hide my pay and phone number from the AI" hint={safety.data.hidePrivate ? 'They are replaced before a text is sent, and put back in the answer.' : 'Off: they are sent when a text contains them.'}>
-        <Tick id="ai-hide" checked={!!safety.data.hidePrivate} busy={rules.isPending} onChange={(v) => rules.mutate({ hidePrivate: v })} />
+      <Row label="Name, email, phone and address" hint="Taken out before a text is sent, and put back in the answer."><Badge tone="green">Always hidden</Badge></Row>
+      <Row htmlFor="ai-hide" label="Hide my pay from the AI" hint={s.hidePrivate ? 'It is replaced before a text is sent, and put back in the answer.' : 'Off: it is sent when a text contains it.'}>
+        <Tick id="ai-hide" checked={!!s.hidePrivate} busy={rules.isPending} onChange={(v) => rules.mutate({ hidePrivate: v })} />
       </Row>
       <Row label="What the assistant can look up" hint="Choose the records its answers may use."><Link href="/assistant?tab=knowledge" className="text-[13px] font-semibold text-brand-2 hover:underline">Choose</Link></Row>
       <Row label="Work journal and reviews" hint="Private. Never used in messages, resumes or applications."><Badge>Private</Badge></Row>
-      {adding && <ProviderModal onClose={() => setAdding(false)} />}
     </Card>
   );
 }

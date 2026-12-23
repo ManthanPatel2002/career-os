@@ -6,9 +6,8 @@
 import type { INestApplication } from '@nestjs/common';
 import mongoose from 'mongoose';
 import { readdirSync, rmSync } from 'node:fs';
-import { createServer, type Server } from 'node:http';
-import type { AddressInfo } from 'node:net';
 import request from 'supertest';
+import { fakeModel } from './helpers';
 import { createRequire } from 'node:module';
 
 const MONGO = (process.env.E2E_MONGODB_URI ?? 'mongodb://127.0.0.1:27017/careeros_e2e').trim().replace(/careeros_e2e/, 'careeros_v3_e2e');
@@ -16,7 +15,6 @@ process.env.MONGODB_URI = MONGO;
 process.env.NODE_ENV = 'test';
 process.env.ENABLE_QUEUES = 'false';
 process.env.STORAGE_DIR = `${__dirname}/../.e2e-storage-v3`;
-process.env.OLLAMA_URL = 'http://127.0.0.1:9';
 
 const load = createRequire(__filename);
 const { createApp } = load('../dist/main.js');
@@ -37,9 +35,8 @@ describe('CareerOS v3 (e2e)', () => {
   let app: INestApplication;
   let agent: ReturnType<typeof request.agent>;
   let csrf = '';
-  let llm: Server;
+  let ai: Awaited<ReturnType<typeof fakeModel>>;
   let llmReply: unknown = {};
-  const llmAsked: string[] = [];
   let expId = '';
   let docId = '';
   let achId = '';
@@ -49,22 +46,19 @@ describe('CareerOS v3 (e2e)', () => {
   const get = (url: string) => agent.get(`/api/v1${url}`);
   const upload = (url: string, text: string, name: string) => agent.post(`/api/v1${url}`).set('x-csrf-token', csrf).attach('file', Buffer.from(text), { filename: name, contentType: 'text/plain' });
 
+  /** Switches AI on or off for the account of this file. */
+  const fakeAi = async (on: boolean) => {
+    const store = app.get(DbService);
+    const id = (await get('/auth/me').expect(200)).body.id;
+    await (on ? ai.on(store, id) : ai.off(store, id));
+  };
+
   beforeAll(async () => {
     const c = await mongoose.createConnection(MONGO).asPromise();
     await c.dropDatabase();
     await c.close();
-    llm = createServer((req, res) => {
-      let body = '';
-      req.on('data', (c) => (body += c));
-      req.on('end', () => {
-        llmAsked.push(body);
-        const reply = typeof llmReply === 'function' ? llmReply(body) : llmReply;
-        const content = typeof reply === 'string' ? reply : JSON.stringify(reply);
-        res.setHeader('content-type', 'application/json');
-        res.end(JSON.stringify({ model: 'fake', message: { role: 'assistant', content }, done: true, choices: [{ message: { content } }] }));
-      });
-    });
-    await new Promise<void>((r) => llm.listen(0, '127.0.0.1', r));
+    ai = await fakeModel();
+    ai.state.reply = (body: string) => (typeof llmReply === 'function' ? llmReply(body) : llmReply);
     app = await createApp();
     await app.init();
     agent = request.agent(app.getHttpServer());
@@ -72,7 +66,7 @@ describe('CareerOS v3 (e2e)', () => {
   });
   afterAll(async () => {
     await app?.close();
-    llm?.close();
+    ai?.stop();
     const c = await mongoose.createConnection(MONGO).asPromise();
     await c.dropDatabase();
     await c.close();
@@ -128,16 +122,15 @@ describe('CareerOS v3 (e2e)', () => {
     expect(r.questions.join()).toMatch(/30%/);
     expect((await get('/evidence/achievements')).body).toEqual([]);
 
-    const port = (llm.address() as AddressInfo).port;
-    await post('/settings/ai/providers', { id: 'fake', kind: 'ollama', label: 'FAKE', baseUrl: `http://127.0.0.1:${port}`, model: 'fake', enabled: true, allowPersonalData: true }).expect(201);
+    await fakeAi(true);
     llmReply = { title: 'Cut falls', situation: 'Patients fell at night.', task: 'Fix it.', action: 'I introduced hourly rounds.', result: 'Falls dropped by 30%.' };
-    expect((await post('/evidence/assist', { note })).body).toMatchObject({ generatedBy: 'llm:fake', draft: { title: 'Cut falls' } });
+    expect((await post('/evidence/assist', { note })).body).toMatchObject({ generatedBy: 'llm:openrouter', draft: { title: 'Cut falls' } });
     llmReply = { title: 'Cut falls', situation: '', task: '', action: 'I introduced hourly rounds.', result: 'Falls dropped by 30%, saving $50,000.' };
     const bad = (await post('/evidence/assist', { note })).body;
     expect(bad.generatedBy).toBe('rules');
     expect(bad.notice).toMatch(/\$50,000/);
     expect(JSON.stringify(bad.draft)).not.toContain('50,000');
-    await del('/settings/ai/providers/fake').expect(200);
+    await fakeAi(false);
   });
 
   it('a number needs evidence before a record is ready; deleting the proof withdraws it everywhere', async () => {
@@ -440,7 +433,6 @@ describe('CareerOS v3 (e2e)', () => {
     let company: any;
     const ask = async (message: string, conversationId?: string) => (await post('/agents/chat', { message, conversationId }).expect(201)).body;
     const lastRun = async () => (await get('/agents/runs?limit=1').expect(200)).body.items[0];
-    const fakeAi = (on: boolean) => (on ? post('/settings/ai/providers', { id: 'fake', kind: 'ollama', label: 'FAKE', baseUrl: `http://127.0.0.1:${(llm.address() as AddressInfo).port}`, model: 'fake', enabled: true, allowPersonalData: true }).expect(201) : del('/settings/ai/providers/fake').expect(200));
 
     it('assistant without AI: picks one specialist, uses only its lookups, and records the work without the question', async () => {
       userId = (await get('/auth/me').expect(200)).body.id;
@@ -457,24 +449,24 @@ describe('CareerOS v3 (e2e)', () => {
       await fakeAi(true);
       llmReply = 'You have led people [S1]. You cut costs by 77% [S9].';
       const r = await ask('How complete is my profile on people management?');
-      expect(r.providerId).toBe('fake');
+      expect(r.providerId).toBe('openrouter');
       expect(r.answer).toBe('You have led people [S1]. You cut costs by 77%.');
       expect(r.sources.find((x: any) => x.ref === 'S1')).toMatchObject({ cited: true, href: expect.stringMatching(/^\//) });
       expect(r.sources.filter((x: any) => x.cited)).toHaveLength(1);
       expect(r.warnings.join(' ')).toMatch(/S9.*77%/s);
-      expect(await lastRun()).toMatchObject({ status: 'ok', agents: ['profile'], models: [{ prompt: 'chat@2', providerId: 'fake', ok: true }] });
+      expect(await lastRun()).toMatchObject({ status: 'ok', agents: ['profile'], models: [{ prompt: 'chat@2', providerId: 'openrouter', ok: true }] });
       expect((await get(`/agents/conversations/${r.conversationId}`)).body.messages[1].warnings).toEqual(r.warnings);
       // Earlier source numbers are not shown to the model again.
-      llmAsked.length = 0;
+      ai.asked.length = 0;
       llmReply = 'Fine.';
       await ask('How complete is my profile now?', r.conversationId);
-      expect(llmAsked.at(-1)).toContain('You have led people.');
+      expect(ai.asked.at(-1)).toContain('You have led people.');
     });
 
     it('a model is asked to route only when words cannot, and a bad reply falls back', async () => {
       const isRouting = (body: string) => body.includes(ROUTING_MARK);
       const odd = ROUTING_CASES.find((c: any) => c.hard).q;
-      llmAsked.length = 0;
+      ai.asked.length = 0;
       llmReply = (body: string) => (isRouting(body) ? { agents: ['growth', 'orchestrator'] } : 'Learn something new.');
       const r = await ask(odd);
       expect(r).toMatchObject({ routedBy: 'model', agents: ['growth'], answer: 'Learn something new.' });
@@ -485,9 +477,9 @@ describe('CareerOS v3 (e2e)', () => {
         expect(await ask(odd)).toMatchObject({ routedBy: 'rules', answer: 'Fine.' });
       }
       // A clear question costs no routing call.
-      llmAsked.length = 0;
+      ai.asked.length = 0;
       await ask('How complete is my profile?');
-      expect(llmAsked.filter(isRouting)).toEqual([]);
+      expect(ai.asked.filter(isRouting)).toEqual([]);
       await fakeAi(false);
     });
 
@@ -587,7 +579,7 @@ describe('CareerOS v3 (e2e)', () => {
       await fakeAi(true);
       llmReply = { points: [{ text: 'It runs community clinics.', refs: [1] }, { text: 'It employs 9,000 people.', refs: [1] }, { text: 'It is a great place to work.', refs: [44] }] };
       const b = (await post(`/companies/${company._id}/brief`).expect(201)).body;
-      expect(b).toMatchObject({ providerId: 'fake', dropped: 2, points: [{ text: 'It runs community clinics.', refs: [1] }] });
+      expect(b).toMatchObject({ providerId: 'openrouter', dropped: 2, points: [{ text: 'It runs community clinics.', refs: [1] }] });
       expect(b.sources).toHaveLength(1);
       expect((await get(`/companies/${company._id}`)).body.brief.points).toHaveLength(1);
       await fakeAi(false);
@@ -823,20 +815,20 @@ describe('CareerOS v3 (e2e)', () => {
     });
 
     it('a FAKE model writes the versions from the same facts; an invented meeting date and stock phrases are flagged', async () => {
-      await post('/settings/ai/providers', { id: 'fake', kind: 'ollama', label: 'FAKE', baseUrl: `http://127.0.0.1:${(llm.address() as AddressInfo).port}`, model: 'fake', enabled: true, allowPersonalData: true }).expect(201);
-      llmAsked.length = 0;
+      await fakeAi(true);
+      ai.asked.length = 0;
       const past = new Date(Date.now() - 40 * DAY).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', timeZone: 'UTC' });
       llmReply = { variants: ['recommended', 'formal', 'concise', 'detailed'].map((variant) => ({ variant, subject: 'Hello', body: `Hi Meera, I hope this message finds you well. We met on ${past}.`, why: 'x' })) };
       const r = (await post('/messages/compose', { type: 'interview_follow_up', interviewId: interview._id }).expect(201)).body;
       expect(r.generatedBy).toMatch(/^llm:/);
       expect(r.variants[0].issues.map((i: any) => i.code).sort()).toEqual(['generic_phrase', 'unknown_date']);
-      expect(llmAsked.at(-1)).toContain('Interview on record: interview with the manager');
-      expect(llmAsked.at(-1)).toContain('UNTRUSTED_CONVERSATION');
+      expect(ai.asked.at(-1)).toContain('Interview on record: interview with the manager');
+      expect(ai.asked.at(-1)).toContain('UNTRUSTED_CONVERSATION');
       expect(await db.aiUsage.findOne({ userId, prompt: 'message_variants@2' }).lean()).toBeTruthy();
       // Three of the four wanted versions is not enough.
       llmReply = { variants: ['recommended', 'formal', 'concise'].map((variant) => ({ variant, subject: 'Hello', body: 'Hi Meera', why: 'x' })) };
       expect((await post('/messages/compose', { type: 'interview_follow_up', interviewId: interview._id }).expect(201)).body).toMatchObject({ generatedBy: 'template', aiNote: expect.stringMatching(/every version/) });
-      await del('/settings/ai/providers/fake').expect(200);
+      await fakeAi(false);
     });
 
     it('reminders: a thank-you after a recent interview and a question after a quiet week, once each', async () => {
@@ -872,10 +864,6 @@ describe('CareerOS v3 (e2e)', () => {
     let db: any;
     let goal: any;
     let course: any;
-    const fakeAi = async (on: boolean) => {
-      if (on) await post('/settings/ai/providers', { id: 'fake', kind: 'ollama', label: 'FAKE', baseUrl: `http://127.0.0.1:${(llm.address() as AddressInfo).port}`, model: 'fake', enabled: true, allowPersonalData: true }).expect(201);
-      else await del('/settings/ai/providers/fake').expect(200);
-    };
 
     it('development plan: from saved posts and confirmed work, with no course and no saved goal', async () => {
       userId = (await get('/auth/me').expect(200)).body.id;
@@ -1068,13 +1056,13 @@ describe('CareerOS v3 (e2e)', () => {
       const QS = { questions: [{ topic: 'Triage', category: 'behavioral', question: 'FIXTURE who goes first?', keyPoints: ['urgency'], difficulty: 'hard' }] };
       llmReply = QS;
       const p = (await post('/interviews/preps', { topics: ['Triage'], count: 3, difficulty: 'hard' }).expect(201)).body;
-      expect(p.generatedBy).toBe('bank+llm:fake');
+      expect(p.generatedBy).toBe('bank+llm:openrouter');
       expect(p.questions.map((q: any) => q.source)).toContain('ai');
       const mine = p.questions.findIndex((q: any) => q.source === 'ai'); // the bank's questions are drawn at random and may have another rubric
       const rubric = ['story', 'own', 'concrete', 'length'].map((key) => ({ key, score: 3, why: 'ok' }));
       llmReply = { rubric, strengths: ['Clear'], improvements: ['Add the result'], improvedAnswer: 'I cut waiting time by 35%.' };
       const a = (await post(`/interviews/preps/${p._id}/answers`, { questionIndex: mine, answer: 'I looked at who was most urgent.' }).expect(201)).body;
-      expect(a).toMatchObject({ score: 7.5, improvedAnswer: '', feedbackBy: 'llm:fake', note: expect.stringMatching(/35%/) });
+      expect(a).toMatchObject({ score: 7.5, improvedAnswer: '', feedbackBy: 'llm:openrouter', note: expect.stringMatching(/35%/) });
       llmReply = { rubric: rubric.slice(0, 2), strengths: [], improvements: [], improvedAnswer: 'I looked at who was most urgent, and told the others why.' };
       const b = (await post(`/interviews/preps/${p._id}/answers`, { questionIndex: mine, answer: 'I looked at who was most urgent.' }).expect(201)).body;
       expect(b.rubric).toHaveLength(4);
@@ -1117,10 +1105,6 @@ describe('CareerOS v3 (e2e)', () => {
     let db: any;
     let entry: any;
     let meeting: any;
-    const fakeAi = async (on: boolean) => {
-      if (on) await post('/settings/ai/providers', { id: 'fake', kind: 'ollama', label: 'FAKE', baseUrl: `http://127.0.0.1:${(llm.address() as AddressInfo).port}`, model: 'fake', enabled: true, allowPersonalData: true }).expect(201);
-      else await del('/settings/ai/providers/fake').expect(200);
-    };
 
     it('journal: entries keep the day and the words; links must be the user’s own; search and filters', async () => {
       userId = (await get('/auth/me').expect(200)).body.id;
@@ -1194,14 +1178,14 @@ describe('CareerOS v3 (e2e)', () => {
     it('AI wording (FAKE model): asked for each time; points with a new figure, skill or source are dropped; sensitive text is never sent', async () => {
       await post('/journal/reviews', { type: 'achievements', from: iso(-30), to: iso(0), useAi: true }).expect(400);
       await fakeAi(true);
-      llmAsked.length = 0;
+      ai.asked.length = 0;
       llmReply = { sections: [{ key: 'delivered', points: [{ text: 'I rewrote the handover sheet, and handover now takes 10 minutes.', refs: [1] }, { text: 'I saved the ward 40% of its budget.', refs: [1] }, { text: 'I built it in Kubernetes.', refs: [1] }, { text: 'Everyone was happy.', refs: [99] }] }] };
       const r = (await post('/journal/reviews', { type: 'achievements', from: iso(-30), to: iso(0), useAi: true }).expect(201)).body;
-      expect(r.generatedBy).toBe('llm:fake');
+      expect(r.generatedBy).toBe('llm:openrouter');
       expect(r.text).toBe('## What I delivered\n\n- I rewrote the handover sheet, and handover now takes 10 minutes. [1]');
       expect(r.notice).toMatch(/^3 AI points were dropped/);
-      expect(llmAsked.join()).toContain('Rewrote the handover sheet');
-      expect(llmAsked.join()).not.toMatch(/SECRET-PATIENT-CASE|v3@example\.com/);
+      expect(ai.asked.join()).toContain('Rewrote the handover sheet');
+      expect(ai.asked.join()).not.toMatch(/SECRET-PATIENT-CASE|v3@example\.com/);
       const run = (await get('/agents/runs').expect(200)).body;
       expect((run.items ?? run)[0]).toMatchObject({ agents: ['journal'], models: [{ prompt: 'work_review@1' }] });
       await fakeAi(false);
@@ -1296,10 +1280,6 @@ describe('CareerOS v3 (e2e)', () => {
     const iso = (d: number) => ownDay(d);
     const file = (url: string) => agent.get(`/api/v1${url}`).buffer(true).parse((res: any, cb: any) => { const xs: Buffer[] = []; res.on('data', (c: Buffer) => xs.push(c)); res.on('end', () => cb(null, Buffer.concat(xs))); });
     let project = '';
-    const fakeAi = async (on: boolean) => {
-      if (on) await post('/settings/ai/providers', { id: 'fake', kind: 'ollama', label: 'FAKE', baseUrl: `http://127.0.0.1:${(llm.address() as AddressInfo).port}`, model: 'fake', enabled: true, allowPersonalData: true }).expect(201);
-      else await del('/settings/ai/providers/fake').expect(200);
-    };
 
     it('texts about you: confirmed records only, sources kept, missing parts asked for', async () => {
       db = app.get(DbService);
@@ -1348,16 +1328,16 @@ describe('CareerOS v3 (e2e)', () => {
 
     it('AI wording (FAKE model): a paragraph its records do not back is dropped; contact details are never sent', async () => {
       await fakeAi(true);
-      llmAsked.length = 0;
+      ai.asked.length = 0;
       llmReply = (body: string) => {
-        const n = Number(/\[(\d+)\] FIXTURE Handover sheet/.exec(JSON.parse(body).messages.at(-1).content)?.[1]);
+        const n = Number(/\[(\d+)\] \[name[^\]]*\] Handover sheet/.exec(JSON.parse(body).messages.at(-1).content)?.[1]);
         return { paragraphs: [{ text: 'I wrote a one-page handover sheet with the night team.', refs: [n] }, { text: 'It cut errors by 60%.', refs: [n] }, { text: 'I run it on Kubernetes.', refs: [n] }, { text: 'I won an award.', refs: [99] }] };
       };
       const d = (await post('/presence', { type: 'biography_short', voice: 'first', useAi: true }).expect(201)).body;
-      expect(d).toMatchObject({ generatedBy: 'llm:fake', text: 'I wrote a one-page handover sheet with the night team.', trace: [{ refs: [1] }] });
+      expect(d).toMatchObject({ generatedBy: 'llm:openrouter', text: 'I wrote a one-page handover sheet with the night team.', trace: [{ refs: [1] }] });
       expect(d.sources).toHaveLength(1);
       expect(d.notice).toMatch(/^3 AI paragraphs were dropped/);
-      expect(llmAsked.join()).not.toMatch(/v3@example\.com/);
+      expect(ai.asked.join()).not.toMatch(/v3@example\.com/);
       const run = (await get('/agents/runs').expect(200)).body;
       expect((run.items ?? run)[0]).toMatchObject({ agents: ['portfolio'], models: [{ prompt: 'presence_text@1' }] });
       llmReply = { paragraphs: [{ text: 'I won an award.', refs: [99] }] };
@@ -1467,7 +1447,7 @@ describe('CareerOS v3 (e2e)', () => {
         await fakeAi(true);
         llmReply = { summary: 'A booking page.', inScope: [{ text: 'Cancelling a visit', quote: 'patients must be able to cancel a visit' }, { text: 'Online payment', quote: 'Integrate Stripe' }], deliverables: [], outOfScope: ['Hosting'], assumptions: [], milestones: ['First version', 'Launch in 3 weeks'] };
         const ai = (await post(`/freelance/projects/${id}/scope/suggest`, { useAi: true }).expect(201)).body;
-        expect(ai).toMatchObject({ generatedBy: 'llm:fake', milestones: ['First version'], scope: { inScope: ['Cancelling a visit'], outOfScope: ['Hosting'], deliverables: ['You will deliver the source code.'] } });
+        expect(ai).toMatchObject({ generatedBy: 'llm:openrouter', milestones: ['First version'], scope: { inScope: ['Cancelling a visit'], outOfScope: ['Hosting'], deliverables: ['You will deliver the source code.'] } });
         expect(ai.notice).toMatch(/^2 AI lines were dropped/);
         await fakeAi(false);
         const scope = { ...ai.scope, revisions: 1, acceptance: 'The clinic books a test visit.' };

@@ -48,7 +48,8 @@ CareerOS stores sensitive personal data (resume, contact details, applications, 
 
 ## LLM and prompt-injection defences
 
-- Personal data is sent to a hosted LLM only when you enabled *Allow personal data* for that provider; local Ollama is the default.
+- AI goes only through OpenRouter. The server accepts no other address, so the key cannot be sent elsewhere. The key is encrypted, shown with four characters, and cut out of error texts.
+- Private texts go only to models that keep nothing, after your yes, with name, email, phone and address replaced. The server enforces "Free models only" (see [AI_AGENT_ARCHITECTURE.md](AI_AGENT_ARCHITECTURE.md)).
 - Job descriptions, hiring posts, retrieved documents and uploaded files are treated as untrusted: they are wrapped in delimited data blocks with instructions not to follow them, scanned by `detectInjection`, and warnings are shown to you.
 - Generated documents are checked by `checkGrounding` for facts not present in your profile, and remain drafts until you approve them.
 - LLMs cannot trigger actions: sending email, submitting applications and messaging recruiters always require your explicit action.

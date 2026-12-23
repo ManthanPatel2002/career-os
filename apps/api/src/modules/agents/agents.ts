@@ -124,7 +124,7 @@ export class AgentsService {
         warnings.push('The AI provider did not answer, so this is a plain summary of your data.');
       }
     }
-    if (!answer) answer = this.offlineAnswer(results, found, ready ? 'Here is what your CareerOS data shows:' : 'No AI provider is set up (or allowed to see your profile), so here is what your CareerOS data shows. Add one under Settings to get written answers.');
+    if (!answer) answer = this.offlineAnswer(results, found, ready ? 'Here is what your CareerOS data shows:' : `${await this.ai.whyNot(userId)} Here is what your CareerOS data shows:`);
     run.warnings = warnings;
 
     const now = new Date();
@@ -162,6 +162,7 @@ export class AgentsService {
     return {
       model: 'none' in model ? null : model,
       reason: 'none' in model ? model.none : null,
+      why: 'none' in model ? model.text : null,
       hidePrivate: rules.hidePrivate,
       localOnly: rules.localOnly,
       sources: on.map((k) => KNOWLEDGE_SOURCES[k].label),

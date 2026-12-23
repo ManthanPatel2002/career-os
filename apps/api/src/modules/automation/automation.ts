@@ -9,6 +9,7 @@ import { nextOccurrence, previousOccurrence, validateCron } from '../../common/c
 import { AuditService } from '../../database/audit.service';
 import { markInterrupted } from '../../common/alive';
 import { DbService } from '../../database/database.module';
+import { AiModule, AiService } from '../ai/ai';
 import { EmailModule, EmailService, GmailRepliesService } from '../email/email';
 import { AlertsModule, GmailAlertsService } from '../posts/alerts';
 import { HomeModule, HomeService } from '../home/home';
@@ -333,6 +334,7 @@ export class AutomationScheduler implements OnApplicationShutdown {
     private readonly care: DataCareService,
     private readonly backup: BackupService,
     private readonly alerts: GmailAlertsService,
+    private readonly ai: AiService,
   ) {
     // Schedules follow the rules a restore brought back.
     backup.onRestored = async () => {
@@ -347,6 +349,7 @@ export class AutomationScheduler implements OnApplicationShutdown {
    */
   private startMail() {
     let busy = false;
+    let aiDay = '';
     const tick = async () => {
       if (busy) return;
       busy = true;
@@ -357,6 +360,8 @@ export class AutomationScheduler implements OnApplicationShutdown {
       await this.replies.checkAll().catch((e: Error) => this.log.warn(`reading answers: ${e.message}`));
       await this.alerts.checkAll().catch((e: Error) => this.log.warn(`reading job alerts: ${e.message}`));
       await this.runner.interviewReminders().catch((e: Error) => this.log.warn(`interview reminders: ${e.message}`));
+      const day = new Date().toISOString().slice(0, 10);
+      if (aiDay !== day) await this.ai.daily().then(() => (aiDay = day), (e: Error) => this.log.warn(`AI models: ${e.message}`));
       busy = false;
     };
     void tick();
@@ -786,7 +791,7 @@ export class AutomationController {
 }
 
 @Module({
-  imports: [JobSourcesModule, JobsModule, MatchingModule, AnalyticsModule, NotificationsModule, GrowthModule, JournalModule, FreelanceModule, HomeModule, EmailModule, AlertsModule, ProfileModule, DataCareModule],
+  imports: [AiModule, JobSourcesModule, JobsModule, MatchingModule, AnalyticsModule, NotificationsModule, GrowthModule, JournalModule, FreelanceModule, HomeModule, EmailModule, AlertsModule, ProfileModule, DataCareModule],
   providers: [AutomationRunner, AutomationScheduler, AutomationService],
   controllers: [AutomationController],
   exports: [AutomationRunner, AutomationScheduler],

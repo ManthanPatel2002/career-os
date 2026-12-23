@@ -17,7 +17,6 @@ process.env.MONGODB_URI = MONGO;
 process.env.NODE_ENV = 'test';
 process.env.ENABLE_QUEUES = 'false';
 process.env.STORAGE_DIR = `${__dirname}/../.e2e-storage`;
-process.env.OLLAMA_URL = 'http://127.0.0.1:9';
 const { createApp } = createRequire(__filename)('../dist/main.js');
 const { AutomationScheduler: AutomationServiceClass } = createRequire(__filename)('../dist/modules/automation/automation.js');
 

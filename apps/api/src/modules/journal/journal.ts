@@ -330,7 +330,7 @@ export class JournalService {
 
   async createReview(userId: string, input: z.infer<typeof reviewDraftSchema>) {
     const { type, from, to, useAi } = input;
-    if (useAi && !(await this.ai.canRun(userId, true))) throw new BadRequestException('Turn on an AI provider and allow it to use personal data in Settings, or make the draft without AI.');
+    if (useAi && !(await this.ai.canRun(userId, true))) throw new BadRequestException(`${await this.ai.whyNot(userId)} You can make the draft without AI.`);
     const promo = type === 'promotion';
     const [records, goals, actions, kase] = await Promise.all([
       this.records(userId, from, to, { profile: promo, forAi: useAi }),
@@ -402,7 +402,7 @@ export class JournalService {
     const r = await this.review(userId, id);
     const rules = mode === 'shorter' ? shortenReview(text) : { ...specifyReview(text, r.sources), left: 0 };
     if (!useAi) return { ...rules, generatedBy: 'rules', notice: null };
-    if (!(await this.ai.canRun(userId, true))) throw new BadRequestException('Turn on an AI provider and allow it to use personal data in Settings, or do it without AI.');
+    if (!(await this.ai.canRun(userId, true))) throw new BadRequestException(`${await this.ai.whyNot(userId)} You can do it without AI.`);
     // An achievement that may not leave the vault is not sent, so its points keep the wording of the rules.
     const open = new Set((await this.profile.usableAchievements(userId)).map((a) => String(a._id)));
     const source = new Map<number, string>(r.sources.filter((s: any) => s.kind !== 'achievement' || open.has(s.id)).map((s: any) => [s.n, s.text]));

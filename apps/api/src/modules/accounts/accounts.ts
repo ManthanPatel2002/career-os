@@ -12,7 +12,7 @@
  * calls it. Where a provider has none (a GitHub personal access token), the card says so.
  */
 import { BadRequestException, Body, Controller, Get, Injectable, Module, NotFoundException, Param, Post } from '@nestjs/common';
-import { createProvider } from '@careeros/ai';
+import { OPENROUTER_ID } from '@careeros/ai';
 import { ApiTags } from '@nestjs/swagger';
 import { PERMISSION_TIERS } from '@careeros/config';
 import { CAPABILITY_MAP, PLATFORM_CAPABILITIES, type PlatformCapability } from '@careeros/integrations';
@@ -345,27 +345,21 @@ export class AccountsService {
       actions: {},
     });
 
-    // AI services, as you set them up, and where everything is kept.
-    const [providers, safety, usage]: [Awaited<ReturnType<AiService['providerConfigs']>>, Awaited<ReturnType<typeof safetyOf>>, any[]] = await Promise.all([
-      this.ai.providerConfigs(userId, true),
-      safetyOf(this.db, userId),
-      this.db.aiUsage.aggregate([{ $match: { userId: oid(userId), createdAt: { $gte: new Date(Date.now() - 30 * 86400_000) } } }, { $group: { _id: '$providerId', calls: { $sum: 1 } } }]),
-    ]);
-    const calls = new Map(usage.map((u) => [String(u._id), u.calls as number]));
-    for (const p of providers) {
-      const local = createProvider(p).isLocal;
-      const blocked = safety.localOnly && !local;
-      if (!p.enabled && !p.apiKey && !local) continue;
-      cards.push({
-        id: `ai:${p.id}`, platform: 'ai', label: p.label, group: 'ai', mode: local ? 'local' : 'api_key',
-        state: !p.enabled || blocked ? 'not_connected' : 'connected',
-        identifier: p.model, scopes: [], can: null, canCondition: null,
-        note: blocked ? 'Not used: you chose to keep your data on this computer.' : local ? 'Runs on your own computer. Nothing leaves it.' : p.allowPersonalData ? 'An online service. You allowed it to see your profile when it writes for you.' : 'An online service. It may not see your profile, because you have not allowed that.',
-        health: null, lastSyncAt: null, tokenExpiry: null,
-        stats: { 'requests in 30 days': calls.get(p.id) ?? 0 },
-        actions: { connectHref: '/settings?tab=ai' },
-      });
-    }
+    // The one AI service, and where everything is kept.
+    const [aiState, own, requests] = await Promise.all([this.ai.state(userId, 'public'), this.ai.settings(userId), this.db.aiUsage.countDocuments({ userId, createdAt: { $gte: new Date(Date.now() - 30 * 86400_000) } })]);
+    const or = own.ai?.openrouter;
+    const key = this.ai.keyInfo(or);
+    const stopped = aiState.code === 'off' || aiState.code === 'local_only';
+    if (key.set) cards.push({
+      id: `ai:${OPENROUTER_ID}`, platform: 'ai', label: 'OpenRouter', group: 'ai', mode: 'api_key',
+      // Only a test that worked makes it "connected".
+      state: stopped ? 'not_connected' : or?.test?.ok ? 'connected' : or?.test ? 'error' : 'needs_auth',
+      identifier: key.masked, scopes: [], can: null, canCondition: null,
+      note: stopped ? `Not used: ${aiState.text}` : !or?.test ? 'The key is stored but was not tested yet.' : or.allowPrivate ? 'An online service. Your private texts go only to models that keep nothing, without your contact details.' : 'An online service. It gets job texts only. You have not allowed private texts.',
+      health: or?.test?.at ? { ok: !!or.test.ok, detail: or.test.detail ?? '', checkedAt: or.test.at } : null, lastSyncAt: null, tokenExpiry: null,
+      stats: { 'requests in 30 days': requests },
+      actions: { connectHref: '/ai-models' },
+    });
     cards.push({
       id: 'database', platform: 'database', label: 'Database', group: 'data', mode: 'local', state: 'connected',
       identifier: this.localData() ? 'On this computer' : 'On another server',
@@ -379,11 +373,11 @@ export class AccountsService {
     const accounts = cards.map((c): AccountCard => {
       const s: any = c.id.startsWith('mcp:') ? servers.find((x: any) => `mcp:${x.id}` === c.id) : null;
       const [reads, acts] = c.platform === 'gmail' && (gmail.reading?.enabled || alerts.enabled) ? [[gmail.reading?.enabled && 'Answers from your contacts and applications', alerts.enabled && `job alerts in ${alerts.labels.length} ${alerts.labels.length === 1 ? 'label' : 'labels'}`].filter(Boolean).join('; ').replace(/^j/, 'J'), READS_ACTS.gmail![1]]
-        : READS_ACTS[c.platform] ?? (c.group === 'ai' ? [c.state !== 'connected' ? 'Nothing now' : c.mode === 'local' || providers.find((p) => `ai:${p.id}` === c.id)?.allowPersonalData ? 'Job texts and your profile' : 'Job texts only', 'Writes drafts for you to check']
+        : READS_ACTS[c.platform] ?? (c.group === 'ai' ? [c.state !== 'connected' ? 'Nothing now' : or?.allowPrivate ? 'Job texts and your profile' : 'Job texts only', 'Writes drafts for you to check']
         : c.group === 'data' ? ['Everything', 'Stores everything']
         : s ? [`${s.toolSummary.read} reading ${s.toolSummary.read === 1 ? 'tool' : 'tools'}`, s.toolSummary.external ? `${s.toolSummary.external} that act outside, each after your approval` : 'Nothing outside CareerOS']
         : ['Its job listings', 'Nothing: you apply on the job page']);
-      const testable = ['gmail', 'github', 'portfolio', 'database'].includes(c.id) ? ['connected', 'error'].includes(c.state) : c.id.startsWith('ai:') ? c.state === 'connected' : c.id.startsWith('mcp:') ? c.state !== 'needs_auth' : c.id.startsWith('source:') && c.state !== 'not_configured';
+      const testable = ['gmail', 'github', 'portfolio', 'database'].includes(c.id) ? ['connected', 'error'].includes(c.state) : c.id.startsWith('ai:') ? c.state !== 'not_connected' : c.id.startsWith('mcp:') ? c.state !== 'needs_auth' : c.id.startsWith('source:') && c.state !== 'not_configured';
       return { nextSyncAt: null, limits: null, lastError: null, ...c, service: c.service ?? serviceOf(c), reads: reads!, acts: acts!, testable, test: tests.get(c.id) ?? null };
     });
     return { accounts, capabilities: PLATFORM_CAPABILITIES, tiers: PERMISSION_TIERS };
@@ -433,8 +427,9 @@ export class AccountsService {
       return { ok: res.ok, detail: res.ok ? 'Your website opens.' : `Your website answered with error ${res.status}.` };
     }
     if (kind === 'ai') {
-      const r = await this.ai.test(userId, key);
-      return { ok: r.ok, detail: r.ok ? 'It answered a test question.' : r.detail };
+      if (key !== OPENROUTER_ID) throw new NotFoundException('CareerOS uses AI through OpenRouter only');
+      const r = await this.ai.test(userId);
+      return { ok: r.ok, detail: r.detail };
     }
     if (kind === 'mcp') {
       if (!/^[a-f0-9]{24}$/.test(key)) throw new BadRequestException({ message: 'Invalid server id', code: 'NOTHING_TO_TEST' });

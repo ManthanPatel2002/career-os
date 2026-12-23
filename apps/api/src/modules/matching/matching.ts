@@ -237,11 +237,14 @@ export class MatchingService {
   async explain(userId: string, jobId: string) {
     const m: any = await this.get(userId, jobId);
     const job: any = await this.db.jobs.findOne({ _id: jobId, userId }).lean();
-    const { text: profileText } = await this.profile.profileBlock(userId);
-    const r = m.result;
+    const p = await this.profile.matchInput(userId);
+    // Class "profile without identity": years and skills, no name, employer, place or pay. Details of other parts could name them.
+    const profileText = `Experience: ${p.totalYears} years\nSkills: ${p.skills.slice(0, 80).map((k) => k.name).join(', ')}`;
+    const r = { ...m.result, factors: m.result.factors.map((f: any) => ({ ...f, detail: ['skills', 'experience'].includes(f.key) ? f.detail : 'no details' })), concerns: [] };
     const res = await this.ai.chat(userId, {
       task: 'match_explanation',
       containsPersonalData: true,
+      data: 'profile',
       temperature: 0.3,
       maxTokens: 500,
       messages: matchExplanationPrompt(job, r, profileText),

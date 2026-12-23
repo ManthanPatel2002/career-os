@@ -53,6 +53,7 @@ interface Kept {
   safety?: any;
   digest?: any;
   githubTokenEnc?: string | null;
+  openrouter?: any;
   providers: Array<{ id: string; apiKeyEnc?: string | null; allowPersonalData?: boolean }>;
   servers: Array<{ id: string; authEnc?: string; headersEnc?: string; status?: string }>;
   toolsOff: string[];
@@ -510,6 +511,7 @@ export class BackupService {
     ]);
     return {
       backup: s?.backup, retention: s?.retention, safety: s?.safety, digest: s?.digest, githubTokenEnc: s?.githubTokenEnc ?? null,
+      openrouter: s?.ai?.openrouter,
       providers: (s?.ai?.providers ?? []).map((p: any) => ({ id: p.id, apiKeyEnc: p.apiKeyEnc ?? null, allowPersonalData: !!p.allowPersonalData })),
       servers: servers.map((x: any) => ({ id: String(x._id), authEnc: x.authEnc, headersEnc: x.headersEnc, status: x.status })),
       toolsOff: tools.map((t: any) => String(t._id)),
@@ -527,6 +529,19 @@ export class BackupService {
       }
       if (d.digest?.enabled && !k.digest?.enabled) d.digest.enabled = false;
       if (k.githubTokenEnc) d.githubTokenEnc = k.githubTokenEnc;
+      if (d.ai?.openrouter || k.openrouter) {
+        const o: any = { ...d.ai?.openrouter };
+        const mine = k.openrouter ?? {};
+        // The key of now, the cost locks of now and today's count: an old file must not open what is closed.
+        for (const f of ['keyEnc', 'keyAt', 'test', 'quota', 'paused']) {
+          delete o[f];
+          if (mine[f] !== undefined && mine[f] !== null) o[f] = mine[f];
+        }
+        o.allowPrivate = !!o.allowPrivate && !!mine.allowPrivate;
+        o.freeOnly = o.freeOnly !== false || mine.freeOnly !== false;
+        o.monthlyLimitUsd = mine.monthlyLimitUsd ?? null;
+        d.ai = { ...d.ai, openrouter: o };
+      }
       if (d.knowledge) delete d.knowledge.signature;
       for (const p of d.ai?.providers ?? []) {
         const mine = k.providers.find((x) => x.id === p.id);

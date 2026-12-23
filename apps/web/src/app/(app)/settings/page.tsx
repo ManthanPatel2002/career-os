@@ -6,7 +6,6 @@ import { Suspense, useEffect, useState } from 'react';
 import { toast } from 'sonner';
 import { AlertChoices } from '@/components/alert-choices';
 import { McpTokensTab } from '@/components/mcp-tokens';
-import { AiServices } from '@/components/settings-ai';
 import { BackupAndRestore } from '@/components/settings-backup';
 import { History, MatchScore, TimeZone } from '@/components/settings-more';
 import { AiPrivacy, DeleteEverything, ExportAndRetention, Security } from '@/components/settings-privacy';
@@ -15,7 +14,7 @@ import { useApi } from '@/lib/hooks';
 
 /** The first four stand below each other on one page. The others open in their place. */
 const MAIN = [['ai', 'AI & privacy'], ['security', 'Security'], ['data', 'Export & retention'], ['backup', 'Backup & restore']] as const;
-const MORE = [['notifications', 'Notifications'], ['general', 'Time zone'], ['matching', 'Match score'], ['services', 'AI services'], ['mcp', 'Access tokens'], ['history', 'Change history']] as const;
+const MORE = [['notifications', 'Notifications'], ['general', 'Time zone'], ['matching', 'Match score'], ['mcp', 'Access tokens'], ['history', 'Change history']] as const;
 type Section = (typeof MAIN)[number][0] | (typeof MORE)[number][0];
 const known = (t: string | null): t is Section => [...MAIN, ...MORE].some(([k]) => k === t);
 
@@ -27,6 +26,7 @@ function SettingsInner() {
   const s = useApi<any>(['settings'], '/settings');
   const main = MAIN.some(([k]) => k === at);
   useEffect(() => {
+    if (wanted === 'services') return router.replace('/ai-models');
     if (wanted !== 'integrations') return;
     const g = params.get('gmail');
     if (g === 'connected') toast.success('Gmail connected');
@@ -59,6 +59,7 @@ function SettingsInner() {
         <nav aria-label="Settings" className="rounded-card border border-line bg-panel p-2 lg:sticky lg:top-6">
           <ul className="grid grid-cols-2 gap-0.5 sm:grid-cols-3 lg:grid-cols-1">
             {MAIN.map(([k, l]) => item(k, l))}
+            <li><Link href="/ai-models" className="flex min-h-9 items-center rounded-lg px-3 text-[13px] font-medium hover:bg-panel-2">AI models</Link></li>
             <li><Link href="/automation" className="flex min-h-9 items-center rounded-lg px-3 text-[13px] font-medium hover:bg-panel-2">Automation</Link></li>
             {MORE.map(([k, l]) => item(k, l))}
           </ul>
@@ -66,13 +67,13 @@ function SettingsInner() {
         <div className="min-w-0 space-y-5">
           {s.isError ? <ErrorBox error={s.error} retry={() => s.refetch()} /> : !s.data ? <Loading rows={8} /> : main ? (
             <>
-              {part('ai', <AiPrivacy s={s.data} onServices={() => go('services')} />)}
+              {part('ai', <AiPrivacy />)}
               {part('security', <Security />)}
               {part('data', <ExportAndRetention />)}
               {part('backup', <BackupAndRestore />)}
               <DeleteEverything />
             </>
-          ) : at === 'notifications' ? <AlertChoices title="Notifications" /> : at === 'general' ? <TimeZone /> : at === 'matching' ? <MatchScore s={s.data} /> : at === 'services' ? <AiServices s={s.data} /> : at === 'mcp' ? <McpTokensTab /> : <History />}
+          ) : at === 'notifications' ? <AlertChoices title="Notifications" /> : at === 'general' ? <TimeZone /> : at === 'matching' ? <MatchScore s={s.data} /> : at === 'mcp' ? <McpTokensTab /> : <History />}
         </div>
       </div>
     </>

@@ -281,31 +281,24 @@ describe('Assistant, agents, MCP, career report and settings', () => {
     await toast('CareerOS no longer locks by itself').waitFor();
   });
 
-  test('AI: a service on this computer needs no question, an online one does; switching AI off ends every use', async () => {
+  test('AI privacy: private texts only after a clear yes, and off means off everywhere', async () => {
     await setting('ai');
-    await button('Set up…').or(button('Manage')).first().click();
-    if (!(await dialog().count())) await button(/Add/).first().click();
-    await dialog().getByRole('textbox', { name: /^Id\b/ }).fill('hosted-test');
-    await dialog().getByLabel('Kind').selectOption('openai_compatible');
-    await dialog().getByLabel('Chat model').fill('some-model');
-    await button('Save', dialog()).click();
-    await toast('Provider saved').waitFor();
-    await setting('ai');
-    const personal = page.getByRole('checkbox', { name: 'Send my resume and records to the AI service' });
-    const pick = page.getByLabel('AI service', { exact: true });
-    await pick.selectOption('hosted-test');
-    await page.getByText('It is an online service.', { exact: false }).first().waitFor();
-    assert.equal(await personal.isChecked(), false);
+    const personal = page.getByRole('checkbox', { name: 'AI may read my resume and records' });
+    assert.equal(await personal.isDisabled(), true);
+    await page.goto(`${WEB}/ai-models`);
+    const allow = page.getByRole('checkbox', { name: 'AI may read my private texts' });
     page.once('dialog', (d) => d.dismiss());
-    await personal.click();
-    assert.equal(await personal.isChecked(), false);
+    await allow.click();
+    assert.equal(await allow.isChecked(), false);
     page.once('dialog', (d) => d.accept());
-    await personal.click();
-    await page.waitForFunction(() => document.querySelector('#ai-personal').checked);
-    await pick.selectOption('off');
+    await allow.click();
+    await toast('Saved').waitFor();
+    await setting('ai');
+    await page.waitForFunction(() => document.querySelector('#ai-personal')?.checked);
+    await page.getByRole('checkbox', { name: 'Use AI' }).click();
     await page.getByText('Off. CareerOS works with rules and templates.').waitFor();
     await page.goto(`${WEB}/assistant`);
-    await page.getByText('Switched off').waitFor();
+    await page.getByText(/^Switched off/).first().waitFor();
     assert.deepEqual((await api('GET', '/agents/sharing')).reason, 'off');
   });
 
@@ -445,7 +438,7 @@ describe('Assistant, agents, MCP, career report and settings', () => {
     const ctx = await x.browser.newContext({ viewport: { width: 390, height: 844 }, storageState: await page.context().storageState() });
     const phone = await ctx.newPage();
     const wide = [];
-    for (const path of ['/assistant', '/assistant?tab=knowledge', '/agents', '/mcp', '/reports', '/reports?tab=weekly', '/settings', '/settings?tab=services', '/settings?tab=mcp', '/settings?tab=history', '/settings?tab=notifications']) {
+    for (const path of ['/assistant', '/assistant?tab=knowledge', '/agents', '/mcp', '/reports', '/reports?tab=weekly', '/settings', '/ai-models', '/settings?tab=mcp', '/settings?tab=history', '/settings?tab=notifications']) {
       await phone.goto(`${WEB}${path}`, { waitUntil: 'networkidle' });
       const w = await phone.evaluate(() => document.documentElement.scrollWidth);
       if (w > 390) wide.push(`${path} ${w}`);

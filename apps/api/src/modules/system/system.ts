@@ -182,14 +182,7 @@ export class SystemController {
   async health() {
     const mongo = this.conn.readyState === 1;
     const auto = await this.scheduler.status();
-    let ollama: 'up' | 'down' = 'down';
-    try {
-      const r = await fetch(`${config().OLLAMA_URL}/api/tags`, { signal: AbortSignal.timeout(1500) });
-      ollama = r.ok ? 'up' : 'down';
-    } catch {
-      ollama = 'down';
-    }
-    return { status: mongo ? 'ok' : 'degraded', time: new Date().toISOString(), version: '0.1.0', checks: { mongodb: mongo ? 'up' : 'down', redis: !auto.enabled ? 'disabled' : auto.state === 'ready' ? 'up' : auto.state, ollama, gmailOAuthConfigured: !!(config().GOOGLE_CLIENT_ID && config().GOOGLE_CLIENT_SECRET) } };
+    return { status: mongo ? 'ok' : 'degraded', time: new Date().toISOString(), version: '0.1.0', checks: { mongodb: mongo ? 'up' : 'down', redis: !auto.enabled ? 'disabled' : auto.state === 'ready' ? 'up' : auto.state, gmailOAuthConfigured: !!(config().GOOGLE_CLIENT_ID && config().GOOGLE_CLIENT_SECRET) } };
   }
 
   @Get('audit-logs')

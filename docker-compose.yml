@@ -3,7 +3,6 @@
 #   CAREEROS_MASTER_KEY=<openssl rand -hex 32>
 # .env is optional and only overrides the other settings below.
 #   docker compose up -d --build
-#   docker compose --profile ollama up -d   # also run a local Ollama container
 name: careeros
 
 x-key-file: &key-file
@@ -13,7 +12,12 @@ x-api-env: &api-env
   NODE_ENV: production
   MONGODB_URI: mongodb://mongo:27017/careeros
   REDIS_URL: redis://redis:6379
-  OLLAMA_URL: ${OLLAMA_URL:-http://ollama:11434}
+  OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
+  OPENROUTER_APP_TITLE: ${OPENROUTER_APP_TITLE:-CareerOS}
+  OPENROUTER_APP_URL: ${OPENROUTER_APP_URL:-}
+  BRAVE_SEARCH_API_KEY: ${BRAVE_SEARCH_API_KEY:-}
+  ADZUNA_APP_ID: ${ADZUNA_APP_ID:-}
+  ADZUNA_APP_KEY: ${ADZUNA_APP_KEY:-}
   WEB_ORIGIN: ${WEB_ORIGIN:-http://localhost:3000}
   ALLOW_REGISTRATION: ${ALLOW_REGISTRATION:-true}
   COOKIE_SECURE: ${COOKIE_SECURE:-auto}
@@ -45,13 +49,6 @@ services:
       test: ["CMD", "redis-cli", "ping"]
       interval: 10s
       retries: 10
-
-  ollama:
-    image: ollama/ollama:latest
-    profiles: [ollama]
-    restart: unless-stopped
-    volumes: [ollama-data:/root/.ollama]
-    ports: ["127.0.0.1:11434:11434"]
 
   api:
     build: { context: ., dockerfile: infrastructure/docker/api.Dockerfile }
@@ -89,5 +86,4 @@ services:
 volumes:
   mongo-data:
   redis-data:
-  ollama-data:
   storage:

@@ -4,6 +4,7 @@ import { MESSAGE_TYPES, messageVariantsPrompt, type MessageFacts } from './messa
 import { AGENT_PROMPTS, PROMPTS, promptId } from './prompt-registry';
 import * as P from './prompts';
 import { LlmRouter } from './router';
+import { OpenRouterClient, modelOf } from './openrouter';
 import { hashText } from './safety';
 import type { LlmMessage } from './types';
 
@@ -137,13 +138,13 @@ describe('prompt versions', () => {
   });
   it('every model call is recorded with its prompt version, and a deadline stops the retries (FAKE provider)', async () => {
     const seen: Array<string | null | undefined> = [];
-    const cfg = { id: 'f', kind: 'openai_compatible' as const, label: 'f', baseUrl: 'http://127.0.0.1:1', model: 'm', enabled: true, allowPersonalData: true, temperature: 0, maxTokens: 10, timeoutMs: 60000, inputCostPerMTok: 0, outputCostPerMTok: 0 };
     let calls = 0;
     const hang = ((_u: string, init: RequestInit) => {
       calls++;
       return new Promise((_r, reject) => init.signal?.addEventListener('abort', () => reject(new Error('aborted'))));
     }) as unknown as typeof fetch;
-    const r = new LlmRouter([cfg], {}, (u) => void seen.push(u.prompt), hang);
+    const m = modelOf({ id: 'example/one', pricing: { prompt: '0', completion: '0' }, context_length: 9000 }, 'chat', new Set())!;
+    const r = new LlmRouter({ client: new OpenRouterClient({ key: 'k', fetch: hang }), ready: async () => [{ id: m.id, model: m, state: 'ready', why: null, mode: 'text' }], claim: async () => undefined, used: async (u) => void seen.push(u.prompt) });
     await expect(r.chat({ task: 'chat', messages: [], containsPersonalData: false, deadlineMs: 60 })).rejects.toThrow();
     expect(calls).toBe(1);
     expect(seen).toEqual([`chat@${PROMPTS.chat.version}`]);

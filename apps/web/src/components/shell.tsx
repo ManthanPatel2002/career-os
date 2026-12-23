@@ -61,6 +61,7 @@ export const NAV: NavGroup[] = [
     { href: '/assistant', label: 'AI assistant' },
     { href: '/approvals', label: 'Approvals', count: 'approvals' },
     { href: '/agents', label: 'Agent activity' },
+    { href: '/ai-models', label: 'AI models' },
     { href: '/mcp', label: 'MCP manager' },
     { href: '/accounts', label: 'Accounts & capabilities' },
     { href: '/automation', label: 'Automation', also: ['/integrations'] },
@@ -206,7 +207,7 @@ function Sidebar({ me, onClose }: { me: Me; onClose: () => void }) {
   const path = usePathname();
   const router = useRouter();
   const nav = useApi<NavData>(['nav'], '/home/nav', { refetchInterval: 60_000 });
-  const health = useApi<any>(['health'], '/health', { refetchInterval: 120_000 });
+  const ai = useApi<{ ready: boolean; code: string; text: string }>(['ai-health'], '/ai/health', { refetchInterval: 120_000 });
   const active = activeHref(path);
   const d = nav.data;
   const n = (k?: Count) => (k && d ? d[k] : 0);
@@ -250,8 +251,8 @@ function Sidebar({ me, onClose }: { me: Me; onClose: () => void }) {
         })}
       </nav>
       <div className="mt-auto flex flex-col gap-3">
-        {health.data && health.data.checks.ollama !== 'up' && (
-          <Link href="/settings?tab=ai" title="No AI model is running. Rules and templates do the work until you add one." className="px-2 text-xs text-ink-muted underline-offset-2 hover:text-white hover:underline">AI offline mode</Link>
+        {ai.data && !ai.data.ready && (
+          <Link href="/ai-models" title={`${ai.data.text} Rules and templates do the work.`} className="px-2 text-xs text-ink-muted underline-offset-2 hover:text-white hover:underline">{ai.data.code === 'quota' || ai.data.code === 'budget' ? 'AI waits for new requests' : 'AI offline mode'}</Link>
         )}
         {!!d?.approvals && (
           <Link href="/approvals" className="flex items-center gap-2.5 rounded-xl border border-[#4A3B1C] bg-[#2A2418] px-3.5 py-3">

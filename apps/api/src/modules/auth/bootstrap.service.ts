@@ -41,28 +41,6 @@ export class BootstrapService {
           userId,
           timeZone,
           scheduleVersion: 5, // new users get the current rules directly
-          ai: {
-            providers: [
-              {
-                id: 'ollama-local',
-                kind: 'ollama',
-                label: 'Ollama (local)',
-                baseUrl: config().OLLAMA_URL,
-                model: 'qwen2.5:3b',
-                embeddingModel: 'nomic-embed-text',
-                enabled: false,
-                allowPersonalData: true,
-                temperature: 0.3,
-                maxTokens: 1500,
-                timeoutMs: 120000,
-                inputCostPerMTok: 0,
-                outputCostPerMTok: 0,
-              },
-            ],
-            defaultProviderId: 'ollama-local',
-            fallbackProviderIds: [],
-            taskRouting: {},
-          },
           matchWeights: { ...DEFAULT_MATCH_WEIGHTS },
           notifications: { inApp: true, browser: false, highMatchThreshold: 75, types: {} },
           onboarding: { step: 1, startedAt: new Date() },

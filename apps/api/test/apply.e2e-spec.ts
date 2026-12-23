@@ -14,7 +14,6 @@ process.env.MONGODB_URI = MONGO;
 process.env.NODE_ENV = 'test';
 process.env.ENABLE_QUEUES = 'false';
 process.env.STORAGE_DIR = `${__dirname}/../.e2e-storage-apply`;
-process.env.OLLAMA_URL = 'http://127.0.0.1:9';
 process.env.GOOGLE_CLIENT_ID = 'fixture';
 process.env.GOOGLE_CLIENT_SECRET = 'fixture';
 

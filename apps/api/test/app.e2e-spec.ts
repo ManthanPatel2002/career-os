@@ -13,7 +13,6 @@ process.env.MONGODB_URI = MONGO;
 process.env.NODE_ENV = 'test';
 process.env.ENABLE_QUEUES = 'false';
 process.env.STORAGE_DIR = `${__dirname}/../.e2e-storage`;
-process.env.OLLAMA_URL = 'http://127.0.0.1:9'; // nothing listens: AI stays offline, deterministic paths are tested
 
 // Load the compiled app with Node's own require (decorator metadata + ESM deps like pdfkit/fontkit work as in production).
 // Run `pnpm build` first (`pnpm test:e2e` does it).

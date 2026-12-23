@@ -212,7 +212,7 @@ export class GrowthService {
   async roadmap(userId: string, role: string, horizon: z.infer<typeof planQuerySchema>['horizon']) {
     const plan = await this.plan(userId, role, horizon);
     if (!plan.posts) throw new BadRequestException('There are no saved posts for this role yet, so there is nothing to plan from.');
-    if (!(await this.ai.canRun(userId, true))) throw new BadRequestException('Turn on an AI provider and allow it to use personal data in Settings. The plan itself works without it.');
+    if (!(await this.ai.canRun(userId, true))) throw new BadRequestException(`${await this.ai.whyNot(userId)} The plan itself works without it.`);
     const facts = JSON.stringify({ phases: plan.phases, learn: plan.learn.map((l) => `${l.skill}: ${l.why}`), projects: plan.projects, competencies: plan.notShown.map((c) => c.idea), strengths: plan.strengths.map((s) => s.skill) });
     const weeks = Math.round((GOAL_HORIZONS[horizon].days ?? 90) / 7);
     const { data, response } = await this.ai.structured(userId, { task: 'development_roadmap', messages: roadmapPrompt(role, weeks, facts), containsPersonalData: true, temperature: 0.3, maxTokens: 1200 }, roadmapSchema);

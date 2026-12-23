@@ -59,21 +59,25 @@ export class PrivateText {
 }
 
 export interface PersonWords { fullName?: string | null; email?: string | null; phone?: string | null; location?: string | null; address?: string | null; links?: Array<string | null | undefined> }
+const MARK = /\[(?:name|email|phone|address|link)(?:-\d+)?\]/g;
 const EMAIL = /[\p{L}\p{N}._%+-]+@[\p{L}\p{N}.-]+\.\p{L}{2,}/gu;
 /**
  * Name, email, phone and address out of a text that goes to a model, whatever the settings say: a better wording does not need
  * them. `show` puts them back.
  */
-export function withoutPerson(p: PersonWords): { hide: (text: string) => string; show: <T>(v: T) => T } {
+export function withoutPerson(p: PersonWords): { hide: (text: string) => string; show: <T>(v: T) => T; reserve: (text: string) => void } {
   const marks = new Map<string, string>();
   const known: Array<[string, string]> = [];
+  /** Markers that were in the text before. They belong to somebody else and are never filled in here. */
+  const taken = new Set<string>();
+  const reserve = (text: string) => { for (const m of text.match(MARK) ?? []) if (!marks.has(m)) taken.add(m); };
   const name = p.fullName?.trim();
   if (name) { known.push(['[name]', name]); for (const part of name.split(/\s+/)) if (part.length > 3) known.push(['[name]', part]); }
   for (const [m, v] of [['[email]', p.email], ['[phone]', p.phone], ['[address]', p.address], ['[address]', p.location], ...(p.links ?? []).map((l) => ['[link]', l])] as Array<[string, string | null | undefined]>) if (v?.trim()) known.push([m, v.trim()]);
   const put = (kind: string, value: string) => {
     for (const [m, v] of marks) if (v === value) return m;
     let m = kind;
-    for (let i = 2; marks.has(m); i++) m = kind.replace(']', `-${i}]`);
+    for (let i = 2; marks.has(m) || taken.has(m); i++) m = kind.replace(']', `-${i}]`);
     marks.set(m, value);
     return m;
   };
@@ -83,7 +87,7 @@ export function withoutPerson(p: PersonWords): { hide: (text: string) => string;
     out = out.replace(EMAIL, (x) => put('[email]', x));
     return out.replace(PHONE, (x) => (looksLikePhone(x) ? put('[phone]', x) : x));
   };
-  const back = (s: string) => s.replace(/\[(?:name|email|phone|address|link)(?:-\d+)?\]/g, (m) => marks.get(m) ?? m);
+  const back = (s: string) => s.replace(MARK, (m) => marks.get(m) ?? m);
   const show = <T>(v: T): T => (typeof v === 'string' ? back(v) : Array.isArray(v) ? v.map(show) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, show(x)])) : v) as T;
-  return { hide, show };
+  return { hide, show, reserve };
 }

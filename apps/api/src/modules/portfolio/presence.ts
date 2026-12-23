@@ -145,7 +145,7 @@ export class PresenceService {
   }
 
   private async reword(userId: string, type: PresenceType, base: PresenceDraft, sources: PresenceSource[], voice: 'first' | 'third', f: PresenceFacts) {
-    if (!(await this.ai.canRun(userId, true))) return { generatedBy: 'rules', notice: 'No AI provider may read personal data, so this is put together from your own sentences.' };
+    if (!(await this.ai.canRun(userId, true))) return { generatedBy: 'rules', notice: `This is put together from your own sentences. ${await this.ai.whyNot(userId)}` };
     try {
       const t = PRESENCE_TYPES[type];
       const headings = type === 'case_study';

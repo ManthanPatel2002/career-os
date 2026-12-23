@@ -42,7 +42,7 @@ export function SafetyRules() {
           <Limit label="Daily limit for LinkedIn messages" value={s.linkedinPerDay} max={s.max.linkedin} sent={s.today.linkedin.sent} busy={save.isPending} onSave={(n) => save.mutate({ linkedinPerDay: n })} />
           <Limit label="Daily limit for emails" value={s.emailPerDay} max={s.max.email} sent={s.today.email.sent} busy={save.isPending} onSave={(n) => save.mutate({ emailPerDay: n })} />
           <Rule label="Stop a source when it shows a CAPTCHA or sign-in, and tell me" hint="CareerOS then leaves the site alone for a day. It never tries to get past such a page." on={s.stopOnBlock} busy={save.isPending} onChange={(v) => save.mutate({ stopOnBlock: v })} />
-          <Rule label="Keep all data on this computer" hint={s.localOnly ? (online ? `Not used now: ${online}. Writing help comes from an AI on this computer or from fixed templates.` : 'No online AI service is used.') : online ? `Switched on now: ${online}. This rule stops them.` : 'No online AI service is set up. This rule keeps it that way.'} on={s.localOnly} busy={save.isPending} onChange={(v) => save.mutate({ localOnly: v })} />
+          <Rule label="Keep all data on this computer" hint={s.localOnly ? (online ? `Not used now: ${online}. Writing help comes from fixed templates.` : 'No online AI service is used.') : online ? `Switched on now: ${online}. This rule stops them.` : 'No online AI service is set up. This rule keeps it that way.'} on={s.localOnly} busy={save.isPending} onChange={(v) => save.mutate({ localOnly: v })} />
         </div>
       )}
     </Card>

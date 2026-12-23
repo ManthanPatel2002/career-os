@@ -327,16 +327,16 @@ describe('CareerOS UI', () => {
     await page.getByRole('button', { name: 'Cancel' }).click();
   });
 
-  test('a hosted AI provider is added without personal-data consent by default', async () => {
+  test('AI models: the old address leads there, and without a key nothing is called connected', async () => {
     await page.goto(`${WEB}/settings?tab=services`);
-    await page.getByRole('button', { name: 'Add' }).click();
-    await page.getByRole('textbox', { name: /^Id\b/ }).fill('hosted-test');
-    await page.getByLabel('Kind').selectOption('openai_compatible');
-    assert.equal(await page.getByLabel(/Allow personal data/).isChecked(), false);
-    await page.getByLabel('Chat model').fill('some-model');
-    await page.getByRole('button', { name: 'Save' }).click();
-    await toast('Provider saved').waitFor();
-    await page.getByText('no personal data').first().waitFor();
+    await page.waitForURL(/\/ai-models/);
+    await page.getByText('Not set up', { exact: true }).waitFor();
+    await page.getByRole('button', { name: 'Add key' }).click();
+    await page.getByRole('dialog').getByLabel(/^Key/).fill('sk-proj-of-another-service-000');
+    assert.equal(await page.getByRole('button', { name: 'Save and check' }).isDisabled(), true);
+    await page.getByRole('dialog').getByRole('button', { name: 'Cancel' }).click();
+    assert.equal(await page.getByRole('checkbox', { name: 'AI may read my private texts' }).isChecked(), false);
+    assert.equal(await page.getByRole('checkbox', { name: 'Free models only' }).isChecked(), true);
   });
 
   test('accounts page: honest per-platform status and a capability matrix', async () => {

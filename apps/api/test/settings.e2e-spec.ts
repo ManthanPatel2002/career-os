@@ -10,6 +10,8 @@ import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { inflateRawSync } from 'node:zlib';
 import request from 'supertest';
+import { fakeModel } from './helpers';
+import { KEY as fakeKey } from '../../../packages/ai/testing/fake-openrouter.cjs';
 
 const MONGO = (process.env.E2E_MONGODB_URI ?? 'mongodb://127.0.0.1:27017/careeros_e2e').trim().replace(/careeros_e2e/, 'careeros_settings_e2e');
 const STORAGE = join(__dirname, '../.e2e-storage-settings');
@@ -17,7 +19,6 @@ process.env.MONGODB_URI = MONGO;
 process.env.NODE_ENV = 'test';
 process.env.ENABLE_QUEUES = 'false';
 process.env.STORAGE_DIR = STORAGE;
-process.env.OLLAMA_URL = 'http://127.0.0.1:9';
 
 const load = createRequire(__filename);
 const { createApp } = load('../dist/main.js');
@@ -30,7 +31,8 @@ const { extractText } = load('@careeros/document-engine');
 const DAY = 86400_000;
 const PASSWORD = 'Correct-Horse-9-Battery';
 const PHONE = '+91 98765 43210';
-const SECRET_KEY = 'fixture-ai-key-000111222';
+const SECRET_KEY = fakeKey;
+const OLD_KEY = 'fixture-ai-key-000111222';
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 /** Reads a ZIP file the way an unpacker does: from the list at its end. */
@@ -55,7 +57,8 @@ describe('CareerOS redesign: settings, backup, privacy and reports (e2e)', () =>
   let db: any;
   const realFetch = globalThis.fetch;
   /** What the FAKE AI service was asked, and what it answers. */
-  const asked: string[] = [];
+  let askedOld = 0;
+  let ai: Awaited<ReturnType<typeof fakeModel>>;
   let aiAnswer: (prompt: string) => string = () => 'ok';
   let revokedAtGoogle = 0;
 
@@ -87,8 +90,9 @@ describe('CareerOS redesign: settings, backup, privacy and reports (e2e)', () =>
     const job = (await me.get('/jobs?limit=5').expect(200)).body.items[0];
     const a = (await me.post('/applications', { jobId: job._id, title: job.title, company: job.company }).expect(201)).body;
     await db.applications.updateOne({ _id: a._id }, { $set: { status: 'applied', appliedAt: new Date(Date.now() - 2 * DAY), followUpAt: new Date(Date.now() - DAY) } });
-    await me.post('/settings/ai/providers', { id: 'cloud', kind: 'openai_compatible', label: 'FIXTURE Cloud AI', baseUrl: 'https://ai.fixture.example/v1', apiKey: SECRET_KEY, model: 'fixture-model', enabled: true, allowPersonalData: true }).expect(201);
-    await me.put('/settings/ai', { defaultProviderId: 'cloud' }).expect(200);
+    await ai.on(db, me.id);
+    // A service from before OpenRouter: it stays stored and is never ai.asked.
+    await db.settings.updateOne({ userId: me.id }, { $set: { 'ai.defaultProviderId': 'cloud', 'ai.providers': [{ id: 'cloud', kind: 'openai_compatible', label: 'FIXTURE Cloud AI', baseUrl: 'https://ai.fixture.example/v1', apiKeyEnc: app.get(CryptoService).encrypt(OLD_KEY), model: 'fixture-model', enabled: true, allowPersonalData: true }] } });
     const c = app.get(CryptoService);
     await db.emailAccounts.create({ userId: me.id, provider: 'gmail', email: 'owner@gmail.example', status: 'connected', tokenEnc: c.encrypt(JSON.stringify({ refresh_token: 'fixture-refresh-token' })) });
     await db.mcpServers.create({ userId: me.id, name: 'FIXTURE server', transport: 'streamable_http', url: 'https://mcp.fixture.example/mcp', trust: 'verified', auth: 'api_key', status: 'connected', headersEnc: c.encrypt(JSON.stringify({ 'x-api-key': 'fixture-mcp-key-4f2a' })) });
@@ -132,15 +136,11 @@ describe('CareerOS redesign: settings, backup, privacy and reports (e2e)', () =>
     await c.dropDatabase();
     await c.close();
     rmSync(STORAGE, { recursive: true, force: true });
+    ai = await fakeModel();
+    ai.state.reply = (raw: string) => aiAnswer(raw);
     globalThis.fetch = (async (u: any, init: any) => {
       const url = String(u);
-      if (url.startsWith('https://ai.fixture.example/')) {
-        const body = JSON.parse(init.body);
-        const prompt = body.messages ? body.messages.map((m: any) => m.content).join('\n') : JSON.stringify(body.input ?? '');
-        asked.push(prompt);
-        if (url.endsWith('/embeddings')) return new Response('{}', { status: 404 });
-        return new Response(JSON.stringify({ model: 'fixture-model', choices: [{ message: { content: aiAnswer(prompt) } }], usage: { prompt_tokens: 10, completion_tokens: 5 } }), { status: 200, headers: { 'content-type': 'application/json' } });
-      }
+      if (url.startsWith('https://ai.fixture.example/')) askedOld++;
       if (url.startsWith('https://oauth2.googleapis.com/revoke')) {
         revokedAtGoogle++;
         return new Response('{}', { status: 200 });
@@ -155,6 +155,8 @@ describe('CareerOS redesign: settings, backup, privacy and reports (e2e)', () =>
   afterAll(async () => {
     globalThis.fetch = realFetch;
     await app?.close();
+    ai?.stop();
+    expect(askedOld).toBe(0);
     rmSync(STORAGE, { recursive: true, force: true });
   });
 
@@ -164,7 +166,7 @@ describe('CareerOS redesign: settings, backup, privacy and reports (e2e)', () =>
       const f = await backup(me);
       expect(f).toMatchObject({ kind: 'manual', opens: 'here', files: 2, hasPassword: false });
       const raw = readFileSync(join(folder(me), f.name));
-      for (const text of ['Ward nurse', 'FIXTURE Hospital', PHONE, SECRET_KEY, 'reference letter']) expect(raw.includes(text)).toBe(false);
+      for (const text of ['Ward nurse', 'FIXTURE Hospital', PHONE, SECRET_KEY, OLD_KEY, 'reference letter']) expect(raw.includes(text)).toBe(false);
       // Open it with the service itself and look at the plain lines.
       const svc = app.get(BackupService) as any;
       const { readBackup, readHeader } = load('../dist/modules/backup/backup-file.js');
@@ -173,7 +175,7 @@ describe('CareerOS redesign: settings, backup, privacy and reports (e2e)', () =>
       const lines: any[] = [];
       for await (const r of readBackup(path, h, await svc.key(h))) lines.push(r);
       const all = JSON.stringify(lines);
-      for (const secret of [SECRET_KEY, 'fixture-refresh-token', 'fixture-mcp-key', 'fixture-hash', 'apiKeyEnc":"', 'passwordHash']) expect(all.includes(secret)).toBe(false);
+      for (const secret of [SECRET_KEY, OLD_KEY, 'fixture-refresh-token', 'fixture-mcp-key', 'fixture-hash', 'apiKeyEnc":"', 'passwordHash']) expect(all.includes(secret)).toBe(false);
       expect(all).toContain('FIXTURE Hospital');
       expect(all).toContain(PHONE);
       expect(all).not.toContain(STORAGE);
@@ -201,7 +203,8 @@ describe('CareerOS redesign: settings, backup, privacy and reports (e2e)', () =>
       expect((await me.file(`/career-documents/${doc._id}/file`).expect(200)).body.toString()).toBe('FIXTURE reference letter, second version');
       // The key and the sign-ins are those of now.
       const s: any = await db.settings.findOne({ userId: me.id }).lean();
-      expect(app.get(CryptoService).decrypt(s.ai.providers.find((p: any) => p.id === 'cloud').apiKeyEnc)).toBe(SECRET_KEY);
+      expect(app.get(CryptoService).decrypt(s.ai.providers.find((p: any) => p.id === 'cloud').apiKeyEnc)).toBe(OLD_KEY);
+      expect(app.get(CryptoService).decrypt(s.ai.openrouter.keyEnc)).toBe(SECRET_KEY);
       expect((await db.emailAccounts.findOne({ userId: me.id }).lean()).status).toBe('connected');
       expect((await db.mcpServers.findOne({ userId: me.id }).select('+headersEnc').lean()).headersEnc).toBeTruthy();
       // The state just before the restore is a backup of its own.
@@ -213,14 +216,14 @@ describe('CareerOS redesign: settings, backup, privacy and reports (e2e)', () =>
       const me = await filled();
       await me.put('/settings/safety', { emailPerDay: 7 }).expect(200);
       const f = await backup(me);
-      await me.put('/settings/ai/providers/cloud', { allowPersonalData: false }).expect(200);
+      await me.put('/ai', { allowPrivate: false }).expect(200);
       await me.put('/settings/safety', { emailPerDay: 3, aiOff: true }).expect(200);
       expect((await restore(me, f.name)).last.ok).toBe(true);
       expect((await db.scheduled.find({ userId: me.id }).lean()).map((x: any) => x.status)).toEqual(['cancelled']);
       expect((await db.emails.find({ userId: me.id }).lean()).map((x: any) => x.status)).toEqual(['cancelled']);
       expect((await db.approvals.find({ userId: me.id }).lean()).map((x: any) => x.status)).toEqual(['cancelled']);
       expect((await me.get('/settings/safety').expect(200)).body).toMatchObject({ emailPerDay: 3, aiOff: true });
-      expect((await me.get('/settings').expect(200)).body.ai.providers.find((p: any) => p.id === 'cloud').allowPersonalData).toBe(false);
+      expect((await me.get('/ai').expect(200)).body).toMatchObject({ allowPrivate: false, freeOnly: true, key: { set: true } });
       for (const r of (await db.rules.find({ userId: me.id }).lean()) as any[]) expect(+r.lastScheduledFor).toBeGreaterThan(Date.now() - 60_000);
     });
 
@@ -324,7 +327,8 @@ describe('CareerOS redesign: settings, backup, privacy and reports (e2e)', () =>
       expect((await b.get('/profile').expect(200)).body.headline).toBe('Ward nurse');
       const doc = (await b.get('/career-documents').expect(200)).body[0];
       expect((await b.file(`/career-documents/${doc._id}/file`).expect(200)).body.toString()).toBe('FIXTURE reference letter, second version');
-      expect((await b.get('/settings').expect(200)).body.ai.providers.find((p: any) => p.id === 'cloud').hasApiKey).toBe(false); // the key has to be typed again
+      expect((await b.get('/settings').expect(200)).body.ai.providers.find((p: any) => p.id === 'cloud').hasApiKey).toBe(false);
+      expect((await b.get('/ai').expect(200)).body).toMatchObject({ allowPrivate: false, key: { set: false } }); // the key has to be typed again
       expect((await b.get('/mcp/servers').expect(200)).body[0]).toMatchObject({ status: 'registered', hasCredentials: false });
       // A third account cannot take the same records.
       const c3 = await person();
@@ -479,7 +483,7 @@ describe('CareerOS redesign: settings, backup, privacy and reports (e2e)', () =>
       expect(z.get('tables/contacts.csv')!.toString()).toContain(`"'=HYPERLINK(""https://x.example"")",,"Komma, GmbH"`);
       expect(z.get('tables/applications.csv')!.toString()).toContain('Ward Nurse,FIXTURE Hospital,applied');
       const everything = Buffer.concat([...z.values()]).toString('latin1');
-      for (const secret of [SECRET_KEY, 'fixture-refresh-token', 'fixture-mcp-key', 'v1:', STORAGE]) expect(everything.includes(secret)).toBe(false);
+      for (const secret of [SECRET_KEY, OLD_KEY, 'fixture-refresh-token', 'fixture-mcp-key', 'v1:', STORAGE]) expect(everything.includes(secret)).toBe(false);
       const json = (await me.get('/data/export').expect(200)).body;
       expect(json.applications).toHaveLength(1);
     });
@@ -552,37 +556,38 @@ describe('CareerOS redesign: settings, backup, privacy and reports (e2e)', () =>
   describe('AI privacy', () => {
     it('phone and pay never reach the AI service, and come back in the answer', async () => {
       const me = await filled();
-      asked.length = 0;
+      ai.asked.length = 0;
       aiAnswer = () => 'Write to them, and give your number [phone-1].';
       const r = (await me.post('/agents/chat', { message: `Which applications need a follow-up? My number is ${PHONE}, my expected salary is 1200000.` }).expect(201)).body;
-      expect(asked.length).toBeGreaterThan(0);
-      for (const p of asked) expect(p).not.toMatch(/98765|43210|1200000|1500000/);
+      expect(ai.asked.length).toBeGreaterThan(0);
+      for (const p of ai.asked) expect(p).not.toMatch(/98765|43210|1200000|1500000/);
       expect(r.answer).toContain(PHONE);
-      expect(r.used).toMatchObject({ model: 'cloud', lookups: expect.arrayContaining(['Read application statuses']) });
+      expect(r.used).toMatchObject({ model: 'openrouter', lookups: expect.arrayContaining(['Read application statuses']) });
       expect(r.used.ms).toBeGreaterThanOrEqual(0);
       expect(r.followUps).toEqual([expect.objectContaining({ kind: 'application', title: 'Ward Nurse', company: 'FIXTURE Hospital' })]);
       const conv = (await me.get(`/agents/conversations/${r.conversationId}`).expect(200)).body;
-      expect(conv.messages[1]).toMatchObject({ used: { model: 'cloud' }, followUps: [{ title: 'Ward Nurse' }] });
-      // Switched off, the text goes as it is.
+      expect(conv.messages[1]).toMatchObject({ used: { model: 'openrouter' }, followUps: [{ title: 'Ward Nurse' }] });
+      // Switched off, the pay goes as it is. Contact details never do.
       await me.put('/settings/safety', { hidePrivate: false }).expect(200);
-      asked.length = 0;
-      await me.post('/agents/chat', { message: `Which applications are open? Call me on ${PHONE}` }).expect(201);
-      expect(asked.join('\n')).toContain(PHONE);
+      ai.asked.length = 0;
+      await me.post('/agents/chat', { message: `Which applications are open? Call me on ${PHONE}, my expected salary is 1200000.` }).expect(201);
+      expect(ai.asked.join('\n')).toContain('1200000');
+      expect(ai.asked.join('\n')).not.toMatch(/98765|43210/);
     });
 
     it('says what is shared and with whom, for each choice', async () => {
       const me = await filled();
-      expect((await me.get('/agents/sharing').expect(200)).body).toMatchObject({ model: { label: 'FIXTURE Cloud AI', model: 'fixture-model', local: false }, reason: null, hidePrivate: true, documents: true });
-      await me.put('/settings/ai/providers/cloud', { allowPersonalData: false }).expect(200);
+      expect((await me.get('/agents/sharing').expect(200)).body).toMatchObject({ model: { label: 'OpenRouter', model: 'z-ai/glm-5.3:free', local: false }, reason: null, hidePrivate: true, documents: true });
+      await me.put('/ai', { allowPrivate: false }).expect(200);
       expect((await me.get('/agents/sharing').expect(200)).body).toMatchObject({ model: null, reason: 'no_consent', documents: false });
       await me.put('/settings/safety', { aiOff: true }).expect(200);
       expect((await me.get('/agents/sharing').expect(200)).body).toMatchObject({ model: null, reason: 'off' });
-      asked.length = 0;
-      await me.put('/settings/ai/providers/cloud', { allowPersonalData: true }).expect(200);
+      ai.asked.length = 0;
+      await me.put('/ai', { allowPrivate: true }).expect(200);
       const r = (await me.post('/agents/chat', { message: 'Which applications need a follow-up?' }).expect(201)).body;
       expect(r.providerId).toBe('offline');
-      expect((await me.post('/settings/ai/providers/cloud/test').expect(201)).body).toMatchObject({ ok: false, detail: expect.stringMatching(/switched off/) });
-      expect(asked).toEqual([]);
+      expect((await me.post('/ai/test').expect(200)).body).toMatchObject({ ok: false, detail: expect.stringMatching(/switched off/) });
+      expect(ai.asked).toEqual([]);
       const fresh = await person();
       expect((await fresh.get('/agents/sharing').expect(200)).body).toMatchObject({ model: null, reason: 'not_set_up' });
     });
@@ -608,7 +613,7 @@ describe('CareerOS redesign: settings, backup, privacy and reports (e2e)', () =>
       const text = res.body.toString('utf8');
       expect(text.split('\r\n')[0]).toBe('\uFEFFTime (UTC),Agents,Task,Started by,Tools called,AI model,Prompt version,Duration (s),Result,Notes');
       expect(text).toContain("Job Intelligence,'=1+1,A question");
-      expect(text).toMatch(/"Application, Contacts",Answer a question,A question,"contacts\.due, applications\.status",fixture-model,chat@2/);
+      expect(text).toMatch(/"Application, Contacts",Answer a question,A question,"contacts\.due, applications\.status",z-ai\/glm-5\.3:free,chat@2/);
       expect(text).not.toContain('need a follow-up'); // questions are not in the log
       expect((await me.file('/agents/runs/export?agent=job_intelligence').expect(200)).body.toString().trim().split('\r\n')).toHaveLength(2);
       await me.get('/agents/runs?agent=nobody').expect(400);

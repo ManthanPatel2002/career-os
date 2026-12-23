@@ -7,13 +7,13 @@ import mongoose from 'mongoose';
 import { rmSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import request from 'supertest';
+import { fakeModel } from './helpers';
 
 const MONGO = (process.env.E2E_MONGODB_URI ?? 'mongodb://127.0.0.1:27017/careeros_e2e').trim().replace(/careeros_e2e/, 'careeros_setup_e2e');
 process.env.MONGODB_URI = MONGO;
 process.env.NODE_ENV = 'test';
 process.env.ENABLE_QUEUES = 'false';
 process.env.STORAGE_DIR = `${__dirname}/../.e2e-storage-setup`;
-process.env.OLLAMA_URL = 'http://127.0.0.1:9';
 process.env.GOOGLE_CLIENT_ID = 'fixture';
 process.env.GOOGLE_CLIENT_SECRET = 'fixture';
 
@@ -210,19 +210,24 @@ describe('Profile, accounts and setup (e2e)', () => {
   });
 
   it('“keep my data on this computer” switches online AI off everywhere, and gives it back', async () => {
-    await post('/settings/ai/providers', { id: 'fixture-online', kind: 'anthropic', label: 'FIXTURE online AI', model: 'fixture', apiKey: 'fixture', enabled: true, allowPersonalData: true }).expect(201);
-    const online = ((await get('/settings/safety').expect(200)).body.online as any[]).map((p) => p.label);
-    expect(online).toEqual(['FIXTURE online AI']);
-    const pid = (await get('/settings/safety')).body.online[0].id;
-    await put('/settings/safety', { localOnly: true }).expect(200);
-    let asked = 0;
-    outside.set('https://api.anthropic.com/', () => { asked++; return { status: 500, body: {} }; });
-    expect((await post(`/settings/ai/providers/${pid}/test`).expect(201)).body).toMatchObject({ ok: false, detail: expect.stringContaining('on this computer') });
-    expect(asked).toBe(0);
-    expect((await get('/accounts')).body.accounts.find((c: any) => c.id === `ai:${pid}`)).toMatchObject({ state: 'not_connected', testable: false, reads: 'Nothing now' });
-    await put('/settings/safety', { localOnly: false }).expect(200);
-    expect((await get('/accounts')).body.accounts.find((c: any) => c.id === `ai:${pid}`)).toMatchObject({ state: 'connected', reads: 'Job texts and your profile' });
-    await del(`/settings/ai/providers/${pid}`).expect(200);
+    const ai = await fakeModel();
+    try {
+      await ai.on(db, userId);
+      const online = ((await get('/settings/safety').expect(200)).body.online as any[]).map((p) => p.label);
+      expect(online).toEqual(['OpenRouter']);
+      const card = async () => (await get('/accounts')).body.accounts.find((c: any) => c.id === 'ai:openrouter');
+      await put('/settings/safety', { localOnly: true }).expect(200);
+      expect((await post('/accounts/ai:openrouter/test').expect(201)).body).toMatchObject({ ok: false, detail: expect.stringContaining('on this computer') });
+      expect(ai.or.asked).toEqual([]);
+      expect(await card()).toMatchObject({ state: 'not_connected', testable: false, reads: 'Nothing now' });
+      await put('/settings/safety', { localOnly: false }).expect(200);
+      expect(await card()).toMatchObject({ state: 'connected', reads: 'Job texts and your profile', identifier: 'sk-or-…abcd' });
+      await ai.off(db, userId);
+      // An AI service from before OpenRouter cannot be added any more.
+      expect((await post('/settings/ai/providers', { id: 'fixture-online', kind: 'anthropic', label: 'FIXTURE online AI', model: 'fixture', apiKey: 'fixture' }).expect(400)).body.message).toMatch(/OpenRouter only/);
+    } finally {
+      ai.stop();
+    }
   });
 
   it('the portfolio page joins repositories and projects; a new one waits for your word, and one you take out is named to nobody', async () => {

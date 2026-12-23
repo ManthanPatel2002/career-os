@@ -107,7 +107,7 @@ export class ResumeChecks {
   /** What a first reader finds hard to understand: an opinion of a model, so it has no weight in the result. */
   private async clarity(userId: string, d: ResumeDocument, person: any): Promise<CheckItem> {
     const label = 'Easy to understand (opinion of the AI model)';
-    if (!(await this.ai.canRun(userId, true))) return { ...checkItem('content', 'clarity', label, 0, 'info', []), state: 'info', findings: [{ key: 'clarity:none', text: 'No AI model may read your resume, so nobody was asked. You can connect one in the settings.' }] };
+    if (!(await this.ai.canRun(userId, true))) return { ...checkItem('content', 'clarity', label, 0, 'info', []), state: 'info', findings: [{ key: 'clarity:none', text: `No AI model was asked. ${await this.ai.whyNot(userId)}` }] };
     const veil = withoutPerson({ ...person, links: Object.values(person?.links ?? {}) as string[] });
     const lines = [...(d.summary ? [{ text: d.summary, place: { step: 3, section: 'summary' } as CheckPlace }] : []), ...[...d.experience.map((e) => ({ e, step: 4 })), ...d.projects.map((e) => ({ e, step: 6 }))].flatMap(({ e, step }) => e.bullets.map((text, line) => ({ text, place: { step, entry: e.id, line, quote: text } as CheckPlace })))].slice(0, 60);
     try {

@@ -56,17 +56,11 @@ The setup leads you through resume, accounts, preferences and the first scan. Yo
 4. **Automation → Run scan now**, then open **Discover jobs**.
 5. **Automation**: set the time of the daily scan.
    Hiring posts: **Hiring feed → Add a post**. The browser button, Gmail alerts and public posts are optional: [HIRING_POSTS.md](HIRING_POSTS.md).
-6. Optional: **Settings → AI services → Add Ollama** (see below), and Gmail (see INTEGRATIONS.md).
+6. Optional: **AI models → Add key** (see below), and Gmail (see INTEGRATIONS.md).
 
-## 6. Optional: local AI with Ollama
+## 6. Optional: AI through OpenRouter
 
-```bash
-curl -fsSL https://ollama.com/install.sh | sh
-ollama pull qwen2.5:7b-instruct      # 16 GB RAM; use qwen2.5:3b on 8 GB
-ollama pull nomic-embed-text
-```
-
-Settings → AI services → Add → Ollama, base URL `http://127.0.0.1:11434`, model `qwen2.5:7b-instruct`, embedding model `nomic-embed-text` → Test. Then **Assistant** and document generation use it; click *Reindex* on the **Portfolio & GitHub** page (knowledge base) to build embeddings.
+Make a free key on [openrouter.ai/keys](https://openrouter.ai/keys), then **AI models → Add key → Test connection and models**. Details: [INTEGRATIONS.md](INTEGRATIONS.md#openrouter-all-ai). Without a key CareerOS works with rules and templates.
 
 ## 7. Tests
 

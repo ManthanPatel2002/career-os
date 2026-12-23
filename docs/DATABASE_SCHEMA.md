@@ -369,8 +369,9 @@ Indexes: `{"userId":1}`; `{"userId":1,"key":1}` unique
 | `trigger` | String (manual \| automation) |
 | `mode` | String (full \| incremental) |
 | `params` | Mixed |
-| `status` | String (running \| completed \| partial \| failed \| skipped) |
+| `status` | String (running \| completed \| partial \| failed \| skipped \| interrupted) |
 | `startedAt` | Date |
+| `aliveAt` | Date |
 | `finishedAt` | Date |
 | `perSource` | [source, fetched, created, updated, duplicates, skipped, error, durationMs, attempts, skippedReason, olderThanCursor, unchanged, rematched, filtered] |
 | `totals.fetched` | Number |
@@ -379,6 +380,7 @@ Indexes: `{"userId":1}`; `{"userId":1,"key":1}` unique
 | `totals.duplicates` | Number |
 | `totals.filtered` | Number |
 | `automationRunId` | ObjectId |
+| `researchRunId` | ObjectId |
 
 Indexes: `{"userId":1}`; `{"userId":1,"startedAt":-1}`
 
@@ -926,6 +928,13 @@ Indexes: `{"userId":1}`
 | `ok` | Boolean |
 | `error` | String |
 | `prompt` | String |
+| `work` | String |
+| `budget` | String |
+| `items` | Number |
+| `why` | String |
+| `free` | Boolean |
+| `second` | Boolean |
+| `researchRunId` | ObjectId |
 
 Indexes: `{"userId":1}`; `{"userId":1,"createdAt":-1}`
 
@@ -1053,6 +1062,29 @@ Indexes: `{"userId":1}`; `{"userId":1,"createdAt":-1}`
 | `ai.defaultProviderId` | String |
 | `ai.fallbackProviderIds` | [String] |
 | `ai.taskRouting` | Mixed |
+| `ai.openrouter.keyEnc` | String |
+| `ai.openrouter.keyAt` | Date |
+| `ai.openrouter.test.at` | Date |
+| `ai.openrouter.test.ok` | Boolean |
+| `ai.openrouter.test.kind` | String |
+| `ai.openrouter.test.detail` | String |
+| `ai.openrouter.freeOnly` | Boolean |
+| `ai.openrouter.monthlyLimitUsd` | Number |
+| `ai.openrouter.allowPrivate` | Boolean |
+| `ai.openrouter.allowPrivateAt` | Date |
+| `ai.openrouter.budget.research` | Number |
+| `ai.openrouter.budget.other` | Number |
+| `ai.openrouter.budget.reserve` | Number |
+| `ai.openrouter.order` | Mixed |
+| `ai.openrouter.off` | [String] |
+| `ai.openrouter.checks` | [model, at, ok, mode, ms, kind, detail, lastOkAt, lastErrorAt, lastError] |
+| `ai.openrouter.quota.used` | Number |
+| `ai.openrouter.quota.limit` | Number |
+| `ai.openrouter.quota.at` | Date |
+| `ai.openrouter.quota.until` | Date |
+| `ai.openrouter.paused.at` | Date |
+| `ai.openrouter.paused.model` | String |
+| `ai.openrouter.paused.costUsd` | Number |
 | `matchWeights` | Mixed |
 | `notifications` | Mixed |
 | `scan` | Mixed |
@@ -1368,6 +1400,7 @@ Indexes: `{"userId":1}`; `{"userId":1,"deletedAt":1,"status":1,"targetDate":1}`
 | `name` | String, required |
 | `params` | Mixed |
 | `openedAt` | Date |
+| `research` | Embedded |
 
 Indexes: `{"userId":1}`; `{"userId":1,"name":1}` unique
 
@@ -1577,3 +1610,124 @@ Indexes: `{"userId":1}`; `{"userId":1,"status":1,"updatedAt":-1}`; `{"userId":1,
 | `payments` | [date, amount, note] |
 
 Indexes: `{"userId":1}`; `{"userId":1,"number":1}` unique; `{"userId":1,"projectId":1}`; `{"userId":1,"status":1,"dueDate":1}`
+
+## `research_runs` (ResearchRun)
+
+| Field | Type |
+| --- | --- |
+| `userId` | ObjectId → User, required |
+| `savedSearchId` | ObjectId |
+| `trigger` | String (manual \| automation) |
+| `automationRunId` | ObjectId |
+| `sentence` | String |
+| `plan` | Mixed |
+| `mode` | String (all \| new \| day \| week \| dates) |
+| `from` | Date |
+| `to` | Date |
+| `minScore` | Number |
+| `status` | String (running \| completed \| partial \| failed \| cancelled \| interrupted) |
+| `steps` | [key, state, startedAt, finishedAt, note] |
+| `sources` | [key, label, state, found, created, updated, duplicates, unchanged, older, filtered, error, note, ms, startedAt, finishedAt, reachedBack] |
+| `results` | [jobId, source, isNew, updated, fit, score, order, group, why] |
+| `counts` | Mixed |
+| `ai.requests` | Number |
+| `ai.inputTokens` | Number |
+| `ai.outputTokens` | Number |
+| `ai.saved` | Number |
+| `ai.models` | [String] |
+| `ai.waiting` | Mixed |
+| `ai.note` | String |
+| `web` | Mixed |
+| `report` | Mixed |
+| `error` | String |
+| `startedAt` | Date |
+| `aliveAt` | Date |
+| `cancelAt` | Date |
+| `finishedAt` | Date |
+| `seq` | Number |
+
+Indexes: `{"userId":1}`; `{"userId":1,"startedAt":-1}`; `{"status":1,"aliveAt":1}`
+
+## `research_events` (ResearchEvent)
+
+| Field | Type |
+| --- | --- |
+| `userId` | ObjectId → User, required |
+| `runId` | ObjectId, required |
+| `seq` | Number, required |
+| `at` | Date, required |
+| `kind` | String, required |
+| `text` | String |
+| `data` | Mixed |
+
+Indexes: `{"userId":1}`; `{"runId":1,"seq":1}` unique; `{"at":1}` expires after 7776000 s
+
+## `research_sync` (ResearchSync)
+
+| Field | Type |
+| --- | --- |
+| `userId` | ObjectId → User, required |
+| `search` | String, required |
+| `source` | String, required |
+| `lastPostedAt` | Date |
+| `seen` | [String] |
+| `lastFullScanAt` | Date |
+| `lastIncrementalAt` | Date |
+
+Indexes: `{"userId":1}`; `{"userId":1,"search":1,"source":1}` unique
+
+## `raw_items` (RawItem)
+
+| Field | Type |
+| --- | --- |
+| `userId` | ObjectId → User, required |
+| `source` | String, required |
+| `key` | String, required |
+| `url` | String |
+| `title` | String |
+| `text` | String |
+| `textHash` | String, required |
+| `postedAt` | Date |
+| `foundAt` | Date, required |
+| `runId` | ObjectId |
+| `jobId` | ObjectId |
+
+Indexes: `{"userId":1}`; `{"userId":1,"source":1,"key":1,"textHash":1}` unique; `{"userId":1,"jobId":1}`; `{"foundAt":1}` expires after 15552000 s
+
+## `llm_models` (LlmModel)
+
+| Field | Type |
+| --- | --- |
+| `id` | String, required |
+| `name` | String |
+| `free` | Boolean |
+| `prices.input` | Number |
+| `prices.output` | Number |
+| `prices.request` | Number |
+| `prices.image` | Number |
+| `context` | Number |
+| `maxOutput` | Number |
+| `kind` | String (chat \| decision) |
+| `input` | [String] |
+| `params` | [String] |
+| `reasoning` | Mixed |
+| `keepsNothing` | Boolean |
+| `endsAt` | Date |
+| `alias` | Boolean |
+| `listedAt` | Date |
+| `goneAt` | Date |
+
+Indexes: `{"id":1}` unique
+
+## `llm_cache` (LlmCache)
+
+| Field | Type |
+| --- | --- |
+| `userId` | ObjectId → User, required |
+| `key` | String, required |
+| `task` | String |
+| `model` | String |
+| `value` | Mixed |
+| `expiresAt` | Date, required |
+
+Indexes: `{"userId":1}`; `{"userId":1,"key":1}` unique; `{"expiresAt":1}` expires after 0 s

@@ -21,7 +21,6 @@ process.env.NODE_ENV = 'test';
 process.env.ENABLE_QUEUES = 'true';
 process.env.REDIS_URL = `redis://127.0.0.1:6379/${REDIS_DB}`;
 process.env.STORAGE_DIR = `${__dirname}/../.e2e-storage-workflows`;
-process.env.OLLAMA_URL = 'http://127.0.0.1:9';
 
 const req = createRequire(__filename);
 const { createApp } = req('../dist/main.js');

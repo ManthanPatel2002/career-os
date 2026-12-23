@@ -5,17 +5,15 @@
 import type { INestApplication } from '@nestjs/common';
 import mongoose from 'mongoose';
 import { rmSync } from 'node:fs';
-import { createServer, type Server } from 'node:http';
-import type { AddressInfo } from 'node:net';
 import { createRequire } from 'node:module';
 import request from 'supertest';
+import { fakeModel } from './helpers';
 
 const MONGO = (process.env.E2E_MONGODB_URI ?? 'mongodb://127.0.0.1:27017/careeros_e2e').trim().replace(/careeros_e2e/, 'careeros_evidence_e2e');
 process.env.MONGODB_URI = MONGO;
 process.env.NODE_ENV = 'test';
 process.env.ENABLE_QUEUES = 'false';
 process.env.STORAGE_DIR = `${__dirname}/../.e2e-storage-evidence`;
-process.env.OLLAMA_URL = 'http://127.0.0.1:9';
 
 const load = createRequire(__filename);
 const { createApp } = load('../dist/main.js');
@@ -31,16 +29,15 @@ describe('CareerOS career and evidence (e2e)', () => {
   let csrf = '';
   let db: any;
   let userId = '';
-  let llm: Server;
+  let ai: Awaited<ReturnType<typeof fakeModel>>;
   let llmReply: any = {};
-  const asked: string[] = [];
   const post = (url: string, body?: object) => agent.post(`/api/v1${url}`).set('x-csrf-token', csrf).send(body ?? {});
   const put = (url: string, body: object) => agent.put(`/api/v1${url}`).set('x-csrf-token', csrf).send(body);
   const patch = (url: string, body: object) => agent.patch(`/api/v1${url}`).set('x-csrf-token', csrf).send(body);
   const del = (url: string) => agent.delete(`/api/v1${url}`).set('x-csrf-token', csrf);
   const get = (url: string) => agent.get(`/api/v1${url}`);
   const file = (url: string, text: string, name: string) => agent.post(`/api/v1${url}`).set('x-csrf-token', csrf).attach('file', Buffer.from(text), { filename: name, contentType: name.endsWith('.txt') ? 'text/plain' : 'application/json' });
-  const fakeAi = async (on: boolean) => void (on ? await post('/settings/ai/providers', { id: 'fake', kind: 'ollama', label: 'FAKE', baseUrl: `http://127.0.0.1:${(llm.address() as AddressInfo).port}`, model: 'fake', enabled: true, allowPersonalData: true }).expect(201) : await del('/settings/ai/providers/fake').expect(200));
+  const fakeAi = (on: boolean) => (on ? ai.on(db, userId) : ai.off(db, userId));
   const bytes = (r: request.Test) => r.buffer(true).parse((res, cb) => { const xs: Buffer[] = []; res.on('data', (c: Buffer) => xs.push(c)); res.on('end', () => cb(null, Buffer.concat(xs))); });
   let role = '';
   let older = '';
@@ -53,17 +50,8 @@ describe('CareerOS career and evidence (e2e)', () => {
     const c = await mongoose.createConnection(MONGO).asPromise();
     await c.dropDatabase();
     await c.close();
-    llm = createServer((req, res) => {
-      let body = '';
-      req.on('data', (x) => (body += x));
-      req.on('end', () => {
-        asked.push(body);
-        const content = JSON.stringify(typeof llmReply === 'function' ? llmReply(body) : llmReply);
-        res.setHeader('content-type', 'application/json');
-        res.end(JSON.stringify({ model: 'fake', message: { role: 'assistant', content }, done: true, choices: [{ message: { content } }] }));
-      });
-    });
-    await new Promise<void>((r) => llm.listen(0, '127.0.0.1', r));
+    ai = await fakeModel();
+    ai.state.reply = (body: string) => (typeof llmReply === 'function' ? llmReply(body) : llmReply);
     app = await createApp();
     await app.init();
     db = app.get(DbService);
@@ -73,7 +61,7 @@ describe('CareerOS career and evidence (e2e)', () => {
   });
   afterAll(async () => {
     await app?.close();
-    llm?.close();
+    ai?.stop();
     const c = await mongoose.createConnection(MONGO).asPromise();
     await c.dropDatabase();
     await c.close();
@@ -175,7 +163,7 @@ describe('CareerOS career and evidence (e2e)', () => {
     const star = { title: 'FIXTURE', action: 'I changed the night checks.', result: 'Falls dropped.', style: 'standard' };
     await fakeAi(true);
     llmReply = { line: 'Changed the night checks, so that falls dropped.' };
-    expect((await post('/evidence/line', star).expect(201)).body).toMatchObject({ generatedBy: 'llm:fake', notice: null, line: 'Changed the night checks, so that falls dropped.' });
+    expect((await post('/evidence/line', star).expect(201)).body).toMatchObject({ generatedBy: 'llm:openrouter', notice: null, line: 'Changed the night checks, so that falls dropped.' });
     llmReply = { line: 'Cut falls by 45% with Kubernetes.' };
     const r = (await post('/evidence/line', star).expect(201)).body;
     expect(r).toMatchObject({ generatedBy: 'rules', line: 'Changed the night checks. Falls dropped.', notice: expect.stringContaining('45%') });
@@ -289,9 +277,9 @@ describe('CareerOS career and evidence (e2e)', () => {
     await fakeAi(true);
     llmReply = { points: [{ i: 0, text: 'The FIXTURE store room moved; supplies are found faster. [99]' }] };
     const src = `## A\n\n- Moved the FIXTURE store room. Supplies are found faster, as the ward says. [${n}]`;
-    const ai = (await post(`/journal/reviews/${r._id}/wording`, { mode: 'shorter', text: src, useAi: true }).expect(201)).body;
-    expect(ai).toMatchObject({ generatedBy: 'llm:fake', notice: null, text: `## A\n\n- The FIXTURE store room moved; supplies are found faster. [${n}]` });
-    expect(asked.at(-1)).not.toContain('private matter');
+    const shorter = (await post(`/journal/reviews/${r._id}/wording`, { mode: 'shorter', text: src, useAi: true }).expect(201)).body;
+    expect(shorter).toMatchObject({ generatedBy: 'llm:openrouter', notice: null, text: `## A\n\n- The FIXTURE store room moved; supplies are found faster. [${n}]` });
+    expect(ai.asked.at(-1)).not.toContain('private matter');
     llmReply = { points: [{ i: 0, text: 'Saved 90%. [1]' }] };
     expect((await post(`/journal/reviews/${r._id}/wording`, { mode: 'shorter', text: src, useAi: true }).expect(201)).body).toMatchObject({ text: src, notice: expect.stringContaining('dropped') });
     await fakeAi(false);

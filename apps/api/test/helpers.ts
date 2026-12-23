@@ -2,10 +2,9 @@
 import type { INestApplication } from '@nestjs/common';
 import mongoose from 'mongoose';
 import { rmSync } from 'node:fs';
-import { createServer } from 'node:http';
-import type { AddressInfo } from 'node:net';
 import { createRequire } from 'node:module';
 import request from 'supertest';
+import { fakeOpenRouter } from '../../../packages/ai/testing/fake-openrouter.cjs';
 
 const load = createRequire(__filename);
 
@@ -27,7 +26,6 @@ export async function startApp(slot: string) {
   process.env.NODE_ENV = 'test';
   process.env.ENABLE_QUEUES = 'false';
   process.env.STORAGE_DIR = `${__dirname}/../.e2e-storage-${slot}`;
-  process.env.OLLAMA_URL = 'http://127.0.0.1:9';
   const c = await mongoose.createConnection(uri).asPromise();
   await c.dropDatabase();
   await c.close();
@@ -63,22 +61,28 @@ export async function startApp(slot: string) {
   return { app, db, person, load, stop: async () => { await app.close(); rmSync(process.env.STORAGE_DIR!, { recursive: true, force: true }); } };
 }
 
-/** A stand-in for a language model. It answers what a test tells it to, and keeps what it was asked. */
+/**
+ * A stand-in for OpenRouter (packages/ai/testing). It answers what a test tells it to, and keeps what it was asked.
+ * `on` puts an account into the state after its key was entered, every model passed its test, and private texts were allowed.
+ */
 export async function fakeModel() {
+  const or = await fakeOpenRouter({ limit: 5000 }).listen();
+  process.env.OPENROUTER_BASE_URL = or.url;
+  const { CryptoService } = load('../dist/common/crypto.service.js');
   const asked: string[] = [];
   const state: { reply: unknown } = { reply: {} };
-  const server = createServer((req, res) => {
-    let body = '';
-    req.on('data', (c) => (body += c));
-    req.on('end', () => {
-      asked.push(body);
-      const r = typeof state.reply === 'function' ? state.reply(body) : state.reply;
-      const content = typeof r === 'string' ? r : JSON.stringify(r);
-      res.setHeader('content-type', 'application/json');
-      res.end(JSON.stringify({ model: 'fake', message: { role: 'assistant', content }, done: true, choices: [{ message: { content } }] }));
-    });
-  });
-  await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
-  const provider = { id: 'fake', kind: 'ollama', label: 'FAKE', baseUrl: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, model: 'fake', enabled: true, allowPersonalData: true };
-  return { asked, state, provider, stop: () => server.close() };
+  let rows: any = null;
+  or.reply = async (_text: string, body: any) => {
+    const raw = JSON.stringify(body);
+    asked.push(raw);
+    // The minute limit is real. So that a test does not have to wait for it, earlier requests become older here.
+    await rows?.updateMany({ createdAt: { $gt: new Date(Date.now() - 61_000) } }, [{ $set: { createdAt: { $subtract: ['$createdAt', 120_000] } } }]);
+    return typeof state.reply === 'function' ? state.reply(raw) : state.reply;
+  };
+  const on = async (db: any, userId: string, more: Record<string, unknown> = {}) => {
+    rows = db.aiUsage.collection;
+    await db.settings.updateOne({ userId }, { $set: { 'ai.openrouter': { keyEnc: new CryptoService().encrypt(or.KEY), test: { at: new Date(), ok: true, detail: 'The key works.' }, allowPrivate: true, checks: or.checks(), quota: { used: 0, limit: 5000, at: new Date() }, budget: { research: 2000, other: 2000, reserve: 100 }, ...more } } }, { upsert: true });
+  };
+  const off = (db: any, userId: string) => db.settings.updateOne({ userId }, { $unset: { 'ai.openrouter': '' } });
+  return { or, asked, state, on, off, stop: () => { or.stop(); delete process.env.OPENROUTER_BASE_URL; } };
 }

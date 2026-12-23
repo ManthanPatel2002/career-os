@@ -79,7 +79,7 @@ export class ResumeSuggestions {
   /** Asks the model, and keeps only what the records back. `null`: no model may see this, or it did not answer. */
   async byModel(userId: string, action: string, pieces: Piece[], rec: Awaited<ReturnType<ResumeSuggestions['records']>>, opts: { job?: FitJob | null; language?: string | null }) {
     if (!pieces.length) return { found: [] as Suggested[], by: 'rules', dropped: [] as string[], notice: null as string | null };
-    if (!(await this.ai.canRun(userId, true))) return { found: [], by: 'rules', dropped: [], notice: 'No AI model is used here, so these come from fixed rules.' };
+    if (!(await this.ai.canRun(userId, true))) return { found: [], by: 'rules', dropped: [], notice: `These come from fixed rules. ${await this.ai.whyNot(userId)}` };
     const p = rec.person;
     const veil = withoutPerson({ fullName: p.fullName, email: p.email, phone: p.phone, location: p.location, address: p.address, links: Object.values(p.links ?? {}).filter((x): x is string => typeof x === 'string') });
     const sent: WordingPiece[] = pieces.map((x, i) => ({ key: `p${i + 1}`, what: veil.hide(x.what), text: veil.hide(x.text), facts: veil.hide(x.near.slice(0, 5000)) }));

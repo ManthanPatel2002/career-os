@@ -218,7 +218,7 @@ export class MessagesService {
           aiNote = `The model could not write this message (${(e as Error).message.slice(0, 120)}); showing templates built from your profile.`;
           this.log.warn(aiNote);
         }
-      } else aiNote = 'No AI provider is allowed to see personal data, so these drafts come from templates built from your profile.';
+      } else aiNote = `These drafts come from templates built from your profile. ${await this.ai.whyNot(userId)}`;
     }
 
     const gmail = await this.email.status(userId);

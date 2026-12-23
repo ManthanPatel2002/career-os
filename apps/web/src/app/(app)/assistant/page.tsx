@@ -44,10 +44,11 @@ function Sharing({ onKnowledge }: { onKnowledge: () => void }) {
       {q.isError ? <ErrorBox error={q.error} retry={() => q.refetch()} /> : !d ? <Loading rows={3} /> : (
         <>
           <dl>
-            {row('AI model', d.model ? <>{d.model.label}<span className="block text-xs font-normal text-muted">{d.model.local ? 'On this computer' : 'Online service'}</span></> : <>{why[d.reason]}<span className="block text-xs font-normal text-muted">Answers come from rules</span></>)}
+            {row('AI model', d.model ? <>{d.model.label}<span className="block text-xs font-normal text-muted">{d.model.local ? 'On this computer' : 'Online service'}</span></> : <>{why[d.reason]}<span className="block text-xs font-normal text-muted">{d.why ?? ''} Answers come from rules.</span></>)}
             {row('Sent to it', d.model ? 'Your question, confirmed profile facts, counts and up to six short excerpts' : 'Nothing')}
             {row('Resume or documents', !d.model ? 'Not sent' : d.documents ? 'Short excerpts only, never a file' : 'Not sent')}
-            {d.model && row('Pay and phone number', d.hidePrivate ? 'Hidden' : 'Sent when a text has them')}
+            {d.model && row('Name, email and phone', 'Hidden')}
+            {d.model && row('Your pay', d.hidePrivate ? 'Hidden' : 'Sent when a text has it')}
           </dl>
           <div className="mt-1 flex flex-col items-start gap-1.5 border-t border-line-soft pt-3 text-[13px] font-semibold text-brand-2"><Link href="/settings?tab=ai" className="hover:underline">Change AI privacy settings</Link><button type="button" onClick={onKnowledge} className="hover:underline">Choose what it can look up</button></div>
         </>

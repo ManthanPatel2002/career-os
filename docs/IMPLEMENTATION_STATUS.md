@@ -9,10 +9,10 @@ _Last updated: 2026-12-23. Plan: [PLAN_V2.md](PLAN_V2.md); all milestones M1–M
 | Step | State | What it delivered |
 | --- | --- | --- |
 | **AR0** repair and base | ✅ | Faults 1, 2, 3, 5 and 7, each shown by a failing test before the repair. Words in a job title no longer count as skills asked for. A listing that says too little has no score, like a short post; saved scores are worked out again once, in parts. A scan that looks only for new listings reaches back 48 hours. A scan that stopped with the app is marked *Interrupted* and keeps what it found. One AI question costs at most two requests. Four sources are asked at the same time. New collections `research_runs`, `research_events`, `research_sync`, `raw_items`, `llm_models`, `llm_cache` |
-| **AR1** OpenRouter | ⏳ | |
-| **AR2** models | ⏳ | |
-| **AR3** quota | ⏳ | |
-| **AR4** AI models page | ⏳ | |
+| **AR1** OpenRouter | 🟡 | All AI goes through OpenRouter. Key encrypted, shown with four characters, never in a log or error. At most two tries, with the waiting time OpenRouter names. Ollama and Anthropic are no longer used; old entries stay, switched off. Tested with a fake OpenRouter; needs your key for a real answer |
+| **AR2** models | 🟡 | Model list, needs per kind of work, a test for each model, replacement, own order. Free only is locked on the server in four places. **Reading quality was not measured with real models**, because no key was given. The order is the one from the plan |
+| **AR3** quota | ✅ | Real numbers from OpenRouter, a budget in three parts, 18 a minute, answers from memory for the same text |
+| **AR4** AI models page | ✅ | `/ai-models`: connection, limits, work, models, use and faults. Settings link there. Desktop, phone and accessibility checked |
 | **AR5** research run | ⏳ | |
 | **AR6** web search | ⏳ | |
 | **AR7** researcher page | ⏳ | |
@@ -206,7 +206,7 @@ Known limits after V3-M0:
 | CareerOS MCP servers (6 servers, 46 tools) | ✅ | Live STDIO check against your API |
 | Gmail send with approval | ✅ logic / 🟡 live | Needs a Google OAuth client |
 | Resume Studio, tracker, contacts and target companies, interview prep, analytics, reports | ✅ | |
-| Career AI assistant + RAG | ✅ offline / 🟡 LLM | Needs Ollama or a consented provider |
+| Career AI assistant + RAG | ✅ offline / 🟡 LLM | Needs an OpenRouter key and your yes for private texts |
 | Frontend component tests (Vitest + Testing Library) | ✅ | 18 tests |
 
 ## Your data in this instance (cloud build database, 2026-12-22)

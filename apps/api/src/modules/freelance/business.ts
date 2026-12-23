@@ -270,7 +270,7 @@ export class ClientWorkService {
     if (!p.brief?.trim()) throw new BadRequestException('Paste the client’s brief first.');
     const { title: _t, client: _c, ...rules } = scopeFromBrief(p.title, p.client, p.brief);
     if (!useAi) return { scope: rules, milestones: [] as string[], generatedBy: 'rules', notice: null as string | null };
-    if (!(await this.ai.canRun(userId, true))) return { scope: rules, milestones: [], generatedBy: 'rules', notice: 'No AI provider may read personal data, so this uses the client’s own lines.' };
+    if (!(await this.ai.canRun(userId, true))) return { scope: rules, milestones: [], generatedBy: 'rules', notice: `This uses the client’s own lines. ${await this.ai.whyNot(userId)}` };
     try {
       const { data, response } = await this.ai.structured(userId, { task: 'brief_scope', messages: briefScopePrompt(p.title, p.brief), containsPersonalData: true, temperature: 0.2, maxTokens: 2000 }, briefScopeSchema);
       const { scope, dropped } = checkBriefScope(data, p.brief);

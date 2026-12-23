@@ -23,7 +23,7 @@ If `docker inspect careeros-api-1` finds nothing, or `~/.config/careeros/master.
 6. **Sign-in.** Open a visible browser window that you can control (Playwright, installed outside the repository, with its own empty profile folder outside the repository). The owner types the password there. Never ask for it in the chat. Do not print cookies or keys. Delete that profile folder at the end.
 7. **Pages.** Open every page of the table in section 2 of [REDESIGN_REPORT.md](REDESIGN_REPORT.md), in desktop and phone width. Each one loads, shows the owner's real records or a clear empty state, and has no failed request.
 8. **Scenarios.** Go through section 3 of that report as far as it is possible here, in both directions. Every record you create starts with `TEST`. Do not change or delete records of the owner. Do not use "Delete everything" or "Restore" in the app here: both were tested in the cloud. Run one real scan with the job sources that are switched on.
-9. **Services.** For Gmail, GitHub, Indeed, Upwork, Adzuna, Jooble, Claude and Ollama: does the page say honestly whether it is connected? Test a connected one for real, reading only. List what is missing and where the owner enters it.
+9. **Services.** For Gmail, GitHub, Indeed, Upwork, Adzuna, Jooble and OpenRouter: does the page say honestly whether it is connected? Test a connected one for real, reading only. List what is missing and where the owner enters it.
 10. **Clean up.** Remove the `TEST` records. Compare the counts with step 5 and explain each difference.
 11. **Report.** Add a section "Tested on the owner's PC" to `docs/REDESIGN_REPORT.md`: every page and scenario as passed, failed and fixed, or not testable with the reason. Update its section 7. Commit and push `feature/ui-redesign`.
 

@@ -21,7 +21,7 @@ Each integration's status in the UI (**Integrations** page) is based on a real c
 | **v2 (M3)** Dice official MCP (`mcp.dice.com`) | **Live-verified**: connected, 3 read tools, real search used as a custom source (30 jobs). On 2026-12-21 one call got Dice's own "rate limit exceeded for client anonymous" error; the circuit breaker counts such failures | Nothing (no sign-in) |
 | Gmail (sending; reading answers optional) | Implemented with OAuth, token encryption, refresh, revoke. Preview, approval-token checks and the not-connected refusal are tested; a real send has not been verified (no OAuth client in the build environment) | Google OAuth client (below) |
 | GitHub | Implemented (public repos; optional token for private repos/higher limits) | Optional personal access token |
-| Ollama / OpenAI-compatible / Anthropic | Implemented, router unit-tested with mocks; no live model available in the build environment | Ollama running locally, or an API key + consent |
+| OpenRouter | Implemented and tested with a fake OpenRouter that follows its documents. The public model list was read for real. **No model has answered yet**, because no key was given | A free key |
 | LinkedIn, Naukri, Indeed, Wellfound, Glassdoor, Foundit, Cutshort, Instahyre, Hirist, Internshala, Upwork, Freelancer, Fiverr | **Manual only**, by design: no permitted personal-use API | Use deep links, Import job, Hiring posts |
 
 ## Worldwide sources (v2)
@@ -77,13 +77,17 @@ Every email: compose → **Preview** (exact recipients, subject, body, attachmen
 
 Set your username in **Portfolio & GitHub** and click *Sync*. Without a token the public API allows 60 requests/hour; a fine-grained token with read-only *Metadata* and *Contents* raises it and allows private repositories (opt-in). Repositories are imported as *extracted* projects until you include and verify them.
 
-## LLM providers
+## OpenRouter (all AI)
 
-- **Ollama (recommended, local):** install from ollama.com, `ollama pull qwen2.5:7b-instruct` and `ollama pull nomic-embed-text`, then **Settings → AI services → Add → Ollama**. Data stays on your machine.
-- **OpenAI-compatible** (OpenAI, Groq, OpenRouter, Together, LM Studio, vLLM…): base URL + key + model name.
-- **Anthropic:** key + model name.
+1. Make a free key on [openrouter.ai/keys](https://openrouter.ai/keys). No payment is needed for free models.
+2. **AI models → Add key**. The key is stored encrypted. Only its last four characters are shown. `OPENROUTER_API_KEY` in the settings file works too.
+3. **Test connection and models**. Only a passed test is called "Connected".
 
-Hosted providers receive personal data (resume, profile, applications) **only** if you tick *Allow personal data* for that provider. Without it they are used only for non-personal tasks, and personal tasks fall back to local models or templates.
+- **Limits** (read on 2026-12-23): 50 free requests a day, 1,000 after buying 10 dollars of credits once, 20 a minute. The day starts at 00:00 UTC, which is 05:30 in India.
+- **Free models only** is on. To allow paid models you must set a monthly limit.
+- **Private texts** need your yes on the same page, and a free model that keeps nothing. There are few. When there is none, templates write the text.
+- Ollama, Anthropic and other services are no longer used. Old entries stay stored, switched off, until you delete them.
+- Search in your own records works by words, without a model.
 
 ## Job sources
 

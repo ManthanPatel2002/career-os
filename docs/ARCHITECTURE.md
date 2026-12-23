@@ -10,7 +10,7 @@ Browser ──HTTPS──> Next.js web (apps/web, :3000)
                      │        │                 └─> local storage dir (resumes, documents)
                      │        └─ BullMQ ──> Redis ──> Worker (in-process or apps/api/dist/worker.js)
                      ├─> Job-source adapters (official APIs/feeds only)
-                     ├─> LLM router ──> Ollama (local) | OpenAI-compatible | Anthropic (consent-gated)
+                     ├─> LLM router ──> OpenRouter (free models only, unless you change it)
                      ├─> Gmail API (sending; reading answers only if allowed)
                      └─> GitHub REST API (public repos; optional token)
 ```
@@ -20,7 +20,7 @@ Browser ──HTTPS──> Next.js web (apps/web, :3000)
 | Package | Responsibility |
 | --- | --- |
 | `@careeros/shared` | Browser-safe constants (`dist/constants`), zod schemas, location-tier classifier driven by each user's home country and priority areas, career fields, skill normalisation and aliases, requirement extraction, deterministic matching, job de-duplication keys, interview question bank, text chunking and cosine similarity |
-| `@careeros/ai` | Provider adapters (`OllamaProvider`, `OpenAICompatibleProvider`, `AnthropicProvider`), `LlmRouter` (default + fallbacks + per-task routing, personal-data gate, structured JSON output with zod validation), safety (`wrapUntrusted`, `detectInjection`, `checkGrounding`), prompt templates |
+| `@careeros/ai` | `OpenRouterClient` (chat, decisions, model lists, key state), model needs and ranking, `LlmRouter` (three text classes, free-only locks, two tries, structured output checked with zod), safety (`wrapUntrusted`, `detectInjection`, `checkGrounding`), prompt templates |
 | `@careeros/document-engine` | Type sniffing, PDF (unpdf) and DOCX (mammoth) text extraction, heuristic resume parser, 13 templates, PDF (pdfkit, own layout and embedded free fonts) and Word (docx) from one look, page pictures (`@napi-rs/canvas`), ZIP (`fflate`), `read-back.ts` and `file-check.ts`, which read a file again and compare it |
 | `apps/api` | NestJS modules (below), Mongoose models, guards, audit log, BullMQ scheduler and worker |
 | `apps/browser-button` | Browser extension without a build step: a right-click entry that sends the selected text to `/capture` with a key that can do nothing else |

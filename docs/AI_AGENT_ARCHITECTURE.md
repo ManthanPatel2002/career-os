@@ -1,6 +1,6 @@
 # AI agent architecture
 
-CareerOS works fully without an AI provider. A provider improves parsing, wording and conversation. Scores, counts and rates are always computed by code.
+CareerOS works without AI. AI improves parsing, wording and conversation. Scores, counts and rates are always computed by code.
 
 ## What "agent" means here
 
@@ -51,11 +51,30 @@ Every chat and every draft button marked `@AgentTask` writes one `agent_runs` en
 - Text aimed at an AI is not used.
 - The summary uses only notes with a source. Points without a valid note, or with a figure the note does not contain, are dropped and counted.
 
-## LLM router
+## One door to AI: OpenRouter
 
-`LlmRouter` picks providers in this order: per-task routing → default → fallbacks. For each request it skips disabled providers, and hosted providers without `allowPersonalData` when the request contains personal data. Local Ollama is always allowed.
+`AiService` (`apps/api/src/modules/ai/ai.service.ts`) is the only code that asks a model. It uses `LlmRouter` of `packages/ai`.
 
-Failures fall through to the next provider and are logged to `ai_usage`. A request may carry a deadline; no further provider is tried after it. Structured tasks ask for JSON, parse it leniently and validate it with zod; invalid output counts as a failure.
+**Three classes of text**
+
+| Class | Example | Where it may go |
+| --- | --- | --- |
+| Public | A job post | Any chosen model |
+| Profile | Years and skills, no name or employer | Only models that keep nothing |
+| Private | Resume lines, letters, messages | Only models that keep nothing, after you allowed it, with name and contact details taken out |
+
+**Four locks for "Free models only"**
+
+1. A model is chosen only when all prices in OpenRouter's list are 0. A list older than 72 hours is not trusted.
+2. The price is checked again right before each request.
+3. Each request tells OpenRouter that the highest allowed price is 0.
+4. If OpenRouter still reports a cost, all AI stops until you let it go on.
+
+**Work and models.** Each kind of work (understand, read, sort, short, explain, write, report) has its needs, an order of models and a way without AI. A model is used only after it passed a small test. One request costs at most two tries. A waiting time that OpenRouter names is respected.
+
+**Quota.** 50 free requests a day by default. OpenRouter's own count is used where it tells it. The day is split into research, other help and a part kept back. The same question about the same text is answered from memory (`llm_cache`).
+
+Structured answers are checked with zod. A wrong form counts as a failure. Every request is logged in `ai_usage` with model, tokens, cost and work, without the text.
 
 ## Knowledge base
 

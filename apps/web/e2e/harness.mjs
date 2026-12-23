@@ -49,7 +49,7 @@ export function useStack(name, slot, { env = {} } = {}) {
     x.db = await mongoose.createConnection(DB).asPromise();
     await x.db.dropDatabase();
     storage = mkdtempSync(join(tmpdir(), 'careeros-ui-e2e-'));
-    const run = () => start('node', ['dist/main.js'], { API_PORT: String(4100 + slot), MONGODB_URI: DB, ENABLE_QUEUES: 'false', ALLOW_REGISTRATION: 'true', STORAGE_DIR: storage, WEB_ORIGIN: x.WEB, OLLAMA_URL: 'http://127.0.0.1:9', NODE_ENV: 'test', ...env }, join(root, 'apps/api'));
+    const run = () => start('node', ['dist/main.js'], { API_PORT: String(4100 + slot), MONGODB_URI: DB, ENABLE_QUEUES: 'false', ALLOW_REGISTRATION: 'true', STORAGE_DIR: storage, WEB_ORIGIN: x.WEB, NODE_ENV: 'test', ...env }, join(root, 'apps/api'));
     let api = run();
     /** Switches CareerOS off, as when the computer is off, and on again. */
     x.stopApi = () => new Promise((done) => { api.once('exit', done); api.kill('SIGTERM'); });

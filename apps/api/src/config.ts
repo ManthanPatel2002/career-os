@@ -49,7 +49,16 @@ const schema = z.object({
   GOOGLE_CLIENT_SECRET: z.string().optional(),
   GOOGLE_REDIRECT_URI: z.string().default('http://localhost:3000/api/v1/email/gmail/callback'),
   GITHUB_TOKEN: z.string().optional(),
-  OLLAMA_URL: z.string().default('http://127.0.0.1:11434'),
+  /** AI goes through OpenRouter only. A key entered in the app is used before this one. */
+  OPENROUTER_API_KEY: z.string().trim().optional(),
+  OPENROUTER_BASE_URL: z.string().trim().optional(),
+  OPENROUTER_APP_TITLE: z.string().trim().max(60).default('CareerOS'),
+  /** Makes the app appear in OpenRouter's public list. Empty: it does not. */
+  OPENROUTER_APP_URL: z.string().trim().optional(),
+  /** Web search for the researcher. Can also be entered in the app. */
+  BRAVE_SEARCH_API_KEY: z.string().trim().optional(),
+  ADZUNA_APP_ID: z.string().trim().optional(),
+  ADZUNA_APP_KEY: z.string().trim().optional(),
   HTTP_USER_AGENT: z.string().default('CareerOS/0.1 (personal job research; respects robots.txt)'),
   TZ_DEFAULT: z.string().default('Asia/Kolkata'),
   /** Allow local STDIO MCP servers (runs programs on this machine). Off by default. */
@@ -72,8 +81,18 @@ export function config(): AppConfig {
   if (parsed.data.NODE_ENV === 'production' && parsed.data.CAREEROS_MASTER_KEY.startsWith('dev-only')) {
     throw new Error('Set a real CAREEROS_MASTER_KEY in production.');
   }
+  openRouterUrl();
   cached = parsed.data;
   return cached;
+}
+
+const OPENROUTER = 'https://openrouter.ai/api/v1';
+/** The address of OpenRouter. It is fixed, so the key cannot be sent anywhere else; tests may use a stand-in on this computer. */
+export function openRouterUrl(): string {
+  const url = (process.env.OPENROUTER_BASE_URL ?? '').trim().replace(/\/+$/, '');
+  if (!url || url === OPENROUTER) return OPENROUTER;
+  if (process.env.NODE_ENV === 'test' && /^http:\/\/127\.0\.0\.1:\d+\/api\/v1$/.test(url)) return url;
+  throw new Error(`OPENROUTER_BASE_URL must be ${OPENROUTER}. The key is sent nowhere else.`);
 }
 
 export function resetConfigForTests() {

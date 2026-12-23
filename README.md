@@ -40,7 +40,7 @@ A private, self-hosted workspace for one person's job search: research jobs from
 
 ## Quick start (development)
 
-Requirements: Node 22+, pnpm 10, MongoDB 7, Redis 7 (optional: Ollama).
+Requirements: Node 22+, pnpm 10, MongoDB 7, Redis 7 (optional: a free OpenRouter key for AI).
 
 ```bash
 pnpm install
@@ -60,7 +60,7 @@ apps/api               NestJS 11 API + BullMQ worker (MongoDB, Redis)
 apps/web               Next.js 16 / React 19 / Tailwind 4 UI (33 navigation items)
 apps/browser-button    Small Chrome/Edge/Brave extension: sends selected text to CareerOS on your click
 packages/shared        Types, zod schemas, matching, location tiers, dedup, interview bank
-packages/ai            LLM providers (Ollama, OpenAI-compatible, Anthropic), router, safety, prompts
+packages/ai            OpenRouter client, model choice, router, safety, prompts
 packages/document-engine  Resume reading, templates, PDF/Word/picture rendering, reading files back
 packages/mcp-servers   CareerOS MCP servers (jobs, profile, match, apply, outreach, notify): see docs/MCP_SERVERS.md
 infrastructure/        Dockerfiles, backup/restore scripts
@@ -83,7 +83,7 @@ Latest results: [docs/TEST_REPORT.md](docs/TEST_REPORT.md). Reports: [new design
 - No scraping of login-walled sites and no getting around CAPTCHAs, rate limits or terms of service.
 - No invented facts: generated documents only use profile facts, and unverified items are flagged.
 - Nothing is sent or submitted without your explicit approval.
-- Personal data goes to a hosted LLM only if you give that provider consent; local Ollama is the default.
+- All AI goes through OpenRouter, with free models only unless you change that. Your private texts go only to models that keep nothing, without your contact details, and only after you allowed it. Without a key, rules and templates do the work.
 - Secrets are encrypted at rest (AES-256-GCM); exports scrub them.
 
 See [docs/IMPLEMENTATION_STATUS.md](docs/IMPLEMENTATION_STATUS.md) for what is verified, what needs credentials, and known limitations.

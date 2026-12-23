@@ -1076,6 +1076,8 @@ export const AiUsageSchema = new Schema(
     prompt: String,
     /** The kind of work (AI_WORK) that the model was chosen for. */
     work: String,
+    /** The part of the daily budget it was taken from: research, other or reserve. */
+    budget: String,
     /** How many openings were in the request. */
     items: Number,
     /** Why it failed, as a fixed word (LlmErrorKind). */
@@ -1242,6 +1244,26 @@ export const SettingsSchema = new Schema(
       defaultProviderId: String,
       fallbackProviderIds: [String],
       taskRouting: Mixed,
+      /** The only service in use. Everything above is from before and stays stored, switched off. */
+      openrouter: {
+        keyEnc: String,
+        keyAt: Date,
+        /** The last test of the connection. */
+        test: { at: Date, ok: Boolean, kind: { type: String }, detail: String },
+        freeOnly: { type: Boolean, default: undefined },
+        monthlyLimitUsd: Number,
+        /** Your permission to send private texts to services that keep nothing. */
+        allowPrivate: Boolean,
+        allowPrivateAt: Date,
+        budget: { research: Number, other: Number, reserve: Number },
+        order: Mixed,
+        off: { type: [String], default: undefined },
+        checks: { type: [new Schema({ model: String, at: Date, ok: Boolean, mode: String, ms: Number, kind: { type: String }, detail: String, lastOkAt: Date, lastErrorAt: Date, lastError: String }, { _id: false })], default: undefined },
+        /** What OpenRouter itself said about today's free requests, and until when it refuses. */
+        quota: { used: Number, limit: Number, at: Date, until: Date },
+        /** Set when a cost was reported although only free models are allowed. Only you can end it. */
+        paused: { at: Date, model: String, costUsd: Number },
+      },
     },
     matchWeights: Mixed,
     notifications: { type: Mixed, default: { inApp: true, browser: false, highMatchThreshold: 75, types: {} } },
@@ -1753,6 +1775,8 @@ export const ResearchRunSchema = new Schema(
     sentence: String,
     /** The rules made from the sentence and your profile (ResearchPlan). */
     plan: Mixed,
+    /** The same question has the same value here. Runs with it know what they showed before. */
+    search: String,
     mode: { type: String, enum: ['all', 'new', 'day', 'week', 'dates'], default: 'all' },
     from: Date,
     to: Date,
@@ -1780,6 +1804,7 @@ export const ResearchRunSchema = new Schema(
 );
 ResearchRunSchema.index({ userId: 1, startedAt: -1 });
 ResearchRunSchema.index({ status: 1, aliveAt: 1 });
+ResearchRunSchema.index({ userId: 1, search: 1, startedAt: -1 });
 
 /** What happened during a research, one line each. Removed after 90 days; the run itself stays. */
 export const ResearchEventSchema = new Schema(

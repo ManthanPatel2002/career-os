@@ -20,7 +20,6 @@ mkdir -p ~/.config/careeros && chmod 700 ~/.config/careeros
 
 ```bash
 docker compose up -d --build                 # mongo, redis, api, worker, web
-docker compose --profile ollama up -d        # optional local Ollama container
 docker compose ps
 curl -s http://127.0.0.1:3000/api/v1/health
 ```
@@ -34,7 +33,6 @@ Services:
 | `api` | `infrastructure/docker/api.Dockerfile` | `node dist/main.js`, worker disabled (`RUN_WORKER_IN_API=false`), non-root, healthcheck |
 | `worker` | same image | `node dist/worker.js` – runs scheduled automation |
 | `web` | `infrastructure/docker/web.Dockerfile` | Next.js standalone, proxies `/api/v1` to `API_INTERNAL_URL=http://api:4000` at runtime |
-| `ollama` | ollama/ollama | only with `--profile ollama`; then `docker compose exec ollama ollama pull qwen2.5:7b-instruct` |
 
 All ports bind to `127.0.0.1`. Files are stored in the `storage` volume.
 
@@ -89,7 +87,7 @@ Schema changes are additive (Mongoose) and indexes are created on start. One-tim
 
 ## 6. Monitoring
 
-- `GET /api/v1/health` – MongoDB, Redis/queue, Ollama, Gmail configuration.
+- `GET /api/v1/health` – MongoDB, Redis/queue, Gmail configuration.
 - **Automation** page – queue counts, dead-letter queue, run history.
 - **Integrations → Run history** – per-source errors.
 - `docker compose logs -f api worker`.

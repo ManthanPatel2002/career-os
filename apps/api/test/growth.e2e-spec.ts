@@ -13,7 +13,6 @@ process.env.MONGODB_URI = MONGO;
 process.env.NODE_ENV = 'test';
 process.env.ENABLE_QUEUES = 'false';
 process.env.STORAGE_DIR = `${__dirname}/../.e2e-storage-growth`;
-process.env.OLLAMA_URL = 'http://127.0.0.1:9';
 
 const load = createRequire(__filename);
 const { createApp } = load('../dist/main.js');

@@ -214,6 +214,27 @@ _modules/agents/agents.ts_
 | `GET` | `/agents/conversations/:id` | session |
 | `DELETE` | `/agents/conversations/:id` | session |
 
+### Ai
+
+_modules/ai/ai-controller.ts_
+
+| Method | Path | Auth |
+| --- | --- | --- |
+| `ANY` | `/ai/ai` | session |
+| `GET` | `/ai` | session |
+| `PUT` | `/ai/key` | session |
+| `DELETE` | `/ai/key` | session |
+| `PUT` | `/ai` | session |
+| `POST` | `/ai/continue` | session |
+| `POST` | `/ai/test` | session |
+| `GET` | `/ai/models` | session |
+| `POST` | `/ai/models/refresh` | session |
+| `POST` | `/ai/models/test` | session |
+| `GET` | `/ai/tasks` | session |
+| `GET` | `/ai/quota` | session |
+| `GET` | `/ai/use` | session |
+| `GET` | `/ai/health` | session |
+
 ### Settings
 
 _modules/ai/ai.ts_

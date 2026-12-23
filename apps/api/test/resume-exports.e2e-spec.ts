@@ -131,11 +131,11 @@ describe('Resume studio: letters and downloads (e2e)', () => {
   });
 
   it('a letter of a FAKE model: name and contact stay here, a claim that nothing backs is left out and named', async () => {
-    await me.post('/settings/ai/providers', ai.provider).expect(201);
+    await ai.on(t.db, me.id);
     ai.asked.length = 0;
     ai.state.reply = 'Dear Hiring Team at Hill Hospital,\n\nI would like to join you as Ward manager. Today I am Head nurse at Lake Clinic, where I planned the rota for 24 people. I have led teams with SQL for years. I raised quality by 35%. I would be glad to show you how I use Excel for planning, and I look forward to hearing from you.\n\nSincerely,\n[name]';
     const l = (await me.post('/application-documents/cover-letter', { jobId, tone: 'warm' }).expect(201)).body;
-    expect(l).toMatchObject({ generatedBy: 'llm:fake', tone: 'personal' });
+    expect(l).toMatchObject({ generatedBy: 'llm:openrouter', tone: 'personal' });
     expect(l.content).toMatch(/Sincerely,\nMira Example$/);
     expect(l.content).not.toMatch(/35|SQL/);
     expect(l.notice).toMatch(/Left out.*35%/);

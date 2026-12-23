@@ -12,7 +12,7 @@ import {
   PipeTransform,
   SetMetadata,
 } from '@nestjs/common';
-import { NoProviderError, LlmError } from '@careeros/ai';
+import { LLM_ERROR_TEXT, LlmError, NoProviderError } from '@careeros/ai';
 import { Types } from 'mongoose';
 import type { Request, Response } from 'express';
 import { z, ZodError } from 'zod';
@@ -111,10 +111,10 @@ export class AllExceptionsFilter implements ExceptionFilter {
       body = { message: 'Validation failed', issues: exception.issues };
     } else if (exception instanceof NoProviderError) {
       status = HttpStatus.FAILED_DEPENDENCY;
-      body = { message: exception.message, code: 'NO_AI_PROVIDER' };
+      body = { message: exception.message, code: 'NO_AI_PROVIDER', retryAt: exception.retryAt ?? null };
     } else if (exception instanceof LlmError) {
       status = HttpStatus.BAD_GATEWAY;
-      body = { message: `AI provider error: ${exception.message}`, code: 'AI_PROVIDER_ERROR' };
+      body = { message: `AI did not answer: ${LLM_ERROR_TEXT[exception.kind]}`, code: 'AI_PROVIDER_ERROR', retryAt: exception.retryAt ?? null };
     } else if ((exception as { code?: number })?.code === 11000) {
       status = HttpStatus.CONFLICT;
       body = { message: 'Duplicate record', code: 'DUPLICATE' };
