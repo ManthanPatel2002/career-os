@@ -2,7 +2,7 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { createCanvas, loadImage } from '@napi-rs/canvas';
-import { ATS_TEST, cleanPicture, compareFile, pageImage, readBack, renderResume, renderResumeDocx, resolveLook, TEMPLATES } from './index';
+import { ATS_TEST, cleanPicture, compareFile, pageImage, piecesOf, readBack, renderResume, renderResumeDocx, resolveLook, squash, TEMPLATES } from './index';
 import { SAMPLES } from './samples.fixture';
 
 const OUT = process.env.KEEP_FILES;
@@ -39,6 +39,24 @@ for (const t of TEMPLATES)
         }
       });
   });
+
+describe('where a page ends', { timeout: 60_000 }, () => {
+  for (const key of ['executive', 'entry-level', 'classic-professional'])
+    it(`${key}: a heading never stands alone at the foot of a page, however long the text before it is`, async () => {
+      const alone: string[] = [];
+      for (const s of [SAMPLES.fullstack!, SAMPLES.academic!])
+        for (let n = 0; n < 12; n++) {
+          const doc = { ...s.document, summary: Array.from({ length: n + 1 }, () => 'One more line.').join('\n') };
+          const titles = piecesOf(doc).filter((x) => x.what === 'heading').map((x) => squash(x.text).toLowerCase());
+          const f = await readBack((await renderResume(doc, resolveLook(key))).buf, 'pdf');
+          for (let page = 1; page < f.pages!; page++) {
+            const last = f.lines.filter((l) => l.page === page).at(-1)!.text;
+            if (titles.includes(squash(last).toLowerCase())) alone.push(`${n}: ${last}`);
+          }
+        }
+      expect(alone).toEqual([]);
+    });
+});
 
 describe('pages as pictures and photos', () => {
   const { document } = SAMPLES.freelance!;

@@ -6,3 +6,6 @@ onlyBuiltDependencies:
   - '@nestjs/core'
   - sharp
   - unrs-resolver
+overrides:
+  # mongoose 8 pins 6.20, which can hand a late reply to the wrong request after a timeout (GHSA-77w5-j825-v4qm).
+  mongoose>mongodb: ^6.22.0

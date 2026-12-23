@@ -387,7 +387,6 @@ export class ResumeService {
     const versions: any[] = await this.db.resumes.find({ userId, kind: 'version', deletedAt: null }).select('name status isDefault jobId version content facts step archivedAt updatedAt createdAt').sort({ isDefault: -1, updatedAt: -1 }).limit(60).lean();
     const ids = versions.map((v) => v._id);
     const [built, used, open, fixed, files, checks, known]: [any[], any[], any[], any[], any[], any[], Awaited<ReturnType<ResumeService['backing']>>] = await Promise.all([
-
       this.db.jobs.find({ userId, _id: { $in: versions.map((v) => v.jobId).filter(Boolean) } }).select('title company requirements.requiredSkills requirements.preferredSkills').lean(),
       this.db.applications.find({ userId, deletedAt: null, resumeVersionId: { $in: versions.map((v) => v._id) }, appliedAt: { $ne: null } }).select('resumeVersionId title company appliedAt').sort({ appliedAt: -1 }).lean(),
       // What your best open jobs ask for, best match first.
@@ -409,8 +408,9 @@ export class ResumeService {
     const top = keywordDemand('', posts, 12).map((d) => d.skill);
     const out: Array<StudioCard & { id: string; name: string; status: string; isDefault: boolean; updatedAt: Date; builtFor: { id: string; title: string; company: string | null } | null; keywords: { found: number; total: number; pct: number | null; missing: string[]; basis: 'job' | 'matches' } | null; usedIn: number }> = [];
     const texts = new Map<string, unknown>();
-    for (const v of versions) {
-      const seen = v.content ? await this.review(userId, v, known) : null;
+    const reviews = await Promise.all(versions.map((v) => (v.content ? this.review(userId, v, known) : null)));
+    for (const [n, v] of versions.entries()) {
+      const seen = reviews[n];
       const doc = seen ? resumeWords(seen.document) : null;
       texts.set(String(v._id), doc);
       const job = v.jobId ? built.find((j) => String(j._id) === String(v.jobId)) : null;

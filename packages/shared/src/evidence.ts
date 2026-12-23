@@ -107,8 +107,12 @@ const claimKeys = (s: string) => [...figuresIn(s), ...(s.toLowerCase().match(/\b
 
 /** Claims in `text` whose numbers do not all appear in `allowed`. */
 export function unsupportedClaims(text: string, allowed: string): string[] {
-  const ok = new Set(claimKeys(allowed));
-  return claimsIn(text).filter((c) => !claimKeys(c).every((k) => ok.has(k)));
+  return claimChecker(allowed)(text);
+}
+/** The same for many texts: `allowed` is read once, and only when a text has a figure at all. */
+export function claimChecker(allowed: string): (text: string) => string[] {
+  let ok: Set<string> | undefined;
+  return (text) => claimsIn(text).filter((c) => { ok ??= new Set(claimKeys(allowed)); return !claimKeys(c).every((k) => ok!.has(k)); });
 }
 
 export interface EvidenceRef {

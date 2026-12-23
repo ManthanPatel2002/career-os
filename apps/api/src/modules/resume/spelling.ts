@@ -110,7 +110,7 @@ export class Spelling implements OnModuleDestroy {
       const hits = await this.ask(lines.map((l) => l.text.slice(0, 5000)), language === 'en-US' ? 'American' : 'British');
       return checkItem('content', 'spelling', label, 2, 'warn', spellFindings(hits, lines, own));
     } catch (e) {
-      this.log.warn(`not checked: ${(e as Error).message}`);
+      this.log.warn(`not checked: ${(e as Error).name}`);
       return skip('spelling:failed', 'Spelling could not be checked this time. Everything else was.');
     }
   }

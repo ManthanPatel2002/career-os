@@ -3,7 +3,7 @@
  * and finding claims in documents that no record supports. Only the user's own words are cut and reordered; none are added.
  */
 import type { AchievementCategory } from './constants';
-import { claimsIn, unsupportedClaims, type AchievementContent } from './evidence';
+import { claimsIn, claimChecker, unsupportedClaims, type AchievementContent } from './evidence';
 import { extractSkills, normalizeSkill, skillKey } from './skills';
 
 const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -122,11 +122,12 @@ const EXPERT = /\b(?:expert(?:ise)?|specialist|mastery|master|highly skilled|hig
  */
 export function openClaims(text: string, backed: string, shown: Set<string>): OpenClaim[] {
   const out: OpenClaim[] = [];
+  const unsupported = claimChecker(backed);
   text.split('\n').forEach((raw, i) => {
     const line = raw.replace(/^\s*[-*•]\s+/, '').trim();
     if (!line) return;
     const team = TEAM.exec(line)?.[0];
-    const figures = unsupportedClaims(line, backed).filter((c) => !team?.includes(c));
+    const figures = unsupported(line).filter((c) => !team?.includes(c));
     if (team && !backed.toLowerCase().includes(team.toLowerCase().replace(/^.*?(team|group|staff|crew|department) of/, '$1 of'))) figures.unshift(team);
     if (figures.length) out.push({ claim: figures.join(', '), line, lineNumber: i + 1, reason: 'figure' });
     const e = EXPERT.exec(line);

@@ -327,6 +327,8 @@ function contactLines(w: Writer, contacts: ResumeContact[], size: number, width:
   return out;
 }
 
+type Entry = ResumeEntry & { subtitle?: string | null; bullets?: string[]; detail?: string | null };
+
 export async function renderResume(r: ResumeDocument, look: Look = resolveLook(), images: RenderImages = {}): Promise<PdfResult> {
   const language = r.meta?.language ?? 'en-GB';
   const H = resumeHeadings(language);
@@ -393,7 +395,8 @@ export async function renderResume(r: ResumeDocument, look: Look = resolveLook()
     const label = caps ? text.toLocaleUpperCase(language) : text;
     const F = w.flow;
     if (F.y > F.top) F.y += s * 1.05;
-    w.room(size * 1.6 + keep);
+    const own = w.measure([{ text: label, bold: true }], { size, after: look.heading === 'rule' ? 5 : 3 });
+    w.room(own + keep + 1);
     if (look.heading === 'box') w.decor(() => w.doc.rect(F.x - 5, F.y - 2, F.width + 10, size * 1.45).fill(tint(look.accent, 0.12)));
     if (look.heading === 'bar') w.decor(() => w.doc.rect(F.x, F.y + 1, 3, size * 1.05).fill(look.accent));
     w.para([{ text: label, bold: true, color: look.accent }], { size, tag: 'H2', indent: look.heading === 'bar' ? 9 : 0, after: look.heading === 'rule' ? 1 : 3 });
@@ -413,21 +416,29 @@ export async function renderResume(r: ResumeDocument, look: Look = resolveLook()
     w.endList();
   };
   const linkRuns = (e: ResumeEntry): Run[] => (e.links ?? []).flatMap((l, i): Run[] => [...(i ? [{ text: '  |  ', color: SOFT }] : []), { text: `${l.label}: `, color: SOFT }, { text: l.url.replace(/^https?:\/\/(www\.)?/, '').replace(/\/$/, ''), link: l.url, color: look.accent }]);
-  /** Title, company, place and dates, in one line or two. */
-  const entry = (e: ResumeEntry & { subtitle?: string | null; bullets?: string[]; detail?: string | null }, i: number) => {
+  /** How high an entry is, with everything that belongs to it. */
+  const heightOf = (e: Entry) => {
     const org = [e.organization ?? e.subtitle, e.location].filter(Boolean).join(', ');
+    const details = (e.details ?? []).map((d): Run[] => [{ text: `${d.label}: `, bold: true }, { text: d.text }]);
+    const tail = [...details, ...(e.links?.length ? [linkRuns(e)] : [])].reduce((n, x) => n + w.measure(x, { after: 1 }), 0);
+    const texts = [e.intro, e.detail].reduce((n, t) => n + (t ? w.measure([{ text: t }], { after: 1.5 }) : 0), 0) + (e.bullets ?? []).reduce((n, b) => n + w.measure([{ text: b }], bulletOptions(false)), 0);
+    const stacked = look.entry === 'stacked' || narrow;
+    // The title, and under it the company, measured as they are written below.
+    const company = stacked && org ? w.measure([{ text: org }], { after: 1.5 }) : 0;
+    const head = w.measure([{ text: e.title, bold: true }, ...(org && !stacked ? [{ text: `, ${org}` }] : [])], { size: s * (stacked && !narrow ? 1.04 : 1), right: narrow ? undefined : (e.dates ?? undefined), after: stacked ? 0 : 1.5 }) + company + (narrow && e.dates ? w.measure([{ text: e.dates }], { after: 1.5 }) : 0);
+    return { org, details, tail, stacked, company, head, whole: head + texts + tail };
+  };
+  /** A short entry stays on one page. */
+  const SHORT = s * 11;
+  /** Title, company, place and dates, in one line or two. */
+  const entry = (e: Entry, i: number) => {
+    const { org, details, tail, stacked, company, whole } = heightOf(e);
     const before = i ? s * 0.55 : 0;
     const next = e.intro ?? e.detail ?? e.bullets?.[0];
     const keep = next ? w.measure([{ text: next }], { indent: s * 1.15 }, 2) : 0;
-    const stacked = look.entry === 'stacked' || narrow;
-    const details = (e.details ?? []).map((d): Run[] => [{ text: `${d.label}: `, bold: true }, { text: d.text }]);
-    const tail = [...details, ...(e.links?.length ? [linkRuns(e)] : [])].reduce((n, x) => n + w.measure(x, { after: 1 }), 0);
-    // A short entry stays on one page.
-    const rest = [e.intro, e.detail].reduce((n, t) => n + (t ? w.measure([{ text: t }], { after: 1.5 }) : 0), 0) + (e.bullets ?? []).reduce((n, b) => n + w.measure([{ text: b }], bulletOptions(false)), 0) + tail;
-    const whole = before + s * (stacked && org ? 2.9 : 1.6) + rest;
-    if (whole < s * 11) w.room(whole);
+    if (whole < SHORT) w.room(before + whole);
     if (stacked) {
-      w.para([{ text: e.title, bold: true }], { tag: 'H3', before, right: narrow ? undefined : (e.dates ?? undefined), keep: keep + (org ? s * 1.3 : 0), size: s * (narrow ? 1 : 1.04) });
+      w.para([{ text: e.title, bold: true }], { tag: 'H3', before, right: narrow ? undefined : (e.dates ?? undefined), keep: keep + company, size: s * (narrow ? 1 : 1.04) });
       if (org) w.para([{ text: org, color: SOFT }], { after: 1.5, keep });
       if (narrow && e.dates) w.para([{ text: e.dates, color: SOFT }], { after: 1.5 });
     } else w.para([{ text: e.title, bold: true }, ...(org ? [{ text: `, ${org}` }] : [])], { tag: 'H3', before, right: e.dates ?? undefined, keep, after: 1.5 });
@@ -445,7 +456,11 @@ export async function renderResume(r: ResumeDocument, look: Look = resolveLook()
     if (e.links?.length) w.para(linkRuns(e), { after: 1 });
   };
   /** Room for the start of the first entry, so that a heading never stands alone at the foot of a page. */
-  const startOf = (e?: ResumeEntry & { bullets?: string[] }) => (e ? s * 2.8 + (e.bullets?.[0] ? w.measure([{ text: e.bullets[0] }], { indent: s * 1.15 }, 2) : 0) : s * 2.5);
+  const startOf = (e: Entry) => {
+    const { whole, head } = heightOf(e);
+    const next = e.intro ?? e.detail ?? e.bullets?.[0];
+    return whole < SHORT ? whole : head + (next ? w.measure([{ text: next }], { indent: s * 1.15 }, 2) : 0);
+  };
   const section = (key: string) => {
     if (look.breakBefore.includes(key) && !narrow && w.flow.y > w.flow.top + 1) w.nextPage();
     if (key === 'contact') {
@@ -464,23 +479,24 @@ export async function renderResume(r: ResumeDocument, look: Look = resolveLook()
           w.para([{ text: g.items.join(', ') }], { after: 2 });
         } else w.para([{ text: `${g.category}: `, bold: true }, { text: g.items.join(', ') }], { after: 1.5 });
     } else if (key === 'experience' && r.experience.length) {
-      heading(H.experience, startOf(r.experience[0]));
+      heading(H.experience, startOf(r.experience[0]!));
       r.experience.forEach(entry);
     } else if (key === 'projects' && r.projects.length) {
-      heading(H.projects, startOf(r.projects[0]));
+      heading(H.projects, startOf(r.projects[0]!));
       r.projects.forEach(entry);
     } else if (key === 'education' && r.education.length) {
-      heading(H.education, startOf(r.education[0]));
+      heading(H.education, startOf(r.education[0]!));
       r.education.forEach(entry);
     } else if (key === 'certifications' && r.certifications.length) {
-      heading(H.certifications, startOf(r.certifications[0]));
+      heading(H.certifications, startOf(r.certifications[0]!));
       r.certifications.forEach(entry);
     } else {
       const x = r.extras?.find((g) => g.kind === key);
       if (!x?.items.length) return;
-      heading(H[x.kind], startOf());
+      const inLine = ['language', 'interest'].includes(key);
+      heading(H[x.kind], inLine ? s * 2.5 : startOf(x.items[0]!));
       // Short things such as languages stand in one line: "Welsh (native), French (B2)".
-      if (['language', 'interest'].includes(key)) {
+      if (inLine) {
         const each = x.items.map((i) => (i.detail ? `${i.title} (${i.detail})` : i.title));
         if (narrow) each.forEach((t) => w.para([{ text: t }], { after: 1.5 }));
         else w.para([{ text: each.join(', ') }], { after: 2 });
