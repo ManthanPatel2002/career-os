@@ -11,7 +11,8 @@ Each integration's status in the UI (**Integrations** page) is based on a real c
 | Mastodon (`mastodon.social`), Bluesky, Hacker News | **Live-verified** on 2026-12-23: "Test now" passed and a real run fetched 242 posts: 155 new openings, 53 to check, 62 put away (one post can hold several openings) | Nothing. Off until you switch them on |
 | Gmail job alerts | Tested with a fake Google only | Your Google client, your sign-in, a label |
 | Browser button | The real extension in Chromium, in a test; the menu click is raised by the test. Edge and Brave not tried | Install it, see [HIRING_POSTS.md](HIRING_POSTS.md) |
-| Adzuna, Jooble, Google Programmable Search | Implemented; live not verified | Free API keys (below) |
+| Brave web search (AI Job Researcher only) | Tested with a fake only | Your own key; Brave asks for a payment card |
+| Adzuna, Jooble | Implemented; live not verified | Free API keys (below) |
 | **v2 (M4)** Working Nomads, We Work Remotely | **Live-verified** on 2026-12-21: health checks passed; a real run fetched 173 listings (170 new, 3 duplicates) | Nothing |
 | **v2 (M4)** Greenhouse (gitlab), Lever (palantir), Ashby (linear), SmartRecruiters (Visa) | **Live health checks passed** on 2026-12-21 with those public boards; the test slugs were then removed | Follow companies in Job Sources → Company boards found, or type slugs |
 | **v2 (M4)** Workable, Recruitee, Personio boards | Implemented, fixture-tested (Personio XML parser included); live not verified | Company slugs. Board suggestions are detected from apply URLs of jobs you already have |
@@ -252,18 +253,18 @@ Set your username in **Portfolio & GitHub** and click *Sync*. Without a token th
 | Coverage | India cities and remote (tiers 1-5). |
 | Terms | Attribution to Jooble; use Jooble links. |
 
-### Google Programmable Search (career pages) (`google_cse`)
+### Web search (Brave) (`brave_search`)
 
 | | |
-|---|---|
-| Access | api_key |
-| Website | https://developers.google.com/custom-search/v1/overview |
-| Authentication | API key + Search engine ID (cx) |
-| Credentials | API key, Search engine ID (cx) |
-| Rate limit | 100 queries/day free; CareerOS uses at most 10 per run. |
-| Free tier | 100 queries/day free. |
-| Coverage | Any location; best for Ahmedabad/Gandhinagar company career pages. |
-| Terms | Google API terms. Results only include title/snippet/link; CareerOS stores the link and snippet and marks the job "unverified". |
+| --- | --- |
+| Sign-in | Your own Brave Search API key, entered in *Job sources* or as `BRAVE_SEARCH_API_KEY` |
+| Used by | A research in the AI Job Researcher. Never by planned scans, so they cannot use up your searches |
+| Limits | At most 6 searches and 25 opened pages in one research |
+| Storage | Results are not stored. CareerOS opens the original page, if its `robots.txt` allows it, and stores only the job details that the employer put there for machines (schema.org JobPosting) |
+| Links only | LinkedIn, Naukri, Indeed and similar pages are never opened. Their addresses are shown for an hour and not written to the database |
+| Cost | Above the free part Brave charges money. Set a limit at Brave |
+
+**Google Programmable Search is removed.** Google ends this service on 1 January 2027. A key you stored for it stays in the database, encrypted and unused.
 
 ### LinkedIn Jobs (`linkedin`)
 

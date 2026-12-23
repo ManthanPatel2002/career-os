@@ -13,8 +13,8 @@ _Last updated: 2026-12-23. Plan: [PLAN_V2.md](PLAN_V2.md); all milestones M1–M
 | **AR2** models | 🟡 | Model list, needs per kind of work, a test for each model, replacement, own order. Free only is locked on the server in four places. **Reading quality was not measured with real models**, because no key was given. The order is the one from the plan |
 | **AR3** quota | ✅ | Real numbers from OpenRouter, a budget in three parts, 18 a minute, answers from memory for the same text |
 | **AR4** AI models page | ✅ | `/ai-models`: connection, limits, work, models, use and faults. Settings link there. Desktop, phone and accessibility checked |
-| **AR5** research run | ⏳ | |
-| **AR6** web search | ⏳ | |
+| **AR5** research run | ✅ | Sentence to plan by rules (60 sentences tested), run in the background with live steps, cancel, go on, failed sources again, only new, own dates, original words kept apart, report counted by the program. One real research with 8 open sources on 2026-12-23: 515 listings read, 24 seconds |
+| **AR6** web search | 🟡 | Brave with your own key, researches only. Nothing of its answer is stored; original pages are read under their own rules. Tested with a fake, because no key was given. The Google source is removed, because Google ends it on 1 January 2027 |
 | **AR7** researcher page | ⏳ | |
 | **AR8** reading and order | ⏳ | |
 | **AR9** only new, schedule | ⏳ | |

@@ -31,8 +31,10 @@ export interface SearchQuery {
   remote: boolean;
   limit: number;
   includeFreelance: boolean;
-  /** How many pages of its answer to read, where a source has pages. Without it: 1. */
+  /** How many pages of its answer to read at most, where a source has pages. Without it: what a normal scan reads. */
   pages?: number;
+  /** Nothing older is wanted. Only some sources can use it. */
+  since?: Date | null;
   /** Aborted when you cancel the search. */
   signal?: AbortSignal;
 }
@@ -46,13 +48,15 @@ export interface SourceInfo {
   website: string;
   description: string;
   authentication: string;
-  credentials: Array<{ key: string; label: string; secret: boolean }>;
+  credentials: Array<{ key: string; label: string; secret: boolean; /** Works without it, too. */ optional?: boolean }>;
   rateLimit: string;
   freeTier: string;
   terms: string;
   coverage: string;
   /** Switched on by the user only, never together with the open job sites. */
   optIn?: boolean;
+  /** Asked only by a research, never by a planned scan of the sources. */
+  researchOnly?: boolean;
   /** Has addresses the user typed, so every request is checked against private networks. */
   guarded?: boolean;
   /** Manual sources: how the user can still use the platform. */
@@ -67,6 +71,14 @@ export interface AdapterContext {
   fetch: typeof fetch;
   /** Honest, identifying user agent configured by the deployment. */
   userAgent?: string;
+  /** Aborted when you cancel. Every request of the source ends with it. */
+  signal?: AbortSignal;
+  /** Web search only: reads a public page under its rules (robots.txt, no private address). */
+  readPage?: (url: string) => Promise<string>;
+  /** Web search only: sites CareerOS never reads. */
+  closedSite?: (host: string) => boolean;
+  /** Web search only: addresses to show, not to store. */
+  onLinks?: (links: Array<{ url: string; host: string; why: string }>) => void;
 }
 
 export const DEFAULT_USER_AGENT = 'CareerOS/0.2 (personal job search assistant)';
@@ -96,18 +108,23 @@ export async function describeFailure(res: Response, url: string): Promise<strin
   return `HTTP ${res.status} from ${host}: ${body.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 160)}`;
 }
 
+/** Twenty seconds for each request, or until you cancel. */
+const until = (ctx: AdapterContext) => (ctx.signal ? AbortSignal.any([ctx.signal, AbortSignal.timeout(20000)]) : AbortSignal.timeout(20000));
+/** How many pages to read: what a research asks for, but never more than the source is asked to bear. */
+export const pagesOf = (q: SearchQuery, normal: number, most: number) => Math.min(most, Math.max(normal, q.pages ?? normal));
+
 export async function getJson(ctx: AdapterContext, url: string, init: RequestInit = {}): Promise<any> {
   const res = await ctx.fetch(url, {
     ...init,
     headers: { 'user-agent': ctx.userAgent ?? DEFAULT_USER_AGENT, accept: 'application/json', ...(init.headers ?? {}) },
-    signal: AbortSignal.timeout(20000),
+    signal: until(ctx),
   });
   if (!res.ok) throw new HttpError(res.status, await describeFailure(res, url));
   return res.json();
 }
 
 export async function getText(ctx: AdapterContext, url: string): Promise<string> {
-  const res = await ctx.fetch(url, { headers: { 'user-agent': ctx.userAgent ?? DEFAULT_USER_AGENT, accept: 'application/rss+xml, application/xml, text/xml, */*' }, signal: AbortSignal.timeout(20000) });
+  const res = await ctx.fetch(url, { headers: { 'user-agent': ctx.userAgent ?? DEFAULT_USER_AGENT, accept: 'application/rss+xml, application/xml, text/xml, */*' }, signal: until(ctx) });
   if (!res.ok) throw new HttpError(res.status, await describeFailure(res, url));
   return res.text();
 }
@@ -122,7 +139,7 @@ const RELEVANT = /(full[\s-]?stack|front[\s-]?end|back[\s-]?end|react|node|javas
 const enc = encodeURIComponent;
 const TITLE_STOP = new Set(['senior', 'junior', 'jr', 'sr', 'lead', 'principal', 'staff', 'associate', 'intern', 'head', 'remote', 'the', 'and', 'of', 'for', 'with', 'in', 'mid', 'level', 'ii', 'iii', 'i']);
 const titleWords = (t: string) => t.toLowerCase().split(/[^a-z0-9.+#]+/).filter((w) => w.length > 1 && !TITLE_STOP.has(w));
-const isSoftware = (titles: string[]) => !titles.length || fieldsFor(titles).some((f) => f.key === 'software');
+export const isSoftware = (titles: string[]) => !titles.length || fieldsFor(titles).some((f) => f.key === 'software');
 
 /**
  * Is a listing worth keeping for these target titles? Software targets (or none) use the long-standing developer filter;
@@ -138,6 +155,9 @@ export const titleRelevant = (t: string, titles: string[] = []) => {
 
 /** Software keywords that sources search better with " developer" appended. */
 export const SOFTWARE_KEYWORDS = new Set(['react', 'node', 'full stack', 'backend', 'nestjs', 'typescript', 'javascript', 'ai', 'developer']);
+
+/** The words for a source without a remote or field filter: "react developer", but "nurse" stays "nurse". */
+export const phrase = (kw: string) => (SOFTWARE_KEYWORDS.has(kw) && kw !== 'developer' ? `${kw} developer` : kw);
 
 /** Search keywords from target titles: software titles map to stack words; any other title is searched as written. */
 export const keywords = (titles: string[]) => {
@@ -179,7 +199,7 @@ export const remotive: JobSourceAdapter = {
   async search(q, ctx) {
     const out: RawJob[] = [];
     for (const kw of keywords(q.titles).slice(0, 3)) {
-      const data = await getJson(ctx, `https://remotive.com/api/remote-jobs?category=software-dev&search=${encodeURIComponent(kw)}&limit=${Math.min(q.limit, 100)}`);
+      const data = await getJson(ctx, `https://remotive.com/api/remote-jobs?${isSoftware(q.titles) ? 'category=software-dev&' : ''}search=${encodeURIComponent(kw)}&limit=${Math.min(q.limit, 100)}`);
       for (const j of data.jobs ?? []) {
         out.push({
           externalId: String(j.id),
@@ -213,14 +233,14 @@ export const arbeitnow: JobSourceAdapter = {
     description: 'Free job board API (mostly Europe, many remote roles).',
     authentication: 'None',
     credentials: [],
-    rateLimit: 'Not published; CareerOS fetches at most 3 pages per run.',
+    rateLimit: 'Not published; CareerOS reads 3 pages in a scan and up to 6 in a research.',
     freeTier: 'Free.',
     terms: 'Attribution to Arbeitnow requested.',
     coverage: 'International remote (tier 6) and EU onsite (ignored unless remote).',
   },
   async search(q, ctx) {
     const out: RawJob[] = [];
-    for (let page = 1; page <= 3; page++) {
+    for (let page = 1; page <= pagesOf(q, 3, 6); page++) {
       const data = await getJson(ctx, `https://www.arbeitnow.com/api/job-board-api?page=${page}`);
       for (const j of data.data ?? []) {
         if (!j.remote || !titleRelevant(j.title, q.titles)) continue;
@@ -292,7 +312,8 @@ export const himalayas: JobSourceAdapter = {
   async search(q, ctx) {
     const out: RawJob[] = [];
     for (const kw of keywords(q.titles).slice(0, 3)) {
-      const data = await getJson(ctx, `https://himalayas.app/jobs/api/search?q=${encodeURIComponent(kw)}&limit=20`);
+for (let page = 1; page <= pagesOf(q, 1, 3); page++) {
+            const data = await getJson(ctx, `https://himalayas.app/jobs/api/search?q=${encodeURIComponent(kw)}&limit=20&page=${page}`);
       for (const j of data.jobs ?? []) {
         const restrictions: string[] = j.locationRestrictions ?? [];
         out.push({
@@ -309,6 +330,8 @@ export const himalayas: JobSourceAdapter = {
           postedAt: dateOrNull(j.pubDate),
           expiresAt: dateOrNull(j.expiryDate),
         });
+      }
+      if ((data.jobs ?? []).length < 20) break;
       }
     }
     return out;
@@ -336,7 +359,7 @@ export const jobicy: JobSourceAdapter = {
   },
   async search(q, ctx) {
     const geo = String(ctx.options.geo ?? 'india');
-    const data = await getJson(ctx, `https://jobicy.com/api/v2/remote-jobs?count=50&geo=${encodeURIComponent(geo)}&industry=dev`);
+    const data = await getJson(ctx, `https://jobicy.com/api/v2/remote-jobs?count=50&geo=${encodeURIComponent(geo)}&${isSoftware(q.titles) ? 'industry=dev' : `tag=${enc(keywords(q.titles)[0]!)}`}`);
     return (data.jobs ?? []).map((j: any) => ({
       externalId: String(j.id),
       url: j.url,
@@ -397,7 +420,8 @@ export const adzuna: JobSourceAdapter = {
       const locs: Array<string | null> = country === home ? (q.locations.length ? q.locations : [q.homeCountry?.name ?? 'India']).slice(0, 4) : [null];
       for (const where of locs) {
         for (const what of keywords(q.titles).slice(0, country === home ? 3 : 2)) {
-          const url = `https://api.adzuna.com/v1/api/jobs/${country}/search/1?app_id=${encodeURIComponent(appId)}&app_key=${encodeURIComponent(appKey)}&results_per_page=${Math.min(q.limit, 50)}&what=${encodeURIComponent(what + (SOFTWARE_KEYWORDS.has(what) ? ' developer' : '') + (country === home ? '' : ' remote'))}${where ? `&where=${encodeURIComponent(where)}` : ''}&content-type=application/json&max_days_old=30`;
+          for (let page = 1; page <= pagesOf(q, 1, 3); page++) {
+          const url = `https://api.adzuna.com/v1/api/jobs/${country}/search/${page}?app_id=${encodeURIComponent(appId)}&app_key=${encodeURIComponent(appKey)}&results_per_page=${Math.min(q.limit, 50)}&what=${encodeURIComponent(what + (SOFTWARE_KEYWORDS.has(what) ? ' developer' : '') + (country === home ? '' : ' remote'))}${where ? `&where=${encodeURIComponent(where)}` : ''}&content-type=application/json&max_days_old=30`;
           const data = await getJson(ctx, url);
           for (const j of data.results ?? []) {
             const cur = ADZUNA_CURRENCY[country] ?? '';
@@ -414,6 +438,8 @@ export const adzuna: JobSourceAdapter = {
               salaryText: j.salary_min ? `${cur} ${Math.round(j.salary_min)}-${Math.round(j.salary_max)} / year${j.salary_is_predicted === '1' ? ' (estimated by Adzuna)' : ''}` : null,
               postedAt: dateOrNull(j.created),
             });
+          }
+          if ((data.results ?? []).length < Math.min(q.limit, 50)) break;
           }
         }
       }
@@ -447,13 +473,16 @@ export const jooble: JobSourceAdapter = {
     if (!key) throw new HttpError(401, 'Jooble API key missing');
     const out: RawJob[] = [];
     for (const location of (q.locations.length ? q.locations : [q.homeCountry?.name ?? 'India']).slice(0, 4)) {
+      for (let page = 1; page <= pagesOf(q, 1, 3); page++) {
       const data = await getJson(ctx, `https://jooble.org/api/${encodeURIComponent(key)}`, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ keywords: keywords(q.titles).slice(0, 3).join(' '), location, page: '1' }),
+        body: JSON.stringify({ keywords: keywords(q.titles).slice(0, 3).join(' '), location, page: String(page) }),
       });
       for (const j of data.jobs ?? []) {
         out.push({ externalId: String(j.id), url: j.link, title: stripHtml(j.title), company: j.company || null, location: j.location || location, remote: /remote/i.test(`${j.title} ${j.location}`) || null, country: q.homeCountry?.code ?? 'in', description: stripHtml(j.snippet ?? ''), employmentType: j.type || null, salaryText: j.salary || null, postedAt: dateOrNull(j.updated) });
+      }
+      if (!(data.jobs ?? []).length) break;
       }
     }
     return out;
@@ -461,45 +490,6 @@ export const jooble: JobSourceAdapter = {
   async healthCheck(ctx) {
     if (!ctx.credentials.apiKey) return { ok: false, detail: 'Needs API key' };
     await getJson(ctx, `https://jooble.org/api/${encodeURIComponent(ctx.credentials.apiKey)}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ keywords: 'developer', location: 'India' }) });
-    return { ok: true, detail: 'Key accepted' };
-  },
-};
-
-export const googleCse: JobSourceAdapter = {
-  info: {
-    key: 'google_cse',
-    label: 'Google Programmable Search (career pages)',
-    access: 'api_key',
-    website: 'https://developers.google.com/custom-search/v1/overview',
-    description: 'Finds Google-indexed company career pages and ATS listings (Greenhouse, Lever, Ashby, Workable) for your titles and cities.',
-    authentication: 'API key + Search engine ID (cx)',
-    credentials: [
-      { key: 'apiKey', label: 'API key', secret: true },
-      { key: 'cx', label: 'Search engine ID (cx)', secret: false },
-    ],
-    rateLimit: '100 queries/day free; CareerOS uses at most 10 per run.',
-    freeTier: '100 queries/day free.',
-    terms: 'Google API terms. Results only include title/snippet/link; CareerOS stores the link and snippet and marks the job "unverified".',
-    coverage: 'Any location; best for company career pages in your priority areas.',
-  },
-  async search(q, ctx) {
-    const { apiKey, cx } = ctx.credentials;
-    if (!apiKey || !cx) throw new HttpError(401, 'Google API key / cx missing');
-    const out: RawJob[] = [];
-    const sites = '(site:boards.greenhouse.io OR site:jobs.lever.co OR site:jobs.ashbyhq.com OR site:apply.workable.com OR inurl:careers)';
-    for (const loc of (q.locations.length ? q.locations : [q.homeCountry?.name ?? 'India']).slice(0, 3)) {
-      for (const t of q.titles.slice(0, 3)) {
-        const data = await getJson(ctx, `https://www.googleapis.com/customsearch/v1?key=${encodeURIComponent(apiKey)}&cx=${encodeURIComponent(cx)}&num=10&dateRestrict=m1&q=${encodeURIComponent(`"${t}" "${loc}" ${sites}`)}`);
-        for (const it of data.items ?? []) {
-          out.push({ externalId: null, url: it.link, title: String(it.title).replace(/\s[-|–]\s.*$/, ''), company: it.displayLink ?? null, location: loc, remote: null, description: it.snippet ?? '', postedAt: null });
-        }
-      }
-    }
-    return out;
-  },
-  async healthCheck(ctx) {
-    if (!ctx.credentials.apiKey || !ctx.credentials.cx) return { ok: false, detail: 'Needs API key and cx' };
-    await getJson(ctx, `https://www.googleapis.com/customsearch/v1?key=${encodeURIComponent(ctx.credentials.apiKey)}&cx=${encodeURIComponent(ctx.credentials.cx)}&q=careers&num=1`);
     return { ok: true, detail: 'Key accepted' };
   },
 };
@@ -730,8 +720,13 @@ export const hackerNews: JobSourceAdapter = {
       const s = await getJson(ctx, `https://hn.algolia.com/api/v1/search_by_date?tags=story,author_whoishiring&query=${encodeURIComponent(t.query)}&hitsPerPage=1`);
       const story = s.hits?.[0];
       if (!story) continue;
-      const comments = await getJson(ctx, `https://hn.algolia.com/api/v1/search?tags=comment,story_${story.objectID}&hitsPerPage=300`);
-      for (const c of comments.hits ?? []) {
+      const hits: any[] = [];
+      for (let page = 0; page < pagesOf(q, 1, 3); page++) {
+        const d = await getJson(ctx, `https://hn.algolia.com/api/v1/search?tags=comment,story_${story.objectID}&hitsPerPage=300&page=${page}`);
+        hits.push(...(d.hits ?? []));
+        if (page + 1 >= (d.nbPages ?? 1)) break;
+      }
+      for (const c of hits) {
         if (c.parent_id !== Number(story.objectID)) continue; // top-level only
         const text = stripHtml(String(c.comment_text ?? '').replace(/<p>/gi, '\n\n'));
         if (!titleRelevant(text, q.titles) || (isSoftware(q.titles) && !/(react|node|typescript|javascript|full[\s-]?stack|backend|nest)/i.test(text))) continue;
@@ -766,7 +761,7 @@ export const mastodon: JobSourceAdapter = {
     description: 'Public posts under hashtags of your choice, through the official public list of a Mastodon server.',
     authentication: 'None. Some servers show this list only to their members; then CareerOS says so.',
     credentials: [],
-    rateLimit: '300 requests in 5 minutes per address. CareerOS asks once per hashtag and scan.',
+    rateLimit: '300 requests in 5 minutes per address. CareerOS asks once per hashtag in a scan, up to three times in a research.',
     freeTier: 'Free.',
     terms: 'Only public posts. Authors who asked not to be indexed, answers to others and boosts are left out.',
     coverage: 'Worldwide, all professions. Mostly small companies, open source and public institutions.',
@@ -779,7 +774,14 @@ export const mastodon: JobSourceAdapter = {
     const server = serverOf(ctx.options.server);
     const out = new Map<string, RawJob>();
     for (const tag of hashtags(ctx.options.hashtags)) {
-      for (const p of (await getJson(ctx, `https://${server}/api/v1/timelines/tag/${enc(tag)}?limit=40`)) ?? []) {
+      const posts: any[] = [];
+      for (let page = 0, last = ''; page < pagesOf(q, 1, 3); page++) {
+        const d: any[] = (await getJson(ctx, `https://${server}/api/v1/timelines/tag/${enc(tag)}?limit=40${last ? `&max_id=${enc(last)}` : ''}`)) ?? [];
+        posts.push(...d);
+        last = String(d.at(-1)?.id ?? '');
+        if (d.length < 40 || !last) break;
+      }
+      for (const p of posts) {
         if (p.visibility !== 'public' || p.reblog || p.in_reply_to_id || p.account?.noindex) continue;
         const text = mastodonText(p.content ?? '');
         if (text.length < 20 || !titleRelevant(text, q.titles)) continue;
@@ -815,7 +817,7 @@ export const bluesky: JobSourceAdapter = {
     description: 'Public posts under hashtags of your choice, through the official search of Bluesky.',
     authentication: 'None today. Bluesky may ask for a sign-in at any time; then CareerOS says so.',
     credentials: [],
-    rateLimit: 'About 3,000 requests in 5 minutes per address. CareerOS asks once per hashtag and scan.',
+    rateLimit: 'About 3,000 requests in 5 minutes per address. CareerOS asks once per hashtag in a scan, up to three times in a research.',
     freeTier: 'Free.',
     terms: 'Only public posts. Authors who want to be seen by signed-in people only, and answers to others, are left out.',
     coverage: 'Worldwide, all professions.',
@@ -824,7 +826,14 @@ export const bluesky: JobSourceAdapter = {
   async search(q, ctx) {
     const out = new Map<string, RawJob>();
     for (const tag of hashtags(ctx.options.hashtags)) {
-      for (const p of (await getJson(ctx, `${BLUESKY}?q=${enc(`#${tag}`)}&sort=latest&limit=100`)).posts ?? []) {
+      const posts: any[] = [];
+      for (let page = 0, cursor = ''; page < pagesOf(q, 1, 3); page++) {
+        const d = await getJson(ctx, `${BLUESKY}?q=${enc(`#${tag}`)}&sort=latest&limit=100${cursor ? `&cursor=${enc(cursor)}` : ''}`);
+        posts.push(...(d.posts ?? []));
+        cursor = String(d.cursor ?? '');
+        if (!cursor || (d.posts ?? []).length < 100) break;
+      }
+      for (const p of posts) {
         const a = p.author ?? {};
         if (p.record?.reply || [...(a.labels ?? []), ...(p.labels ?? [])].some((l: any) => /^!(?:no-unauthenticated|hide|takedown)$/.test(l.val ?? ''))) continue;
         const text = blueskyText(p.record).trim();
@@ -891,5 +900,5 @@ export const MANUAL_SOURCES: JobSourceAdapter[] = [
 ];
 
 /** v1 adapters; the full registry (with worldwide sources) is in registry.ts. */
-export const CORE_ADAPTERS: JobSourceAdapter[] = [remotive, arbeitnow, remoteok, himalayas, jobicy, hackerNews, mastodon, bluesky, rss, greenhouse, lever, ashby, adzuna, jooble, googleCse];
+export const CORE_ADAPTERS: JobSourceAdapter[] = [remotive, arbeitnow, remoteok, himalayas, jobicy, hackerNews, mastodon, bluesky, rss, greenhouse, lever, ashby, adzuna, jooble];
 export { HttpError };

@@ -1621,6 +1621,7 @@ Indexes: `{"userId":1}`; `{"userId":1,"number":1}` unique; `{"userId":1,"project
 | `automationRunId` | ObjectId |
 | `sentence` | String |
 | `plan` | Mixed |
+| `search` | String |
 | `mode` | String (all \| new \| day \| week \| dates) |
 | `from` | Date |
 | `to` | Date |
@@ -1637,7 +1638,6 @@ Indexes: `{"userId":1}`; `{"userId":1,"number":1}` unique; `{"userId":1,"project
 | `ai.models` | [String] |
 | `ai.waiting` | Mixed |
 | `ai.note` | String |
-| `web` | Mixed |
 | `report` | Mixed |
 | `error` | String |
 | `startedAt` | Date |
@@ -1646,7 +1646,7 @@ Indexes: `{"userId":1}`; `{"userId":1,"number":1}` unique; `{"userId":1,"project
 | `finishedAt` | Date |
 | `seq` | Number |
 
-Indexes: `{"userId":1}`; `{"userId":1,"startedAt":-1}`; `{"status":1,"aliveAt":1}`
+Indexes: `{"userId":1}`; `{"userId":1,"startedAt":-1}`; `{"status":1,"aliveAt":1}`; `{"userId":1,"search":1,"startedAt":-1}`
 
 ## `research_events` (ResearchEvent)
 

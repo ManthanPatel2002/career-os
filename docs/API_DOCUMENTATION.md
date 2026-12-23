@@ -992,6 +992,28 @@ _modules/recruiters/recruiters.ts_. Also under `/recruiters`.
 | `POST` | `/contacts/:id/communications` | session |
 | `DELETE` | `/contacts/:id` | session |
 
+### Research
+
+_modules/research/research.ts_
+
+| Method | Path | Auth |
+| --- | --- | --- |
+| `ANY` | `/research/research` | session |
+| `POST` | `/research/plan` | session |
+| `POST` | `/research` | session |
+| `GET` | `/research` | session |
+| `GET` | `/research/saved` | session |
+| `PATCH` | `/research/saved/:id` | session |
+| `DELETE` | `/research/saved/:id` | session |
+| `GET` | `/research/:id` | session |
+| `GET` | `/research/:id/results` | session |
+| `GET` | `/research/:id/events` | session |
+| `GET` | `/research/:id/stream` | session |
+| `POST` | `/research/:id/cancel` | session |
+| `POST` | `/research/:id/continue` | session |
+| `POST` | `/research/:id/save` | session |
+| `DELETE` | `/research/:id` | session |
+
 ### ResumeChecks
 
 _modules/resume/checks.ts_

@@ -16,7 +16,7 @@ import { MatchingModule, MatchingService } from '../matching/matching';
 import { NotificationsModule, NotificationsService } from '../notifications/notifications';
 import { PostsModule, PostsService } from '../posts/posts';
 import { ProfileModule, ProfileService } from '../profile/profile';
-import { ADAPTERS, ADAPTER_MAP, BOARD_PROVIDERS, MIN_INTERVAL_MINUTES, type RawJob, HttpError, buildCustomAdapter, discoverBoards, customSourceDefSchema, type AdapterContext, type CustomSourceDef, type JobSourceAdapter, type SearchQuery } from '@careeros/integrations';
+import { ADAPTERS, ADAPTER_MAP, BOARD_PROVIDERS, MIN_INTERVAL_MINUTES, type RawJob, HttpError, buildCustomAdapter, discoverBoards, customSourceDefSchema, type AdapterContext, type CustomSourceDef, type JobSourceAdapter, type SearchQuery, abilitiesOf } from '@careeros/integrations';
 import { createHash, randomBytes } from 'node:crypto';
 import { CIRCUIT_BREAKER_DEFAULTS, DEFAULT_MIN_INTERVAL_MINUTES, restMinutes as restFor } from '@careeros/config';
 import { config } from '../../config';
@@ -54,6 +54,10 @@ export interface SourceScan {
   memory: { model: Model<any>; where: (key: string) => Record<string, unknown> };
   /** Published in this time. A listing without a date stays in: its date is not known. */
   between?: { from: Date | null; to: Date | null };
+  /** Called with what the source answered, before anything is made of it. */
+  keep?: (key: string, raws: RawJob[]) => Promise<void>;
+  /** What only web search needs. */
+  web?: Pick<AdapterContext, 'readPage' | 'closedSite' | 'onLinks'>;
 }
 
 /** Works through a list, `n` at a time, and keeps the order of the list. */
@@ -67,6 +71,13 @@ export async function inGroups<T, R>(items: T[], n: number, work: (item: T, i: n
 }
 
 // Search phrases per tier come from the user's location preferences (tierSearchLocations).
+
+/** Keys from the settings file of the server. What was entered in the app comes first. */
+function serverCredentials(key: string): Record<string, string> {
+  const { ADZUNA_APP_ID: appId, ADZUNA_APP_KEY: appKey, BRAVE_SEARCH_API_KEY: brave } = config();
+  if (key === 'brave_search' && brave) return { apiKey: brave };
+  return key === 'adzuna' && appId && appKey ? { appId, appKey } : {};
+}
 
 @Injectable()
 export class JobSourcesService {
@@ -84,7 +95,7 @@ export class JobSourcesService {
 
   private async ctx(userId: string, key: string): Promise<AdapterContext & { doc: any }> {
     const doc: any = await this.db.sources.findOne({ userId, key }).select('+credentialsEnc').lean();
-    const creds = doc?.credentialsEnc ? JSON.parse(this.crypto.decrypt(doc.credentialsEnc) ?? '{}') : {};
+    const creds = doc?.credentialsEnc ? JSON.parse(this.crypto.decrypt(doc.credentialsEnc) ?? '{}') : serverCredentials(key);
     return { credentials: creds, options: doc?.options ?? {}, fetch: doc?.custom || (ADAPTER_MAP.get(key)?.info.guarded && this.typed(doc)) ? guardedFetch : fetch, userAgent: config().HTTP_USER_AGENT, doc };
   }
 
@@ -115,8 +126,8 @@ export class JobSourcesService {
     const custom = docs.filter((d) => d.custom).map((d) => this.adapterFromDoc(userId, d.key, d)).filter((a): a is JobSourceAdapter => !!a);
     return [...ADAPTERS, ...custom].map((a) => {
       const d = byKey.get(a.info.key);
-      const creds = d?.credentialsEnc ? JSON.parse(this.crypto.decrypt(d.credentialsEnc) ?? '{}') : {};
-      const missing = a.info.credentials.filter((c) => !creds[c.key]).map((c) => c.label);
+      const creds = d?.credentialsEnc ? JSON.parse(this.crypto.decrypt(d.credentialsEnc) ?? '{}') : serverCredentials(a.info.key);
+      const missing = a.info.credentials.filter((c) => !c.optional && !creds[c.key]).map((c) => c.label);
       let state: 'connected' | 'needs_credentials' | 'manual_only' | 'disabled' | 'error' | 'not_verified';
       if (a.info.access === 'manual') state = 'manual_only';
       else if (missing.length) state = 'needs_credentials';
@@ -127,6 +138,7 @@ export class JobSourcesService {
       const { searchUrl, options: optionDefs, ...info } = a.info;
       return {
         ...info,
+        abilities: abilitiesOf(a.info),
         enabled: !!d?.enabled,
         state,
         missingCredentials: missing,
@@ -291,7 +303,7 @@ export class JobSourcesService {
     const enabledDocs = new Map(enabled.map((d) => [d.key, d]));
     const keys = [...new Set(params.sources?.length ? params.sources : enabled.map((s) => s.key))].filter((k) => {
       const ad = ADAPTER_MAP.get(k) ?? (enabledDocs.get(k)?.custom ? this.adapterFromDoc(userId, k, enabledDocs.get(k)) : null);
-      return !!ad && ad.info.access !== 'manual';
+      return !!ad && ad.info.access !== 'manual' && !ad.info.researchOnly;
     });
     const search = await this.db.searches.create({ userId, trigger, mode, params: { titles, tiers, sources: keys, includeFreelance: params.includeFreelance ?? true }, status: 'running', startedAt: new Date(), aliveAt: new Date(), automationRunId });
     const alive = keepAlive(this.db.searches, search._id);
@@ -353,7 +365,7 @@ export class JobSourcesService {
         for (;;) {
           attempts++;
           try {
-            return await a.search(plan.query, ctx);
+            return await a.search(plan.query, { ...ctx, ...plan.web, signal: plan.query.signal });
           } catch (e) {
             const transient = !(e instanceof HttpError) || e.status === 429 || e.status >= 500;
             if (!transient || attempts >= 2 || plan.query.signal?.aborted) throw e;
@@ -380,6 +392,7 @@ export class JobSourcesService {
         if (since && r.postedAt && r.postedAt.getTime() < since) return void olderThanCursor++, false;
         return true;
       });
+      await plan.keep?.(key, fresh);
       const out = await oneAtATime(`ingest:${userId}`, async () => {
         const saved: any = await this.db.settings.findOne({ userId }).select('scan').lean();
         const rules: ScanRules = { ...NO_SCAN_RULES, ...saved?.scan };

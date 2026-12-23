@@ -152,6 +152,9 @@ export const DEFAULT_JOB_TITLES = [
   'API Developer',
 ];
 
+/** Roles somebody chose. The ones every new account starts with do not count, because nobody chose them. */
+export const chosenTitles = (titles: string[] | null | undefined): string[] => ((titles ?? []).join('|') === DEFAULT_JOB_TITLES.join('|') ? [] : (titles ?? []));
+
 /** Titles to suggest in the setup: your latest role and what your headline says. Nothing known means nothing suggested. */
 export function titlesFromProfile(headline: string | null | undefined, roles: { title: string; current?: boolean | null; startDate?: string | null; endDate?: string | null }[]): string[] {
   const latest = [...roles].sort((a, b) => Number(!!b.current) - Number(!!a.current) || (b.endDate ?? b.startDate ?? '').localeCompare(a.endDate ?? a.startDate ?? ''))[0];

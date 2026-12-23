@@ -36,6 +36,7 @@ import { MatchingModule } from './modules/matching/matching';
 import { NotificationsModule } from './modules/notifications/notifications';
 import { ProfileModule } from './modules/profile/profile';
 import { RecruitersModule } from './modules/recruiters/recruiters';
+import { ResearchModule } from './modules/research/research';
 import { ResumeModule } from './modules/resume/resume.module';
 import { SkillIntelligenceModule } from './modules/skills/skills';
 import { GrowthModule } from './modules/growth/growth';
@@ -58,6 +59,7 @@ export const DOMAIN_MODULES = [
   NotificationsModule,
   JobsModule,
   JobSourcesModule,
+  ResearchModule,
   MatchingModule,
   DocumentsModule,
   ApplicationsModule,

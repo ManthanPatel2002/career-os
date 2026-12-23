@@ -1786,12 +1786,10 @@ export const ResearchRunSchema = new Schema(
     steps: [new Schema({ key: String, state: { type: String, enum: ['open', 'running', 'done', 'skipped', 'failed', 'waiting'] }, startedAt: Date, finishedAt: Date, note: String }, { _id: false })],
     sources: [new Schema({ key: String, label: String, state: { type: String, enum: ['open', 'running', 'done', 'failed', 'skipped', 'link'] }, found: Number, created: Number, updated: Number, duplicates: Number, unchanged: Number, older: Number, filtered: Number, error: String, note: String, ms: Number, startedAt: Date, finishedAt: Date, reachedBack: Date }, { _id: false })],
     /** Every opening of this run in the order of the page: found by which source, new to this search or not, fits the sentence or not. */
-    results: [new Schema({ jobId: { type: ObjectId, required: true }, source: String, isNew: Boolean, updated: Boolean, fit: Number, score: Number, order: Number, group: { type: String, enum: ['fits', 'check', 'other'] }, why: [String] }, { _id: false })],
+    results: [new Schema({ jobId: { type: ObjectId, required: true }, source: String, isNew: Boolean, updated: Boolean, fit: Number, score: Number, order: Number, group: { type: String, enum: ['fits', 'check', 'other'] }, why: [String] }, { _id: false, suppressReservedKeysWarning: true })],
     counts: Mixed,
     /** Requests, tokens and models. `waiting`: work that waits for quota, with the time it goes on. */
     ai: { requests: { type: Number, default: 0 }, inputTokens: { type: Number, default: 0 }, outputTokens: { type: Number, default: 0 }, saved: { type: Number, default: 0 }, models: { type: [String], default: [] }, waiting: Mixed, note: String },
-    /** Results of web search as links only. Their titles are not stored. */
-    web: Mixed,
     report: Mixed,
     error: String,
     startedAt: Date,

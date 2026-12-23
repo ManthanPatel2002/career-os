@@ -4,7 +4,7 @@
  * your own free key. Terms notes are shown in the UI next to each source.
  */
 import { stripHtml } from '@careeros/shared';
-import { HttpError, companyList, dateOrNull, getJson, getText, keywords, parseRss, titleRelevant, type AdapterContext, type JobSourceAdapter, type RawJob } from './adapters';
+import { HttpError, companyList, dateOrNull, getJson, getText, isSoftware, keywords, pagesOf, parseRss, phrase, titleRelevant, type AdapterContext, type JobSourceAdapter, type RawJob } from './adapters';
 
 const enc = encodeURIComponent;
 const clip = (s: string, n = 20000) => s.slice(0, n);
@@ -21,7 +21,7 @@ export const theMuse: JobSourceAdapter = {
     website: 'https://www.themuse.com/developers/api/v2',
     description: 'Public jobs API (US-heavy, many "Flexible / Remote" roles).',
     authentication: 'None (an optional free API key raises the rate limit)',
-    credentials: [{ key: 'apiKey', label: 'API key (optional)', secret: true }],
+    credentials: [{ key: 'apiKey', label: 'API key (optional)', secret: true, optional: true }],
     rateLimit: '500 requests/hour without a key, 3600/hour with one.',
     freeTier: 'Free.',
     terms: 'Link back to the job on The Muse.',
@@ -30,8 +30,8 @@ export const theMuse: JobSourceAdapter = {
   async search(q, ctx) {
     const out: RawJob[] = [];
     const key = ctx.credentials.apiKey ? `&api_key=${enc(ctx.credentials.apiKey)}` : '';
-    for (let page = 0; page < 3; page++) {
-      const data = await getJson(ctx, `https://www.themuse.com/api/public/jobs?category=${enc('Software Engineering')}&location=${enc('Flexible / Remote')}&page=${page}&descending=true${key}`);
+    for (let page = 0; page < pagesOf(q, 3, 8); page++) {
+      const data = await getJson(ctx, `https://www.themuse.com/api/public/jobs?${isSoftware(q.titles) ? `category=${enc('Software Engineering')}&` : ''}location=${enc('Flexible / Remote')}&page=${page}&descending=true${key}`);
       for (const j of data.results ?? []) {
         const locs: string[] = (j.locations ?? []).map((l: any) => l.name).filter(Boolean);
         const remote = locs.some((l) => /remote|flexible/i.test(l)) ? true : null;
@@ -65,7 +65,7 @@ export const workingNomads: JobSourceAdapter = {
     const data = await getJson(ctx, 'https://www.workingnomads.com/api/exposed_jobs/');
     const out: RawJob[] = [];
     for (const j of Array.isArray(data) ? data : []) {
-      if (!/develop|engineer|program/i.test(`${j.category_name} ${j.title}`)) continue;
+      if (isSoftware(q.titles) && !/develop|engineer|program/i.test(`${j.category_name} ${j.title}`)) continue;
       out.push({ externalId: j.url, url: j.url, title: j.title, company: j.company_name ?? null, location: j.location ? `Remote - ${j.location}` : 'Remote', remote: true, description: clip(stripHtml(j.description ?? '')), tags: String(j.tags ?? '').split(',').map((t) => t.trim()).filter(Boolean), postedAt: dateOrNull(j.pub_date) });
     }
     return out.filter((j) => titleRelevant(j.title, q.titles)).slice(0, q.limit * 3);
@@ -84,7 +84,7 @@ export const weWorkRemotely: JobSourceAdapter = {
     label: 'We Work Remotely',
     access: 'feed',
     website: 'https://weworkremotely.com/remote-job-rss-feed',
-    description: 'Official RSS feeds for full-stack, back-end and front-end remote jobs.',
+    description: 'Official RSS feeds of remote jobs: three for developers, or the feed of all jobs for other professions.',
     authentication: 'None',
     credentials: [],
     rateLimit: 'One request per feed per run.',
@@ -94,7 +94,7 @@ export const weWorkRemotely: JobSourceAdapter = {
   },
   async search(q, ctx) {
     const out: RawJob[] = [];
-    for (const f of WWR_FEEDS) {
+    for (const f of isSoftware(q.titles) ? WWR_FEEDS : ['https://weworkremotely.com/remote-jobs.rss']) {
       for (const it of parseRss(await getText(ctx, f))) {
         const [company, ...rest] = it.title.split(':');
         const region = it.description.match(/Headquarters:\s*([^\n]+)/i)?.[1] ?? null;
@@ -118,7 +118,7 @@ export const bundesagentur: JobSourceAdapter = {
     description: 'Germany’s federal employment agency job search. Read-only public API.',
     authentication: 'Public client key published in the API documentation',
     credentials: [],
-    rateLimit: 'Unpublished; CareerOS makes at most 2 requests per run.',
+    rateLimit: 'Unpublished; CareerOS makes at most 2 requests in a scan, 4 in a research.',
     freeTier: 'Free.',
     terms: 'Public data of the Bundesagentur für Arbeit. Link to the original listing; many roles require German and EU work authorisation.',
     coverage: 'International onsite (tier 8, opt-in) and remote roles in Germany.',
@@ -126,10 +126,13 @@ export const bundesagentur: JobSourceAdapter = {
   async search(q, ctx) {
     const out: RawJob[] = [];
     for (const was of keywords(q.titles).slice(0, 2)) {
-      const d = await getJson(ctx, `https://rest.arbeitsagentur.de/jobboerse/jobsuche-service/pc/v4/jobs?was=${enc(`${was} developer`)}&size=50&angebotsart=1`, { headers: { 'X-API-Key': 'jobboerse-jobsuche' } });
+      for (let page = 1; page <= pagesOf(q, 1, 2); page++) {
+      const d = await getJson(ctx, `https://rest.arbeitsagentur.de/jobboerse/jobsuche-service/pc/v4/jobs?was=${enc(phrase(was))}&size=50&page=${page}&angebotsart=1`, { headers: { 'X-API-Key': 'jobboerse-jobsuche' } });
       for (const j of d.stellenangebote ?? []) {
         const loc = [j.arbeitsort?.ort, j.arbeitsort?.region, j.arbeitsort?.land].filter(Boolean).join(', ');
         out.push({ externalId: j.refnr, url: j.externeUrl ?? `https://www.arbeitsagentur.de/jobsuche/jobdetail/${enc(j.refnr)}`, title: j.titel ?? j.beruf, company: j.arbeitgeber ?? null, location: loc || null, remote: /homeoffice|remote/i.test(j.titel ?? '') ? true : null, country: 'de', description: [j.beruf, j.titel].filter(Boolean).join(' — '), postedAt: dateOrNull(j.aktuelleVeroeffentlichungsdatum ?? j.eintrittsdatum) });
+      }
+      if ((d.stellenangebote ?? []).length < 50) break;
       }
     }
     return out.slice(0, q.limit * 3);
@@ -153,7 +156,7 @@ export const findwork: JobSourceAdapter = {
     description: 'Developer jobs aggregated from many boards, with a remote filter.',
     authentication: 'Authorization: Token <key>',
     credentials: [{ key: 'apiKey', label: 'API token', secret: true }],
-    rateLimit: 'Free tier rate-limited; CareerOS makes at most 3 requests per run.',
+    rateLimit: 'Free tier rate-limited; CareerOS makes at most 3 requests in a scan, 9 in a research.',
     freeTier: 'Free token after sign-up.',
     terms: 'Link to the original listing.',
     coverage: 'International remote (tier 6) and onsite worldwide.',
@@ -162,9 +165,12 @@ export const findwork: JobSourceAdapter = {
     if (!ctx.credentials.apiKey) throw new HttpError(401, 'Findwork token missing');
     const out: RawJob[] = [];
     for (const kw of keywords(q.titles).slice(0, 3)) {
-      const d = await getJson(ctx, `https://findwork.dev/api/jobs/?search=${enc(kw)}&remote=true&sort_by=date`, { headers: { authorization: `Token ${ctx.credentials.apiKey}` } });
+      for (let page = 1; page <= pagesOf(q, 1, 3); page++) {
+      const d = await getJson(ctx, `https://findwork.dev/api/jobs/?search=${enc(kw)}&remote=true&sort_by=date&page=${page}`, { headers: { authorization: `Token ${ctx.credentials.apiKey}` } });
       for (const j of d.results ?? []) {
         out.push({ externalId: String(j.id), url: j.url, title: j.role, company: j.company_name ?? null, location: j.location || (j.remote ? 'Remote' : null), remote: j.remote === true ? true : null, description: clip(stripHtml(j.text ?? '')), employmentType: j.employment_type ?? null, tags: j.keywords ?? [], postedAt: dateOrNull(j.date_posted) });
+      }
+      if (!d.next) break;
       }
     }
     return out;
@@ -185,7 +191,7 @@ export const reed: JobSourceAdapter = {
     description: 'UK job search API.',
     authentication: 'HTTP Basic with your API key as the username',
     credentials: [{ key: 'apiKey', label: 'API key', secret: true }],
-    rateLimit: 'Per Reed’s developer terms; CareerOS makes at most 3 requests per run.',
+    rateLimit: 'Per Reed’s developer terms; CareerOS makes at most 3 requests in a scan, 9 in a research.',
     freeTier: 'Free key after registration.',
     terms: 'Reed jobseeker API terms: link to the job on Reed.',
     coverage: 'UK onsite (tier 8, opt-in) and UK-based remote roles.',
@@ -195,10 +201,13 @@ export const reed: JobSourceAdapter = {
     const auth = `Basic ${Buffer.from(`${ctx.credentials.apiKey}:`).toString('base64')}`;
     const out: RawJob[] = [];
     for (const kw of keywords(q.titles).slice(0, 3)) {
-      const d = await getJson(ctx, `https://www.reed.co.uk/api/1.0/search?keywords=${enc(`${kw} developer`)}&resultsToTake=50`, { headers: { authorization: auth } });
+      for (let page = 0; page < pagesOf(q, 1, 3); page++) {
+      const d = await getJson(ctx, `https://www.reed.co.uk/api/1.0/search?keywords=${enc(phrase(kw))}&resultsToTake=50&resultsToSkip=${page * 50}`, { headers: { authorization: auth } });
       for (const j of d.results ?? []) {
         const [dd, mm, yy] = String(j.date ?? '').split('/');
         out.push({ externalId: String(j.jobId), url: j.jobUrl, title: j.jobTitle, company: j.employerName ?? null, location: j.locationName ? `${j.locationName}, UK` : null, remote: /remote/i.test(`${j.jobTitle} ${j.locationName}`) ? true : null, country: 'gb', description: clip(stripHtml(j.jobDescription ?? '')), salaryText: j.minimumSalary ? `GBP ${j.minimumSalary}-${j.maximumSalary ?? ''}` : null, postedAt: yy ? dateOrNull(`${yy}-${mm}-${dd}`) : null, expiresAt: null });
+      }
+      if ((d.results ?? []).length < 50) break;
       }
     }
     return out;
@@ -222,7 +231,7 @@ export const usajobs: JobSourceAdapter = {
       { key: 'apiKey', label: 'API key', secret: true },
       { key: 'email', label: 'Registered email', secret: false },
     ],
-    rateLimit: 'Per USAJobs terms; CareerOS makes at most 2 requests per run.',
+    rateLimit: 'Per USAJobs terms; CareerOS makes at most 2 requests in a scan, 6 in a research.',
     freeTier: 'Free key after registration.',
     terms: 'USAJobs API terms of service.',
     coverage: 'US onsite (tier 8) and US federal remote roles.',
@@ -232,11 +241,14 @@ export const usajobs: JobSourceAdapter = {
     if (!apiKey || !email) throw new HttpError(401, 'USAJobs key and email missing');
     const out: RawJob[] = [];
     for (const kw of keywords(q.titles).slice(0, 2)) {
-      const d = await getJson(ctx, `https://data.usajobs.gov/api/search?Keyword=${enc(`${kw} developer`)}&ResultsPerPage=50`, { headers: { 'Authorization-Key': apiKey, 'User-Agent': email, Host: 'data.usajobs.gov' } });
+      for (let page = 1; page <= pagesOf(q, 1, 3); page++) {
+      const d = await getJson(ctx, `https://data.usajobs.gov/api/search?Keyword=${enc(phrase(kw))}&ResultsPerPage=50&Page=${page}`, { headers: { 'Authorization-Key': apiKey, 'User-Agent': email, Host: 'data.usajobs.gov' } });
       for (const item of d.SearchResult?.SearchResultItems ?? []) {
         const j = item.MatchedObjectDescriptor ?? {};
         const pay = j.PositionRemuneration?.[0];
         out.push({ externalId: String(j.PositionID ?? item.MatchedObjectId), url: j.PositionURI ?? null, applyUrl: j.ApplyURI?.[0] ?? null, title: j.PositionTitle, company: j.OrganizationName ?? null, location: j.PositionLocationDisplay ?? null, remote: /remote/i.test(j.PositionLocationDisplay ?? '') ? true : null, country: 'us', description: clip(stripHtml(j.UserArea?.Details?.JobSummary ?? j.QualificationSummary ?? '')), salaryText: pay ? `USD ${pay.MinimumRange}-${pay.MaximumRange} ${pay.Description ?? ''}`.trim() : null, postedAt: dateOrNull(j.PublicationStartDate), expiresAt: dateOrNull(j.ApplicationCloseDate) });
+      }
+      if ((d.SearchResult?.SearchResultItems ?? []).length < 50) break;
       }
     }
     return out;
@@ -283,8 +295,13 @@ export const workable = board(
 export const smartRecruiters = board(
   { key: 'smartrecruiters', label: 'SmartRecruiters job boards', website: 'https://developers.smartrecruiters.com/docs/posting-api', description: 'Public Posting API for companies on SmartRecruiters.', rateLimit: 'One request per company per run.', terms: 'Public Posting API; link to the posting.', coverage: 'Companies you follow (any tier).', help: 'Comma-separated company identifiers (the part after jobs.smartrecruiters.com/)' },
   async (c, ctx) => {
-    const d = await getJson(ctx, `https://api.smartrecruiters.com/v1/companies/${enc(c)}/postings?limit=100`);
-    return (d.content ?? []).map((j: any): RawJob => ({ externalId: `${c}:${j.id}`, url: `https://jobs.smartrecruiters.com/${enc(c)}/${enc(j.id)}`, title: j.name, company: j.company?.name ?? c, location: [j.location?.city, j.location?.region, j.location?.country?.toUpperCase?.()].filter(Boolean).join(', ') || null, remote: j.location?.remote === true ? true : null, country: j.location?.country ?? null, description: [j.function?.label, j.experienceLevel?.label, j.department?.label].filter(Boolean).join(' · '), employmentType: j.typeOfEmployment?.label ?? null, postedAt: dateOrNull(j.releasedDate) }));
+    const content: any[] = [];
+    for (let page = 0; page < 3; page++) {
+      const d = await getJson(ctx, `https://api.smartrecruiters.com/v1/companies/${enc(c)}/postings?limit=100&offset=${page * 100}`);
+      content.push(...(d.content ?? []));
+      if ((d.content ?? []).length < 100) break;
+    }
+    return content.map((j: any): RawJob => ({ externalId: `${c}:${j.id}`, url: `https://jobs.smartrecruiters.com/${enc(c)}/${enc(j.id)}`, title: j.name, company: j.company?.name ?? c, location: [j.location?.city, j.location?.region, j.location?.country?.toUpperCase?.()].filter(Boolean).join(', ') || null, remote: j.location?.remote === true ? true : null, country: j.location?.country ?? null, description: [j.function?.label, j.experienceLevel?.label, j.department?.label].filter(Boolean).join(' · '), employmentType: j.typeOfEmployment?.label ?? null, postedAt: dateOrNull(j.releasedDate) }));
   },
   (c, ctx) => getJson(ctx, `https://api.smartrecruiters.com/v1/companies/${enc(c)}/postings?limit=1`),
 );

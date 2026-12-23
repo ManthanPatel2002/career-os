@@ -242,9 +242,14 @@ export class JobsService {
     await this.db.records.create({ userId, platform: platformOf(url), channel: 'source', source, sourceLabel, url, text, textHash, postedAt: job.postedAt ?? null, capturedAt: new Date(), state: 'listed', reason, jobIds: [job._id], decidedAt: new Date(), decidedBy: 'rule' });
   }
 
-  async list(userId: string, q: JobQuery) {
+  /** The cards of these openings, as the list shows them. Hidden ones are left out. */
+  async byIds(userId: string, ids: string[]): Promise<any[]> {
+    return ids.length ? (await this.list(userId, jobQuerySchema.parse({ over: 'with', limit: 50 }), ids.slice(0, 50))).items : [];
+  }
+
+  async list(userId: string, q: JobQuery, only?: string[]) {
     const filter: Record<string, unknown> = { userId: oid(userId), hidden: { $ne: true } };
-    const all: object[] = [];
+    const all: object[] = only ? [{ _id: { $in: only.map(oid) } }] : [];
     if (q.tier !== undefined) filter.locationTier = q.tier;
     if (q.kind) filter.kind = q.kind;
     if (q.kinds) filter.kind = { $in: q.kinds.split(',').filter((k) => (OPPORTUNITY_KINDS as readonly string[]).includes(k)) };

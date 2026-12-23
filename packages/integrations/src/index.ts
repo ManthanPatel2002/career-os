@@ -6,3 +6,5 @@ export * from './registry';
 export * from './apply';
 export * from './company-research';
 export * from './mail';
+export * from './abilities';
+export * from './web-search';

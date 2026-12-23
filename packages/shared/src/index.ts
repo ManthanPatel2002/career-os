@@ -54,3 +54,4 @@ export * from './resume-tailor';
 export * from './resume-import';
 export * from './resume-export';
 export * from './letter';
+export * from './research';

@@ -216,9 +216,9 @@ const capital = (w: string) => /^[.\d]*\p{Lu}|\p{Ll}\p{Lu}/u.test(w);
 const SMALL = new Set('a an the for to who with and or of in on at by from is are was be as our your my his her their this that it we you i us me any some into about than then but not no need needed looking hiring seek seeks seeking want wants experienced required more most every also only just now join joins find found good knows know talented grow growing help helps candidate candidates role position post'.split(' '));
 const PLACE_WORDS = new Set([...CITIES, ...COUNTRIES, ...REGIONS].map((p) => p.toLowerCase()));
 
-interface TitleHit { title: string; at: number; end: number; loose: boolean }
+export interface TitleHit { title: string; at: number; end: number; loose: boolean }
 /** Every job title in a piece of text. `loose` also takes unknown small words, for text right behind "hiring a …". */
-function titlesIn(s: string, loose = false): TitleHit[] {
+export function titlesIn(s: string, loose = false): TitleHit[] {
   // The words of a web address are no title.
   const ws = wordsIn(s.replace(LINK, (x) => ' '.repeat(x.length)));
   const out: TitleHit[] = [];
@@ -426,7 +426,7 @@ const PLUS = /\b(?:is|are|would be|as) (?:a |an )?(?:big |strong |definite )?(?:
 const DEGREE = "(?:B\\.? ?Ed|M\\.? ?Ed|B\\.? ?Sc|M\\.? ?Sc|B\\.? ?Tech|M\\.? ?Tech|B\\.E\\.?|M\\.E\\.|B\\.? ?Com|M\\.? ?Com|B\\.? ?Pharm(?:a|acy)?|M\\.? ?Pharm(?:a|acy)?|D\\.? ?Pharm(?:a|acy)?|B\\.? ?Arch|M\\.? ?Arch|BBA|MBA|BCA|MCA|BPT|MPT|LL\\.?B|LL\\.?M|MBBS|BDS|MDS|GNM|ANM|DMLT|BMLT|NTT|ITI|CPA|ACCA|CMA|CA(?= (?:or|and|/)|/|,|\\.|$)|CFA|Ph\\.?D|Diploma|Bachelor(?:'?s)?(?: degree)?|Master(?:'?s)?(?: degree)|(?:any )?graduate(?!s? (?:trainee|engineer))|post ?graduate|12th(?: pass)?|10th(?: pass)?|HSC|SSC)";
 const EDUCATION = new RegExp(`(?<![\\p{L}\\p{N}])${DEGREE}(?![\\p{L}\\p{N}])(?: (?:in )?(?:Nursing|Civil|Mechanical|Electrical|Electronics|Computer Science|Computers?|IT|Commerce|Finance|Accounting|Biology|Chemistry|Physics|Marketing|Design|Law))?(?:\\s*(?:,|/|or|and)\\s*${DEGREE}(?![\\p{L}\\p{N}])(?: (?:in )?(?:Nursing|Civil|Mechanical|Electrical|Electronics|Computer Science|Commerce))?)*`, 'iu');
 
-function yearsIn(s: string): { min: number | null; max: number | null; at: number; len: number } | null {
+export function yearsIn(s: string): { min: number | null; max: number | null; at: number; len: number } | null {
   const t = s.replace(/[–—]/g, '-').replace(/\b(one|two|three|four|five|six|seven|eight|nine|ten)(?= (?:\+ )?years?)/gi, (w) => NUMBERS[w.toLowerCase()]!.padEnd(w.length));
   const Y = '(?:years?|yrs?|yr)\\b';
   const both = t.match(/\bfreshers?\b[^.\n]{0,25}\bexperienced\b|\bexperienced\b[^.\n]{0,25}\bfreshers?\b/i);
@@ -445,7 +445,7 @@ function yearsIn(s: string): { min: number | null; max: number | null; at: numbe
 }
 
 /** Pay or budget, read line by line. The words "budget" and "stipend" mean pay here; for a formal job they do not. */
-function payIn(t: string): Fact<Salary> | null {
+export function payIn(t: string): Fact<Salary> | null {
   for (const l of sentencesOf(t)) {
     if (/\b(?:fees?|deposit|raised|funding|revenue)\b/i.test(l.text)) continue;
     const s = l.text.replace(/\b(?:stipend|budget)\b/gi, (w) => 'pay'.padEnd(w.length)).replace(/\brupees\b/gi, 'INR   ').replace(/\brs\.? ?(?=\d)/gi, (w) => 'INR'.padEnd(w.length)).replace(/(\d)\s?rs\b\.?/gi, '$1 INR').replace(/\/-/g, '').replace(/\band\b/gi, 'to ').replace(/\b(\d+(?:\.\d+)?)( ?(?:-|to) ?)(\d+(?:\.\d+)?) lakhs?\b/gi, '$1$2$3 lakh').replace(/(?<=\d)(k?)\s+INR\/(?=month|year|day|hour)/gi, '$1 INR / ');
@@ -485,9 +485,11 @@ function periodSaid(s: string, p: Salary): Salary['period'] {
   return p.period;
 }
 
+/** Every city, country and region the reader knows by name. */
+export const PLACE_NAMES: string[] = [...CITIES, ...COUNTRIES, ...REGIONS];
 const isPlace = (s: string) => PLACE_WORDS.has(s.toLowerCase());
 const PLACE_RE = new RegExp(`(?<![\\p{L}\\p{N}@./])(?:${[...CITIES, ...COUNTRIES, ...REGIONS].sort((a, b) => b.length - a.length).map(esc).join('|')})(?![\\p{L}\\p{N}@]|\\.\\p{L})`, 'gu');
-function placesIn(s: string): Array<{ name: string; at: number }> {
+export function placesIn(s: string): Array<{ name: string; at: number }> {
   return [...s.matchAll(PLACE_RE)].filter((m) => !/^ (?:and |& )?\p{Lu}\p{Ll}+ (?:is|has|said|joined)\b/u.test(s.slice(m.index! + m[0].length))).map((m) => ({ name: m[0], at: m.index! }));
 }
 /** "Dubai, UAE" is Dubai. */
