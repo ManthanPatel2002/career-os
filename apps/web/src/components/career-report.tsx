@@ -17,7 +17,7 @@ function Line({ label, href, value, note, below }: { label: string; href: string
     <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-0.5 border-t border-line-soft py-2.5 text-sm first:border-t-0">
       <Link href={href} className="hover:text-brand-2">{label}</Link>
       <span className="min-w-0 text-right font-semibold">{value}{note && <span className="ml-2 text-xs font-normal text-muted">{note}</span>}</span>
-      {below && <span className="w-full text-xs text-muted">{below}</span>}
+      {below && <span className="w-full text-xs text-muted [overflow-wrap:anywhere]">{below}</span>}
     </div>
   );
 }

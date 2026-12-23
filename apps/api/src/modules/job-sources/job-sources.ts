@@ -282,6 +282,8 @@ export class JobSourcesService {
             await new Promise((r) => setTimeout(r, 1500));
           }
         }
+        // Several search words can find the same post. It is one post: counted and stored once.
+        raws = [...new Map(raws.map((r) => [r.externalId ?? r.url, r])).values()];
         // Cursor filtering.
         const cursor: any = await this.db.cursors.findOne({ userId, key }).lean();
         const seen = new Set<string>(cursor?.seen ?? []);
@@ -329,12 +331,17 @@ export class JobSourcesService {
     const errors = attempted.filter((s) => s.error).length;
     // 'skipped': nothing was due (pacing / open circuit). Never reported as a successful search.
     const status = !keys.length ? 'completed' : !attempted.length ? 'skipped' : errors === attempted.length ? 'failed' : errors ? 'partial' : 'completed';
-    await this.db.searches.updateOne({ _id: search._id }, { $set: { perSource, totals, status, finishedAt: new Date() } });
+    await this.db.searches.updateOne({ _id: search._id }, { $set: { perSource, totals } });
 
-    // Score new and changed jobs; alert on high matches (once per job).
-    if (toMatch.length) await this.matching.matchJobs(userId, [...new Set(toMatch)], { force: true });
-    const highAlerts = await this.alertHighMatches(userId, createdIds);
-    await this.alertTargetCompanies(userId, createdIds, String(search._id));
+    // Score new and changed jobs; alert on high matches (once per job). Only then is the scan over: Home shows its matches.
+    let highAlerts = 0;
+    try {
+      if (toMatch.length) await this.matching.matchJobs(userId, [...new Set(toMatch)], { force: true });
+      highAlerts = await this.alertHighMatches(userId, createdIds);
+      await this.alertTargetCompanies(userId, createdIds, String(search._id));
+    } finally {
+      await this.db.searches.updateOne({ _id: search._id }, { $set: { status, finishedAt: new Date() } });
+    }
     return { searchId: String(search._id), mode, status, totals, perSource, highMatchAlerts: highAlerts, noSourcesEnabled: !keys.length, attemptedSources: attempted.length, skippedSources: perSource.length - attempted.length };
   }
 
@@ -352,7 +359,7 @@ export class JobSourcesService {
         type: job.kind === 'freelance' || job.kind === 'hiring_post' ? 'freelance' : 'high_match',
         title: `${m.score}% match: ${job.title}`,
         body: `${job.company ?? 'Unknown company'} · ${labels[job.locationTier as 0] ?? ''}`,
-        link: `/jobs/${job._id}`,
+        link: `/job/${job._id}`,
         dedupeKey: `match:${job._id}`,
       });
       if (created) {

@@ -2,7 +2,8 @@
 
 import { AlarmClock, BadgeCheck, Building2, CalendarClock, CheckSquare, Contact, FileWarning, Flag, GraduationCap, Mic, RefreshCw, MessageSquareReply, ShieldCheck, Target, Workflow, type LucideIcon } from 'lucide-react';
 import Link from 'next/link';
-import { useState, type ReactNode } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
+import { useEffect, useState, type ReactNode } from 'react';
 import { rateText, type Rate } from '@/components/rate-ranges';
 import { Badge, Button, Card, ErrorBox, Initials, Kpi, LinkButton, Loading, MatchPill, Notice, PageHeader } from '@/components/ui';
 import { api } from '@/lib/api';
@@ -179,12 +180,23 @@ function AtAGlance({ x }: { x: any }) {
 }
 
 export default function Today() {
-  const t = useApi<any>(['dashboard', 'today'], '/home/today');
+  // A scan that runs in the background: look every few seconds until a newer one is finished.
+  const [asked, setAsked] = useState<{ before: string | null; until: number } | null>(null);
+  const running = (scan: any) => !!asked && (scan?.startedAt ?? null) === asked.before && Date.now() < asked.until;
+  const t = useApi<any>(['dashboard', 'today'], '/home/today', { refetchInterval: (x) => (running(x.state.data?.scan) ? 4000 : 60_000) });
   const d = useApi<any>(['dashboard'], '/dashboard');
   const due = useApi<any>(['briefing'], '/dashboard/briefing');
   const settings = useApi<any>(['settings'], '/settings');
   const hide = useAction(() => api('/settings/onboarding', { method: 'PUT', body: { finished: true } }), { invalidate: [['settings']] });
-  const scan = useAction(() => api<any>('/automation/scan/run', { method: 'POST' }), { success: (r) => (r.queued ? 'The scan has started. New matches appear here when it is done.' : 'Scan finished'), invalidate: [['jobs'], ['search-history'], ['runs'], ['matches']] });
+  const scan = useAction(() => api<any>('/automation/scan/run', { method: 'POST' }), { success: (r) => (r.queued ? 'The scan has started. New matches appear here when it is done.' : 'Scan finished'), invalidate: [['jobs'], ['search-history'], ['runs'], ['matches']], onSuccess: (r) => { if (r.queued) setAsked({ before: t.data?.scan?.startedAt ?? null, until: Date.now() + 15 * 60_000 }); } });
+  const client = useQueryClient();
+  const over = !!asked && !!t.data && !running(t.data.scan);
+  useEffect(() => {
+    if (!over) return;
+    setAsked(null);
+    for (const k of [['dashboard'], ['briefing'], ['nav']]) void client.invalidateQueries({ queryKey: k });
+    void client.invalidateQueries({ type: 'inactive', refetchType: 'none' });
+  }, [over, client]);
   if (t.isLoading) return <Loading rows={6} />;
   if (t.isError) return <ErrorBox error={t.error} retry={() => t.refetch()} />;
   const y = t.data;
@@ -204,7 +216,7 @@ export default function Today() {
         subtitle={s ? `The last scan ran ${sameDay(s.startedAt) ? 'today' : `on ${fmtDate(s.startedAt)}`}, ${fmtTime(s.startedAt)}${s.finishedAt ? `–${fmtTime(s.finishedAt)}` : ''}, and checked ${s.checked} postings from ${plural(read, 'source')} against your profile.` : 'No scan has run yet. It reads your job sources and scores every listing against your profile.'}
       />
       <div className="mb-5 flex flex-wrap gap-2.5">
-        <Button onClick={() => scan.mutate(undefined)} loading={scan.isPending}><RefreshCw className="size-4" /> Run scan now</Button>
+        <Button onClick={() => scan.mutate(undefined)} loading={scan.isPending || running(s)}><RefreshCw className="size-4" /> {running(s) ? 'Scan is running' : 'Run scan now'}</Button>
         <LinkButton href={n ? '/jobs?fresh=true' : '/jobs'} variant="primary">Review all matches</LinkButton>
       </div>
       {setup > 0 && <div className="mb-4"><Notice>Your setup stopped at step {setup} of 4. <Link href="/onboarding" className="font-semibold underline">Go on with the setup</Link> or <button type="button" className="font-semibold underline" onClick={() => hide.mutate(undefined)}>hide this</button>.</Notice></div>}

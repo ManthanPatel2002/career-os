@@ -1,7 +1,7 @@
 'use client';
 
-import { useEffect, useState } from 'react';
 import { api } from '@/lib/api';
+import { useDraft } from '@/lib/draft';
 import { useAction, useApi, type LocationSettings } from '@/lib/hooks';
 import { Badge, Button, Card, ErrorBox, Field, Input, Loading, Notice, Select } from './ui';
 
@@ -14,17 +14,14 @@ const fromCsv = (s: string) => s.split(',').map((x) => x.trim()).filter(Boolean)
  */
 export function LocationsCard() {
   const q = useApi<LocationSettings>(['location-settings'], '/jobs/location-settings');
-  const [f, setF] = useState<LocationSettings['preferences'] | null>(null);
-  const [fields, setFields] = useState<string[]>([]);
-  useEffect(() => {
-    if (q.data) {
-      setF(structuredClone(q.data.preferences));
-      setFields(q.data.careerFields);
-    }
-  }, [q.data]);
+  const [f, setF, savedPlaces] = useDraft(q.data, (d) => d.preferences);
+  const [chosen, setFields, savedFields] = useDraft(q.data, (d) => d.careerFields);
+  const fields = chosen ?? [];
   const save = useAction((locations: LocationSettings['preferences']) => api<any>('/jobs/location-settings', { method: 'PUT', body: { locations, careerFields: fields } }), {
     success: (r) => `Locations saved · ${r.reclassified} jobs re-classified. Recompute matches to refresh scores.`,
     invalidate: [['location-settings'], ['jobs'], ['matches'], ['dashboard'], ['profile']],
+    // Empty rows are left out when places are stored: take over what was kept.
+    onSuccess: () => { if (f) savedPlaces(f); savedFields(fields); },
   });
   if (q.isError) return <ErrorBox error={q.error} retry={() => q.refetch()} />;
   if (q.isLoading || !f) return <Loading rows={3} />;

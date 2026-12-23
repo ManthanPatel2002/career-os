@@ -2,12 +2,13 @@
 
 import { Check, CircleAlert, CircleDashed, Copy, ExternalLink, ShieldCheck } from 'lucide-react';
 import Link from 'next/link';
-import { useEffect, useState, type ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { toast } from 'sonner';
 import { ApprovalDialog } from '@/components/approval';
 import { Badge, Button, Card, ErrorBox, Field, Input, Loading, Notice, Select, Textarea } from '@/components/ui';
 import { api } from '@/lib/api';
 import { fmtDateTime } from '@/lib/constants';
+import { useDraft } from '@/lib/draft';
 import { useAction, useApi } from '@/lib/hooks';
 
 const OPEN_TONE: Record<string, 'green' | 'amber' | 'red' | 'default'> = { open: 'green', reachable: 'amber', unknown: 'amber', closed: 'red' };
@@ -62,11 +63,9 @@ export function ApplySteps({ id }: { id: string }) {
   const [confirmed, setConfirmed] = useState(false);
   const [reference, setReference] = useState('');
   const confirm = useAction(() => api(`/apply/sessions/${id}/confirm`, { body: { via: 'user', confirmSubmittedByUser: confirmed, reference: reference || null } }), { ...inv, success: 'Recorded as applied' });
-  const [answers, setAnswers] = useState<Record<string, string>>({});
+  const [typed, setAnswers] = useDraft<any, Record<string, string>>(s?.answers, (d) => Object.fromEntries(Object.entries(d).map(([k, v]: any) => [k, v?.value ?? ''])), id);
+  const answers = typed ?? {};
   const [channel, setChannel] = useState('email');
-  useEffect(() => {
-    if (s?.answers) setAnswers(Object.fromEntries(Object.entries(s.answers).map(([k, v]: any) => [k, v?.value ?? ''])));
-  }, [s?.answers]);
 
   if (q.isLoading) return <Loading rows={8} />;
   if (q.error) return <ErrorBox error={q.error} retry={() => q.refetch()} />;

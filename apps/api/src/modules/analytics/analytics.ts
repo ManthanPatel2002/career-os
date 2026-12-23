@@ -179,7 +179,7 @@ export class AnalyticsService {
         { $lookup: { from: 'job_matches', localField: '_id', foreignField: 'jobId', as: 'm', pipeline: [{ $match: { userId: uid, score: { $gte: threshold } } }, { $project: { _id: 1 } }] } },
         { $match: { 'm.0': { $exists: true } } },
         { $group: { _id: '$source', n: { $sum: 1 } } },
-        { $sort: { n: -1 } },
+        { $sort: { n: -1, _id: 1 } },
       ]) as Promise<any[]>,
       this.db.jobs.countDocuments({ userId, createdAt: { $gte: since }, saved: true }),
     ]);
@@ -222,7 +222,7 @@ export class AnalyticsService {
       this.db.jobs.countDocuments({ userId, createdAt: at }),
       this.db.matches.aggregate([
         { $match: { userId: uid, createdAt: at } },
-        { $sort: { score: -1 } },
+        { $sort: { score: -1, _id: -1 } },
         { $limit: 10 },
         { $lookup: { from: 'jobs', localField: 'jobId', foreignField: '_id', as: 'job' } },
         { $unwind: '$job' },

@@ -119,7 +119,9 @@ function DesktopAlerts() {
     const fresh = d.fresh.filter((n) => n.createdAt > since.current);
     since.current = d.now;
     if (!fresh.length) return;
-    for (const key of ['nav', 'notifications']) qc.invalidateQueries({ queryKey: [key] });
+    // Something happened without you, for example a scan: the open lists and every page opened next read their data again.
+    for (const key of ['nav', 'notifications', 'dashboard', 'briefing', 'jobs', 'approvals', 'inbox']) void qc.invalidateQueries({ queryKey: [key] });
+    void qc.invalidateQueries({ type: 'inactive', refetchType: 'none' });
     if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
       for (const n of fresh.filter((n) => n.desktop).slice(0, 3)) new Notification(n.title, { body: n.body ?? '', tag: n._id });
     }

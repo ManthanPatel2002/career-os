@@ -22,7 +22,7 @@ describe('api client (mocked fetch)', () => {
   it('uses the server message, or the status when there is none', async () => {
     mockApi([{ method: 'POST', path: '/a', status: 403, body: { message: 'This access token does not have the “prepare” scope.' } }, { method: 'POST', path: '/b', status: 500, body: null }]);
     await expect(api('/a', { body: {} })).rejects.toThrow(/prepare/);
-    await expect(api('/b', { body: {} })).rejects.toThrow('Request failed (500)');
+    await expect(api('/b', { body: {} })).rejects.toThrow('CareerOS does not answer. Check that it is running, then try again.');
   });
 });
 

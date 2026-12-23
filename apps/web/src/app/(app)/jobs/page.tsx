@@ -42,7 +42,8 @@ function Discover() {
   const profile = useApi<any>(['automation-scan'], '/automation/scan');
   const page = Number(sp.get('page') ?? 1);
   const f: Filters = Object.fromEntries(KEYS.map((k) => [k, sp.get(k) ?? undefined]).filter(([, v]) => v));
-  const floor = String(profile.data?.minMatchScore ?? 60);
+  // Never above the score from which you get an alert: what Home and the menu count is always in this list.
+  const floor = String(Math.min(profile.data?.minMatchScore ?? 60, profile.data?.alerts?.threshold ?? 100));
   const min = f.minScore ?? floor;
   const go = (next: Filters & { page?: string }) => router.replace(`/jobs${qs({ ...f, page: undefined, ...next })}`, { scroll: false });
 
@@ -124,7 +125,7 @@ function Discover() {
         </div>
       )}
       {res.isLoading || profile.isLoading ? <Loading rows={6} /> : res.isError ? <ErrorBox error={res.error} retry={() => res.refetch()} /> : !items.length ? (
-        <Empty title={stats.data && !Object.keys(stats.data.bySource ?? {}).length ? 'No listings yet' : 'No listing fits these filters'} body={Number(min) ? `Only listings from ${min}% are shown. Listings are scored once your profile has confirmed skills.` : 'Run a search below, or import a listing you found yourself.'} action={Number(min) ? <Button variant="primary" onClick={() => go({ minScore: '0' })}>Show every score</Button> : narrowed ? <Button onClick={() => router.replace('/jobs?minScore=0')}>Clear the filters</Button> : undefined} />
+        <Empty title={stats.data && !Object.keys(stats.data.bySource ?? {}).length ? 'No listings yet' : 'No listing fits these filters'} body={Number(min) ? `Only listings from ${min}% are shown. The score comes from the skills in your profile.` : 'Run a search below, or import a listing you found yourself.'} action={Number(min) ? <Button variant="primary" onClick={() => go({ minScore: '0' })}>Show every score</Button> : narrowed ? <Button onClick={() => router.replace('/jobs?minScore=0')}>Clear the filters</Button> : undefined} />
       ) : (
         <>
           <div className={table.wrap}>

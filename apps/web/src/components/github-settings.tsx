@@ -13,7 +13,8 @@ export function GithubSettings({ onClose }: { onClose: () => void }) {
   const [username, setUsername] = useState('');
   const [token, setToken] = useState('');
   const [priv, setPriv] = useState(false);
-  useEffect(() => { if (status.data?.username) setUsername(status.data.username); }, [status.data]);
+  const known = status.data?.username;
+  useEffect(() => { if (known) setUsername(known); }, [known]);
   const save = useAction(async () => {
     await api('/github/settings', { method: 'PUT', body: { username: username.trim(), token: token || undefined } });
     return api<any>('/github/sync', { body: { includePrivate: priv } });

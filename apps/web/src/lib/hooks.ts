@@ -1,13 +1,18 @@
 'use client';
 
-import { keepPreviousData, useMutation, useQuery, useQueryClient, type QueryKey } from '@tanstack/react-query';
+import { keepPreviousData, useMutation, useQuery, useQueryClient, type Query, type QueryKey } from '@tanstack/react-query';
 import { useCallback, useRef } from 'react';
 import { toast } from 'sonner';
-import { api } from './api';
+import { ApiError, api } from './api';
 
-export function useApi<T = any>(key: QueryKey, path: string | null, { keep, ...opts }: { refetchInterval?: number; /** Show the last answer while a new one loads, for example after another period is chosen. */ keep?: boolean } = {}) {
-  return useQuery<T>({ queryKey: key, queryFn: () => api<T>(path!), enabled: !!path, ...opts, ...(keep ? { placeholderData: keepPreviousData } : {}) });
+export function useApi<T = any>(key: QueryKey, path: string | null, { keep, ...opts }: { refetchInterval?: number | ((q: Query<T, Error, T, QueryKey>) => number | false); /** Show the last answer while a new one loads, for example after another period is chosen. */ keep?: boolean } = {}) {
+  const q = useQuery<T>({ queryKey: key, queryFn: () => api<T>(path!), enabled: !!path, ...opts, ...(keep ? { placeholderData: keepPreviousData } : {}) });
+  // It loaded before and only the next look at it failed: the page stays, with what is typed in it. LoadTrouble says that it may be old.
+  return q.isError && q.data !== undefined && isAway(q.error) ? ({ ...q, isError: false, error: null, status: 'success' } as unknown as typeof q) : q;
 }
+
+/** No answer at all, or a fault of the server. A clear answer such as "not found" is something else. */
+export const isAway = (e: unknown) => !(e instanceof ApiError && e.status < 500);
 
 /** The same call twice is a double click. Files cannot be compared by their text, so they always count as different. */
 export function sameCall(v: unknown): string | null {
@@ -34,7 +39,13 @@ export function useAction<V = any, R = any>(fn: (v: V) => Promise<R>, opts: { su
       opts.onSuccess?.(r, v);
       return opts.wait ? Promise.all(lists) : undefined;
     },
-    onError: (e) => toast.error(e.message),
+    onError: (e) => {
+      toast.error(e.message);
+      // A refusal often means that something changed elsewhere, for example "already decided": show how it is now.
+      if (!isAway(e)) for (const k of opts.invalidate ?? []) void qc.invalidateQueries({ queryKey: k });
+    },
+    // Records are connected: an application changes the company, the reports and more. Every page opened next reads its data again.
+    onSettled: () => void qc.invalidateQueries({ type: 'inactive', refetchType: 'none' }),
   });
   const start = m.mutate;
   const mutate = useCallback((...a: Parameters<typeof start>) => {

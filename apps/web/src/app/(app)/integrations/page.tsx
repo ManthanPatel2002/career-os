@@ -60,7 +60,7 @@ function Sources() {
         {auto.map((s) => {
           const st = STATE[s.state] ?? STATE.disabled;
           return (
-            <Card key={s.key} title={<span className="flex items-center gap-2">{s.label}<Badge tone={st.tone}>{st.label}</Badge></span>} actions={<a href={s.website} target="_blank" rel="noreferrer" className="text-muted hover:text-text" aria-label="Website"><ExternalLink className="size-4" /></a>}>
+            <Card key={s.key} title={<span className="flex flex-wrap items-center gap-x-2 gap-y-1">{s.label}<Badge tone={st.tone}>{st.label}</Badge></span>} actions={<a href={s.website} target="_blank" rel="noreferrer" className="text-muted hover:text-text" aria-label="Website"><ExternalLink className="size-4" /></a>}>
               <p className="mb-2 text-xs text-muted">{s.description}</p>
               <dl className="mb-3 grid grid-cols-[90px_1fr] gap-x-2 gap-y-0.5 text-xs">
                 <dt className="text-muted">Access</dt><dd>{ACCESS[s.access]}</dd>

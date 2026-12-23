@@ -239,7 +239,7 @@ export class MatchingService {
       { $match: { 'job.hidden': { $ne: true }, 'job.status': { $nin: ['expired', 'closed'] }, ...(q.tier != null ? { 'job.locationTier': q.tier } : {}) } },
     ];
     const [rows, count] = await Promise.all([
-      this.db.matches.aggregate([...pipeline, { $sort: { score: -1, 'job.postedAt': -1 } }, { $skip: (q.page - 1) * q.limit }, { $limit: q.limit }, { $project: { 'job.description': 0 } }]),
+      this.db.matches.aggregate([...pipeline, { $sort: { score: -1, 'job.postedAt': -1, _id: -1 } }, { $skip: (q.page - 1) * q.limit }, { $limit: q.limit }, { $project: { 'job.description': 0 } }]),
       this.db.matches.aggregate([...pipeline, { $count: 'n' }]),
     ]);
     return paged(rows, count[0]?.n ?? 0, q.page, q.limit);
@@ -265,7 +265,7 @@ export class MatchingService {
       { $project: { missing: '$result.missingSkills' } },
       { $unwind: '$missing' },
       { $group: { _id: '$missing', jobs: { $sum: 1 } } },
-      { $sort: { jobs: -1 } },
+      { $sort: { jobs: -1, _id: 1 } },
       { $limit: 25 },
     ]);
     return rows.map((r: any) => ({ skill: r._id as string, jobs: r.jobs as number, of }));

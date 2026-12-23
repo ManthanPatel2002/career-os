@@ -35,7 +35,8 @@ export function AlertChoices({ title = 'What alerts you' }: { title?: string }) 
     } });
   }, { invalidate: [['settings'], ['automation-scan']], wait: true });
   const [limit, setLimit] = useState('');
-  useEffect(() => { if (n || q.data) setLimit(String(n?.highMatchThreshold ?? 75)); }, [n, q.data]);
+  const kept = q.data ? String(n?.highMatchThreshold ?? 75) : '';
+  useEffect(() => setLimit(kept), [kept]);
   if (q.isError) return <ErrorBox error={q.error} retry={() => q.refetch()} />;
   if (!q.data) return <Card title={title}><Loading rows={5} /></Card>;
   const off = n?.inApp === false;

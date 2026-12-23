@@ -82,7 +82,7 @@ export class CareerInsightsService {
     }
     for (const l of learning.items.filter((x: any) => x.revisionDue)) add('learning', l._id, `Do you still remember: ${l.title}?`, '/learning', l.revision.dueAt);
     for (const c of certificates) if (c.notice !== null && c.daysLeft >= -30 && c.daysLeft <= 30) add('certificate', c.id, `${c.state === 'expired' ? 'Expired' : 'Expires soon'}: ${c.title}`, '/learning?tab=certificates', c.expiresAt);
-    if (failed) add('automation', 'failed', `${failed} scheduled ${failed === 1 ? 'run' : 'runs'} failed or did not start since yesterday`, '/automation', null);
+    if (failed) add('automation', 'failed', `${failed} automatic ${failed === 1 ? 'task' : 'tasks'} failed or did not start since yesterday`, '/automation', null);
     if (fresh) add('matches', 'new', `${fresh} new strong ${fresh === 1 ? 'match' : 'matches'}`, '/matches', null);
     if (opts.private) {
       const soon = shiftDay(today, 7);

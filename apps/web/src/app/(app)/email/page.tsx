@@ -28,7 +28,9 @@ function Composer() {
   const o = outreach.data?.find((x) => x._id === outreachId);
   useEffect(() => {
     if (o) setF({ to: o.recipient ?? '', subject: o.subject ?? '', body: o.body ?? '', recruiterId: o.recruiterId ?? '', applicationId: o.applicationId ?? '' });
-  }, [o]);
+    // Filled once: reading the list again does not wipe what is changed here.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [o?._id]);
   const pickPerson = (id: string) => {
     const p = people.data?.items?.find((x: any) => x._id === id);
     // Only fill an empty address, or one that came from the contact chosen before.

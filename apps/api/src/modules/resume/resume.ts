@@ -147,7 +147,7 @@ export class ResumeService {
     for (const l of letters) {
       const j = jobs.find((x) => String(x._id) === String(l.jobId));
       const text = typeof l.content === 'string' ? l.content : (l.content?.text ?? '');
-      if (text) scan(text, { kind: 'cover_letter', id: String(l._id), name: `Cover letter${j ? `: ${[j.title, j.company].filter(Boolean).join(', ')}` : ''}`, href: l.jobId ? `/jobs/${l.jobId}` : '/applications' });
+      if (text) scan(text, { kind: 'cover_letter', id: String(l._id), name: `Cover letter${j ? `: ${[j.title, j.company].filter(Boolean).join(', ')}` : ''}`, href: l.jobId ? `/job/${l.jobId}` : '/applications' });
     }
     for (const t of texts) scan(t.text ?? '', { kind: 'text', id: String(t._id), name: PRESENCE_TYPES[t.type as PresenceType]?.label ?? 'Text about you', href: '/brand?view=texts' });
     return { documents: versions.length + letters.length + texts.length, total: out.length, claims: out.slice(0, 40) };
@@ -342,7 +342,7 @@ export class ResumeService {
       // What your best open jobs ask for, best match first.
       this.db.matches.aggregate([
         { $match: { userId: oid(userId) } },
-        { $sort: { score: -1 } },
+        { $sort: { score: -1, _id: -1 } },
         { $limit: 200 },
         { $lookup: { from: 'jobs', localField: 'jobId', foreignField: '_id', as: 'job', pipeline: [{ $match: { hidden: { $ne: true }, status: { $nin: ['expired', 'closed'] } } }, { $project: { 'requirements.requiredSkills': 1, 'requirements.preferredSkills': 1 } }] } },
         { $unwind: '$job' },

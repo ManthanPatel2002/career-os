@@ -21,7 +21,7 @@ async function proxy(req: NextRequest, ctx: { params: Promise<{ path: string[] }
   try {
     res = await fetch(target, { method: req.method, headers, body: hasBody ? req.body : undefined, redirect: 'manual', cache: 'no-store', ...(hasBody ? { duplex: 'half' } : {}) } as RequestInit);
   } catch {
-    return Response.json({ statusCode: 502, message: 'The CareerOS API is not reachable. Is it running?' }, { status: 502 });
+    return Response.json({ statusCode: 502, message: 'CareerOS does not answer. Check that it is running, then try again.' }, { status: 502 });
   }
   const out = new Headers();
   res.headers.forEach((v, k) => {

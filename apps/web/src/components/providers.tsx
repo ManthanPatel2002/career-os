@@ -10,7 +10,8 @@ export function Providers({ children }: { children: React.ReactNode }) {
     () =>
       new QueryClient({
         defaultOptions: {
-          queries: { staleTime: 20_000, refetchOnWindowFocus: false, retry: (n, e) => !(e instanceof ApiError && e.status < 500) && n < 2 },
+          // Coming back to this tab shows what a scan, another tab or a connected program changed meanwhile. Open forms keep what is typed (useDraft).
+          queries: { staleTime: 20_000, refetchOnWindowFocus: 'always', retry: (n, e) => !(e instanceof ApiError && e.status < 500) && n < 2 },
         },
       }),
   );

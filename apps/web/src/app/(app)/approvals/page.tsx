@@ -91,7 +91,8 @@ function Detail({ a, onMoved, onCode }: { a: Approval; onMoved: (id: string | nu
               {a.result?.error && <p className="break-words text-soft">{a.result.error}</p>}
               {a.result?.scheduledFor && a.status === 'executed' && <p className="text-soft">Planned for {fmtDateTime(a.result.scheduledFor)}. <Link className="font-semibold text-brand-2 hover:underline" href="/inbox?view=sent">See planned emails</Link></p>}
               {a.result?.url && <a className="font-semibold text-brand-2 hover:underline" href={a.result.url} target="_blank" rel="noopener noreferrer">Open the result</a>}
-              {email && ['expired', 'failed', 'cancelled', 'rejected'].includes(a.status) && <Button size="sm" loading={again.isPending} onClick={() => again.mutate(undefined)}>Prepare again</Button>}
+              {email && a.status === 'approved' && <p className="text-soft">You approved it, but it has not gone out.</p>}
+              {email && ['approved', 'expired', 'failed', 'cancelled', 'rejected'].includes(a.status) && <Button size="sm" loading={again.isPending} onClick={() => again.mutate(undefined)}>Prepare again</Button>}
             </div>
           )}
         </>

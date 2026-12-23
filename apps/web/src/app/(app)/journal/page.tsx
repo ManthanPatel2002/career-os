@@ -25,7 +25,7 @@ function Objective({ onAll }: { onAll: () => void }) {
       {q.isLoading ? <Loading rows={1} /> : q.isError ? <ErrorBox error={q.error} /> : !g ? <p className="text-[13px] text-soft">None yet. An objective with a few key results shows here how far you are.</p> : (
         <>
           <p className="break-words text-sm font-semibold">{g.title}</p>
-          {g.criteria.length ? <ul className="mt-3 space-y-3">{g.criteria.map((c: any) => <li key={c._id} className="text-[13px]"><div className="mb-1 flex justify-between gap-3"><span className="min-w-0">{c.text}</span><b className="tabular-nums">{c.progress}%</b></div><Progress pct={c.progress} label={c.text} bare /></li>)}</ul> : <p className="mt-1 text-[13px] text-soft">It has no key results yet, so progress cannot be measured.</p>}
+          {g.criteria.length ? <ul className="mt-3 space-y-3">{g.criteria.map((c: any) => <li key={c._id} className="text-[13px]"><div className="mb-1 flex justify-between gap-3"><span className="min-w-0">{c.text}</span><b className="shrink-0 tabular-nums">{c.progress}%</b></div><Progress pct={c.progress} label={c.text} bare /></li>)}</ul> : <p className="mt-1 text-[13px] text-soft">It has no key results yet, so progress cannot be measured.</p>}
         </>
       )}
     </Card>

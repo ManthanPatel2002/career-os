@@ -1,6 +1,6 @@
 'use client';
 
-import { notFound, useParams } from 'next/navigation';
+import { notFound, redirect, useParams } from 'next/navigation';
 import { JobList, type JobFilters } from '@/components/jobs';
 import { PageHeader } from '@/components/ui';
 import { useLocationLabels } from '@/lib/hooks';
@@ -38,6 +38,8 @@ export default function SegmentPage() {
   const { segment } = useParams<{ segment: string }>();
   const labels = useLocationLabels();
   const s = segments(labels)[segment];
+  // Alerts stored earlier point here with the id of a job.
+  if (/^[a-f0-9]{24}$/.test(segment)) redirect(`/job/${segment}`);
   if (!s) notFound();
   return (
     <>

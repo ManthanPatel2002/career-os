@@ -52,6 +52,10 @@
   h3 {
     font-family: var(--font-head);
   }
+  /* One very long word, such as an address, breaks instead of making the page wider than the screen. */
+  :is(h1, h2, h3, h4, p, dd, li, blockquote, summary, .page-note) {
+    overflow-wrap: anywhere;
+  }
   :focus-visible {
     outline: 2px solid var(--color-brand);
     outline-offset: 2px;
@@ -63,12 +67,12 @@
   }
 }
 /* A link inside a sentence is not told apart by its colour alone. */
-:is(p, li, dd, td, header > div > div) a.text-brand-2.hover\:underline:not(.block, .flex, .inline-flex) {
+:is(p, li, dd, td, .page-note) a.text-brand-2.hover\:underline:not(.block, .flex, .inline-flex) {
   text-decoration: underline;
   text-decoration-color: color-mix(in srgb, currentColor 40%, transparent);
   text-underline-offset: 3px;
 }
-:is(p, li, dd, td, header > div > div) a.text-brand-2.hover\:underline:hover {
+:is(p, li, dd, td, .page-note) a.text-brand-2.hover\:underline:hover {
   text-decoration-color: currentColor;
 }
 ::selection {

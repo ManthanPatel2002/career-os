@@ -2,9 +2,10 @@
 
 import { ExternalLink, GitPullRequest, RefreshCw, Trash2 } from 'lucide-react';
 import Link from 'next/link';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { toast } from 'sonner';
 import { api } from '@/lib/api';
+import { useDraft } from '@/lib/draft';
 import { useAction, useApi } from '@/lib/hooks';
 import { ApprovalDialog } from './approval';
 import { Badge, Button, Card, Empty, Field, Input, Loading, Modal, Notice, Select, Textarea, type Tone } from './ui';
@@ -12,13 +13,13 @@ import { Badge, Button, Card, Empty, Field, Input, Loading, Modal, Notice, Selec
 export const STATUS_TONE: Record<string, Tone> = { draft: 'default', reviewed: 'brand', pr_requested: 'amber', pr_open: 'amber', published: 'green' };
 export const STATUS_LABEL: Record<string, string> = { draft: 'draft', reviewed: 'reviewed', pr_requested: 'awaiting approval', pr_open: 'pull request open', published: 'published' };
 
+const NO_TARGET = { repo: '', branch: '', path: 'data/projects.json', format: 'json' };
+
 export function PublishTarget() {
   const s = useApi<any>(['portfolio-settings'], '/portfolio/settings');
-  const [f, setF] = useState({ repo: '', branch: '', path: 'data/projects.json', format: 'json' });
+  const [form, setF] = useDraft<any, typeof NO_TARGET>(s.data, (d) => (d.repo ? { repo: d.repo, branch: d.branch ?? '', path: d.path, format: d.format } : NO_TARGET));
+  const f = form ?? NO_TARGET;
   const [check, setCheck] = useState<any>(null);
-  useEffect(() => {
-    if (s.data?.repo) setF({ repo: s.data.repo, branch: s.data.branch ?? '', path: s.data.path, format: s.data.format });
-  }, [s.data]);
   const save = useAction(() => api('/portfolio/settings', { method: 'PUT', body: { ...f, branch: f.branch || null } }), { success: 'Saved', invalidate: [['portfolio-settings']], onSuccess: () => setCheck(null) });
   const test = useAction(() => api<any>('/portfolio/target'), { onSuccess: setCheck });
   return (

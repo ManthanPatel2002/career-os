@@ -3,13 +3,14 @@
 import { CheckCircle2, Circle, ExternalLink, Trash2 } from 'lucide-react';
 import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { CommHistory } from '@/components/comm-history';
 import { QualityCard, QualityList } from '@/components/quality-card';
 import { ConfirmAppliedModal, type SubmissionEvidence } from '@/components/status-modal';
 import { Badge, Button, Card, ErrorBox, Field, Input, Loading, Modal, Notice, PageHeader, Select, Textarea, LinkButton } from '@/components/ui';
 import { api } from '@/lib/api';
 import { APPLICATION_STATUSES, APPLICATION_STATUS_LABELS, dayInput, fmtDate, fmtDateTime, interviewLabel } from '@/lib/constants';
+import { useDraft } from '@/lib/draft';
 import { useAction, useApi } from '@/lib/hooks';
 
 export default function ApplicationDetail() {
@@ -21,13 +22,10 @@ export default function ApplicationDetail() {
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [note, setNote] = useState('');
   const [snapshot, setSnapshot] = useState<number | null>(null);
-  const [f, setF] = useState<any>(null);
-  useEffect(() => {
-    if (app.data) setF({ followUpAt: dayInput(app.data.followUpAt), notes: app.data.notes ?? '', salary: app.data.salary ?? '', resumeVersionId: app.data.resumeVersionId ?? '', mode: app.data.mode ?? 'assisted' });
-  }, [app.data]);
+  const [f, setF, saved] = useDraft<any, any>(app.data, (d) => ({ followUpAt: dayInput(d.followUpAt), notes: d.notes ?? '', salary: d.salary ?? '', resumeVersionId: d.resumeVersionId ?? '', mode: d.mode ?? 'assisted' }), id);
   const inv = [['application', id], ['apply-kit', id], ['app-board'], ['apps'], ['dashboard']];
   const setStatus = useAction(({ status, confirm, evidence }: { status: string; confirm?: boolean; evidence?: SubmissionEvidence }) => api(`/applications/${id}/status`, { body: { status, confirmSubmittedByUser: confirm, ...evidence } }), { success: 'Status updated', invalidate: inv });
-  const save = useAction(() => api(`/applications/${id}`, { method: 'PATCH', body: { followUpAt: f.followUpAt || null, notes: f.notes || null, salary: f.salary || null, resumeVersionId: f.resumeVersionId || null, mode: f.mode } }), { success: 'Saved', invalidate: inv });
+  const save = useAction((v: any) => api(`/applications/${id}`, { method: 'PATCH', body: { followUpAt: v.followUpAt || null, notes: v.notes || null, salary: v.salary || null, resumeVersionId: v.resumeVersionId || null, mode: v.mode } }), { success: 'Saved', invalidate: inv, onSuccess: (_, v) => saved(v) });
   const addNote = useAction(() => api(`/applications/${id}/notes`, { body: { note } }), { success: 'Note added', invalidate: inv, onSuccess: () => setNote('') });
   const remove = useAction(() => api(`/applications/${id}`, { method: 'DELETE' }), { success: 'Deleted', onSuccess: () => router.push('/applications') });
   if (app.isError) return <ErrorBox error={app.error} retry={() => app.refetch()} back={{ href: '/applications', label: 'All applications' }} />;
@@ -87,7 +85,7 @@ export default function ApplicationDetail() {
               <Field label="Salary discussed"><Input value={f.salary} onChange={(e) => setF({ ...f, salary: e.target.value })} /></Field>
             </div>
             <div className="mt-3"><Field label="Notes"><Textarea rows={4} value={f.notes} onChange={(e) => setF({ ...f, notes: e.target.value })} /></Field></div>
-            <div className="mt-3 flex justify-end"><Button variant="primary" onClick={() => save.mutate(undefined)} loading={save.isPending}>Save</Button></div>
+            <div className="mt-3 flex justify-end"><Button variant="primary" onClick={() => save.mutate(f)} loading={save.isPending}>Save</Button></div>
           </Card>
           <Card title="Activity">
             <div className="mb-3 flex gap-2">

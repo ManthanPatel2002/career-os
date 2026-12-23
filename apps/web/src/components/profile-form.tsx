@@ -1,8 +1,8 @@
 'use client';
 
-import { useEffect, useState } from 'react';
 import { api } from '@/lib/api';
 import { EMPLOYMENT_TYPES, TIER_CHOICES, WORK_MODES, dayInput, localDay, noonOf } from '@/lib/constants';
+import { useDraft } from '@/lib/draft';
 import { useAction, useApi, useLocationLabels } from '@/lib/hooks';
 import { LocationsCard } from './locations';
 import { PROFILE_KEYS } from './profile-items';
@@ -21,12 +21,9 @@ function withoutLocations(p: any) {
 export function ProfileForm({ onSaved }: { onSaved: () => void }) {
   const tierLabel = useLocationLabels();
   const p = useApi<any>(['profile'], '/profile');
-  const [f, setF] = useState<any>(null);
-  useEffect(() => {
-    if (p.data) setF(structuredClone(p.data));
-  }, [p.data]);
+  const [f, setF, saved] = useDraft<any, any>(p.data, (d) => d);
   const save = useAction(
-    () =>
+    (f: any) =>
       api('/profile', {
         method: 'PUT',
         body: {
@@ -36,7 +33,7 @@ export function ProfileForm({ onSaved }: { onSaved: () => void }) {
           softSkills: f.softSkills ?? [], preferences: withoutLocations(f.preferences),
         },
       }),
-    { success: 'Profile saved', invalidate: PROFILE_KEYS, onSuccess: onSaved },
+    { success: 'Profile saved', invalidate: PROFILE_KEYS, onSuccess: (_, v) => { saved(v); onSaved(); } },
   );
   if (p.isError) return <ErrorBox error={p.error} retry={() => p.refetch()} />;
   if (p.isLoading || !f) return <Loading rows={5} />;
@@ -129,7 +126,7 @@ export function ProfileForm({ onSaved }: { onSaved: () => void }) {
           </div>
         </Card>
         <div className="flex justify-end">
-          <Button variant="primary" onClick={() => save.mutate(undefined)} loading={save.isPending}>Save profile</Button>
+          <Button variant="primary" onClick={() => save.mutate(f)} loading={save.isPending}>Save profile</Button>
         </div>
         <LocationsCard />
       </div>

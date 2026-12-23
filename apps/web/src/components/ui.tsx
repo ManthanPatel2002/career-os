@@ -211,7 +211,7 @@ export function PageHeader({ title, subtitle, actions, eyebrow, back }: { title:
         <div className="min-w-0 max-w-3xl">
           {eyebrow && <div className="mb-1 text-[13px] text-soft">{eyebrow}</div>}
           <h1 className="text-[26px] font-bold leading-tight tracking-tight sm:text-[30px]">{title}</h1>
-          {subtitle && <div className="mt-1.5 text-sm text-soft">{subtitle}</div>}
+          {subtitle && <div className="page-note mt-1.5 text-sm text-soft">{subtitle}</div>}
         </div>
         {actions && <div className="flex flex-wrap items-center gap-2.5">{actions}</div>}
       </div>

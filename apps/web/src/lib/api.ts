@@ -12,6 +12,9 @@ export class ApiError extends Error {
   }
 }
 
+/** The server is off, starting, or out of reach. Not an answer of CareerOS itself, so say what it means. */
+const AWAY = 'CareerOS does not answer. Check that it is running, then try again.';
+
 function csrf(): string {
   if (typeof document === 'undefined') return '';
   return document.cookie.split('; ').find((c) => c.startsWith('cos_csrf='))?.slice(9) ?? '';
@@ -23,7 +26,7 @@ async function handle(res: Response) {
   const body = type.includes('json') ? await res.json().catch(() => null) : await res.text();
   if (!res.ok) {
     if (res.status === 401 && typeof window !== 'undefined' && !location.pathname.startsWith('/login')) location.href = `/login?next=${encodeURIComponent(location.pathname)}`;
-    let msg = (body && typeof body === 'object' && (Array.isArray(body.message) ? body.message.join(', ') : body.message)) || `Request failed (${res.status})`;
+    let msg = (body && typeof body === 'object' && (Array.isArray(body.message) ? body.message.join(', ') : body.message)) || (res.status >= 500 ? AWAY : `Request failed (${res.status})`);
     // Say which field failed and why, not only "Validation failed".
     const issue = body && typeof body === 'object' && Array.isArray(body.issues) ? body.issues[0] : null;
     if (issue?.message) msg = `${msg}: ${issue.path ? `${issue.path}: ` : ''}${issue.message}`;
@@ -49,7 +52,7 @@ export async function api<T = any>(path: string, init: { method?: string; body?:
   const reading = method === 'GET' && !path.startsWith('/auth/me');
   for (;;) {
     if (reading) await whenOpen();
-    const res = await fetch(`/api/v1${path}`, { method, headers, credentials: 'same-origin', body: init.file ?? init.form ?? (init.body !== undefined ? JSON.stringify(init.body) : undefined) });
+    const res = await fetch(`/api/v1${path}`, { method, headers, credentials: 'same-origin', body: init.file ?? init.form ?? (init.body !== undefined ? JSON.stringify(init.body) : undefined) }).catch(() => { throw new ApiError(503, AWAY, null); });
     if (lockedOut(res) && reading) continue;
     return handle(res);
   }

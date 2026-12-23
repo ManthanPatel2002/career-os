@@ -102,7 +102,7 @@ export function CustomSources() {
       {q.isLoading ? <Loading /> : !mine.length ? <Empty title="No sources of your own yet" body="Add an RSS/JSON feed, a company careers page, or a read-only MCP tool. It then runs like a built-in source." /> : (
         <div className="grid gap-3 md:grid-cols-2">
           {mine.map((s) => (
-            <Card key={s.key} title={<span className="flex items-center gap-2">{s.label}<Badge>{s.custom.type.replace('_', ' ')}</Badge></span>}>
+            <Card key={s.key} title={<span className="flex flex-wrap items-center gap-x-2 gap-y-1">{s.label}<Badge>{s.custom.type.replace('_', ' ')}</Badge></span>}>
               <div className="mb-2 break-all text-xs text-muted">{s.website}</div>
               <div className="mb-2 text-xs">Last run: {s.lastRunAt ? `${s.lastStatus} · ${s.lastCount ?? 0} jobs` : 'never'}{s.lastError && <span className="text-accent"> · {s.lastError}</span>}</div>
               <div className="flex gap-2">

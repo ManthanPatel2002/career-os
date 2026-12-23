@@ -9,6 +9,7 @@ import { JobPicker } from '@/components/job-picker';
 import { Badge, Button, Card, Empty, ErrorBox, Field, Input, LinkButton, Loading, Modal, Notice, PageHeader, Select, Tabs, Textarea, cn, table } from '@/components/ui';
 import { api, download } from '@/lib/api';
 import { ago } from '@/lib/constants';
+import { useDraft } from '@/lib/draft';
 import { useAction, useApi } from '@/lib/hooks';
 
 /** The page as it is exported. The text comes from the same document as the PDF. */
@@ -69,11 +70,8 @@ function GroundingIssues({ issues }: { issues?: any[] }) {
 function VersionEditor({ id, onClose }: { id: string; onClose: () => void }) {
   const v = useApi<any>(['resume-version', id], `/resumes/versions/${id}/preview`);
   const items = useApi<any[]>(['items', 'all'], '/profile/items');
-  const [c, setC] = useState<any>(null);
-  useEffect(() => {
-    if (v.data) setC(structuredClone(v.data.version.content));
-  }, [v.data]);
-  const save = useAction(() => api(`/resumes/versions/${id}`, { method: 'PUT', body: c }), { success: 'Saved (approval reset to draft)', invalidate: [['resume-version', id], ['resume-versions']] });
+  const [c, setC, saved] = useDraft<any, any>(v.data, (d) => d.version.content, id);
+  const save = useAction((v: any) => api(`/resumes/versions/${id}`, { method: 'PUT', body: v }), { success: 'Saved (approval reset to draft)', invalidate: [['resume-version', id], ['resume-versions']], onSuccess: (_, v) => saved(v) });
   if (!c || !items.data) return <Loading />;
   const byType = (t: string) => items.data!.filter((i) => i.type === t);
   const toggle = (k: string, id2: string) => setC({ ...c, [k]: c[k].includes(id2) ? c[k].filter((x: string) => x !== id2) : [...c[k], id2] });
@@ -103,7 +101,7 @@ function VersionEditor({ id, onClose }: { id: string; onClose: () => void }) {
         <p className="text-xs text-muted">Only verified and user-entered items are rendered. Unverified items stay out of exports until you verify them in Career Profile.</p>
         <div className="flex justify-end gap-2">
           <Button variant="ghost" onClick={onClose}>Close</Button>
-          <Button variant="primary" onClick={() => save.mutate(undefined)} loading={save.isPending}>Save</Button>
+          <Button variant="primary" onClick={() => save.mutate(c)} loading={save.isPending}>Save</Button>
         </div>
       </div>
     </Modal>
@@ -227,12 +225,10 @@ function Documents({ focus }: { focus?: string | null }) {
   const list = useApi<any[]>(['app-docs'], '/application-documents');
   const [sel, setSel] = useState<string | null>(focus ?? null);
   const doc = useApi<any>(['app-doc', sel], sel ? `/application-documents/${sel}` : null);
-  const [content, setContent] = useState<any>('');
-  useEffect(() => {
-    if (doc.data) setContent(doc.data.content);
-  }, [doc.data]);
+  const [typed, setContent, saved] = useDraft<any, any>(doc.data, (d) => d.content, sel);
+  const content = typed ?? '';
   const inv = [['app-docs'], ['app-doc', sel]];
-  const save = useAction(() => api(`/application-documents/${sel}`, { method: 'PUT', body: { content } }), { success: 'Saved new version', invalidate: inv });
+  const save = useAction((v: any) => api(`/application-documents/${sel}`, { method: 'PUT', body: { content: v } }), { success: 'Saved new version', invalidate: inv, onSuccess: (_, v) => saved(v) });
   const approve = useAction(() => api(`/application-documents/${sel}/approve`, { method: 'POST' }), { success: 'Approved', invalidate: inv });
   if (list.isLoading) return <Loading />;
   if (!list.data?.length) return <Empty title="No cover letters or answers yet" body="Open a job and use the Application kit to draft a cover letter or application answers." />;
@@ -258,7 +254,7 @@ function Documents({ focus }: { focus?: string | null }) {
               <Badge tone={d.status === 'approved' ? 'green' : 'amber'}>{d.status}</Badge>
               <Badge>{d.generatedBy}</Badge>
               <div className="ml-auto flex gap-2">
-                <Button size="sm" onClick={() => save.mutate(undefined)} loading={save.isPending}>Save edit</Button>
+                <Button size="sm" onClick={() => save.mutate(content)} loading={save.isPending}>Save edit</Button>
                 <Button size="sm" onClick={() => approve.mutate(undefined)} disabled={d.status === 'approved'}><CheckCircle2 className="size-3.5" /> Approve</Button>
                 {d.type === 'cover_letter' && <Button size="sm" onClick={() => download(`/application-documents/${sel}/export?format=pdf`, 'cover-letter.pdf')}><Download className="size-3.5" /> PDF</Button>}
                 {d.type === 'cover_letter' && <Button size="sm" onClick={() => download(`/application-documents/${sel}/export?format=docx`, 'cover-letter.docx')}><Download className="size-3.5" /> DOCX</Button>}

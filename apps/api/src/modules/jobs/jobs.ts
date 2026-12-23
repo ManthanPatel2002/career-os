@@ -540,7 +540,7 @@ export class JobsService {
     const [byTier, byKind, bySource, byStatus] = await Promise.all([
       this.db.jobs.aggregate([{ $match: { userId: uid, hidden: { $ne: true }, status: { $nin: ['expired', 'closed'] } } }, { $group: { _id: '$locationTier', count: { $sum: 1 } } }]),
       this.db.jobs.aggregate([{ $match: { userId: uid, hidden: { $ne: true }, status: { $nin: ['expired', 'closed'] } } }, { $group: { _id: '$kind', count: { $sum: 1 } } }]),
-      this.db.jobs.aggregate([{ $match: { userId: uid } }, { $group: { _id: '$source', count: { $sum: 1 } } }, { $sort: { count: -1 } }]),
+      this.db.jobs.aggregate([{ $match: { userId: uid } }, { $group: { _id: '$source', count: { $sum: 1 } } }, { $sort: { count: -1, _id: 1 } }]),
       this.db.jobs.aggregate([{ $match: { userId: uid } }, { $group: { _id: '$status', count: { $sum: 1 } } }]),
     ]);
     const map = (rows: any[]) => Object.fromEntries(rows.map((r) => [String(r._id), r.count]));

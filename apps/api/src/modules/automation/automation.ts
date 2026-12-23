@@ -75,7 +75,7 @@ export class AutomationRunner {
       { upsert: true, new: true },
     );
     try {
-      const result = await this.perform(data.userId, rule);
+      const result = await this.perform(data.userId, rule, data.trigger === 'manual' ? 'manual' : 'automation');
       await this.db.runs.updateOne({ _id: run._id }, { status: 'succeeded', finishedAt: new Date(), result, error: null });
       await this.db.rules.updateOne({ _id: rule._id }, { lastRunAt: new Date(), lastScheduledFor: scheduledFor });
       return { runId: String(run._id), result };
@@ -92,7 +92,7 @@ export class AutomationRunner {
     }
   }
 
-  private async perform(userId: string, rule: any): Promise<unknown> {
+  private async perform(userId: string, rule: any, by: 'manual' | 'automation'): Promise<unknown> {
     const p = rule.params ?? {};
     const tz = rule.timezone || (await this.db.timeZone(userId));
     switch (rule.task) {
@@ -102,7 +102,7 @@ export class AutomationRunner {
         const from = p.from ?? SCHEDULE_DEFAULTS.incrementalFrom;
         const until = p.until ?? SCHEDULE_DEFAULTS.incrementalUntil;
         if (hm < from || hm > until) return { skipped: `outside the ${from}-${until} window` };
-        const r = await this.sources.run(userId, { sources: p.sources, titles: p.titles, tiers: p.tiers, includeFreelance: p.includeFreelance }, 'automation', undefined, 'incremental');
+        const r = await this.sources.run(userId, { sources: p.sources, titles: p.titles, tiers: p.tiers, includeFreelance: p.includeFreelance }, by, undefined, 'incremental');
         if (r.status === 'failed') throw new Error(`All ${r.attemptedSources} attempted sources failed`);
         return { mode: 'incremental', status: r.status, search: r.totals, attempted: r.attemptedSources, skipped: r.skippedSources, failedSources: r.perSource.filter((s: any) => s.error).map((s: any) => s.source) };
       }
@@ -112,7 +112,7 @@ export class AutomationRunner {
         return this.digest(userId);
       case 'full_scan':
       case 'daily_research': {
-        const r = await this.sources.run(userId, { sources: p.sources, titles: p.titles, tiers: p.tiers, includeFreelance: p.includeFreelance }, 'automation', undefined, 'full');
+        const r = await this.sources.run(userId, { sources: p.sources, titles: p.titles, tiers: p.tiers, includeFreelance: p.includeFreelance }, by, undefined, 'full');
         if (r.status === 'failed') throw new Error(`Full scan failed: all ${r.attemptedSources} attempted sources failed`);
         const report = await this.analytics.report(userId, 'daily');
         await this.db.reports.create({ userId, type: 'daily', periodStart: report.periodStart, periodEnd: report.periodEnd, data: { ...report, search: r } });

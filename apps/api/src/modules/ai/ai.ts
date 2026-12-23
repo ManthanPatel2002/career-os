@@ -275,7 +275,7 @@ export class SettingsController {
     const rows = await this.db.aiUsage.aggregate([
       { $match: { userId: this.oid(u.id), createdAt: { $gte: since } } },
       { $group: { _id: { providerId: '$providerId', task: '$task' }, calls: { $sum: 1 }, failures: { $sum: { $cond: ['$ok', 0, 1] } }, inputTokens: { $sum: '$inputTokens' }, outputTokens: { $sum: '$outputTokens' }, costUsd: { $sum: '$costUsd' }, avgLatency: { $avg: '$latencyMs' } } },
-      { $sort: { calls: -1 } },
+      { $sort: { calls: -1, _id: 1 } },
       { $limit: 100 },
     ]);
     return rows.map((r: any) => ({ ...r._id, ...r, _id: undefined }));

@@ -1,6 +1,8 @@
 // A FAKE Google and GitHub for the browser tests, loaded into the API process with NODE_OPTIONS. No request reaches them.
 // With FAKE_CLOSED every other address outside this machine answers “nothing here”, so a scan stays on this machine too.
 // Emails "sent" are appended to sent.jsonl; the mailbox is read from mailbox.json, both in FAKE_GOOGLE_DIR.
+// google.json there says how Google behaves: { "token": "ended" | "busy", "short": true, "gmail": "offline" }.
+// jobs.json is what the job board Remotive answers: a list of posts, or { "status": 503 }.
 const { appendFileSync, existsSync, readFileSync } = require('node:fs');
 const { join } = require('node:path');
 
@@ -9,7 +11,8 @@ const SEND = 'https://www.googleapis.com/auth/gmail.send';
 const READ = 'https://www.googleapis.com/auth/gmail.readonly';
 const real = globalThis.fetch;
 const json = (x, status = 200) => new Response(JSON.stringify(x), { status, headers: { 'content-type': 'application/json' } });
-const mailbox = () => (existsSync(join(dir, 'mailbox.json')) ? JSON.parse(readFileSync(join(dir, 'mailbox.json'), 'utf8')) : []);
+const read = (name, other) => (existsSync(join(dir, name)) ? JSON.parse(readFileSync(join(dir, name), 'utf8')) : other);
+const mailbox = () => read('mailbox.json', []);
 const message = (m) => ({
   id: m.id, threadId: m.threadId, labelIds: ['INBOX'], internalDate: String(m.at), snippet: m.body.slice(0, 60),
   payload: { mimeType: 'text/plain', headers: [{ name: 'From', value: m.from }, { name: 'Subject', value: m.subject }, { name: 'Message-ID', value: `<${m.id}@mail.example>` }], body: { data: Buffer.from(m.body).toString('base64url') } },
@@ -31,12 +34,17 @@ if (dir)
     const url = String(input?.url ?? input);
     if (url === 'https://oauth2.googleapis.com/token') {
       const code = new URLSearchParams(String(init.body)).get('code');
+      const { token, short } = read('google.json', {});
+      if (!code && token === 'ended') return json({ error: 'invalid_grant' }, 400);
+      if (!code && token === 'busy') return json({ error: 'unavailable' }, 503);
       const claims = Buffer.from(JSON.stringify({ email: 'owner@gmail.example' })).toString('base64url');
-      return json({ access_token: 'fake', refresh_token: 'fake', expires_in: 3600, scope: ['openid', 'email', SEND, ...(code === 'read' ? [READ] : [])].join(' '), id_token: `x.${claims}.x` });
+      return json({ access_token: 'fake', refresh_token: 'fake', expires_in: short ? 1 : 3600, scope: ['openid', 'email', SEND, ...(code === 'read' ? [READ] : [])].join(' '), id_token: `x.${claims}.x` });
     }
     if (url.startsWith('https://oauth2.googleapis.com/tokeninfo')) return json({ scope: `openid email ${SEND}` });
     if (url.startsWith('https://api.github.com/') && process.env.FAKE_CLOSED) return github(url.slice(22).split('?')[0]);
+    if (url.startsWith('https://remotive.com/') && existsSync(join(dir, 'jobs.json'))) { const jobs = read('jobs.json'); return jobs.status ? json({ message: 'down' }, jobs.status) : json({ jobs }); }
     if (!url.startsWith('https://gmail.googleapis.com/')) return process.env.FAKE_CLOSED && !/^https?:\/\/(127\.0\.0\.1|localhost)/.test(url) ? json({ message: 'not found' }, 404) : real(input, init);
+    if (read('google.json', {}).gmail === 'offline') throw Object.assign(new TypeError('fetch failed'), { cause: { code: 'ENOTFOUND' } });
     if (url.endsWith('/messages/send')) {
       const b = JSON.parse(init.body);
       sent++;
