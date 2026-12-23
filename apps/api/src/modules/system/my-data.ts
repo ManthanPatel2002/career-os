@@ -1,6 +1,6 @@
 import { dayIn } from '@careeros/shared';
 import { Injectable } from '@nestjs/common';
-import { rm } from 'node:fs/promises';
+import { readFile, readdir, rm } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import type { AuthUser } from '../../common/common';
 import { csv } from '../../common/csv';
@@ -16,7 +16,7 @@ import { BackupService } from '../backup/backup';
 import { EmailService } from '../email/email';
 import { EvidenceService } from '../evidence/evidence';
 import { McpService } from '../mcp/mcp';
-import { StorageService } from '../storage/storage.service';
+import { STORAGE_AREAS, StorageService } from '../storage/storage.service';
 
 /** File names a person understands. What is not listed keeps the name of its collection. */
 const NAMES: Partial<Record<UserCollection, string>> = {
@@ -101,6 +101,8 @@ export class MyDataService {
         if (e) yield e;
       }
     }
+    const photos = join(resolve(config().STORAGE_DIR), 'photos', userId.replace(/[^a-f0-9]/gi, ''));
+    for (const name of await readdir(photos).catch(() => [])) yield { name: `files/photos/${name}`, data: await readFile(join(photos, name)) };
   }
 
   /** Everything goes and every account is disconnected. The login stays, with an empty account as on the first day. */
@@ -112,7 +114,7 @@ export class MyDataService {
     for (const s of (await this.db.mcpServers.find({ userId: u.id }).select('_id').lean()) as any[]) await this.mcp.disconnect(u.id, String(s._id), true).catch(() => undefined);
     const deleted: Record<string, number> = {};
     for (const c of [...USER_COLLECTIONS, 'emailAccounts', 'audit'] as const) deleted[c] = (await this.db[c].deleteMany({ userId: u.id })).deletedCount;
-    for (const area of ['resumes', 'documents', 'exports']) await rm(join(resolve(config().STORAGE_DIR), area, u.id.replace(/[^a-f0-9]/gi, '')), { recursive: true, force: true });
+    for (const area of STORAGE_AREAS) await rm(join(resolve(config().STORAGE_DIR), area, u.id.replace(/[^a-f0-9]/gi, '')), { recursive: true, force: true });
     if (!b.keepBackups) await this.backup.removeAll(u.id);
     await this.db.users.updateOne({ _id: u.id }, { $unset: { lockAfterMinutes: 1, lastDataTask: 1 } });
     await this.bootstrap.initUser(u.id, u.name, u.email, tz);

@@ -20,6 +20,7 @@ import { AuditService } from '../../database/audit.service';
 import { DbService } from '../../database/database.module';
 import { DataUpgrades } from '../../database/upgrades';
 import { SIGN_IN_FIELDS, USER_COLLECTIONS, mapPaths, without, type UserCollection } from '../../database/user-data';
+import { STORAGE_AREAS } from '../storage/storage.service';
 import { NotificationsService } from '../notifications/notifications';
 import { DamagedBackup, lockKey, passwordKey, readBackup, readHeader, unlockKey, writeBackup, type OpenedHeader } from './backup-file';
 
@@ -29,7 +30,7 @@ const oid = (id: string) => new Types.ObjectId(id);
 /** The search index is built again from the records. Access tokens for other programs stay as they are now. */
 const LEFT_OUT = new Set<UserCollection>(['chunks', 'apiTokens']);
 const COLLECTIONS = USER_COLLECTIONS.filter((c) => !LEFT_OUT.has(c));
-const AREAS = ['resumes', 'documents', 'exports'] as const;
+const AREAS = STORAGE_AREAS;
 const NAME = /^careeros-\d{8}-\d{6}-[a-z0-9]{4}-(daily|manual|safety|uploaded)\.cosbackup$/;
 const STALE_MS = 2 * 60_000;
 const BATCH = 500;

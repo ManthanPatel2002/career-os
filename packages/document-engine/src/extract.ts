@@ -1,4 +1,4 @@
-import { canonicalSkill, extractSkills, normalizeSkill, skillCategory } from '@careeros/shared';
+import { canonicalSkill, extractSkills, skillName, skillCategory } from '@careeros/shared';
 
 export const MAX_UPLOAD_BYTES = 5 * 1024 * 1024;
 
@@ -176,7 +176,7 @@ export function parseResumeText(raw: string): ParsedResume {
   const addSkills = (names: string[], category: string | null) => {
     for (const it of names)
       for (const piece of it.split(/\s*\(\s*|\s*\)\s*/).filter(Boolean)) {
-        const name = normalizeSkill(piece.replace(/-(messaging|voice)$/i, ''));
+        const name = skillName(piece.replace(/-(messaging|voice)$/i, ''));
         if (name.length > 1 && name.length < 50 && !skillMap.has(name)) skillMap.set(name, category);
       }
   };

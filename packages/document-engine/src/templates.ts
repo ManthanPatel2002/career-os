@@ -86,3 +86,6 @@ export function resolveLook(template?: string | null, design?: ResumeDesign | nu
     breakBefore: d.breakBefore ?? [],
   };
 }
+
+/** What the reading test covers. templates.test.ts fails if a template that is called ATS-first does not pass all of it. */
+export const ATS_TEST = { samples: 6, formats: ['PDF', 'Word'] } as const;

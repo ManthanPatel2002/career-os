@@ -1,6 +1,6 @@
 import { BadRequestException, Body, Controller, Delete, Get, Injectable, Module, NotFoundException, Param, Patch, Post, Put, Query } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
-import { PROFILE_ITEM_TYPES, normalizeSkill, profileItemSchema, profileItemUpdateSchema, profileSchema, seniorityFromYears, skillCategory, skillKey, type LocationTier, type MatchProfileInput, type ProfileInput, type ProfileItemInput, type ProfileItemType, type WorkMode, DEFAULT_LOCATION_TIERS, cleanLocationPreferences, extraKindMissing, EXTRA_KINDS, type ExtraKind, DEFAULT_LOCATION_PREFERENCES, type LocationPreferences, checkAchievement, coveredMonths, isExpired, skillEvidence, type EvidenceRef, type EvidenceSource, type ResolvedRef } from '@careeros/shared';
+import { PROFILE_ITEM_TYPES, skillName, profileItemSchema, profileItemUpdateSchema, profileSchema, seniorityFromYears, skillCategory, skillKey, type LocationTier, type MatchProfileInput, type ProfileInput, type ProfileItemInput, type ProfileItemType, type WorkMode, DEFAULT_LOCATION_TIERS, cleanLocationPreferences, extraKindMissing, EXTRA_KINDS, type ExtraKind, DEFAULT_LOCATION_PREFERENCES, type LocationPreferences, checkAchievement, coveredMonths, isExpired, skillEvidence, type EvidenceRef, type EvidenceSource, type ResolvedRef } from '@careeros/shared';
 import { z } from 'zod';
 import { AuthUser, CurrentUser, ObjectIdPipe, ZodPipe, TokenScope } from '../../common/common';
 import { DbService } from '../../database/database.module';
@@ -72,7 +72,7 @@ export class ProfileService {
   async createItem(userId: string, input: ProfileItemInput, source = 'manual') {
     if (extraKindMissing(input)) throw new BadRequestException('Choose what kind of entry this is.');
     if (input.type === 'skill') {
-      input.title = normalizeSkill(input.title);
+      input.title = skillName(input.title);
       input.category = input.category || skillCategory(input.title);
       const existing = await this.db.items.findOne({ userId, type: 'skill', deletedAt: null, title: new RegExp(`^${input.title.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i') });
       // You typed a skill that was only read from a CV or repository: that is you confirming it.
@@ -94,7 +94,7 @@ export class ProfileService {
   }
 
   async updateItem(userId: string, id: string, input: Partial<ProfileItemInput>) {
-    if (input.type === 'skill' && input.title) input.title = normalizeSkill(input.title);
+    if (input.type === 'skill' && input.title) input.title = skillName(input.title);
     await this.checkProof(userId, input.evidenceRefs, id);
     const before: any = await this.db.items.findOne({ _id: id, userId, deletedAt: null }).select('-evidenceRefs').lean();
     if (!before) throw new NotFoundException('Item not found');
@@ -262,7 +262,7 @@ export class ProfileService {
     const have = new Map(existing.map((s: any) => [skillKey(s.title), s]));
     let created = 0;
     for (const n of names) {
-      const title = normalizeSkill(n.name);
+      const title = skillName(n.name);
       if (!title || title.length > 80) continue;
       const cur: any = have.get(skillKey(title));
       if (cur) {

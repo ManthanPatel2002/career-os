@@ -46,4 +46,64 @@ describe('Resume studio: files (e2e)', () => {
     expect(v.look).toMatchObject({ template: 'modern-single-column', font: 'carlito', pageSize: 'A4', ats: 'first' });
     expect(v.look.margin).toBeGreaterThan(0);
   });
+
+  const pic = async (color: string) => {
+    const { createCanvas } = t.load('@napi-rs/canvas');
+    const c = createCanvas(400, 500);
+    const x = c.getContext('2d');
+    x.fillStyle = color;
+    x.fillRect(0, 0, 400, 500);
+    return c.toBuffer('image/png') as Buffer;
+  };
+  it('13 templates, 8 of them ATS-first with their test, and a page picture for each without saving anything', async () => {
+    const { templates, fonts } = (await me.get('/resume-templates').expect(200)).body;
+    expect(templates).toHaveLength(13);
+    expect(templates.filter((x: any) => x.ats === 'first').map((x: any) => x.name)).toEqual(['Classic professional', 'Modern single column', 'Software developer', 'Technical specialist', 'Entry level', 'Experienced professional', 'Senior engineer', 'Minimalist']);
+    expect(templates.every((x: any) => (x.ats === 'first') === !!x.tested && (x.ats !== 'first' || (!x.photo && x.columns === 1)))).toBe(true);
+    expect(fonts).toHaveLength(3);
+    const seen = new Set<string>();
+    for (const x of templates.slice(0, 3)) {
+      const r = await me.bytes(`/resumes/${id}/page.png?template=${x.key}&width=200`);
+      expect(r.headers['content-type']).toBe('image/png');
+      seen.add(r.body.toString('base64'));
+    }
+    expect(seen.size).toBe(3);
+    expect((await me.get(`/resumes/${id}`).expect(200)).body.content.template ?? null).toBeNull();
+  });
+  it('template and settings change the file, and the target country the paper', async () => {
+    const r = (await me.post(`/resumes/${id}/duplicate`).expect(201)).body;
+    await me.patch(`/resumes/${r._id}`, { template: 'classic-professional', country: 'United States', design: { size: 12, dateStyle: 'long' } }).expect(200);
+    const f = await readBack((await me.bytes(`/resumes/${r._id}/preview.pdf`)).body, 'pdf');
+    expect(f.fonts.join()).toMatch(/Tinos/);
+    expect(f.text).toContain('April 2019 – Present');
+    expect((await me.bytes(`/resumes/${r._id}/preview.pdf`)).body.toString('latin1')).toContain('/MediaBox [0 0 612 792]');
+    await me.patch(`/resumes/${r._id}`, { design: { size: 40 } }).expect(400);
+  });
+  it('a photo is cleaned, private, only in templates for it, and stays for a fixed version', async () => {
+    await me.file('/profile/photo', Buffer.from('<svg onload=alert(1)>'), 'x.png', 'image/png').expect(400);
+    const { photo } = (await me.file('/profile/photo', await pic('#aa3300'), 'me.png', 'image/png').expect(201)).body;
+    const got = await me.bytes(`/profile/pictures/${photo.key}`);
+    expect(got.body.subarray(0, 2).toString('hex')).toBe('ffd8');
+    const other = await t.person('files-other');
+    expect((await other.bytes(`/profile/pictures/${photo.key}`)).status).toBe(404);
+    expect((await me.get(`/profile/pictures/..%2F..%2Fsecret.jpg`)).status).toBe(404);
+
+    const r = (await me.post('/resumes', { name: 'With photo', template: 'executive' }).expect(201)).body;
+    const images = async (q = '') => (await readBack((await me.bytes(`/resumes/${r._id}/preview.pdf?${q}`)).body, 'pdf')).images;
+    expect(await images()).toBe(1);
+    expect(await images('template=minimalist')).toBe(0);
+    await me.post(`/resumes/${r._id}/approve`).expect(201);
+    await me.file('/profile/photo', await pic('#0033aa'), 'new.png', 'image/png').expect(201);
+    expect((await me.get(`/resumes/${r._id}/profile-changes`).expect(200)).body.changes[0].fields).toEqual([expect.objectContaining({ field: 'photo', now: 'Another photo' })]);
+    // The old photo belongs to version 1 and is still there.
+    expect((await me.bytes(`/profile/pictures/${photo.key}`)).status).toBe(200);
+    expect(await images('number=1')).toBe(1);
+  });
+  it('a project picture stands in templates that show pictures', async () => {
+    const p = (await me.get('/projects').expect(200)).body[0];
+    const up = (await me.file(`/profile/items/${p._id}/picture`, await pic('#118833'), 'shed.png', 'image/png').expect(201)).body;
+    expect(up.details.picture).toMatch(/\.jpg$/);
+    const r = (await me.post('/resumes', { name: 'Portfolio', template: 'portfolio' }).expect(201)).body;
+    expect((await readBack((await me.bytes(`/resumes/${r._id}/preview.pdf`)).body, 'pdf')).images).toBe(1);
+  });
 });

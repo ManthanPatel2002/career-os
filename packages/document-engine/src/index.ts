@@ -4,3 +4,4 @@ export * from './json-resume';
 export * from './templates';
 export { FONTS, type FontKey } from './fonts';
 export * from './read-back';
+export * from './images';

@@ -404,10 +404,12 @@ export async function renderResume(r: ResumeDocument, look: Look = resolveLook()
     }
   };
   const bulletOptions = (last: boolean): ParaOptions => ({ indent: s * 1.15, mark: '•', after: last ? 2 : 1.4 });
-  const bullets = (xs: string[]) => {
+  const bullets = (xs: string[], tail = 0) => {
     if (!xs.length) return;
+    const last = w.measure([{ text: xs[xs.length - 1]! }], bulletOptions(true));
     w.startList();
-    xs.forEach((b, i) => w.para([{ text: b }], bulletOptions(i === xs.length - 1)));
+    // The last line never goes to the next page alone, and takes along what stands under it.
+    xs.forEach((b, i) => w.para([{ text: b }], { ...bulletOptions(i === xs.length - 1), keep: i === xs.length - 1 ? tail : i === xs.length - 2 && last < s * 4 ? last + tail : 0 }));
     w.endList();
   };
   const linkRuns = (e: ResumeEntry): Run[] => (e.links ?? []).flatMap((l, i): Run[] => [...(i ? [{ text: '  |  ', color: SOFT }] : []), { text: `${l.label}: `, color: SOFT }, { text: l.url.replace(/^https?:\/\/(www\.)?/, '').replace(/\/$/, ''), link: l.url, color: look.accent }]);
@@ -418,6 +420,12 @@ export async function renderResume(r: ResumeDocument, look: Look = resolveLook()
     const next = e.intro ?? e.detail ?? e.bullets?.[0];
     const keep = next ? w.measure([{ text: next }], { indent: s * 1.15 }, 2) : 0;
     const stacked = look.entry === 'stacked' || narrow;
+    const details = (e.details ?? []).map((d): Run[] => [{ text: `${d.label}: `, bold: true }, { text: d.text }]);
+    const tail = [...details, ...(e.links?.length ? [linkRuns(e)] : [])].reduce((n, x) => n + w.measure(x, { after: 1 }), 0);
+    // A short entry stays on one page.
+    const rest = [e.intro, e.detail].reduce((n, t) => n + (t ? w.measure([{ text: t }], { after: 1.5 }) : 0), 0) + (e.bullets ?? []).reduce((n, b) => n + w.measure([{ text: b }], bulletOptions(false)), 0) + tail;
+    const whole = before + s * (stacked && org ? 2.9 : 1.6) + rest;
+    if (whole < s * 11) w.room(whole);
     if (stacked) {
       w.para([{ text: e.title, bold: true }], { tag: 'H3', before, right: narrow ? undefined : (e.dates ?? undefined), keep: keep + (org ? s * 1.3 : 0), size: s * (narrow ? 1 : 1.04) });
       if (org) w.para([{ text: org, color: SOFT }], { after: 1.5, keep });
@@ -432,8 +440,8 @@ export async function renderResume(r: ResumeDocument, look: Look = resolveLook()
       w.picture(img, w.flow.x, w.flow.y + 2, h * 1.6, h, `Picture of ${e.title}`);
       w.flow.y += h + 8;
     }
-    bullets(e.bullets ?? []);
-    for (const d of e.details ?? []) w.para([{ text: `${d.label}: `, bold: true }, { text: d.text }], { after: 1 });
+    bullets(e.bullets ?? [], tail < s * 6 ? tail : 0);
+    for (const d of details) w.para(d, { after: 1 });
     if (e.links?.length) w.para(linkRuns(e), { after: 1 });
   };
   /** Room for the start of the first entry, so that a heading never stands alone at the foot of a page. */

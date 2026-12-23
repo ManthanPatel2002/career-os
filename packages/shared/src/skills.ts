@@ -198,6 +198,16 @@ export function normalizeSkill(name: string): string {
   return canonicalSkill(name) ?? name.trim();
 }
 
+/** Other ways to write the very same name. The remaining aliases are related things, good for matching, wrong as a fact. */
+const SAME_NAME = new Set(['js', 'ts', 'csharp', 'c sharp', 'golang', 'k8s', 'postgres', 'mongo', 'amazon web services', 'google cloud', 'google cloud platform', 'react query', 'react-query', 'excel', 'ms excel']);
+const letters = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}+#]/gu, '').replace(/(?<=.{2})js$/, '');
+/** The name to store and print: tidied spelling, never another skill. "reactjs" is React.js, but "Jenkins" stays Jenkins. */
+export function skillName(name: string): string {
+  const n = name.trim();
+  const c = canonicalSkill(n);
+  return c && (letters(c) === letters(n) || SAME_NAME.has(n.toLowerCase())) ? c : n;
+}
+
 /** Extract canonical skills mentioned in text. */
 export function extractSkills(text: string): string[] {
   const found = new Set<string>();

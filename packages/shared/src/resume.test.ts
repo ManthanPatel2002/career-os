@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { buildResume, formatDate, sectionOrder, type ResumeContent, type ResumeFacts } from './resume';
 
+import { skillName } from './skills';
 const facts: ResumeFacts = { person: { fullName: 'Ada Fixture' }, items: { a: { type: 'experience', title: 'Cook', organization: 'Fixture Inn', startDate: '2020-03', current: true, bullets: ['Cooked.'] } } };
 const content = (c: Partial<ResumeContent>): ResumeContent => ({ name: 'R', skills: [], experienceIds: [], projectIds: [], educationIds: [], ...c });
 const build = (c: Partial<ResumeContent>, skills: string[]) => buildResume(content(c), facts, { confirmed: () => true, skills: skills.map((title) => ({ title })) });
@@ -33,5 +34,12 @@ describe('building a resume', () => {
     const r = build(c, []);
     expect(sectionOrder(r.document)).toEqual([]);
     expect(c.experienceIds).toEqual(['a']);
+  });
+});
+
+describe('skillName', () => {
+  it('tidies the spelling and never stores another skill', () => {
+    expect(['reactjs', 'React', 'nodejs', 'k8s', 'postgres', 'JS'].map(skillName)).toEqual(['React.js', 'React.js', 'Node.js', 'Kubernetes', 'PostgreSQL', 'JavaScript']);
+    for (const s of ['Jenkins', 'GitHub Actions', 'Laravel', 'PRINCE2', 'GitHub', 'PyTorch', 'Zendesk', 'Baking']) expect(skillName(s)).toBe(s);
   });
 });

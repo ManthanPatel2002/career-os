@@ -26,16 +26,13 @@ import { z } from 'zod';
 import {
   extractText,
   parseResumeText,
-  renderResumeDocx,
   fromJsonResume,
-  renderResumePdf,
-  renderResumeText,
   sniffDocument,
   type ParsedResume,
   type ResumeDocument,
 } from '@careeros/document-engine';
 import { resumeExtractionPrompt, resumeExtractionSchema } from '@careeros/ai';
-import { PRESENCE_TYPES, keywordDemand, keywordMatch, normalizeSkill, openClaims, profileItemSchema, profileItemUpdateSchema, profileSchema, resumeCreateSchema, resumePatchSchema, resumeVersionSchema, resumeWords, compareResumes, extraKindMissing, skillCategory, skillKey, type OpenClaim, type PresenceType, type ProfileInput, type ProfileItemInput, type ResumeCreate, type ResumePatch, type ResumeVersionInput } from '@careeros/shared';
+import { PRESENCE_TYPES, keywordDemand, keywordMatch, skillName, openClaims, profileItemSchema, profileItemUpdateSchema, profileSchema, resumeCreateSchema, resumePatchSchema, resumeVersionSchema, resumeWords, compareResumes, extraKindMissing, skillCategory, skillKey, type OpenClaim, type PresenceType, type ProfileInput, type ProfileItemInput, type ResumeCreate, type ResumePatch, type ResumeVersionInput } from '@careeros/shared';
 import { AgentTask } from '../../common/agent-run';
 import { AuthUser, CurrentUser, ObjectIdPipe, ZodPipe, TokenScope, oid, fileHeader } from '../../common/common';
 import { config } from '../../config';
@@ -44,6 +41,7 @@ import { AuditService } from '../../database/audit.service';
 import { AiModule, AiService } from '../ai/ai';
 import { EvidenceModule, EvidenceService } from '../evidence/evidence';
 import { ProfileModule, ProfileService, TRUSTED } from '../profile/profile';
+import { ResumeFiles, ResumeFilesController } from './files';
 import { StorageService } from '../storage/storage.service';
 import { ResumeDrafts, type ResumeParts } from './drafts';
 
@@ -64,6 +62,7 @@ export class ResumeService {
   constructor(
     private readonly db: DbService,
     private readonly storage: StorageService,
+    private readonly files: ResumeFiles,
     private readonly profile: ProfileService,
     private readonly ai: AiService,
     private readonly audit: AuditService,
@@ -329,8 +328,7 @@ export class ResumeService {
     if (r && r.kind !== 'version') throw new BadRequestException('Only resume versions can be exported');
     const fixed = which.fixedId ? await this.drafts.fixed(userId, which.fixedId) : which.number ? await this.drafts.byNumber(userId, id, which.number) : r.status === 'approved' ? await this.drafts.latest(userId, id) : null;
     const doc: ResumeDocument = fixed?.document ?? (await this.buildDocument(userId, r));
-    const look = this.drafts.look(fixed ?? r);
-    const buf = format === 'pdf' ? await renderResumePdf(doc, look) : format === 'docx' ? await renderResumeDocx(doc, look) : Buffer.from(renderResumeText(doc, look.order), 'utf8');
+    const { buf } = await this.files.make(userId, doc, this.drafts.look(fixed ?? r), format, (fixed ?? r).facts?.person?.photo);
     await this.audit.log({ userId, action: 'resume.export', entity: 'resume', entityId: id, meta: { format, number: fixed?.number ?? null } });
     const base = `${doc.name.replace(/\s+/g, '_')}_${String(fixed?.name ?? r.name).replace(/[^\w]+/g, '_')}`.slice(0, 80);
     return { buf, name: `${base}.${format}`, mime: format === 'pdf' ? 'application/pdf' : format === 'txt' ? 'text/plain; charset=utf-8' : 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' };
@@ -368,7 +366,7 @@ function mergeParsed(h: ParsedResume, a: any): ParsedResume {
     experiences: a.experiences?.length > h.experiences.length ? a.experiences.map((e: any) => ({ ...e, current: !!e.current || !e.endDate })) : h.experiences,
     projects: a.projects?.length > h.projects.length ? a.projects : h.projects,
     education: a.education?.length > h.education.length ? a.education : h.education,
-    skills: [...new Map([...h.skills, ...(a.skills ?? [])].map((s: any) => [normalizeSkill(s.name).toLowerCase(), { name: normalizeSkill(s.name), category: s.category ?? skillCategory(s.name) }])).values()],
+    skills: [...new Map([...h.skills, ...(a.skills ?? [])].map((s: any) => [skillName(s.name).toLowerCase(), { name: skillName(s.name), category: s.category ?? skillCategory(s.name) }])).values()],
     certifications: a.certifications?.length > h.certifications.length ? a.certifications : h.certifications,
     warnings: h.warnings,
   };
@@ -526,5 +524,5 @@ export class ResumeController {
   }
 }
 
-@Module({ imports: [ProfileModule, AiModule, EvidenceModule], providers: [ResumeService, ResumeDrafts, StorageService], controllers: [ResumeController], exports: [ResumeService, ResumeDrafts, StorageService] })
+@Module({ imports: [ProfileModule, AiModule, EvidenceModule], providers: [ResumeService, ResumeDrafts, ResumeFiles, StorageService], controllers: [ResumeFilesController, ResumeController], exports: [ResumeService, ResumeDrafts, ResumeFiles, StorageService] })
 export class ResumeModule {}

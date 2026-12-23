@@ -94,7 +94,7 @@ export const CareerProfileSchema = new Schema(
     links: { github: String, linkedin: String, portfolio: String, website: String, naukri: String },
     otherLinks: { type: [new Schema({ label: String, url: String }, { _id: false })], default: undefined },
     /** For templates that show a photo. The file lies under STORAGE_DIR/photos. */
-    photo: { type: new Schema({ key: String, mime: String, size: Number, sha256: String, storagePath: { type: String, select: false } }, { _id: false }) },
+    photo: { type: new Schema({ key: String, size: Number, at: Date }, { _id: false }) },
     naukriUpdatedAt: Date,
     softSkills: [String],
     totalYearsExperience: Number,
@@ -169,7 +169,6 @@ export const ProfileItemSchema = new Schema(
     details: Mixed,
     /** field name -> { source, state, at }. A field that is not named has the source and state of the entry. */
     fields: Mixed,
-    picture: { type: new Schema({ key: String, mime: String, size: Number, sha256: String, storagePath: { type: String, select: false } }, { _id: false }) },
     order: { type: Number, default: 0 },
     deletedAt: Date,
   },
