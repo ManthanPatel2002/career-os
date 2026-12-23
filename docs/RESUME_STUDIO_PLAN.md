@@ -1,6 +1,6 @@
 # Plan: Resume & CV Studio
 
-Status: **waiting for the owner's approval.** Date: 2026-12-23. The work starts after the hiring posts work (`SOCIAL_DISCOVERY_PLAN.md`, S0 to S9) is finished and in `main`.
+Status: **approved by the owner on 2026-12-23**, with the defaults of section 9. The work starts after the hiring posts work (`SOCIAL_DISCOVERY_PLAN.md`, S0 to S9) is finished and in `main`.
 
 "CareerWays" means this app, CareerOS.
 
@@ -257,3 +257,48 @@ If you only say "approve", the default counts.
 - A new session works through CV0 to CV10 without asking between the steps.
 - It may push **only** the branch `feature/resume-studio` after each step.
 - Not covered: merging into `main`, any change on your PC, sending anything to anyone. For these you are asked separately.
+
+## 11. Details of the request that must not get lost
+
+For the session that builds this. The plan above decides *how*, this list says *what*.
+
+**Resume card:** name, target job title, template, version, check result, last updated, last downloaded, application, default mark. Actions: edit, preview, duplicate, rename, tailor to job, check, download, archive, delete with confirmation. The start page also shows: number of resumes, master, job-specific ones, latest check, recently edited and downloaded, how complete the resume is, suggested improvements.
+
+**Resume types:** general professional, job-specific, company-specific, technical, academic CV, freelance, internship, entry level, senior professional, international.
+
+**The ten steps.** Forward and back, save and exit, continue later, skip optional parts, reorder sections, several entries, edit, delete, progress shown.
+
+1. *Setup:* name, target title, type, industry, country, language, template, page size.
+2. *Personal:* full name, headline, email, phone, country, city, state, LinkedIn, GitHub, portfolio, website, other public profiles, photo for visual templates only. Nothing sensitive is required.
+3. *Summary:* text, years, current role, specialisation, main strengths, objective if it fits. Actions: generate, improve, shorten, more technical, tailor to role, clearer, check claims.
+4. *Experience:* company, title, employment type, place, start and end month, current, responsibilities, achievements, technologies, team size, project details. Achievement builder: action + work + technology or method + measured result. Actions: improve, professional, shorter, technical part, responsibility into achievement, tailor, check facts.
+5. *Skills:* languages, frontend, backend, databases, cloud and DevOps, AI and machine learning, frameworks, tools, testing, architecture, soft skills, domain knowledge, own categories. Each with level, years if confirmed, last used, projects, proof. A skill that was read from a file is never confirmed by itself.
+6. *Projects:* name, type, role, description, problem, responsibilities, technologies, architecture, features, achievements, GitHub, demo, picture, dates, state. Import from the existing GitHub and portfolio modules. Generated text needs confirmation.
+7. *Education:* institution, degree, field, start, graduation, grade, place, details.
+8. *Certificates and courses:* name, issuer, issue date, expiry, credential ID, address, skills.
+9. *More sections, each on or off:* awards, publications, research, open source, volunteering, leadership, memberships, languages, interests, conferences, patents, teaching and mentoring.
+10. *Review:* missing, duplicate, grammar, dates, contact details, overlapping employment, claims without proof, missing important sections. Each leads back to its step. Made only after confirmation.
+
+**Editor:** page navigation, zoom, change template, reorder sections, fonts and spacing where the template allows it, undo, redo, autosave, save, version history. Two panels on a desktop, *Edit* and *Preview* on a phone.
+
+**Each template defines:** supported sections, fonts, sizes, spacing, margins, heading levels, colours, layout, order, page breaks, export settings, ATS class. ATS-first: one column, known headings, no tables, no text boxes, no skill graphics, no icons in place of text, contact details in the body, clear and equal dates.
+
+**Writing help never invents** employment, companies, degrees, certificates, projects, skills, achievements or figures, and never changes the meaning. The original stays for comparison. Every change has a reason. Also: weak or vague lines, stronger verbs, repetition, grammar, clarity, skills you have but do not show, section order, level of seniority.
+
+**Tailoring takes** title, company, description, required and preferred skills, responsibilities, years, place, employment type. **It shows** the present resume, the requirements, matching skills, missing skills, suggested changes, the final resume. It leaves things out only in the new version. **It stores** job, company, title, version, date, result.
+
+**Every version has** an ID, parent, number, date, changes, target job, template, download history. **Every download has** format, version, file, time, size, state.
+
+**Import:** upload, check type and size, check for unsafe content, read text, find sections, fill fields, show, mark uncertain ones, confirm, save to the profile, make an editable resume. Confirmed profile fields are never overwritten by themselves. The original file is kept apart.
+
+**Letters:** from the confirmed profile, the chosen resume, job, company and description. Tones: formal, professional, concise, personal. Editable, PDF and Word, stored with the application.
+
+**Applications:** suggest the best resume, choose or tailor one, attach the exact version and letter, record when documents were made and sent, original address, recruiter. An attached resume is never replaced without a confirmation.
+
+**Hiring posts and contacts:** match the post, recommend or tailor a resume, draft the message, attach the resume if the owner agrees. Nothing is sent by itself.
+
+**Speed:** no waiting request for long exports, reuse of finished previews, no double work for the same version, retries, state visible, clean-up, size limits.
+
+**Tests:** steps (required, optional, validation, autosave, continue, reorder); profile (confirmed, unconfirmed, conflicts, updates); AI (summary, line, unsupported claim, tailoring, matching); check (PDF, Word, order, headings, contact, several pages, tables and columns, image-only file); exports (PDF, Word, JPG, PNG, downloads, other scripts, page ends, links); connections (attached, right version kept, message linked, resume found by job).
+
+**Final report:** audit findings, reused features, new features, screens, API, database changes, agents, templates, checks, export formats, application and contact connections, security, tests with real results, known limits, environment variables, exact commands to run it.
