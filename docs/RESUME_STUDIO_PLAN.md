@@ -1,6 +1,6 @@
 # Plan: Resume & CV Studio
 
-Status: **approved by the owner on 2026-12-23**, with the defaults of section 9. The work starts after the hiring posts work (`SOCIAL_DISCOVERY_PLAN.md`, S0 to S9) is finished and in `main`.
+Status: **approved by the owner on 2026-12-23**, with the defaults of section 9. The hiring posts work (S0 to S9) is finished and in `main` (`32a128b`). This branch starts from there: all 1,000 tests passed on it before the first step. The audit in section 2 was made one step earlier; the resume code has not changed since, but there are now 23 agents, a *Hiring feed*, text recognition for pictures and more contact statuses to build on. Progress is tracked in `IMPLEMENTATION_STATUS.md`.
 
 "CareerWays" means this app, CareerOS.
 
