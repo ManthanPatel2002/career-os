@@ -13,6 +13,7 @@ export function countsOf(run: any, jobs: any[]) {
     read: sum('found'), created: sum('created'), changed: sum('updated'), duplicates: sum('duplicates'), older: sum('older'), filtered: sum('filtered'),
     results: rows.length, fits: n((x) => x.r.group === 'fits'), check: n((x) => x.r.group === 'check'), other: rows.length - main.length,
     isNew: n((x) => x.r.isNew), updated: n((x) => x.r.updated), remote: n((x) => x.j.workMode === 'remote'), freelance: n((x) => ['freelance', 'contract'].includes(x.j.kind)), posts: n((x) => x.j.origin === 'post'),
+    recruiters: n((x) => x.j.origin === 'post' && ['recruiter', 'hr', 'agency'].includes(x.j.authorType)),
     listings: n((x) => x.j.origin !== 'post'), withContact: n((x) => !!(x.j.contactEmail || x.j.contactPhone)), warn: n((x) => ['suspicious', 'high'].includes(x.j.riskLevel)), unscored: n((x) => x.r.score == null), undated: n((x) => !x.j.postedAt),
   };
 }
@@ -28,7 +29,7 @@ export function reportOf(run: any, jobs: any[], c: ResearchCounts) {
   const skipped = run.sources.filter((x: any) => x.state === 'skipped' || x.state === 'open');
   const lines = [
     `${s(c.sources.done, 'source')} of ${c.sources.all} answered. ${s(c.read, 'listing')} were read.`,
-    c.fits || c.check ? `${s(c.fits, 'opening fits', 'openings fit')} your question. ${s(c.check, 'more does', 'more do')} not say enough and ${c.check === 1 ? 'needs' : 'need'} your look.` : 'Nothing fits your question. The openings that came near are listed under "Others", with the reason.',
+    c.fits || c.check ? `${s(c.fits, 'opening fits', 'openings fit')} your question. ${c.check ? `${s(c.check, 'more does', 'more do')} not say enough and ${c.check === 1 ? 'needs' : 'need'} your look.` : ''}`.trim() : 'Nothing fits your question. The openings that came near are listed under "Others", with the reason.',
     `${s(c.isNew, 'is', 'are')} new for this question${c.updated ? `, ${c.updated} changed` : ''}.`,
   ];
   const limits = [

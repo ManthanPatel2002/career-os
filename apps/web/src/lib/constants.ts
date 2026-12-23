@@ -62,6 +62,7 @@ export {
   PROMOTION_AREAS,
 } from '@careeros/shared/dist/constants';
 export { BACKUP_KEEP, BACKUP_KIND_LABELS, CLOSED_JOB_DAYS, LOCK_MINUTES, LOG_DAYS, POST_DAYS, fileSize, type BackupKind } from '@careeros/shared/dist/data-care';
+export { RESEARCH_MODES, RESEARCH_MODE_LABELS, PLAN_KINDS, type ResearchMode, type ResearchPlan } from '@careeros/shared/dist/research';
 export { AUTHOR_TYPES, AUTHOR_TYPE_LABELS, CONTACT_WAY_LABELS, MATCH_FACTS, POST_KINDS, POST_KIND_LABELS } from '@careeros/shared/dist/posts';
 export { ASK_FIRST, RISK_LABELS, RISK_LEVELS, type RiskLevel } from '@careeros/shared/dist/post-risk';
 export { CONTACT_STAGE_LABELS, RELATIONSHIP_LABELS } from '@careeros/shared/dist/contacts';

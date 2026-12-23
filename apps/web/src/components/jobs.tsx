@@ -17,13 +17,13 @@ const act = 'inline-flex min-h-8 items-center rounded-lg border border-line-stro
 
 /** The rest of what can be done with an opening. Nothing here sends anything. */
 function MoreActions({ job }: { job: any }) {
-  const inv = [['jobs'], ['job', job._id]];
+  const inv = [['research'], ['jobs'], ['job', job._id]];
   const report = useReport(job._id);
   const add = useAction((contacted: string | undefined) => api<any>(`/contacts/from-job/${job._id}`, { body: contacted ? { contacted } : {} }).then((r) => ({ ...r, contacted })), { invalidate: [...inv, ['recruiters'], ['communications']], success: (r: any) => (r.contacted ? `Written down for ${r.name}` : r.created ? `${r.name} is in your contacts` : `${r.name} was already in your contacts`) });
   const track = useAction(() => api<any>(`/applications/from-job/${job._id}`, { method: 'POST' }), { success: 'Added to Applications', invalidate: [...inv, ['apps'], ['app-board']] });
   const gig = ['freelance', 'contract'].includes(job.kind) || ['freelance', 'contract'].includes(job.employmentType);
   const lead = useAction(() => api<any>('/freelance', { body: { jobId: job._id } }), { success: (r: any) => (r.duplicate ? 'Already in your freelance pipeline' : 'Added to your freelance pipeline'), invalidate: [['freelance']] });
-  const hide = useAction(() => api(`/jobs/${job._id}`, { method: 'PATCH', body: { hidden: true } }), { success: 'Hidden', invalidate: [['jobs']] });
+  const hide = useAction(() => api(`/jobs/${job._id}`, { method: 'PATCH', body: { hidden: true } }), { success: 'Hidden', invalidate: [['jobs'], ['research']] });
   const own = job.trust?.own?.verdict;
   return (
     <div role="group" aria-label={`More for ${job.title}`} className="mt-3 flex flex-wrap gap-2 border-t border-line-soft pt-3">
@@ -39,10 +39,10 @@ function MoreActions({ job }: { job: any }) {
 }
 
 /** One opening, a formal job or a hiring post, with everything needed to decide. */
-export function JobCard({ job }: { job: any }) {
+export function JobCard({ job, note }: { job: any; /** What the page around it knows about this opening. */ note?: React.ReactNode }) {
   const tierLabel = useLocationLabels();
   const [more, setMore] = useState(false);
-  const save = useAction((saved: boolean) => api(`/jobs/${job._id}`, { method: 'PATCH', body: { saved } }), { invalidate: [['jobs']] });
+  const save = useAction((saved: boolean) => api(`/jobs/${job._id}`, { method: 'PATCH', body: { saved } }), { invalidate: [['jobs'], ['research']] });
   const post = job.origin === 'post';
   const r = job.requirements;
   const years = r?.minYears != null ? `${r.minYears}${r.maxYears ? `–${r.maxYears}` : '+'} years` : null;
@@ -75,6 +75,7 @@ export function JobCard({ job }: { job: any }) {
           {job.deadline && <div><dt className="inline text-muted">Apply until: </dt><dd className="inline font-medium">{fmtDate(job.deadline)}</dd></div>}
         </dl>
         {job.skills?.length > 0 && !res && <p className="mt-1.5 break-words text-[13px] text-muted">Asks for {job.skills.join(', ')}</p>}
+        {note}
         {res && (res.matchedSkills?.length > 0 || res.missingSkills?.length > 0) && (
           <p className="mt-1.5 break-words text-[13px]">
             {res.matchedSkills?.length > 0 && <span className="text-ok">You have: {res.matchedSkills.slice(0, 6).join(', ')}. </span>}

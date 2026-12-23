@@ -16,11 +16,17 @@ import { useAction, useApi, useLocationLabels } from '@/lib/hooks';
 import { LANE, age, applyHref, short } from '@/lib/lanes';
 
 const LIMIT = 25;
-const KEYS = ['lane', 'q', 'source', 'postedWithinDays', 'maxYears', 'minScore', 'hideApplied', 'sort', 'fresh', 'saved', 'origin', 'view', 'platform', 'title', 'company', 'recruiter', 'skills', 'place', 'workMode', 'employmentType', 'kind', 'payMin', 'payMax', 'payCurrency', 'minYears', 'verified', 'risk', 'over', 'hasContact', 'hasLink'] as const;
+const KEYS = ['author', 'lane', 'q', 'source', 'postedWithinDays', 'maxYears', 'minScore', 'hideApplied', 'sort', 'fresh', 'saved', 'origin', 'view', 'platform', 'title', 'company', 'recruiter', 'skills', 'place', 'workMode', 'employmentType', 'kind', 'payMin', 'payMax', 'payCurrency', 'minYears', 'verified', 'risk', 'over', 'hasContact', 'hasLink'] as const;
 /** The filters behind "More filters". */
 const MORE = ['platform', 'title', 'company', 'recruiter', 'skills', 'place', 'workMode', 'employmentType', 'kind', 'payMin', 'payMax', 'payCurrency', 'minYears', 'verified', 'risk', 'over', 'hasContact', 'hasLink'] as const;
 const CURRENCIES = ['INR', 'USD', 'EUR', 'GBP', 'AED', 'CAD', 'AUD', 'SGD'];
 type Filters = Partial<Record<(typeof KEYS)[number], string>>;
+/** Ten ready views on the same list. Each only sets filters that can be changed one by one, too. */
+const VIEWS: Array<[string, string, Filters]> = [
+  ['all', 'All openings', {}], ['formal', 'Formal jobs', { origin: 'listing' }], ['remote', 'Remote', { lane: 'remote' }], ['posts', 'Hiring posts', { origin: 'post' }], ['freelance', 'Freelance', { kind: 'freelance' }],
+  ['contract', 'Contract', { kind: 'contract' }], ['recruiters', 'Posts by recruiters and HR', { origin: 'post', author: 'recruiters' }], ['high', 'High match', { minScore: '80' }], ['saved', 'Saved', { saved: 'true', hideApplied: 'false', minScore: '0' }], ['check', 'To check: possible risk', { risk: 'ask', minScore: '0' }],
+];
+const VIEW_KEYS = ['origin', 'lane', 'kind', 'author', 'minScore', 'saved', 'risk', 'hideApplied'] as const;
 const SORTS: Array<[string, string]> = [['posted', 'Newest first'], ['score', 'Best match first'], ['discovered', 'Found last first'], ['company', 'Company A to Z']];
 const pick = 'h-10 rounded-btn border border-line-strong bg-panel px-2.5 text-sm font-medium text-text focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/20';
 
@@ -145,6 +151,7 @@ function Discover() {
   const total = Object.values(lanes).reduce((a: number, b: any) => a + b, 0) as number;
   const sourceName = (k: string) => sources.data?.find((s) => s.key === k)?.label ?? k.replace(/^manual:?/, 'Pasted: ').replace(/_/g, ' ').replace(/: $/, '');
   const narrowed = Object.keys(f).some((k) => !['sort', 'lane', 'view'].includes(k));
+  const view = VIEWS.find(([, , v]) => VIEW_KEYS.every((k) => (f[k] ?? '') === (v[k] ?? '')))?.[0] ?? 'own';
   const local = [labels[1], labels[2]].filter(Boolean).join(' and ');
   return (
     <>
@@ -162,6 +169,7 @@ function Discover() {
       <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
         <Segmented label="Kind of opening" value={f.origin ?? ''} onChange={(v) => go({ origin: v || undefined })} items={[{ value: '', label: `All ${(origins.listing ?? 0) + (origins.post ?? 0)}` }, { value: 'listing', label: `Formal jobs ${origins.listing ?? 0}` }, { value: 'post', label: `Hiring posts ${origins.post ?? 0}` }]} />
         <div className="flex flex-wrap items-center gap-2.5">
+          <Filter label="Show" value={view} onChange={(v) => { const x = VIEWS.find(([k]) => k === v); if (x) go({ ...Object.fromEntries(VIEW_KEYS.map((k) => [k, undefined])), ...x[2] }); }} options={[...(view === 'own' ? [['own', 'Own filters'] as [string, string]] : []), ...VIEWS.map(([k, l]): [string, string] => [k, l])]} />
           <Button size="sm" aria-expanded={wide} aria-controls="more-filters" onClick={() => setWide(!wide)}>More filters{extra ? ` (${extra})` : ''}</Button>
           <Segmented label="View" value={cards ? 'cards' : ''} onChange={(v) => go({ view: v || undefined, page: page > 1 ? String(page) : undefined })} items={[{ value: '', label: 'List' }, { value: 'cards', label: 'Cards' }]} />
         </div>

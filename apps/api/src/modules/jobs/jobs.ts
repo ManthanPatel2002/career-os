@@ -85,7 +85,7 @@ const SENT = ['applied', 'assessment', 'interview', 'offer', 'rejected', 'withdr
 const MAX_SAVED_SEARCHES = 20;
 /** The filters a saved search may hold, as they stand in the address of the page. */
 const leadQuery = z.object({ view: z.enum(['all', 'budget', 'home', 'contacted', 'hidden']).default('all'), sort: z.enum(['newest', 'score']).default('newest'), page: z.coerce.number().int().min(1).default(1), limit: z.coerce.number().int().min(1).max(50).default(20), open: z.string().regex(/^[a-f0-9]{24}$/).optional() });
-const savedParams = z.partialRecord(z.enum(['origin', 'platform', 'title', 'company', 'recruiter', 'skills', 'place', 'payMin', 'payMax', 'payCurrency', 'minYears', 'hasContact', 'hasLink', 'risk', 'verified', 'over', 'kind', 'lane', 'q', 'source', 'postedWithinDays', 'maxYears', 'minScore', 'hideApplied', 'workMode', 'employmentType', 'saved', 'startup', 'fresh', 'sort']), z.union([z.string().max(200), z.number(), z.boolean()]).transform(String));
+const savedParams = z.partialRecord(z.enum(['origin', 'author', 'platform', 'title', 'company', 'recruiter', 'skills', 'place', 'payMin', 'payMax', 'payCurrency', 'minYears', 'hasContact', 'hasLink', 'risk', 'verified', 'over', 'kind', 'lane', 'q', 'source', 'postedWithinDays', 'maxYears', 'minScore', 'hideApplied', 'workMode', 'employmentType', 'saved', 'startup', 'fresh', 'sort']), z.union([z.string().max(200), z.number(), z.boolean()]).transform(String));
 
 @Injectable()
 export class JobsService {
@@ -273,6 +273,7 @@ export class JobsService {
     if (q.title) all.push({ title: has(q.title) });
     if (q.company) all.push({ company: has(q.company) });
     if (q.place) all.push({ $or: [{ location: has(q.place) }, { city: has(q.place) }] });
+    if (q.author) filter.authorType = q.author === 'recruiters' ? { $in: ['hr', 'recruiter', 'agency'] } : q.author;
     if (q.recruiter) all.push({ $or: [{ authorName: has(q.recruiter) }, { _id: { $in: (await this.db.recruiters.distinct('jobIds', { userId, deletedAt: null, name: has(q.recruiter) })) as unknown[] } }] });
     for (const s of (q.skills ?? '').split(',').map((x) => x.trim()).filter(Boolean).slice(0, 10)) {
       const name = canonicalSkill(s) ?? s;

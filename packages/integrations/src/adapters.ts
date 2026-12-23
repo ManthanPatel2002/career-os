@@ -105,7 +105,7 @@ export async function describeFailure(res: Response, url: string): Promise<strin
   if (/just a moment|cf-challenge|captcha|attention required/i.test(body) || res.headers.get('cf-mitigated')) return `HTTP ${res.status} from ${host}: blocked by the site's bot protection. CareerOS does not bypass it; use the site manually or another source.`;
   if (res.status === 429) return `HTTP 429 from ${host}: rate limited. The source will be retried later.`;
   if (res.status === 403 && !body.trim()) return `HTTP 403 from ${host}: access refused (the provider may block this server's network).`;
-  return `HTTP ${res.status} from ${host}: ${body.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 160)}`;
+  return `HTTP ${res.status} from ${host}${((t) => (t ? `: ${t}` : ""))(body.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 160))}`;
 }
 
 /** Twenty seconds for each request, or until you cancel. */

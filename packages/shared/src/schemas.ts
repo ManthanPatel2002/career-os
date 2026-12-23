@@ -317,6 +317,8 @@ export const jobQuerySchema = paginationSchema.extend({
   maxYears: z.coerce.number().int().min(0).max(40).optional(),
   hideApplied: z.enum(['true', 'false']).transform((v) => v === 'true').optional(),
   origin: z.enum(JOB_ORIGINS).optional(),
+  /** Who wrote the post. `recruiters`: HR, recruiters and agencies. */
+  author: z.enum(['recruiters', 'founder']).optional(),
   platform: z.string().max(30).optional(),
   title: z.string().trim().max(120).optional(),
   company: z.string().trim().max(120).optional(),

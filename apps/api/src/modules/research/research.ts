@@ -22,7 +22,7 @@ const MAX_SAVED = 20;
 const pageQuery = z.object({ page: z.coerce.number().int().min(1).default(1), limit: z.coerce.number().int().min(1).max(50).default(20) });
 const resultsQuery = pageQuery.extend({
   group: z.enum(['main', 'fits', 'check', 'other']).default('main'),
-  view: z.enum(['all', 'new', 'remote', 'freelance', 'posts', 'listings', 'high', 'contact', 'risk']).default('all'),
+  view: z.enum(['all', 'new', 'remote', 'freelance', 'posts', 'listings', 'high', 'recruiters', 'contact', 'risk']).default('all'),
 });
 const eventsQuery = z.object({ after: z.coerce.number().int().min(0).default(0) });
 const saveSchema = z.object({ name: z.string().trim().min(1).max(60) }).strict();
@@ -66,10 +66,11 @@ export class ResearchReader {
     const run = await this.svc.one(userId, id);
     const running = run.status === 'running';
     const inGroup = run.results.filter((r: any) => (q.group === 'main' ? r.group !== 'other' : r.group === q.group));
-    const jobs: any[] = await this.db.jobs.find({ userId, _id: { $in: inGroup.map((r: any) => r.jobId) }, hidden: { $ne: true } }).select('workMode kind origin riskLevel contactEmail contactPhone postedAt').lean();
+    const jobs: any[] = await this.db.jobs.find({ userId, _id: { $in: inGroup.map((r: any) => r.jobId) }, hidden: { $ne: true } }).select('workMode kind origin authorType riskLevel contactEmail contactPhone postedAt').lean();
     const of = new Map(jobs.map((j) => [String(j._id), j]));
     const views: Record<string, (r: any, j: any) => boolean> = {
       all: () => true, new: (r) => r.isNew || r.updated, remote: (_r, j) => j.workMode === 'remote', freelance: (_r, j) => ['freelance', 'contract'].includes(j.kind), posts: (_r, j) => j.origin === 'post', listings: (_r, j) => j.origin !== 'post',
+      recruiters: (_r, j) => j.origin === 'post' && ['recruiter', 'hr', 'agency'].includes(j.authorType),
       high: (r) => (r.score ?? 0) >= 70, contact: (_r, j) => !!(j.contactEmail || j.contactPhone), risk: (_r, j) => ['suspicious', 'high'].includes(j.riskLevel),
     };
     const there = inGroup.filter((r: any) => of.has(String(r.jobId)));
@@ -122,7 +123,7 @@ export class ResearchReader {
     const run = await this.svc.one(userId, id);
     if (await this.db.savedSearches.exists({ userId, name })) throw new BadRequestException('You have a saved search with this name. Choose another one.');
     if ((await this.db.savedSearches.countDocuments({ userId, research: { $ne: null } })) >= MAX_SAVED) throw new BadRequestException(`You can keep ${MAX_SAVED} researches. Delete one first.`);
-    const r: any = await this.db.savedSearches.create({ userId, name, params: {}, research: { sentence: run.sentence, plan: { ...run.plan, onlyNew: false }, sources: [], mode: ['new', 'dates'].includes(run.mode) ? 'all' : run.mode, minScore: run.minScore, scheduled: false, lastRunId: run._id, lastRunAt: run.startedAt } });
+    const r: any = await this.db.savedSearches.create({ userId, name, params: {}, research: { sentence: run.sentence, input: run.input, plan: { ...run.plan, onlyNew: false }, sources: [], mode: ['new', 'dates'].includes(run.mode) ? 'all' : run.mode, minScore: run.minScore, scheduled: false, lastRunId: run._id, lastRunAt: run.startedAt } });
     await this.db.researchRuns.updateOne({ _id: id, userId }, { $set: { savedSearchId: r._id } });
     await this.audit.log({ userId, action: 'research.save', entity: 'saved_search', entityId: String(r._id) });
     return { id: String(r._id) };

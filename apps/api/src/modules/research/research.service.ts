@@ -73,6 +73,8 @@ export class ResearchService {
       saved = await this.db.savedSearches.findOne({ _id: input.savedSearchId, userId, research: { $ne: null } }).lean();
       if (!saved) throw new NotFoundException('This saved research no longer exists');
     }
+    // A saved research keeps its rules, also those you set by hand.
+    if (saved) input = { ...saved.research.input, sentence: saved.research.sentence, mode: input.mode, from: input.from, to: input.to, sources: input.sources ?? saved.research.input?.sources, edits: saved.research.input?.edits, savedSearchId: input.savedSearchId };
     const { plan } = await this.preview(userId, input);
     if (!plan.titles.length && !plan.companies.length) throw new BadRequestException('Say which work you look for, for example "nurse jobs in Pune", or add target roles to your profile.');
     const keys = await this.sourceKeys(userId, input.sources, plan);
@@ -83,7 +85,7 @@ export class ResearchService {
       const busy: any = await this.db.researchRuns.findOne({ userId, status: 'running' }).select('_id').lean();
       if (busy) throw new ConflictException({ message: 'A research is running already. Wait for it, or cancel it.', code: 'RESEARCH_RUNNING', runId: String(busy._id) });
       return this.db.researchRuns.create({
-        userId, savedSearchId: saved?._id, trigger: by.trigger ?? 'manual', automationRunId: by.automationRunId, sentence: input.sentence, plan, search: searchKey(plan), mode: plan.onlyNew ? 'new' : input.mode,
+        userId, savedSearchId: saved?._id, trigger: by.trigger ?? 'manual', automationRunId: by.automationRunId, sentence: input.sentence, input: { sources: input.sources, edits: input.edits }, plan, search: searchKey(plan), mode: plan.onlyNew ? 'new' : input.mode,
         from: input.from ? zonedTime(input.from, '00:00', tz) : undefined, to: input.to ? zonedTime(shiftDay(input.to, 1), '00:00', tz) : undefined, minScore: plan.minScore ?? undefined,
         status: 'running', startedAt: new Date(), aliveAt: new Date(), steps: STEPS.map((key) => ({ key, state: 'open' })), sources: keys.map((k) => ({ ...k, state: 'open' })), results: [],
       });

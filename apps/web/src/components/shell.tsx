@@ -32,6 +32,7 @@ export const NAV: NavGroup[] = [
     { href: '/journal', label: 'Work journal' },
   ] },
   { group: 'Opportunities', icon: Search, items: [
+    { href: '/researcher', label: 'AI Job Researcher' },
     { href: '/jobs', label: 'Job research', count: 'newJobs', also: ['/job', '/matches'] },
     { href: '/hiring-feed', label: 'Hiring feed', count: 'posts', also: ['/hiring-posts'] },
     { href: '/companies', label: 'Target companies' },

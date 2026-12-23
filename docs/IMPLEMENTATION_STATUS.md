@@ -15,7 +15,7 @@ _Last updated: 2026-12-23. Plan: [PLAN_V2.md](PLAN_V2.md); all milestones M1–M
 | **AR4** AI models page | ✅ | `/ai-models`: connection, limits, work, models, use and faults. Settings link there. Desktop, phone and accessibility checked |
 | **AR5** research run | ✅ | Sentence to plan by rules (60 sentences tested), run in the background with live steps, cancel, go on, failed sources again, only new, own dates, original words kept apart, report counted by the program. One real research with 8 open sources on 2026-12-23: 515 listings read, 24 seconds |
 | **AR6** web search | 🟡 | Brave with your own key, researches only. Nothing of its answer is stored; original pages are read under their own rules. Tested with a fake, because no key was given. The Google source is removed, because Google ends it on 1 January 2027 |
-| **AR7** researcher page | ⏳ | |
+| **AR7** researcher page | ✅ | `/researcher` with sentence, plan preview, modes, sources and history; `/researcher/:id` with real steps, live results, cancel, go on, failed sources again and report; ten views on Job research. Looked at on desktop and phone while running, finished, cancelled and partly failed; no accessibility finding |
 | **AR8** reading and order | ⏳ | |
 | **AR9** only new, schedule | ⏳ | |
 | **AR10** connections | ⏳ | |

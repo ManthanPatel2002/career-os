@@ -633,7 +633,7 @@ export const SavedSearchSchema = new Schema(
   {
     userId: uid, name: { type: String, required: true }, params: Mixed, openedAt: Date,
     /** A saved research: your sentence, the rules made from it, and when it was last run. Not set for a saved filter of the job list. */
-    research: { type: new Schema({ sentence: String, plan: Mixed, sources: [String], mode: String, minScore: Number, scheduled: Boolean, lastRunId: ObjectId, lastRunAt: Date }, { _id: false }), default: undefined },
+    research: { type: new Schema({ sentence: String, input: Mixed, plan: Mixed, sources: [String], mode: String, minScore: Number, scheduled: Boolean, lastRunId: ObjectId, lastRunAt: Date }, { _id: false }), default: undefined },
   },
   { ...opts, collection: 'saved_searches' },
 );
@@ -1773,6 +1773,8 @@ export const ResearchRunSchema = new Schema(
     trigger: { type: String, enum: ['manual', 'automation'], default: 'manual' },
     automationRunId: ObjectId,
     sentence: String,
+    /** What you chose by hand: sources and changes to the rules. */
+    input: Mixed,
     /** The rules made from the sentence and your profile (ResearchPlan). */
     plan: Mixed,
     /** The same question has the same value here. Runs with it know what they showed before. */
