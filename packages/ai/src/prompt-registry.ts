@@ -14,7 +14,7 @@ export const PROMPTS = {
   hiring_post_extraction: { version: 2, fingerprint: '29e89f9d337a' },
   resume_wording: { version: 1, fingerprint: '2a0393fabf55' },
   resume_clarity: { version: 1, fingerprint: 'b69238f3080d' },
-  cover_letter: { version: 1, fingerprint: 'd9f38e7065bb' },
+  cover_letter: { version: 2, fingerprint: '6b1fa6d3acfe' },
   application_answers: { version: 1, fingerprint: '5893d3071975' },
   message_variants: { version: 2, fingerprint: 'f0f55a5a3275' },
   interview_prep: { version: 2, fingerprint: 'ff5608131f51' },

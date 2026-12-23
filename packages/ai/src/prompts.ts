@@ -154,12 +154,18 @@ export function resumeClarityPrompt(lines: Array<{ key: string; text: string }>)
   ];
 }
 
+const TONES: Record<string, string> = {
+  formal: 'formal: full sentences, reserved, no contractions, no enthusiasm',
+  professional: 'professional: clear, friendly, matter-of-fact',
+  concise: 'concise: at most 150 words, short sentences',
+  personal: 'personal: warm, plain words, as one person writes to another, still factual',
+};
 export function coverLetterPrompt(ctx: GenerationContext): LlmMessage[] {
   return [
     { role: 'system', content: sys('a cover-letter writer who never fabricates') },
     {
       role: 'user',
-      content: `Write a ${ctx.tone} cover letter (220-320 words) for "${ctx.jobTitle}" at "${ctx.company}". Use only facts from the profile. Do not invent metrics. Mention 1-2 relevant projects. Do not claim the missing skills (${ctx.missingSkills.join(', ') || 'none'}); you may say the candidate is keen to learn them. Plain text, no placeholders like [Company].\n\n${profileWrap(ctx.profileBlock)}\n\n${wrapUntrusted('job_description', ctx.jobDescription, 8000)}`,
+      content: `Write a cover letter (220-320 words, unless the tone says otherwise) for "${ctx.jobTitle}" at "${ctx.company}". Tone: ${TONES[ctx.tone] ?? ctx.tone}. Use only facts from the profile. Do not invent metrics. What the job asks for is no fact about the candidate. Keep markers such as [name] as they are and sign with [name]. Mention 1-2 relevant projects. Do not claim the missing skills (${ctx.missingSkills.join(', ') || 'none'}); you may say the candidate is keen to learn them. Plain text, no placeholders like [Company].\n\n${profileWrap(ctx.profileBlock)}\n\n${wrapUntrusted('job_description', ctx.jobDescription, 8000)}`,
     },
   ];
 }

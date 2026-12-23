@@ -10,7 +10,7 @@ import { KnownFacts, MODE, RiskBadge, TYPE } from '@/components/post-parts';
 import { ProjectsForJob } from '@/components/portfolio-health';
 import { Badge, Button, Card, ErrorBox, Initials, LinkButton, Loading, MatchRing, Notice, Select } from '@/components/ui';
 import { api } from '@/lib/api';
-import { APPLICATION_STATUS_LABELS, fmtDate } from '@/lib/constants';
+import { LETTER_TONES, APPLICATION_STATUS_LABELS, fmtDate } from '@/lib/constants';
 import { useAction, useApi, useLocationLabels } from '@/lib/hooks';
 import { age, applyHref } from '@/lib/lanes';
 
@@ -113,12 +113,12 @@ export default function JobDetail() {
           <SeenCard job={j} />
           <ListingQuality jobId={id} quotes={!j.trust} />
           <ResumeToSend jobId={id} tailoring={tailor.isPending} onTailor={<Button size="sm" onClick={() => tailor.mutate(undefined)} loading={tailor.isPending}>Tailor resume</Button>} />
-          <Card title="More documents" actions={<Select value={tone} onChange={(e) => setTone(e.target.value)} className="w-34" aria-label="Tone"><option value="professional">Professional</option><option value="warm">Warm</option><option value="concise">Concise</option></Select>}>
+          <Card title="More documents" actions={<Select value={tone} onChange={(e) => setTone(e.target.value)} className="w-34" aria-label="Tone">{Object.entries(LETTER_TONES).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</Select>}>
             <div className="flex flex-wrap gap-2">
               <Button size="sm" onClick={() => cover.mutate(undefined)} loading={cover.isPending}>Cover letter</Button>
               <Button size="sm" onClick={() => answers.mutate(undefined)} loading={answers.isPending}>Application answers</Button>
             </div>
-            <p className="mt-2.5 text-xs text-muted">Drafts use only confirmed facts, and claims without support are marked. Nothing is submitted for you.</p>
+            <p className="mt-2.5 text-xs text-muted">Drafts use only confirmed facts, and claims without support are left out or marked. Nothing is submitted for you.</p>
           </Card>
           <Card title="Tracking" actions={!j.applications?.length && (
             <Button size="sm" loading={track.isPending} onClick={() => track.mutate(false, { onError: (e: any) => e.status === 409 && confirm(`${e.message}\n\nTrack it again anyway?`) && track.mutate(true) })}>Track application</Button>

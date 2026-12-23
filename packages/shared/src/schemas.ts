@@ -42,6 +42,7 @@ import {
   PRESENCE_TYPES,
   PRICING_LABELS,
 } from './constants';
+import type { ExportFormat, ZipContents } from './resume-export';
 
 const optStr = (max = 500) => z.string().trim().max(max).optional().nullable();
 /**
@@ -576,10 +577,12 @@ export const chatSchema = z.object({
   message: z.string().trim().min(1).max(8000),
 });
 
+/** `warm` is the name of `personal` from before. */
+export const letterToneSchema = z.enum(['formal', 'professional', 'concise', 'personal', 'warm']).default('professional');
 export const generateDocSchema = z.object({
   jobId: z.string().max(40),
   baseResumeVersionId: z.string().max(40).optional().nullable(),
-  tone: z.enum(['professional', 'warm', 'concise']).default('professional'),
+  tone: letterToneSchema,
 });
 
 const ids = (max: number) => z.array(z.string().max(40)).max(max).optional();
@@ -881,3 +884,14 @@ export const invoiceSchema = z.object({
 export const invoiceUpdateSchema = updateOf(invoiceSchema.omit({ projectId: true }));
 export type InvoiceFields = z.infer<typeof invoiceSchema>;
 export const paymentSchema = z.object({ date: day, amount: money.positive(), note: optStr(300) });
+
+export const exportSchema = z.object({
+  format: z.enum(['pdf', 'docx', 'txt', 'png', 'jpg', 'zip'] satisfies ExportFormat[]),
+  /** A fixed version. Without it: the approved one, or the draft as it is now. */
+  number: z.number().int().min(1).max(100_000).optional(),
+  /** For a picture. */
+  page: z.number().int().min(1).max(30).default(1),
+  /** For a ZIP. */
+  of: z.enum(['png', 'jpg', 'all'] satisfies ZipContents[]).default('all'),
+});
+export type ExportRequest = z.infer<typeof exportSchema>;

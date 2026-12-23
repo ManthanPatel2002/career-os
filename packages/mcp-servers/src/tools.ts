@@ -405,7 +405,7 @@ const apply: ToolDef[] = [
     title: 'Generate a cover letter',
     description: 'Drafts a cover letter for the session’s job. It needs your approval in the web app.',
     tier: 'prepare',
-    input: { sessionId: id, tone: z.enum(['professional', 'warm', 'concise']).default('professional') },
+    input: { sessionId: id, tone: z.enum(['formal', 'professional', 'concise', 'personal']).default('professional') },
     run: async (c, a) => sessionOut(await c.post(`/apply/sessions/${a.sessionId}/documents`, { coverLetter: true, tone: a.tone })),
   },
   {

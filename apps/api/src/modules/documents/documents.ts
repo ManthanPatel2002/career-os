@@ -1,9 +1,9 @@
-import { BadRequestException, Body, Controller, Delete, Get, Injectable, Module, NotFoundException, Param, Post, Put, Query, Res, StreamableFile } from '@nestjs/common';
+import { BadRequestException, Body, ConflictException, Controller, Delete, Get, Injectable, Module, NotFoundException, Param, Post, Put, Query, Res, StreamableFile } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import type { Response } from 'express';
 import { applicationAnswersPrompt, applicationAnswersSchema, checkGrounding, coverLetterPrompt, type GenerationContext } from '@careeros/ai';
-import { renderLetterDocx, renderLetterPdf } from '@careeros/document-engine';
-import { SKILL_TAXONOMY, generateDocSchema } from '@careeros/shared';
+import { renderLetterDocx, renderLetterPdf, renderResumeText } from '@careeros/document-engine';
+import { SKILL_TAXONOMY, checkedLetter, generateDocSchema, letterFromFacts, letterToneSchema, letterTone, withoutPerson, type LetterFacts, type LetterTone } from '@careeros/shared';
 import { z } from 'zod';
 import { AgentTask } from '../../common/agent-run';
 import { AuthUser, CurrentUser, ObjectIdPipe, ZodPipe, TokenScope, fileHeader } from '../../common/common';
@@ -12,6 +12,7 @@ import { AuditService } from '../../database/audit.service';
 import { AiModule, AiService } from '../ai/ai';
 import { MatchingModule, MatchingService } from '../matching/matching';
 import { ProfileModule, ProfileService } from '../profile/profile';
+import { ResumeExports } from '../resume/exports';
 import { ResumeModule } from '../resume/resume.module';
 import { ResumeService } from '../resume/resume';
 import { ResumeTailoring } from '../resume/tailoring';
@@ -30,6 +31,7 @@ export class DocumentsService {
     private readonly resumes: ResumeService,
     private readonly tailoring: ResumeTailoring,
     private readonly audit: AuditService,
+    private readonly exports: ResumeExports,
   ) {}
 
   private async context(userId: string, jobId: string, tone: string) {
@@ -52,40 +54,53 @@ export class DocumentsService {
     return { resumeVersion: resume, groundingIssues: [], generatedBy, suggestions: suggestions.length, notice };
   }
 
-  async coverLetter(userId: string, input: z.infer<typeof generateDocSchema>) {
-    const { job, match, block, ctx } = await this.context(userId, input.jobId, input.tone);
-    let text: string;
-    let generatedBy = 'template';
-    let issues: any[] = [];
-    if (await this.ai.canRun(userId, true)) {
-      const r = await this.ai.chat(userId, { task: 'cover_letter', messages: coverLetterPrompt(ctx), containsPersonalData: true, temperature: 0.5, maxTokens: 900 });
-      text = r.text.trim();
-      generatedBy = `llm:${r.providerId}`;
-      issues = checkGrounding(text, `${block.evidenceText}\n${job.description}`, { allowedSkills: block.allowedSkills, knownSkills: KNOWN_SKILLS.filter((s) => !(job.description ?? '').toLowerCase().includes(s.toLowerCase())) });
-    } else {
-      text = await this.templateLetter(userId, job, match);
-    }
-    return this.saveDoc(userId, { type: 'cover_letter', jobId: job._id, title: `Cover letter — ${job.title} @ ${job.company ?? ''}`, content: text, groundingIssues: issues, generatedBy });
+  /** What a letter may say, as records: the chosen resume if there is one, else the confirmed profile. */
+  private async letterFacts(userId: string, job: any, match: any, resumeId?: string | null) {
+    const [p, items]: any[] = await Promise.all([this.profile.get(userId), this.db.items.find({ userId, type: { $in: ['experience', 'project'] }, deletedAt: null, verification: { $in: ['verified', 'user'] } }).sort({ current: -1, startDate: -1 }).lean()]);
+    const shown = resumeId ? (await this.resumes.drafts.build(userId, await this.resumes.drafts.find(userId, resumeId))).document : null;
+    const roles = shown ? shown.experience.map((e) => ({ title: e.title, organization: e.organization ?? null, current: !!items.find((x: any) => String(x._id) === e.id)?.current })) : items.filter((x: any) => x.type === 'experience');
+    const fits = new Set((match.result.relevantProjects ?? []).map((x: any) => String(x.id)));
+    const work = shown ? shown.projects.map((x) => ({ title: x.title, line: x.bullets?.[0] ?? null })) : items.filter((x: any) => fits.has(String(x._id))).map((x: any) => ({ title: x.title, line: x.bullets?.[0] ?? null }));
+    const facts: LetterFacts = {
+      name: p.fullName, headline: shown?.headline ?? p.headline, years: await this.profile.totalYears(userId, p), role: roles[0] ? { title: roles[0].title, organization: roles[0].organization, current: roles[0].current } : null,
+      job: { title: job.title, company: job.company }, skills: match.result.matchedSkills, missing: match.result.missingSkills, work: work.slice(0, 2),
+    };
+    return { facts, person: p, shown };
   }
 
-  /** Fact-only template used when no AI is configured. Every sentence comes from verified data. */
-  private async templateLetter(userId: string, job: any, match: any) {
-    const p: any = await this.profile.get(userId);
-    const years = await this.profile.totalYears(userId, p);
-    const exps: any[] = await this.db.items.find({ userId, type: 'experience', deletedAt: null, verification: { $in: ['verified', 'user'] } }).sort({ startDate: -1 }).limit(1).lean();
-    const projIds = (match.result.relevantProjects ?? []).slice(0, 2).map((x: any) => x.id);
-    const projs: any[] = await this.db.items.find({ _id: { $in: projIds }, userId }).lean();
-    const skills = match.result.matchedSkills.slice(0, 6);
-    const paras = [
-      `Dear Hiring Team${job.company ? ` at ${job.company}` : ''},`,
-      `I am writing to apply for the ${job.title} position. ${p.headline ? `I am a ${p.headline} with` : 'I have'} ${years} years of professional experience${exps[0] ? `, ${exps[0].current ? 'currently' : 'most recently'} as ${exps[0].title}${exps[0].organization ? ` at ${exps[0].organization}` : ''}` : ''}.`,
-      skills.length ? `My experience covers ${skills.join(', ')}, which are listed in your requirements.` : '',
-      projs.length ? `Relevant work includes ${projs.map((x) => `${x.title}${x.bullets?.[0] ? ` (${x.bullets[0].replace(/\.$/, '')})` : ''}`).join('; and ')}.` : '',
-      match.result.missingSkills.length ? `I have not yet worked professionally with ${match.result.missingSkills.slice(0, 3).join(', ')}, and I am keen to learn ${match.result.missingSkills.length > 1 ? 'them' : 'it'} quickly.` : '',
-      `Thank you for your time. I would welcome the opportunity to discuss how I can contribute to your team.`,
-      `Sincerely,\n${p.fullName ?? ''}`,
-    ];
-    return paras.filter(Boolean).join('\n\n');
+  /** The text of a letter. A model may write it; a sentence that the records do not back is taken out before you see it. */
+  private async writeLetter(userId: string, jobId: string, tone: LetterTone, resumeId?: string | null) {
+    const { job, match, block, ctx } = await this.context(userId, jobId, tone);
+    const { facts, person: p, shown } = await this.letterFacts(userId, job, match, resumeId);
+    const byRules = (notice: string | null) => ({ job, content: letterFromFacts(facts, tone), generatedBy: 'template', groundingIssues: [] as any[], notice });
+    if (!(await this.ai.canRun(userId, true))) return byRules(null);
+    // Name, contact details and address do not leave the computer, whatever the privacy settings say.
+    const veil = withoutPerson({ fullName: p.fullName, email: p.email, phone: p.phone, location: p.location, address: p.address, links: Object.values(p.links ?? {}).filter((x): x is string => typeof x === 'string') });
+    const chosen = shown ? `\n\n## The resume that goes with this letter\n${renderResumeText(shown)}` : '';
+    try {
+      const r = await this.ai.chat(userId, { task: 'cover_letter', messages: coverLetterPrompt({ ...ctx, profileBlock: veil.hide(`${block.text}${chosen}`) }), containsPersonalData: true, temperature: 0.5, maxTokens: 900 });
+      const c = checkedLetter(veil.show(r.text.trim()), { all: block.evidenceText, skills: block.allowedSkills, job: { title: job.title, company: job.company, text: job.description ?? '' } });
+      if (c.text.length < 200) return byRules('What the model wrote was not backed by your profile, so this letter is made from fixed sentences.');
+      const notice = c.left.length ? `Left out, because your profile does not show it: ${c.left.slice(0, 3).map((x) => `“${x.sentence.slice(0, 160)}”`).join(' ')}` : null;
+      return { job, content: c.text, generatedBy: `llm:${r.providerId}`, groundingIssues: [], notice };
+    } catch {
+      return byRules('The AI model did not answer, so this letter is made from fixed sentences.');
+    }
+  }
+
+  async coverLetter(userId: string, input: z.infer<typeof generateDocSchema>) {
+    const tone = letterTone(input.tone);
+    const { job, ...x } = await this.writeLetter(userId, input.jobId, tone, input.baseResumeVersionId);
+    return this.saveDoc(userId, { type: 'cover_letter', jobId: job._id, title: `Cover letter — ${job.title} @ ${job.company ?? ''}`, tone, resumeId: input.baseResumeVersionId ?? undefined, ...x });
+  }
+
+  /** The same letter again in another tone. The text from before is kept and can be brought back. */
+  async rewrite(userId: string, id: string, input: { tone: string; resumeId?: string | null }) {
+    const d: any = await this.open(userId, id);
+    if (d.type !== 'cover_letter' || !d.jobId) throw new BadRequestException('Only a letter for a job can be written again.');
+    const resumeId = input.resumeId === undefined ? (d.resumeId ? String(d.resumeId) : null) : input.resumeId;
+    const { job: _job, ...x } = await this.writeLetter(userId, String(d.jobId), letterTone(input.tone), resumeId);
+    return this.change(userId, d, { ...x, tone: letterTone(input.tone), resumeId });
   }
 
   async answers(userId: string, input: z.infer<typeof generateDocSchema>) {
@@ -96,7 +111,9 @@ export class DocumentsService {
     let generatedBy = 'template';
     let issues: any[] = [];
     if (await this.ai.canRun(userId, true)) {
-      const { data, response } = await this.ai.structured(userId, { task: 'application_answers', messages: applicationAnswersPrompt(ctx, prefs), containsPersonalData: true, temperature: 0.4, maxTokens: 2000 }, applicationAnswersSchema);
+      const veil = withoutPerson({ fullName: p.fullName, email: p.email, phone: p.phone, location: p.location, address: p.address });
+      const { data: found, response } = await this.ai.structured(userId, { task: 'application_answers', messages: applicationAnswersPrompt({ ...ctx, profileBlock: veil.hide(ctx.profileBlock) }, prefs), containsPersonalData: true, temperature: 0.4, maxTokens: 2000 }, applicationAnswersSchema);
+      const data = veil.show(found);
       content = data;
       generatedBy = `llm:${response.providerId}`;
       issues = checkGrounding(Object.values(data).join('\n'), `${block.evidenceText}\n${prefs}\n${job.description}`, { allowedSkills: block.allowedSkills, knownSkills: KNOWN_SKILLS.filter((s) => !(job.description ?? '').toLowerCase().includes(s.toLowerCase())) });
@@ -132,16 +149,39 @@ export class DocumentsService {
   }
 
   async get(userId: string, id: string) {
-    const d = await this.db.appDocs.findOne({ _id: id, userId, deletedAt: null }).lean();
+    const d: any = await this.db.appDocs.findOne({ _id: id, userId, deletedAt: null }).lean();
     if (!d) throw new NotFoundException('Document not found');
+    const sent = await this.sentWith(userId, d);
+    return { ...d, sent: sent ? { applicationId: String(sent._id), title: sent.title, company: sent.company ?? null, at: sent.appliedAt } : null };
+  }
+
+  /** A document that went out with an application stays as it was sent. */
+  private async sentWith(userId: string, d: any): Promise<any> {
+    return this.db.applications.findOne({ userId, deletedAt: null, appliedAt: { $ne: null }, $or: [{ coverLetterId: d._id }, ...(d.applicationId ? [{ _id: d.applicationId, coverLetterId: null }] : [])] }).select('title company appliedAt').lean();
+  }
+  private async open(userId: string, id: string): Promise<any> {
+    const d: any = await this.db.appDocs.findOne({ _id: id, userId, deletedAt: null }).lean();
+    if (!d) throw new NotFoundException('Document not found');
+    if (await this.sentWith(userId, d)) throw new ConflictException({ message: 'This was sent with an application, so it stays as it is. Make a copy to change it.', code: 'SENT' });
     return d;
+  }
+  private change(userId: string, d: any, set: Record<string, unknown>) {
+    return this.db.appDocs.findOneAndUpdate({ _id: d._id, userId }, { $set: { ...set, status: 'draft' }, $inc: { version: 1 }, $push: { previousVersions: { $each: [{ content: d.content, tone: d.tone, at: new Date() }], $slice: -20 } } }, { new: true }).lean();
   }
 
   async update(userId: string, id: string, content: unknown, applicationId?: string | null) {
+    const d = await this.open(userId, id);
+    if (applicationId && !(await this.db.applications.exists({ _id: applicationId, userId, deletedAt: null }))) throw new NotFoundException('Application not found');
+    const link = applicationId !== undefined ? { applicationId } : {};
+    // Only filed elsewhere: the text stays as approved.
+    if (JSON.stringify(content) === JSON.stringify(d.content) && applicationId !== undefined) return this.db.appDocs.findOneAndUpdate({ _id: id, userId }, { $set: link }, { new: true }).lean();
+    return this.change(userId, d, { content, notice: null, ...link });
+  }
+
+  /** A new draft with the same text, for example to change a letter that was sent. */
+  async copy(userId: string, id: string) {
     const d: any = await this.get(userId, id);
-    const set: Record<string, unknown> = { content, status: 'draft' };
-    if (applicationId !== undefined) set.applicationId = applicationId;
-    return this.db.appDocs.findOneAndUpdate({ _id: id, userId }, { $set: set, $inc: { version: 1 }, $push: { previousVersions: { $each: [{ content: d.content, at: new Date() }], $slice: -20 } } }, { new: true }).lean();
+    return this.saveDoc(userId, { type: d.type, jobId: d.jobId, title: d.title, content: d.content, tone: d.tone, resumeId: d.resumeId, generatedBy: d.generatedBy, groundingIssues: d.groundingIssues });
   }
 
   async approve(userId: string, id: string) {
@@ -157,7 +197,9 @@ export class DocumentsService {
     const p: any = await this.profile.get(userId);
     const letter = { name: p.fullName ?? '', contact: [p.email, p.phone, p.location].filter(Boolean), contacts: [...(p.email ? [{ kind: 'email' as const, text: p.email, url: `mailto:${p.email}` }] : []), ...(p.phone ? [{ kind: 'phone' as const, text: p.phone, url: `tel:${p.phone.replace(/[^\d+]/g, '')}` }] : []), ...(p.location ? [{ kind: 'location' as const, text: p.location }] : [])], date: new Date().toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: await this.db.timeZone(userId) }), body: String(d.content) };
     const buf = format === 'pdf' ? await renderLetterPdf(letter) : await renderLetterDocx(letter);
-    return { buf, name: `Cover_Letter_${(d.title ?? 'job').replace(/[^\w]+/g, '_').slice(0, 60)}.${format}`, mime: format === 'pdf' ? 'application/pdf' : 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' };
+    const name = `Cover_Letter_${(d.title ?? 'job').replace(/[^\w]+/g, '_').slice(0, 60)}.${format}`;
+    await this.exports.note(userId, { documentId: d._id, number: d.version, format, fileName: name, buf });
+    return { buf, name, mime: format === 'pdf' ? 'application/pdf' : 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' };
   }
 
   async remove(userId: string, id: string) {
@@ -168,6 +210,7 @@ export class DocumentsService {
 
 const listQuery = z.object({ jobId: z.string().max(40).optional(), applicationId: z.string().max(40).optional(), type: z.string().max(40).optional() });
 const updateSchema = z.object({ content: z.union([z.string().max(20000), z.record(z.string(), z.string().max(5000))]), applicationId: z.string().max(40).nullable().optional() });
+const rewriteSchema = z.object({ tone: letterToneSchema, resumeId: z.string().regex(/^[a-f0-9]{24}$/).nullable().optional() });
 
 @ApiTags('application-documents')
 @Controller('application-documents')
@@ -204,6 +247,15 @@ export class DocumentsController {
   @Put(':id')
   update(@CurrentUser() u: AuthUser, @Param('id', ObjectIdPipe) id: string, @Body(new ZodPipe(updateSchema)) b: z.infer<typeof updateSchema>) {
     return this.svc.update(u.id, id, b.content, b.applicationId);
+  }
+  @AgentTask('application', 'Write a cover letter')
+  @Post(':id/rewrite')
+  rewrite(@CurrentUser() u: AuthUser, @Param('id', ObjectIdPipe) id: string, @Body(new ZodPipe(rewriteSchema)) b: z.infer<typeof rewriteSchema>) {
+    return this.svc.rewrite(u.id, id, b);
+  }
+  @Post(':id/copy')
+  copy(@CurrentUser() u: AuthUser, @Param('id', ObjectIdPipe) id: string) {
+    return this.svc.copy(u.id, id);
   }
   @Post(':id/approve')
   approve(@CurrentUser() u: AuthUser, @Param('id', ObjectIdPipe) id: string) {

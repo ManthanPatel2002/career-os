@@ -161,9 +161,11 @@ export function ApplySteps({ id }: { id: string }) {
                 <div className="rounded-lg border border-line p-3">
                   <div className="mb-2 flex items-center gap-2"><span className="font-medium">Cover letter</span><Badge tone={s.coverLetter.status === 'approved' ? 'green' : 'amber'}>{s.coverLetter.status}</Badge><span className="text-xs text-muted">{s.coverLetter.generatedBy}</span>
                     <Button size="sm" variant="ghost" onClick={() => copy(String(s.coverLetter.content))}><Copy className="size-3.5" /> Copy</Button>
+                    <Link className="text-[13px] font-semibold text-brand-2 hover:underline" href={`/resume-studio?doc=${s.coverLetter._id}`}>Edit, tone and files</Link>
                     {s.coverLetter.status !== 'approved' && <Button size="sm" variant="primary" onClick={() => approveDoc.mutate(s.coverLetter._id)}>I reviewed it: approve</Button>}
                   </div>
                   <pre className="max-h-64 overflow-auto whitespace-pre-wrap font-sans text-sm">{String(s.coverLetter.content)}</pre>
+                  {s.coverLetter.notice && <Notice tone="amber">{s.coverLetter.notice}</Notice>}
                   {(s.coverLetter.groundingIssues ?? []).filter((g: any) => g.kind !== 'info').map((g: any, i: number) => <Notice key={i} tone="amber">{g.message}</Notice>)}
                 </div>
               )}

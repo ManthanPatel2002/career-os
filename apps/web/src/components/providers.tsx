@@ -18,7 +18,8 @@ export function Providers({ children }: { children: React.ReactNode }) {
   return (
     <QueryClientProvider client={client}>
       {children}
-      <Toaster theme="light" position="bottom-right" richColors />
+      {/* The colours that come with the messages are too pale to read for some people. */}
+      <Toaster theme="light" position="bottom-right" richColors style={{ '--success-text': 'hsl(140 100% 21%)', '--info-text': 'hsl(210 92% 33%)', '--warning-text': 'hsl(31 92% 28%)', '--error-text': 'hsl(360 100% 36%)' } as React.CSSProperties} />
     </QueryClientProvider>
   );
 }

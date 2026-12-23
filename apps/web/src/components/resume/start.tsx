@@ -6,7 +6,8 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { toast } from 'sonner';
-import { ApiError, api, download, qs } from '@/lib/api';
+import { ApiError, api, qs } from '@/lib/api';
+import { Downloads } from './downloads';
 import { RESUME_LANGUAGES, RESUME_STEPS, RESUME_TYPES, ago, plural, type CheckFinding, type ResumeType } from '@/lib/constants';
 import { useAction, useApi } from '@/lib/hooks';
 
@@ -89,7 +90,7 @@ function RowActions({ r, onTailor }: { r: ResumeCard; onTailor: (r: ResumeCard) 
       {!r.isDefault && <button type="button" className={act} aria-label={`${r.archived ? 'Take out of the archive:' : 'Archive'}${of}`} onClick={() => archive.mutate(undefined)}>{r.archived ? 'Take out of archive' : 'Archive'}</button>}
       <button type="button" className="text-[13px] font-semibold text-accent hover:underline" aria-label={`Delete${of}`} onClick={() => { setUses(null); setOpen('delete'); }}>Delete</button>
       {open === 'rename' && <Modal open title="Rename" onClose={done}><form onSubmit={(e) => { e.preventDefault(); if (name.trim()) rename.mutate(name.trim()); }}><Field label="New name"><Input autoFocus value={name} maxLength={160} onChange={(e) => setName(e.target.value)} /></Field><div className="mt-4 flex justify-end gap-2"><Button variant="ghost" onClick={done}>Cancel</Button><Button type="submit" variant="primary" disabled={!name.trim()} loading={rename.isPending}>Rename</Button></div></form></Modal>}
-      {open === 'files' && <Modal open title={`Download ${r.name}`} onClose={done}><p className="mb-3 text-sm text-soft">{r.status === 'approved' ? `The approved version ${r.number ?? ''}.` : 'This is a draft. Approve it before you send it to somebody.'}</p><div className="flex flex-wrap gap-2">{(['pdf', 'docx', 'txt'] as const).map((f) => <Button key={f} onClick={() => void download(`/resumes/versions/${r.id}/export?format=${f}`, `resume.${f}`).then(reread).catch((e) => toast.error(e.message))}>{{ pdf: 'PDF', docx: 'Word (DOCX)', txt: 'Plain text for portals' }[f]}</Button>)}</div></Modal>}
+      {open === 'files' && <Modal open title={`Download ${r.name}`} onClose={done}><Downloads id={r.id} note={r.status === 'approved' ? `The approved version ${r.number ?? ''}.` : 'This is a draft. Approve it before you send it to somebody.'} /></Modal>}
       {open === 'delete' && (
         <Modal open title="Delete this resume?" onClose={done}>
           <p className="text-sm">“{r.name}” and its history are deleted. Your profile stays as it is.</p>

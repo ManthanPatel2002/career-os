@@ -9,6 +9,8 @@ import { DbService } from '../../database/database.module';
 import { DataUpgrades } from '../../database/upgrades';
 import { AuthModule, AuthService } from '../auth/auth';
 import { NotificationsModule } from '../notifications/notifications';
+import { ResumeExports } from '../resume/exports';
+import { ResumeModule } from '../resume/resume.module';
 import { BackupService } from './backup';
 import { RetentionService } from './retention';
 
@@ -20,10 +22,12 @@ export class DataCareService {
     private readonly db: DbService,
     private readonly backup: BackupService,
     private readonly retention: RetentionService,
+    private readonly exports: ResumeExports,
   ) {}
 
   async tick(now = new Date()) {
     await this.backup.recover();
+    await this.exports.clean(now).catch((e: Error) => this.log.warn(`old downloads: ${e.name}`));
     const due: any[] = await this.db.settings.find({ $or: [{ 'backup.enabled': true }, { 'retention.closedJobDays': { $gt: 0 } }, { 'retention.logDays': { $gt: 0 } }] }).select('userId').lean();
     for (const s of due) {
       const userId = String(s.userId);
@@ -111,7 +115,7 @@ export class DataCareController {
 }
 
 @Module({
-  imports: [AuthModule, NotificationsModule],
+  imports: [AuthModule, NotificationsModule, ResumeModule],
   providers: [BackupService, RetentionService, DataCareService, DataUpgrades],
   controllers: [DataCareController],
   exports: [BackupService, RetentionService, DataCareService],

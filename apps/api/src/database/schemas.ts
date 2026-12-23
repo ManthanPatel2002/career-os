@@ -294,7 +294,10 @@ export const ResumeExportSchema = new Schema(
     fileName: String,
     size: Number,
     sha256: String,
-    state: { type: String, enum: ['waiting', 'making', 'done', 'failed'], default: 'done' },
+    /** `gone`: made and handed out, the file itself was cleaned up since. */
+    state: { type: String, enum: ['waiting', 'making', 'done', 'failed', 'gone'], default: 'done' },
+    /** Text, look and options it was made from. */
+    hash: String,
     error: String,
     /** Name of the kept file under STORAGE_DIR/exports. */
     storageKey: { type: String, select: false },
@@ -310,6 +313,7 @@ export const ResumeExportSchema = new Schema(
 );
 ResumeExportSchema.index({ userId: 1, resumeId: 1, at: -1 });
 ResumeExportSchema.index({ userId: 1, at: -1 });
+ResumeExportSchema.index({ userId: 1, hash: 1 });
 
 /** Results of the check: four parts, each a list with places. Findings you left on purpose keep your reason. */
 export const ResumeCheckSchema = new Schema(
@@ -729,9 +733,13 @@ export const ApplicationDocumentSchema = new Schema(
     title: String,
     content: Mixed,
     version: { type: Number, default: 1 },
-    previousVersions: [{ content: Mixed, at: Date }],
+    previousVersions: [{ content: Mixed, tone: String, at: Date }],
     groundingIssues: [Mixed],
     generatedBy: String,
+    /** Tone of a letter, and the resume it was written from. */
+    tone: String,
+    resumeId: { type: ObjectId, ref: 'Resume' },
+    notice: String,
     status: { type: String, enum: ['draft', 'approved'], default: 'draft' },
     deletedAt: Date,
   },

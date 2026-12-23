@@ -23,7 +23,7 @@ import { ApiTags } from '@nestjs/swagger';
 import { CHANNEL_LIMITS, checkMessage, type MessageChannel, type MessageTypeKey, type MessageVariant } from '@careeros/ai';
 import { recommendationFor } from '@careeros/config';
 import { answerFromProfile, applyEmailFrom, assistedFillAllowed, atsRefFor, buildFillBookmarklet, checkJobOpen, chooseApplyMethod, fetchGreenhouseQuestions, standardQuestions, type FormQuestion } from '@careeros/integrations';
-import { applicationStatusSchema, emailSendSchema, laneOf, normalizeCompany } from '@careeros/shared';
+import { applicationStatusSchema, emailSendSchema, laneOf, normalizeCompany, letterToneSchema } from '@careeros/shared';
 import { z } from 'zod';
 import { AuthUser, CurrentUser, ObjectIdPipe, ZodPipe, TokenScope } from '../../common/common';
 import { config } from '../../config';
@@ -150,7 +150,7 @@ export class ApplyService {
     const s = await this.session(userId, id);
     const jobId = String(s.jobId);
     if (input.coverLetter) {
-      const d: any = await this.docs.coverLetter(userId, { jobId, tone: input.tone, baseResumeVersionId: null });
+      const d: any = await this.docs.coverLetter(userId, { jobId, tone: input.tone, baseResumeVersionId: s.resumeVersionId ? String(s.resumeVersionId) : null });
       await this.set(id, { coverLetterId: d._id });
     }
     if (input.answers) {
@@ -631,7 +631,7 @@ const emailStep = draftSchema.omit({ channel: true }).extend({ to: emailSendSche
 const sentStep = draftSchema.extend({ asApplication: z.boolean().default(true) });
 const startSchema = z.object({ jobId: z.string().regex(/^[a-f0-9]{24}$/) });
 const resumeStep = z.object({ mode: z.enum(['use', 'tailor']), resumeVersionId: z.string().regex(/^[a-f0-9]{24}$/).optional().nullable() });
-const docsStep = z.object({ coverLetter: z.boolean().default(false), answers: z.boolean().default(false), questions: z.boolean().default(false), tone: z.enum(['professional', 'warm', 'concise']).default('professional') });
+const docsStep = z.object({ coverLetter: z.boolean().default(false), answers: z.boolean().default(false), questions: z.boolean().default(false), tone: letterToneSchema });
 const answersStep = z.object({ answers: z.record(z.string().max(200), z.string().max(5000)) });
 const messageStep = z.object({ channel: z.enum(['email', 'linkedin_message', 'linkedin_connection', 'whatsapp', 'other']), recruiterId: z.string().regex(/^[a-f0-9]{24}$/).optional().nullable() });
 const confirmStep = z.object({ via: z.enum(['user', 'gmail']), confirmSubmittedByUser: z.boolean().optional(), reference: z.string().trim().max(120).optional().nullable(), method: applicationStatusSchema.shape.method });

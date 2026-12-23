@@ -5,12 +5,13 @@ import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { toast } from 'sonner';
-import { api, download } from '@/lib/api';
+import { api } from '@/lib/api';
 import { RESUME_STEPS, fmtDateTime, plural, stepsDone, type CheckItem, type CheckPlace, type FactChange } from '@/lib/constants';
 import { useAction, useApi } from '@/lib/hooks';
 import { WritingHelp, entryHelp } from './help';
 import { useResumeDraft, type ResumeDraft, type SaveState } from '@/lib/resume-draft';
 import { Badge, Button, Card, ErrorBox, Field, Input, LinkButton, Loading, Modal, Notice, Segmented, Select, Tabs, cn } from '@/components/ui';
+import { Downloads } from './downloads';
 import { ChangeList, VersionHistory } from './history';
 import { LookSettings, SectionOrder, useTemplates } from './look';
 import { ResumePages } from './pages';
@@ -48,20 +49,9 @@ function ProfileChanges({ d }: { d: ResumeDraft }) {
   );
 }
 
-function Files({ d, status }: { d: ResumeDraft; status: string }) {
-  const [busy, setBusy] = useState('');
-  const save = async (format: string) => { setBusy(format); if (await d.flush()) await download(`/resumes/versions/${d.id}/export?format=${format}`, `resume.${format}`).catch((e) => toast.error(e.message)); setBusy(''); };
-  return (
-    <Card title="Download">
-      <div className="flex flex-wrap gap-2">
-        <Button loading={busy === 'pdf'} onClick={() => void save('pdf')}>PDF</Button>
-        <Button loading={busy === 'docx'} onClick={() => void save('docx')}>Word (DOCX)</Button>
-        <Button loading={busy === 'txt'} onClick={() => void save('txt')}>Plain text for portals</Button>
-      </div>
-      <p className="mt-3 text-[13px] text-soft">{status === 'approved' ? 'You get the approved version.' : 'This is still a draft. Approve it before you send it to somebody.'} The PDF has real text and links. The Word file has real headings and lists.</p>
-    </Card>
-  );
-}
+const Files = ({ d, status }: { d: ResumeDraft; status: string }) => (
+  <Card title="Download"><Downloads id={d.id} before={d.flush} note={`${status === 'approved' ? 'You get the approved version.' : 'This is still a draft. Approve it before you send it to somebody.'} The PDF has real text and links. The Word file has real headings and lists.`} /></Card>
+);
 
 function Review({ d, onOpen, onApprove, busy, approved }: { d: ResumeDraft; onOpen: (p: CheckPlace) => void; onApprove: () => void; busy: boolean; approved: boolean }) {
   const q = useApi<{ items: CheckItem[]; steps: boolean[] }>(['resume-review', d.id], `/resumes/${d.id}/review`);

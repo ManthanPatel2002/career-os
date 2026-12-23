@@ -136,3 +136,5 @@ export const monthsAgo = (d?: string | null) => {
 };
 export { LINE_ACTIONS, RESUME_SECTIONS_EN, SUMMARY_ACTIONS, achievementFromParts, type SuggestTarget } from '@careeros/shared/dist/resume-suggest';
 export { IMPORT_LISTS, LIST_TYPE, importKey, type ImportComparison, type ImportList, type ImportField, type ImportMatch, type ParsedResume } from '@careeros/shared/dist/resume-import';
+export { EXPORT_DAYS, EXPORT_FORMATS, ZIP_CONTENTS, type ExportFormat, type ZipContents } from '@careeros/shared/dist/resume-export';
+export { LETTER_TONES, letterTone, type LetterTone } from '@careeros/shared/dist/letter';

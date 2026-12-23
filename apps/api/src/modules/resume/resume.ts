@@ -40,12 +40,12 @@ import { IMPORT_FIELDS, IMPORT_LISTS, LIST_TYPE, compareImport, importDoubts, fi
 import { AgentTask } from '../../common/agent-run';
 import { AuthUser, CurrentUser, ObjectIdPipe, ZodPipe, TokenScope, oid, fileHeader } from '../../common/common';
 import { config } from '../../config';
-import { createHash } from 'node:crypto';
 import { DbService } from '../../database/database.module';
 import { AuditService } from '../../database/audit.service';
 import { AiService } from '../ai/ai';
 import { EvidenceService } from '../evidence/evidence';
 import { ProfileService, TRUSTED } from '../profile/profile';
+import { ResumeExports } from './exports';
 import { ResumeFiles } from './files';
 import { StorageService } from '../storage/storage.service';
 import { ResumeDrafts, contentHash, type ResumeParts } from './drafts';
@@ -89,6 +89,7 @@ export class ResumeService {
     private readonly audit: AuditService,
     private readonly evidence: EvidenceService,
     readonly drafts: ResumeDrafts,
+    private readonly exports: ResumeExports,
   ) {}
 
   async upload(userId: string, file: Express.Multer.File | undefined, useAi: boolean) {
@@ -399,7 +400,7 @@ export class ResumeService {
         { $limit: 30 },
       ]),
       this.db.resumeVersions.aggregate([{ $match: { userId: oid(userId), resumeId: { $in: ids } } }, { $group: { _id: '$resumeId', number: { $max: '$number' } } }]),
-      this.db.resumeExports.aggregate([{ $match: { userId: oid(userId), resumeId: { $in: ids }, usedFor: 'download' } }, { $sort: { at: -1 } }, { $group: { _id: '$resumeId', at: { $first: '$at' }, format: { $first: '$format' } } }]),
+      this.db.resumeExports.aggregate([{ $match: { userId: oid(userId), resumeId: { $in: ids }, usedFor: 'download', downloadedAt: { $ne: null } } }, { $sort: { downloadedAt: -1 } }, { $group: { _id: '$resumeId', at: { $first: '$downloadedAt' }, format: { $first: '$format' } } }]),
       this.db.resumeChecks.aggregate([{ $match: { userId: oid(userId), resumeId: { $in: ids } } }, { $sort: { at: -1 } }, { $group: { _id: '$resumeId', id: { $first: '$_id' }, total: { $first: '$total' }, at: { $first: '$at' }, hash: { $first: '$hash' } } }]),
       this.backing(userId),
     ]);
@@ -432,12 +433,6 @@ export class ResumeService {
     return { versions: out, demand: { jobs: posts.length, skills: demand } };
   }
 
-  /** Notes a file that was made: which version, when, how large. No text of the resume. */
-  private note(userId: string, e: { resumeId?: unknown; versionId?: unknown; number?: number | null; format: string; fileName: string; buf: Buffer; usedFor?: string }) {
-    const at = new Date();
-    return this.db.resumeExports.create({ userId, resumeId: e.resumeId, versionId: e.versionId, number: e.number ?? undefined, format: e.format, fileName: e.fileName, size: e.buf.length, sha256: createHash('sha256').update(e.buf).digest('hex'), state: 'done', usedFor: e.usedFor ?? 'download', keep: !!e.usedFor && e.usedFor !== 'download', downloads: 1, downloadedAt: at, at });
-  }
-
   /** A file of the draft as it is now, of one fixed version (`number`), or of the version with this id. */
   async export(userId: string, id: string, format: 'pdf' | 'docx' | 'txt', which: { number?: number; fixedId?: unknown; /** Made for something else than your own download. */ usedFor?: 'application' | 'email' } = {}) {
     const r: any = which.fixedId ? null : await this.get(userId, id);
@@ -448,7 +443,7 @@ export class ResumeService {
     await this.audit.log({ userId, action: 'resume.export', entity: 'resume', entityId: id, meta: { format, number: fixed?.number ?? null } });
     const base = `${doc.name.replace(/\s+/g, '_')}_${String(fixed?.name ?? r.name).replace(/[^\w]+/g, '_')}`.slice(0, 80);
     const name = `${base}.${format}`;
-    if (!which.usedFor) await this.note(userId, { resumeId: fixed?.resumeId ?? id, versionId: fixed?._id, number: fixed?.number, format, fileName: name, buf });
+    if (!which.usedFor) await this.exports.note(userId, { resumeId: fixed?.resumeId ?? id, versionId: fixed?._id, number: fixed?.number, format, fileName: name, buf });
     return { buf, name, mime: format === 'pdf' ? 'application/pdf' : format === 'txt' ? 'text/plain; charset=utf-8' : 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' };
   }
 
