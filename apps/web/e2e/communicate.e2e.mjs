@@ -50,22 +50,29 @@ describe('Applying and communicating', () => {
   test('resume studio: first version, keywords from real jobs, approve, export, tailor for a job', async () => {
     await page.goto(`${WEB}/resume-studio`);
     await button('Create master resume').click();
-    const row = page.getByRole('row').filter({ hasText: 'All your experience' });
-    await row.getByText('Draft').waitFor();
-    await button(/Approve/).click();
-    await row.getByText('Draft').waitFor({ state: 'detached' });
-    await row.getByText('Default', { exact: true }).waitFor();
+    const card = page.getByRole('list', { name: 'Your resumes' }).getByRole('listitem').first();
+    await card.getByText('Draft', { exact: true }).waitFor();
+    await card.getByText('Default', { exact: true }).waitFor();
+    await card.getByRole('link', { name: 'Not checked yet' }).click();
+    await button('Approve').click();
+    await page.getByRole('heading', { name: 'This resume is approved' }).waitFor();
+    await page.getByRole('link', { name: /All resumes/ }).click();
+    await card.getByText('Approved', { exact: true }).waitFor();
     // The bars count the saved jobs; a skill the resume does not show is marked, never added.
     await page.getByText(/How many of your 3 best open jobs ask for each skill/).waitFor();
     assert.match(await page.getByRole('row').filter({ hasText: 'Kubernetes' }).last().textContent(), /1Missing$/);
     assert.match(await page.getByRole('row').filter({ hasText: /^React/ }).last().textContent(), /3Has it$/);
-    const [file] = await Promise.all([page.waitForEvent('download'), button('Plain text for portals').click()]);
+    await card.getByRole('button', { name: /^Download/ }).click();
+    const [file] = await Promise.all([page.waitForEvent('download'), button('Plain text for portals', dialog()).click()]);
     assert.match(readFileSync(await file.path(), 'utf8'), /FIXTURE Owner[\s\S]*Booking app/);
+    await page.keyboard.press('Escape');
     await button('Tailor for a job').click();
     await dialog().getByRole('button', { name: /Node Developer/ }).click();
     await toast('Tailored version made').waitFor();
-    await page.waitForURL(/version=/);
-    await page.getByRole('row').filter({ hasText: 'Node Developer, FIXTURE Beta' }).getByText('Draft').waitFor();
+    await page.waitForURL(/resume-studio\/[a-f0-9]{24}/);
+    await page.getByText('Draft', { exact: true }).first().waitFor();
+    await page.getByRole('link', { name: /All resumes/ }).click();
+    await page.getByRole('listitem').filter({ hasText: 'Node Developer, FIXTURE Beta' }).getByText('Draft', { exact: true }).waitFor();
   });
 
   test('without Gmail nothing can be sent from CareerOS; connecting asks for sending only', async () => {

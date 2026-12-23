@@ -7,7 +7,7 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { createHash } from 'node:crypto';
 import { buildResume, changeSummary, compareResumes, entryIds, factChanges, itemFacts, personFacts, skillKey, RESUME_ENTRY_KEYS, type ItemFacts, type LeftOut, type ProfileItemInput, type ResumeContent, type ResumeCreate, type ResumeDocument, type ResumeFacts, type ResumePatch, type ResumeVersionInput } from '@careeros/shared';
-import { resolveLook, type Look } from '@careeros/document-engine';
+import { DEFAULT_TEMPLATE, resolveLook, type Look } from '@careeros/document-engine';
 import { AuditService } from '../../database/audit.service';
 import { DbService } from '../../database/database.module';
 import { ProfileService, TRUSTED } from '../profile/profile';
@@ -80,8 +80,12 @@ export class ResumeDrafts {
     const p: any = await this.profile.get(userId);
     const of = (t: string) => (from === 'profile' ? items.filter((i) => i.type === t).map((i) => String(i._id)) : []);
     if (b.jobId && !(await this.db.jobs.exists({ _id: b.jobId, userId }))) throw new BadRequestException('Job not found');
+    // Your settings first, then what was chosen for this one.
+    const own = p.preferences?.resume ?? {};
+    const design = { ...(own.design ?? {}), ...(b.design ?? {}) };
     const content: ResumeVersionInput = {
-      ...rest, name, headline: p.headline ?? null, summary: p.summary ?? null, skills: from === 'profile' ? items.filter((i) => i.type === 'skill').map((s) => s.title) : [],
+      ...rest, template: b.template ?? own.template ?? DEFAULT_TEMPLATE, language: b.language ?? own.language ?? 'en-GB', country: b.country ?? own.country ?? null, design: Object.keys(design).length ? design : null,
+      name, headline: p.headline ?? null, summary: p.summary ?? null, skills: from === 'profile' ? items.filter((i) => i.type === 'skill').map((s) => s.title) : [],
       experienceIds: of('experience'), projectIds: of('project'), educationIds: of('education').slice(0, 10), certificationIds: of('certification').slice(0, 20), extraIds: of('extra'), bulletOverrides: {}, jobId: b.jobId ?? null, notes: null,
     };
     return this.create(userId, content);
@@ -147,7 +151,12 @@ export class ResumeDrafts {
     const key = KEY_OF[input.type];
     if (!key) throw new BadRequestException('This kind of entry does not belong on a resume.');
     const item: any = await this.profile.createItem(userId, input);
-    return { item, resume: await this.save(userId, r, { content: { ...r.content, [key]: [String(item._id), ...(r.content[key] ?? [])] } }, 'entry added') };
+    // The newest stands first: it goes before the first entry that ended earlier. An order you chose is kept otherwise.
+    const ids: string[] = [...(r.content[key] ?? [])];
+    const end = (f?: { current?: boolean | null; endDate?: string | null; startDate?: string | null } | null) => (f?.current ? '9999' : (f?.endDate ?? f?.startDate ?? ''));
+    const at = end(item) ? ids.findIndex((x) => end(r.facts?.items?.[x]) < end(item)) : -1;
+    ids.splice(at < 0 ? ids.length : at, 0, String(item._id));
+    return { item, resume: await this.save(userId, r, { content: { ...r.content, [key]: ids } }, 'entry added') };
   }
 
   async editEntry(userId: string, id: string, itemId: string, input: Partial<ProfileItemInput>) {

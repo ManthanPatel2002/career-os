@@ -1,7 +1,8 @@
 // Import only browser-safe modules from the shared package.
 import { calendarDay, dateTimeInput, dayIn, shiftDay, zoneName, zonedTime } from '@careeros/shared/dist/time';
 
-export { DETAIL_KEYS, EXTRA_KINDS, EXTRA_KEYS, RESUME_TYPES, RESUME_LANGUAGES, RESUME_SECTIONS, CORE_SECTIONS, type ExtraKind, type ResumeDocument, type ResumeContent, type ResumeSection, type ResumeChange, type ResumeDesign } from '@careeros/shared/dist/resume';
+export { DETAIL_KEYS, EXTRA_KINDS, EXTRA_KEYS, RESUME_TYPES, RESUME_LANGUAGES, RESUME_SECTIONS, CORE_SECTIONS, type ExtraKind, type ResumeDocument, type ResumeContent, type ResumeSection, type ResumeChange, type ResumeDesign, type ResumeFacts, type ResumeType, type LeftOut, type FactChange, type ItemFacts } from '@careeros/shared/dist/resume';
+export { CHECK_PARTS, RESUME_STEPS, checkScores, stepsDone, type CheckFinding, type CheckItem, type CheckPart, type CheckPlace } from '@careeros/shared/dist/resume-check';
 export {
   APPLICATION_STATUSES,
   DOCUMENT_CATEGORIES,

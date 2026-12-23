@@ -89,7 +89,7 @@ export class ResumeFiles {
   }
   async image(userId: string, id: string, q: { number?: number; state?: string; template?: string; page: number; width: number }) {
     const pdf = await this.page(userId, id, q);
-    return this.remembered(`${pdf.hash}:${q.page}:${q.width}`, async () => ({ ...(await pageImage(pdf.buf, q.page, { width: q.width })), missing: [], hash: pdf.hash }));
+    return this.remembered(`${pdf.hash}:${q.page}:${q.width}`, async () => ({ ...(await pageImage(pdf.buf, q.page, { width: q.width })), missing: pdf.missing, hash: pdf.hash }));
   }
 
   templates() {
@@ -166,7 +166,7 @@ export class ResumeFilesController {
   @Get('resumes/:id/page.png')
   async image(@CurrentUser() u: AuthUser, @Param('id', ObjectIdPipe) id: string, @Query(new ZodPipe(imageQuery)) q: z.infer<typeof imageQuery>, @Res({ passthrough: true }) res: Response) {
     const f = await this.files.image(u.id, id, q);
-    res.set({ 'Content-Type': 'image/png', 'Cache-Control': 'private, max-age=60', 'X-Pages': String(f.pages) });
+    res.set({ 'Content-Type': 'image/png', 'Cache-Control': 'private, max-age=60', 'X-Pages': String(f.pages), 'X-Missing-Signs': encodeURIComponent(f.missing.slice(0, 20).join('')) });
     return new StreamableFile(f.buf);
   }
 

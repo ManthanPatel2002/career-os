@@ -59,7 +59,7 @@ export function useStack(name, slot, { env = {} } = {}) {
     await waitFor(`${x.WEB}/login`);
     x.browser = await chromium.launch();
     x.page = await (await x.browser.newContext({ viewport: { width: 1440, height: 900 } })).newPage();
-    x.page.setDefaultTimeout(15000);
+    x.page.setDefaultTimeout(Number(process.env.E2E_WAIT ?? 15000));
     // Every change the page asked for and every refusal, next to the screenshots.
     if (process.env.E2E_SHOTS) x.page.on('response', (r) => { const m = r.request().method(); if (r.url().includes('/api/v1/') && (m !== 'GET' || r.status() >= 400)) calls.push(`${new Date().toISOString().slice(11, 23)} ${m} ${r.status()} ${new URL(r.url()).pathname}`); });
   });

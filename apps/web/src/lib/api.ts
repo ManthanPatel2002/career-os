@@ -78,6 +78,17 @@ export function fileNameOf(header: string | null): string | null {
   return /filename="([^"]+)"|filename=([^;\s]+)/i.exec(header ?? '')?.slice(1).find(Boolean) ?? null;
 }
 
+/** A file to show on the page, with the headers that say more about it. */
+export async function fetchFile(path: string): Promise<{ blob: Blob; headers: Headers }> {
+  for (;;) {
+    await whenOpen();
+    const res = await fetch(`/api/v1${path}`, { credentials: 'same-origin' }).catch(() => { throw new ApiError(503, AWAY, null); });
+    if (lockedOut(res)) continue;
+    if (!res.ok) await handle(res);
+    return { blob: await res.blob(), headers: res.headers };
+  }
+}
+
 /** Download a file endpoint (keeps auth cookie) and save it. */
 export async function download(path: string, fallbackName: string) {
   const res = await fetch(`/api/v1${path}`, { credentials: 'same-origin' });

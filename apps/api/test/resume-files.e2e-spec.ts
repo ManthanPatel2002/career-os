@@ -68,7 +68,7 @@ describe('Resume studio: files (e2e)', () => {
       seen.add(r.body.toString('base64'));
     }
     expect(seen.size).toBe(3);
-    expect((await me.get(`/resumes/${id}`).expect(200)).body.content.template ?? null).toBeNull();
+    expect((await me.get(`/resumes/${id}`).expect(200)).body.content.template).toBe('modern-single-column');
   });
   it('template and settings change the file, and the target country the paper', async () => {
     const r = (await me.post(`/resumes/${id}/duplicate`).expect(201)).body;

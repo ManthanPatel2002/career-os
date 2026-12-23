@@ -116,6 +116,13 @@ export const locationPreferencesSchema = z.object({
   areas: z.array(z.object({ label: z.string().trim().min(2).max(60), terms: z.array(locTerm).max(40) })).max(3),
 });
 
+export const resumeDesignSchema = z.object({
+  font: z.string().max(40).nullable(), size: z.number().min(8).max(13).nullable(), spacing: z.number().min(0.8).max(1.6).nullable(), margin: z.number().min(24).max(90).nullable(),
+  accent: z.string().regex(/^#[0-9a-fA-F]{6}$/).nullable(), pageSize: z.enum(['A4', 'LETTER']).nullable(), photo: z.boolean().nullable(), pictures: z.boolean().nullable(), pageNumbers: z.boolean().nullable(),
+  dateStyle: z.enum(['long', 'short', 'number', 'year']).nullable(), breakBefore: z.array(z.string().max(40)).max(30).nullable(),
+}).partial();
+/** What a new resume begins with. */
+export const resumeDefaultsSchema = z.object({ template: z.string().max(40).regex(/^[a-z-]+$/).nullable(), language: z.enum(keysOf(RESUME_LANGUAGES)).nullable(), country: optStr(80), design: resumeDesignSchema.nullable() }).partial();
 export const profileSchema = z.object({
   fullName: optStr(120),
   headline: optStr(200),
@@ -158,6 +165,7 @@ export const profileSchema = z.object({
       freelanceCurrency: z.string().trim().max(5),
       openToRelocation: z.boolean(),
       minMatchScore: z.number().int().min(0).max(100),
+      resume: resumeDefaultsSchema.nullable(),
     })
     .partial()
     .optional(),
@@ -575,11 +583,6 @@ export const generateDocSchema = z.object({
 });
 
 const ids = (max: number) => z.array(z.string().max(40)).max(max).optional();
-export const resumeDesignSchema = z.object({
-  font: z.string().max(40).nullable(), size: z.number().min(8).max(13).nullable(), spacing: z.number().min(0.8).max(1.6).nullable(), margin: z.number().min(24).max(90).nullable(),
-  accent: z.string().regex(/^#[0-9a-fA-F]{6}$/).nullable(), pageSize: z.enum(['A4', 'LETTER']).nullable(), photo: z.boolean().nullable(), pictures: z.boolean().nullable(), pageNumbers: z.boolean().nullable(),
-  dateStyle: z.enum(['long', 'short', 'number', 'year']).nullable(), breakBefore: z.array(z.string().max(40)).max(30).nullable(),
-}).partial();
 export const resumeVersionSchema = z.object({
   name: z.string().trim().min(1).max(160),
   headline: optStr(200),

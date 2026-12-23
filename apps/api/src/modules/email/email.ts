@@ -416,7 +416,7 @@ export class EmailService {
             const me: any = await this.db.profiles.findOne({ userId }).select('fullName').lean();
             return proposalFile(x, version, 'pdf', await this.db.timeZone(userId), me?.fullName);
           }
-          return kind === 'resume' ? this.resumes.export(userId, id, 'pdf') : this.docs.export(userId, id, 'pdf');
+          return kind === 'resume' ? this.resumes.export(userId, id, 'pdf', { usedFor: 'email' }) : this.docs.export(userId, id, 'pdf');
         }),
       );
       const raw = buildMime({ from: email, to: msg.to, subject: msg.subject, body: msg.body, inReplyTo: msg.inReplyTo, attachments });

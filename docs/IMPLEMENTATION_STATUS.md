@@ -10,8 +10,8 @@ _Last updated: 2026-12-23. Plan: [PLAN_V2.md](PLAN_V2.md); all milestones M1–M
 | --- | --- | --- |
 | **CV0** repair and base | ✅ | Faults 2, 3, 4 and 8, each shown by a test before the repair. `resume_versions` (complete, append-only), facts copied into each resume, changes of the profile shown and taken over on request, source per field, entry kind `extra`, upgrade that can run twice |
 | **CV1** files | ✅ | Faults 1, 5 and 6, each shown by a test before the repair. PDF with embedded free fonts, clickable links, headings, lists and language; Word with real heading styles, lists and links; text in every section. Letters and plain documents use the same fonts. Six invented sample persons, and `read-back.ts`, which reads each file again and compares it with its content. Also repaired: a skill was printed under a related name ("GitHub Actions" as "CI/CD"), and a download failed for names such as "Łucja". Known limit: some readers show the Hindi vowel sign ि before its consonant |
-| **CV2** templates | ⏳ | |
-| **CV3** builder | | |
+| **CV2** templates | ✅ | 13 templates from one engine (8 ATS-first, 5 for people). “ATS-first” is written only after the reading test passed with all six sample persons, as PDF and Word. Gallery with your own resume in each template, font, colour, size, spacing, margins, page breaks, order and hiding of sections, photo and project pictures (re-encoded, position data removed) |
+| **CV3** builder | ✅ | `/resume-studio` with cards, filters and defaults; `/resume-studio/[id]` with ten steps, autosave (a second window is refused, nothing is overwritten), undo and redo, the pages of the real PDF beside the form, profile changes on request, version history with open, compare, restore, name and copy. Review by rules without AI. `resume-check.ts`, `resume-draft.ts`, `components/resume/*`, browser test `resume.e2e.mjs`. The preview is a picture of the real PDF made by the server, so `pdf.js` was not added |
 | **CV4** import | | |
 | **CV5** the check | | |
 | **CV6** writing help | | |

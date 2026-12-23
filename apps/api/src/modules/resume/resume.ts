@@ -28,14 +28,16 @@ import {
   parseResumeText,
   fromJsonResume,
   sniffDocument,
+  templateOf,
   type ParsedResume,
   type ResumeDocument,
 } from '@careeros/document-engine';
 import { resumeExtractionPrompt, resumeExtractionSchema } from '@careeros/ai';
-import { PRESENCE_TYPES, keywordDemand, keywordMatch, skillName, openClaims, profileItemSchema, profileItemUpdateSchema, profileSchema, resumeCreateSchema, resumePatchSchema, resumeVersionSchema, resumeWords, compareResumes, extraKindMissing, skillCategory, skillKey, type OpenClaim, type PresenceType, type ProfileInput, type ProfileItemInput, type ResumeCreate, type ResumePatch, type ResumeVersionInput } from '@careeros/shared';
+import { PRESENCE_TYPES, checkContent, stepsDone, type CheckFinding, type CheckItem, keywordDemand, keywordMatch, skillName, openClaims, profileItemSchema, profileItemUpdateSchema, profileSchema, resumeCreateSchema, resumePatchSchema, resumeVersionSchema, resumeWords, compareResumes, extraKindMissing, skillCategory, skillKey, type OpenClaim, type PresenceType, type ProfileInput, type ProfileItemInput, type ResumeCreate, type ResumePatch, type ResumeVersionInput } from '@careeros/shared';
 import { AgentTask } from '../../common/agent-run';
 import { AuthUser, CurrentUser, ObjectIdPipe, ZodPipe, TokenScope, oid, fileHeader } from '../../common/common';
 import { config } from '../../config';
+import { createHash } from 'node:crypto';
 import { DbService } from '../../database/database.module';
 import { AuditService } from '../../database/audit.service';
 import { AiModule, AiService } from '../ai/ai';
@@ -56,6 +58,11 @@ const importSchema = z.object({
   /** The user reviewed the data on the confirmation screen and marks it verified. */
   markVerified: z.boolean().default(false),
 });
+
+interface StudioCard {
+  application: { id: string; title: string; company: string | null } | null; targetTitle: string | null; company: string | null; type: string; template: { key: string; name: string };
+  number: number | null; archived: boolean; step: number; downloaded: { at: Date; format: string } | null; progress: { done: number; total: number }; hints: CheckFinding[];
+}
 
 @Injectable()
 export class ResumeService {
@@ -117,26 +124,34 @@ export class ResumeService {
     return { id: String(doc._id), status: 'parsed', parseMethod: 'json_resume', parsed, duplicateOf: dup ? String(dup._id) : null };
   }
 
+  /** What backs figures and skills: achievements with proof, entries with a document attached. */
+  private async backing(userId: string) {
+    const [achievements, items, skills, profile]: [any[], any[], Awaited<ReturnType<EvidenceService['skills']>>, any] = await Promise.all([
+      this.evidence.list(userId),
+      this.profile.listItems(userId).then((xs: any[]) => xs.filter((i) => TRUSTED.includes(i.verification))),
+      this.evidence.skills(userId),
+      this.profile.get(userId),
+    ]);
+    const shown = new Set(skills.skills.filter((s) => s.strength === 'demonstrated').map((s) => skillKey(s.name)));
+    const withProof = await Promise.all(items.map(async (i) => ((await this.profile.resolveRefs(userId, i.evidenceRefs ?? [])).some((r) => r.found) ? [i.title, i.description, ...(i.bullets ?? [])].filter(Boolean).join('\n') : '')));
+    // Only what an achievement can prove: its open figures are taken out of the text that backs others.
+    const proven = achievements.map((a) => { const text = [a.title, a.situation, a.task, a.action, a.result].filter(Boolean).join('\n'); return a.openFigures.reduce((s: string, c: string) => s.split(c).join(' '), text); });
+    const backed = [...proven, ...withProof].join('\n');
+    return { backed, shown, items, profile };
+  }
   /**
    * Lines in the documents people see that claim something no proof backs: the default resume, cover letters of open
    * applications and texts about the person. A figure counts as backed when an achievement proves it or says how it is known,
    * or when its role or project has a document attached.
    */
   async claims(userId: string) {
-    const [versions, letters, texts, achievements, items, skills]: [any[], any[], any[], any[], any[], Awaited<ReturnType<EvidenceService['skills']>>] = await Promise.all([
+    const [versions, letters, texts, { backed, shown, items }]: [any[], any[], any[], Awaited<ReturnType<ResumeService['backing']>>] = await Promise.all([
       this.db.resumes.find({ userId, kind: 'version', deletedAt: null }).select('name content facts isDefault').sort({ isDefault: -1, updatedAt: -1 }).limit(1).lean(),
       this.db.appDocs.find({ userId, type: 'cover_letter', deletedAt: null }).select('title content jobId updatedAt').sort({ updatedAt: -1 }).limit(20).lean(),
       this.db.presence.find({ userId }).select('type text').sort({ updatedAt: -1 }).limit(12).lean(),
-      this.evidence.list(userId),
-      this.profile.listItems(userId).then((xs: any[]) => xs.filter((i) => TRUSTED.includes(i.verification))),
-      this.evidence.skills(userId),
+      this.backing(userId),
     ]);
     const jobs: any[] = await this.db.jobs.find({ userId, _id: { $in: letters.map((l) => l.jobId).filter(Boolean) } }).select('title company').lean();
-    const shown = new Set(skills.skills.filter((s) => s.strength === 'demonstrated').map((s) => skillKey(s.name)));
-    const withProof = await Promise.all(items.map(async (i) => ((await this.profile.resolveRefs(userId, i.evidenceRefs ?? [])).some((r) => r.found) ? [i.title, i.description, ...(i.bullets ?? [])].filter(Boolean).join('\n') : '')));
-    // Only what an achievement can prove: its open figures are taken out of the text that backs others.
-    const proven = achievements.map((a) => { const text = [a.title, a.situation, a.task, a.action, a.result].filter(Boolean).join('\n'); return a.openFigures.reduce((s: string, c: string) => s.split(c).join(' '), text); });
-    const backed = [...proven, ...withProof].join('\n');
     const owner = (line: string) => {
       const i = items.find((x) => ['experience', 'project'].includes(x.type) && (x.bullets ?? []).some((b: string) => b.trim() === line.trim()));
       return i ? { id: String(i._id), type: i.type as string, title: i.title as string } : null;
@@ -154,6 +169,16 @@ export class ResumeService {
     }
     for (const t of texts) scan(t.text ?? '', { kind: 'text', id: String(t._id), name: PRESENCE_TYPES[t.type as PresenceType]?.label ?? 'Text about you', href: '/brand?view=texts' });
     return { documents: versions.length + letters.length + texts.length, total: out.length, claims: out.slice(0, 40) };
+  }
+
+  /** The content rules for a draft: what is missing, unclear or not backed, each with its place in the form. */
+  async review(userId: string, r: any, known?: Awaited<ReturnType<ResumeService['backing']>>): Promise<{ items: CheckItem[]; steps: boolean[]; document: ResumeDocument }> {
+    const [{ document, leftOut }, { backed, shown, items, profile }] = await Promise.all([this.drafts.build(userId, r), known ?? this.backing(userId)]);
+    const text = [document.summary, ...document.experience.flatMap((e) => [e.intro, ...e.bullets]), ...document.projects.flatMap((p) => [p.intro, ...p.bullets])].filter(Boolean).join('\n');
+    // What a confirmed entry of the profile says counts as known here; only what this resume adds is named.
+    const facts = [backed, profile.summary, ...items.flatMap((i) => [i.title, i.description, ...(i.bullets ?? [])])].filter(Boolean).join('\n');
+    const claims = openClaims(text, facts, shown).map((c) => ({ line: c.line, what: c.claim }));
+    return { items: checkContent({ document, content: r.content ?? {}, facts: r.facts, leftOut, claims }), steps: stepsDone(document, r.content ?? {}), document };
   }
 
   /** Save the user-confirmed extraction into the career profile, avoiding duplicates. */
@@ -287,10 +312,12 @@ export class ResumeService {
 
   /** The versions with what they were built for, how well they name what posts ask for, and where they were used. */
   async studio(userId: string) {
-    const versions: any[] = await this.db.resumes.find({ userId, kind: 'version', deletedAt: null }).select('name status isDefault jobId version content facts updatedAt createdAt').sort({ isDefault: -1, updatedAt: -1 }).limit(50).lean();
-    const [built, used, open]: any[][] = await Promise.all([
+    const versions: any[] = await this.db.resumes.find({ userId, kind: 'version', deletedAt: null }).select('name status isDefault jobId version content facts step archivedAt updatedAt createdAt').sort({ isDefault: -1, updatedAt: -1 }).limit(60).lean();
+    const ids = versions.map((v) => v._id);
+    const [built, used, open, fixed, files, known]: [any[], any[], any[], any[], any[], Awaited<ReturnType<ResumeService['backing']>>] = await Promise.all([
+
       this.db.jobs.find({ userId, _id: { $in: versions.map((v) => v.jobId).filter(Boolean) } }).select('title company requirements.requiredSkills requirements.preferredSkills').lean(),
-      this.db.applications.find({ userId, deletedAt: null, resumeVersionId: { $in: versions.map((v) => v._id) }, appliedAt: { $ne: null } }).select('resumeVersionId').lean(),
+      this.db.applications.find({ userId, deletedAt: null, resumeVersionId: { $in: versions.map((v) => v._id) }, appliedAt: { $ne: null } }).select('resumeVersionId title company appliedAt').sort({ appliedAt: -1 }).lean(),
       // What your best open jobs ask for, best match first.
       this.db.matches.aggregate([
         { $match: { userId: oid(userId) } },
@@ -300,14 +327,18 @@ export class ResumeService {
         { $unwind: '$job' },
         { $limit: 30 },
       ]),
+      this.db.resumeVersions.aggregate([{ $match: { userId: oid(userId), resumeId: { $in: ids } } }, { $group: { _id: '$resumeId', number: { $max: '$number' } } }]),
+      this.db.resumeExports.aggregate([{ $match: { userId: oid(userId), resumeId: { $in: ids }, usedFor: 'download' } }, { $sort: { at: -1 } }, { $group: { _id: '$resumeId', at: { $first: '$at' }, format: { $first: '$format' } } }]),
+      this.backing(userId),
     ]);
     const asked = (j: any): string[] => [...(j?.requirements?.requiredSkills ?? []), ...(j?.requirements?.preferredSkills ?? [])];
     const posts = open.map((m) => asked(m.job)).filter((x) => x.length);
     const top = keywordDemand('', posts, 12).map((d) => d.skill);
-    const out: Array<{ id: string; name: string; status: string; isDefault: boolean; updatedAt: Date; builtFor: { id: string; title: string; company: string | null } | null; keywords: { found: number; total: number; pct: number | null; missing: string[]; basis: 'job' | 'matches' } | null; usedIn: number }> = [];
+    const out: Array<StudioCard & { id: string; name: string; status: string; isDefault: boolean; updatedAt: Date; builtFor: { id: string; title: string; company: string | null } | null; keywords: { found: number; total: number; pct: number | null; missing: string[]; basis: 'job' | 'matches' } | null; usedIn: number }> = [];
     const texts = new Map<string, unknown>();
     for (const v of versions) {
-      const doc = v.content ? resumeWords(await this.buildDocument(userId, v)) : null;
+      const seen = v.content ? await this.review(userId, v, known) : null;
+      const doc = seen ? resumeWords(seen.document) : null;
       texts.set(String(v._id), doc);
       const job = v.jobId ? built.find((j) => String(j._id) === String(v.jobId)) : null;
       const m = doc ? keywordMatch(doc, job ? asked(job) : top) : null;
@@ -316,14 +347,26 @@ export class ResumeService {
         builtFor: job ? { id: String(job._id), title: job.title, company: job.company ?? null } : null,
         keywords: m && m.total ? { found: m.found.length, total: m.total, pct: m.pct, missing: m.missing, basis: job ? 'job' : 'matches' } : null,
         usedIn: used.filter((a) => String(a.resumeVersionId) === String(v._id)).length,
+        application: ((a) => (a ? { id: String(a._id), title: a.title, company: a.company ?? null } : null))(used.find((a) => String(a.resumeVersionId) === String(v._id))),
+        targetTitle: v.content?.targetTitle ?? job?.title ?? null, company: v.content?.company ?? job?.company ?? null, type: v.content?.type ?? (v.jobId ? 'job' : 'general'), template: { key: templateOf(v.content?.template).key, name: templateOf(v.content?.template).name },
+        number: fixed.find((x) => String(x._id) === String(v._id))?.number ?? null, archived: !!v.archivedAt, step: v.step ?? 1,
+        downloaded: ((x) => (x ? { at: x.at, format: x.format } : null))(files.find((x) => String(x._id) === String(v._id))),
+        progress: { done: seen?.steps.filter(Boolean).length ?? 0, total: 10 },
+        hints: (seen?.items ?? []).filter((i) => i.state === 'bad' || i.state === 'warn').sort((a, b) => Number(b.state === 'bad') - Number(a.state === 'bad') || b.weight - a.weight).flatMap((i) => i.findings.slice(0, 1)).slice(0, 3),
       });
     }
     const demand = keywordDemand('', posts, 10).map((d) => ({ skill: d.skill, posts: d.posts, in: out.filter((v) => keywordMatch(texts.get(v.id), [d.skill]).found.length).map((v) => v.id) }));
     return { versions: out, demand: { jobs: posts.length, skills: demand } };
   }
 
+  /** Notes a file that was made: which version, when, how large. No text of the resume. */
+  private note(userId: string, e: { resumeId?: unknown; versionId?: unknown; number?: number | null; format: string; fileName: string; buf: Buffer; usedFor?: string }) {
+    const at = new Date();
+    return this.db.resumeExports.create({ userId, resumeId: e.resumeId, versionId: e.versionId, number: e.number ?? undefined, format: e.format, fileName: e.fileName, size: e.buf.length, sha256: createHash('sha256').update(e.buf).digest('hex'), state: 'done', usedFor: e.usedFor ?? 'download', keep: !!e.usedFor && e.usedFor !== 'download', downloads: 1, downloadedAt: at, at });
+  }
+
   /** A file of the draft as it is now, of one fixed version (`number`), or of the version with this id. */
-  async export(userId: string, id: string, format: 'pdf' | 'docx' | 'txt', which: { number?: number; fixedId?: unknown } = {}) {
+  async export(userId: string, id: string, format: 'pdf' | 'docx' | 'txt', which: { number?: number; fixedId?: unknown; /** Made for something else than your own download. */ usedFor?: 'application' | 'email' } = {}) {
     const r: any = which.fixedId ? null : await this.get(userId, id);
     if (r && r.kind !== 'version') throw new BadRequestException('Only resume versions can be exported');
     const fixed = which.fixedId ? await this.drafts.fixed(userId, which.fixedId) : which.number ? await this.drafts.byNumber(userId, id, which.number) : r.status === 'approved' ? await this.drafts.latest(userId, id) : null;
@@ -331,7 +374,9 @@ export class ResumeService {
     const { buf } = await this.files.make(userId, doc, this.drafts.look(fixed ?? r), format, (fixed ?? r).facts?.person?.photo);
     await this.audit.log({ userId, action: 'resume.export', entity: 'resume', entityId: id, meta: { format, number: fixed?.number ?? null } });
     const base = `${doc.name.replace(/\s+/g, '_')}_${String(fixed?.name ?? r.name).replace(/[^\w]+/g, '_')}`.slice(0, 80);
-    return { buf, name: `${base}.${format}`, mime: format === 'pdf' ? 'application/pdf' : format === 'txt' ? 'text/plain; charset=utf-8' : 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' };
+    const name = `${base}.${format}`;
+    if (!which.usedFor) await this.note(userId, { resumeId: fixed?.resumeId ?? id, versionId: fixed?._id, number: fixed?.number, format, fileName: name, buf });
+    return { buf, name, mime: format === 'pdf' ? 'application/pdf' : format === 'txt' ? 'text/plain; charset=utf-8' : 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' };
   }
 
   /** Side-by-side diff data between two versions. */
@@ -372,6 +417,8 @@ function mergeParsed(h: ParsedResume, a: any): ParsedResume {
   };
 }
 
+/** Without the earlier states, which can be large. */
+const slim = ({ history: _h, ...r }: any) => r;
 const exportQuery = z.object({ format: z.enum(['pdf', 'docx', 'txt']).default('pdf'), number: z.coerce.number().int().min(1).optional() });
 const openQuery = z.object({ number: z.coerce.number().int().min(1).optional(), state: z.string().regex(/^[a-f0-9]{24}$/).optional() }).refine((q) => !!q.number !== !!q.state, 'Name a version or a state');
 const takeOverSchema = z.object({ ids: z.array(z.string().regex(/^([a-f0-9]{24}|person)$/)).min(1).max(200).optional() });
@@ -428,6 +475,11 @@ export class ResumeController {
   setDefault(@CurrentUser() u: AuthUser, @Param('id', ObjectIdPipe) id: string) {
     return this.svc.setDefault(u.id, id);
   }
+  @Get(':id/review')
+  async review(@CurrentUser() u: AuthUser, @Param('id', ObjectIdPipe) id: string) {
+    const { items, steps } = await this.svc.review(u.id, await this.svc.drafts.find(u.id, id));
+    return { items, steps };
+  }
   @Get('versions/:id/preview')
   async preview(@CurrentUser() u: AuthUser, @Param('id', ObjectIdPipe) id: string) {
     const { history: _h, facts, ...r } = await this.svc.drafts.find(u.id, id);
@@ -456,27 +508,27 @@ export class ResumeController {
   }
   @Patch(':id')
   patch(@CurrentUser() u: AuthUser, @Param('id', ObjectIdPipe) id: string, @Body(new ZodPipe(resumePatchSchema)) b: ResumePatch) {
-    return this.svc.drafts.patch(u.id, id, b);
+    return this.svc.drafts.patch(u.id, id, b).then(slim);
   }
   @Patch(':id/sections')
   sections(@CurrentUser() u: AuthUser, @Param('id', ObjectIdPipe) id: string, @Body(new ZodPipe(resumePatchSchema)) b: ResumePatch) {
-    return this.svc.drafts.patch(u.id, id, b);
+    return this.svc.drafts.patch(u.id, id, b).then(slim);
   }
   @Post(':id/sections/reorder')
   reorder(@CurrentUser() u: AuthUser, @Param('id', ObjectIdPipe) id: string, @Body(new ZodPipe(reorderSchema)) b: { order: ResumePatch['order'] }) {
-    return this.svc.drafts.patch(u.id, id, { order: b.order, note: 'sections reordered' });
+    return this.svc.drafts.patch(u.id, id, { order: b.order, note: 'sections reordered' }).then(slim);
   }
   @Post(':id/entries')
   addEntry(@CurrentUser() u: AuthUser, @Param('id', ObjectIdPipe) id: string, @Body(new ZodPipe(entrySchema)) b: ProfileItemInput) {
-    return this.svc.drafts.addEntry(u.id, id, b);
+    return this.svc.drafts.addEntry(u.id, id, b).then((x) => ({ ...x, resume: slim(x.resume) }));
   }
   @Patch(':id/entries/:item')
   editEntry(@CurrentUser() u: AuthUser, @Param('id', ObjectIdPipe) id: string, @Param('item', ObjectIdPipe) item: string, @Body(new ZodPipe(profileItemUpdateSchema)) b: Partial<ProfileItemInput>) {
-    return this.svc.drafts.editEntry(u.id, id, item, b);
+    return this.svc.drafts.editEntry(u.id, id, item, b).then((x) => ({ ...x, resume: slim(x.resume) }));
   }
   @Patch(':id/person')
   editPerson(@CurrentUser() u: AuthUser, @Param('id', ObjectIdPipe) id: string, @Body(new ZodPipe(profileSchema)) b: ProfileInput) {
-    return this.svc.drafts.editPerson(u.id, id, b);
+    return this.svc.drafts.editPerson(u.id, id, b).then(slim);
   }
   @Post(':id/duplicate')
   duplicate(@CurrentUser() u: AuthUser, @Param('id', ObjectIdPipe) id: string, @Body(new ZodPipe(z.object({ name: z.string().trim().max(160).optional() }))) b: { name?: string }) {
@@ -500,11 +552,11 @@ export class ResumeController {
   }
   @Post(':id/versions/:n/restore')
   restoreVersion(@CurrentUser() u: AuthUser, @Param('id', ObjectIdPipe) id: string, @Param('n', ParseIntPipe) n: number) {
-    return this.svc.drafts.restore(u.id, id, { number: n });
+    return this.svc.drafts.restore(u.id, id, { number: n }).then(slim);
   }
   @Post(':id/states/:state/restore')
   restoreState(@CurrentUser() u: AuthUser, @Param('id', ObjectIdPipe) id: string, @Param('state', ObjectIdPipe) state: string) {
-    return this.svc.drafts.restore(u.id, id, { state });
+    return this.svc.drafts.restore(u.id, id, { state }).then(slim);
   }
   @Get(':id/profile-changes')
   profileChanges(@CurrentUser() u: AuthUser, @Param('id', ObjectIdPipe) id: string) {
@@ -512,7 +564,7 @@ export class ResumeController {
   }
   @Post(':id/profile-changes')
   takeOver(@CurrentUser() u: AuthUser, @Param('id', ObjectIdPipe) id: string, @Body(new ZodPipe(takeOverSchema)) b: { ids?: string[] }) {
-    return this.svc.drafts.takeOver(u.id, id, b.ids);
+    return this.svc.drafts.takeOver(u.id, id, b.ids).then(slim);
   }
   @Post(':id/import')
   import(@CurrentUser() u: AuthUser, @Param('id', ObjectIdPipe) id: string, @Body(new ZodPipe(importSchema)) body: z.infer<typeof importSchema>) {

@@ -47,3 +47,4 @@ export * from './post-risk';
 export * from './post-same';
 export * from './post-opening';
 export * from './resume';
+export * from './resume-check';

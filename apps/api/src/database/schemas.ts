@@ -120,6 +120,8 @@ export const CareerProfileSchema = new Schema(
       freelanceCurrency: String,
       openToRelocation: { type: Boolean, default: false },
       minMatchScore: { type: Number, default: 60 },
+      /** What a new resume begins with: template, language, look. */
+      resume: Mixed,
     },
     /** field name -> verification state for the scalar fields above */
     fieldVerification: { type: Mixed, default: {} },
@@ -274,6 +276,36 @@ for (const op of ['updateOne', 'updateMany', 'findOneAndUpdate', 'replaceOne', '
     throw new Error('resume_versions is append-only');
   });
 }
+
+/** Every file made from a resume or letter: what, from which version, when. The file itself can be made again; one that was sent is kept. */
+export const ResumeExportSchema = new Schema(
+  {
+    userId: uid,
+    resumeId: { type: ObjectId, ref: 'Resume' },
+    documentId: { type: ObjectId, ref: 'ApplicationDocument' },
+    /** The fixed version it was made from. Missing: from a draft. */
+    versionId: { type: ObjectId, ref: 'ResumeVersion' },
+    number: Number,
+    format: { type: String, enum: ['pdf', 'docx', 'txt', 'png', 'jpg', 'zip'], required: true },
+    fileName: String,
+    size: Number,
+    sha256: String,
+    state: { type: String, enum: ['waiting', 'making', 'done', 'failed'], default: 'done' },
+    error: String,
+    /** Name of the kept file under STORAGE_DIR/exports. */
+    storageKey: { type: String, select: false },
+    options: Mixed,
+    /** Attached to something: never cleaned up. */
+    keep: { type: Boolean, default: false },
+    usedFor: { type: String, enum: ['download', 'application', 'email'], default: 'download' },
+    downloads: { type: Number, default: 0 },
+    downloadedAt: Date,
+    at: { type: Date, required: true },
+  },
+  { ...opts, collection: 'resume_exports' },
+);
+ResumeExportSchema.index({ userId: 1, resumeId: 1, at: -1 });
+ResumeExportSchema.index({ userId: 1, at: -1 });
 
 export const CareerDocumentSchema = new Schema(
   {
@@ -1628,6 +1660,7 @@ export const MODELS = [
   { name: 'ProfileItem', schema: ProfileItemSchema },
   { name: 'Resume', schema: ResumeSchema },
   { name: 'ResumeVersion', schema: ResumeVersionSchema },
+  { name: 'ResumeExport', schema: ResumeExportSchema },
   { name: 'CareerDocument', schema: CareerDocumentSchema },
   { name: 'GithubRepo', schema: GithubRepoSchema },
   { name: 'JobSource', schema: JobSourceSchema },
