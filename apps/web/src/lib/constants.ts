@@ -25,6 +25,7 @@ export {
   KNOWLEDGE_SOURCES,
   TOOL_LEVEL_LABELS,
   RECRUITER_STATUSES,
+  RECRUITER_STATUS_LABELS,
   WORK_MODES,
   DEFAULT_MATCH_WEIGHTS,
   DEFAULT_JOB_TITLES,
@@ -58,7 +59,11 @@ export {
   MILESTONE_LABELS,
   PROMOTION_AREAS,
 } from '@careeros/shared/dist/constants';
-export { BACKUP_KEEP, BACKUP_KIND_LABELS, CLOSED_JOB_DAYS, LOCK_MINUTES, LOG_DAYS, fileSize, type BackupKind } from '@careeros/shared/dist/data-care';
+export { BACKUP_KEEP, BACKUP_KIND_LABELS, CLOSED_JOB_DAYS, LOCK_MINUTES, LOG_DAYS, POST_DAYS, fileSize, type BackupKind } from '@careeros/shared/dist/data-care';
+export { AUTHOR_TYPES, AUTHOR_TYPE_LABELS, CONTACT_WAY_LABELS, MATCH_FACTS, POST_KINDS, POST_KIND_LABELS } from '@careeros/shared/dist/posts';
+export { ASK_FIRST, RISK_LABELS, RISK_LEVELS, type RiskLevel } from '@careeros/shared/dist/post-risk';
+export { CONTACT_STAGE_LABELS, RELATIONSHIP_LABELS } from '@careeros/shared/dist/contacts';
+export { POST_PLATFORMS, platformLabel } from '@careeros/shared/dist/post-opening';
 export { recommendationFor, RECOMMENDATION_BANDS } from '@careeros/config';
 
 /** Tiers shown as choices (8 = international onsite is opt-in). */

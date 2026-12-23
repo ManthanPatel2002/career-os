@@ -10,8 +10,8 @@ import { z } from 'zod';
 export const LANES = ['local', 'remote', 'freelance', 'other'] as const;
 export type Lane = (typeof LANES)[number];
 
-/** Kinds that are leads rather than vacancies. */
-export const LEAD_KINDS = ['freelance', 'hiring_post'] as const;
+/** Kinds that are leads rather than vacancies. A permanent job announced in a post is a vacancy like any other. */
+export const LEAD_KINDS = ['freelance'] as const;
 const LOCAL = [1, 2, 3];
 const REMOTE = [4, 6];
 

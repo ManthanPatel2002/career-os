@@ -7,7 +7,7 @@
  */
 import { ForbiddenException, Injectable } from '@nestjs/common';
 import type { AgentKey, ToolLevel } from '@careeros/ai';
-import { CLIENT_PROJECT_STATUSES, COMPANY_STAGE_LABELS, formatAmount, FREELANCE_STATUSES, FREELANCE_STATUS_LABELS, GAP_LABELS, interviewLabel, INVOICE_STATE_LABELS, JOURNAL_KIND_LABELS, PACE_LABELS, PRESENCE_TYPES, type CompanyStage, type InvoiceState, type JournalKind, type PresenceType } from '@careeros/shared';
+import { CLIENT_PROJECT_STATUSES, COMPANY_STAGE_LABELS, formatAmount, FREELANCE_STATUSES, FREELANCE_STATUS_LABELS, GAP_LABELS, interviewLabel, INVOICE_STATE_LABELS, JOURNAL_KIND_LABELS, PACE_LABELS, POST_KIND_LABELS, PRESENCE_TYPES, RISK_LABELS, platformLabel, type CompanyStage, type InvoiceState, type JournalKind, type PostKind, type PresenceType, type RiskLevel } from '@careeros/shared';
 import { z } from 'zod';
 import type { OpenRun } from '../../common/agent-run';
 import { oid } from '../../common/common';
@@ -124,6 +124,39 @@ export class AgentTools {
           return { open: total, newIn24h: fresh, lastScan: last ? { at: when(tz, last.createdAt), created: last.totals?.created ?? 0, failedSources: (last.perSource ?? []).filter((r: any) => r.error).map((r: any) => String(r.source)) } : null, newest: jobs.map((j: any) => ({ title: j.title, company: j.company ?? '', location: j.location ?? null, score: by.get(String(j._id)) ?? null })) };
         },
         say: (d) => [`**Jobs:** ${d.open} open, ${d.newIn24h} new in the last 24 hours.${d.lastScan ? ` Last scan ${d.lastScan.at}${d.lastScan.failedSources.length ? `; no answer from ${d.lastScan.failedSources.join(', ')}` : ''}.` : ' No scan has run yet.'}`, ...d.newest.slice(0, 5).map((j: any) => `- ${j.title}${j.company ? `, ${j.company}` : ''}${j.location ? ` (${j.location})` : ''}${j.score != null ? `: ${j.score}/100` : ''}`)],
+      },
+      {
+        name: 'posts.feed', agent: 'hiring_posts', level: 'read', label: 'See which hiring posts wait for you',
+        output: z.object({ waiting: n, listed: n, posts: z.array(z.object({ platform: s, title: s, kind: s, why: s.nullable() })) }),
+        run: async (u) => {
+          const [waiting, listed, rows]: any[] = await Promise.all([
+            this.db.records.countDocuments({ userId: u, state: 'check' }),
+            this.db.records.countDocuments({ userId: u, state: 'listed', channel: { $ne: null }, reading: { $ne: null } }),
+            this.db.records.find({ userId: u, state: 'check' }).select('platform reading.kind reading.openings.title reason').sort({ capturedAt: -1 }).limit(8).lean(),
+          ]);
+          return { waiting, listed, posts: rows.map((r: any) => ({ platform: platformLabel(r.platform) ?? 'Pasted text', title: r.reading?.openings?.[0]?.title?.value ?? 'No role found', kind: POST_KIND_LABELS[(r.reading?.kind ?? 'unclear') as PostKind], why: r.reason ?? null })) };
+        },
+        say: (d) => [`**Hiring posts:** ${d.waiting ? `${plural(d.waiting, 'post')} to check` : 'nothing waits for you'}, ${d.listed} led to an opening.`, ...d.posts.slice(0, 5).map((p: any) => `- ${p.title} (${p.platform}): ${p.kind.toLowerCase()}`)],
+      },
+      {
+        name: 'risk.levels', agent: 'risk_check', level: 'read', label: 'Read what is worth checking before you answer',
+        output: z.object({ checked: n, suspicious: n, high: n, openings: z.array(z.object({ title: s, company: s, level: s, reasons: z.array(s) })) }),
+        run: async (u) => {
+          const open = { userId: oid(u), hidden: { $ne: true }, status: { $nin: ['expired', 'closed'] } };
+          const [checked, suspicious, high, rows]: any[] = await Promise.all([this.db.jobs.countDocuments({ ...open, riskLevel: { $ne: null } }), this.db.jobs.countDocuments({ ...open, riskLevel: 'suspicious' }), this.db.jobs.countDocuments({ ...open, riskLevel: 'high' }), this.db.jobs.find({ ...open, riskLevel: { $in: ['suspicious', 'high'] } }).select('title company riskLevel trust').sort({ firstSeenAt: -1 }).limit(8).lean()]);
+          return { checked, suspicious, high, openings: rows.map((j: any) => ({ title: j.title, company: j.company ?? '', level: RISK_LABELS[j.riskLevel as RiskLevel], reasons: (j.trust?.reasons ?? []).slice(0, 3).map((r: any) => r.why) })) };
+        },
+        say: (d) => [d.openings.length ? `**Check before you answer:** ${d.high} high risk, ${d.suspicious} suspicious, of ${d.checked} open.` : `None of the ${d.checked} open jobs has a sign that usually deserves a second look. That does not prove they are genuine.`, ...d.openings.slice(0, 6).map((j: any) => `- ${j.title}${j.company ? `, ${j.company}` : ''} (${j.level.toLowerCase()}): ${j.reasons.join('; ')}`)],
+      },
+      {
+        name: 'lifecycle.state', agent: 'lifecycle', level: 'read', label: 'See joins, reposts and what closed',
+        output: z.object({ maybeSame: n, joined: n, reposted: n, closed7: n }),
+        run: async (u) => {
+          const mine = { userId: oid(u), mergedInto: null };
+          const [maybeSame, joined, reposted, closed7] = await Promise.all([this.db.jobs.countDocuments({ ...mine, hidden: { $ne: true }, 'maybeSame.0': { $exists: true } }), this.db.jobMerges.countDocuments({ userId: u, undoneAt: null }), this.db.jobs.countDocuments({ ...mine, repostedAt: { $ne: null } }), this.db.jobs.countDocuments({ ...mine, status: { $in: ['closed', 'expired'] }, updatedAt: { $gte: new Date(Date.now() - 7 * 86400_000) } })]);
+          return { maybeSame, joined, reposted, closed7 };
+        },
+        say: (d) => [`**Openings:** ${plural(d.maybeSame, 'opening')} may be the same as another one, for you to decide. ${d.joined} joined, ${d.reposted} posted again, ${d.closed7} closed or expired in the last 7 days.`],
       },
       {
         name: 'jobs.wording', agent: 'job_intelligence', level: 'read', label: 'Find listings with wording worth checking',
@@ -319,6 +352,11 @@ export class AgentTools {
       // Work that starts from a button on the page. Listed so each agent's reach is visible; recorded by @AgentTask.
       { name: 'resume.tailor', agent: 'resume', level: 'prepare', label: 'Tailor a resume draft for a job' },
       { name: 'evidence.assist', agent: 'evidence', level: 'prepare', label: 'Sort a note into an achievement draft' },
+      { name: 'posts.classify', agent: 'hiring_posts', level: 'prepare', label: 'Decide what a post is' },
+      { name: 'posts.extract', agent: 'hiring_posts', level: 'prepare', label: 'Read the details of a post' },
+      { name: 'risk.assess', agent: 'risk_check', level: 'prepare', label: 'Check an opening for warning signs' },
+      { name: 'lifecycle.join', agent: 'lifecycle', level: 'prepare', label: 'Join openings that are the same' },
+      { name: 'lifecycle.round', agent: 'lifecycle', level: 'prepare', label: 'Evening round: duplicates, reposts, expired openings' },
       { name: 'jobs.refine', agent: 'job_intelligence', level: 'prepare', label: 'Read requirements out of a job description' },
       { name: 'matching.explain', agent: 'matching', level: 'prepare', label: 'Explain a match in words' },
       { name: 'companies.research', agent: 'company', level: 'prepare', label: 'Gather public facts for you to accept' },

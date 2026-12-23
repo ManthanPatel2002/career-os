@@ -135,6 +135,35 @@ function Applications({ d }: { d: any }) {
   );
 }
 
+/** Hiring posts of the period, and whether they lead further than formal jobs. */
+function Posts({ p, min }: { p: any; min: number }) {
+  const NAME: Record<string, string> = { post: 'Hiring posts', listing: 'Formal jobs' };
+  const sent = p.applications.some((a: any) => a.applied);
+  return (
+    <div className="grid gap-4 lg:grid-cols-2">
+      <Card title="Hiring posts" className="min-w-0">
+        {!p.came ? <p className="py-8 text-center text-sm text-muted">No posts came in in this period. <Link className="text-brand-2" href="/hiring-feed?add=1">Add a post</Link></p> : (
+          <>
+            <p className="-mt-2 mb-3 text-[13px] text-soft">{plural(p.came, 'post')}: {p.listed} in your list, {p.waiting} to check, {p.others} not an opening or dismissed.</p>
+            <BarList legend={{ value: 'In your list', of: 'Posts that came in' }} rows={p.platforms.slice(0, 8).map((r: any) => ({ label: r.name, value: r.listed, of: r.came, text: `${r.listed} of ${r.came}` }))} />
+          </>
+        )}
+      </Card>
+      <Card title="Applications: posts and formal jobs" className="min-w-0">
+        {!sent ? <p className="py-8 text-center text-sm text-muted">Appears once you apply to a saved opening.</p> : (
+          <>
+            <table className="w-full text-sm">
+              <thead className="text-left text-xs text-muted"><tr><th className="pb-2 font-normal">Came from</th><th className="pb-2 text-right font-normal">Applied</th><th className="pb-2 text-right font-normal">Answered</th><th className="pb-2 text-right font-normal">Interview</th></tr></thead>
+              <tbody>{p.applications.map((a: any) => <tr key={a.origin} className="border-t border-line-soft"><td className="py-2.5">{NAME[a.origin]}</td><td className="text-right tabular-nums">{a.applied}</td><td className="text-right tabular-nums">{a.responded}{a.response.pct != null && ` (${Math.round(a.response.pct)}%)`}</td><td className="text-right tabular-nums">{a.interviewed}</td></tr>)}</tbody>
+            </table>
+            <p className="mt-3 text-xs text-muted">Percentages appear from {min} applications on.</p>
+          </>
+        )}
+      </Card>
+    </div>
+  );
+}
+
 function Jobs({ d }: { d: any }) {
   const roles: any[] = d.byRole.roles;
   const shown = roles.filter((r) => r.open).slice(0, 10);
@@ -146,10 +175,10 @@ function Jobs({ d }: { d: any }) {
         <ChartCard title={`Jobs found per ${d.jobsFound.unit}`} points={d.jobsFound.points} unit="jobs" first={d.jobsFound.unit === 'day' ? 'Day' : 'Week'} line empty="No jobs were found in this period." summary={`${plural(found, 'job')} in this period.`} />
         <ChartCard title="Match scores of all your jobs" points={d.matchScoreDistribution.map((x: any) => ({ key: x.range, label: x.range, value: x.count }))} unit="jobs" first="Score" empty="No scored jobs yet." note="All matches, whatever the period. The score compares a listing with your confirmed facts. It is not a chance of being hired." />
         <Card title="Matches for your target roles" className="min-w-0">
-          {!roles.length ? <p className="py-8 text-center text-sm text-muted">Name your target roles in <Link className="text-brand-2" href="/profile?tab=edit">your profile</Link>.</p> : (
+          {!roles.length ? <p className="py-8 text-center text-sm text-muted">Name your target roles in <Link className="text-brand-2 underline" href="/profile?tab=edit">your profile</Link>.</p> : (
             <>
               {shown.length > 0 && <BarList legend={{ value: `Score ${d.byRole.minScore} or more`, of: 'All open listings' }} rows={shown.map((r) => ({ label: r.role, value: r.strong, of: r.open, text: `${r.strong} of ${r.open}` }))} />}
-              {none.length > 0 && <p className="mt-3 text-sm text-muted">No open listings: {none.join(', ')}. <Link className="text-brand-2" href="/profile?tab=edit">Change target roles</Link></p>}
+              {none.length > 0 && <p className="mt-3 text-sm text-muted">No open listings: {none.join(', ')}. <Link className="text-brand-2 underline" href="/profile?tab=edit">Change target roles</Link></p>}
               <p className="mt-3 text-xs text-muted">Open listings now, found by their title. A listing can count for more than one role.</p>
             </>
           )}
@@ -163,6 +192,7 @@ function Jobs({ d }: { d: any }) {
           ) : <p className="py-8 text-center text-sm text-muted">Import jobs and compute matches first.</p>}
         </Card>
       </div>
+      <Posts p={d.posts} min={d.minSample} />
     </>
   );
 }

@@ -10,7 +10,7 @@ import { DuplicateList } from '@/components/contact-merge';
 import { ContactPanel } from '@/components/contact-panel';
 import { Badge, Button, Empty, ErrorBox, Input, Loading, Modal, PageHeader, Pager, Select, Split, cn, table, type Tone } from '@/components/ui';
 import { qs } from '@/lib/api';
-import { CONTACT_CATEGORIES, CONTACT_CATEGORY_LABELS, RECRUITER_STATUSES, dayInput, daysAgo, localDay, plural, shortWhen } from '@/lib/constants';
+import { CONTACT_CATEGORIES, CONTACT_CATEGORY_LABELS, CONTACT_STAGE_LABELS, RECRUITER_STATUSES, RECRUITER_STATUS_LABELS, dayInput, daysAgo, localDay, plural, shortWhen } from '@/lib/constants';
 import { useApi } from '@/lib/hooks';
 
 type Focus = '' | 'due' | 'quiet';
@@ -42,7 +42,7 @@ function Contacts({ preset }: { preset?: 'recruiter' }) {
   const [add, setAdd] = useState(false);
   const [pairs, setPairs] = useState(false);
   const set = (v: Partial<typeof f>) => { setF({ ...f, ...v }); setPage(1); setOpen(null); };
-  const params = { page, limit: LIMIT, q: f.q, status: f.focus === 'quiet' ? '' : f.status, category: f.category, followUpDue: f.focus === 'due' ? 'true' : '', quiet: f.focus === 'quiet' ? 'true' : '' };
+  const params = { page, limit: LIMIT, q: f.q, status: f.focus === 'quiet' || f.status.startsWith('stage:') ? '' : f.status, stage: f.focus !== 'quiet' && f.status.startsWith('stage:') ? f.status.slice(6) : '', category: f.category, followUpDue: f.focus === 'due' ? 'true' : '', quiet: f.focus === 'quiet' ? 'true' : '' };
   const list = useApi<any>(['recruiters', params], `/contacts${qs(params)}`);
   const sum = useApi<any>(['recruiters', 'summary'], '/contacts/summary');
   const twins = useApi<any[]>(['contact-pairs', 'all'], '/contacts/duplicates');
@@ -74,7 +74,9 @@ function Contacts({ preset }: { preset?: 'recruiter' }) {
         <button type="button" aria-pressed={f.focus === 'quiet'} className={pill(f.focus === 'quiet')} title="Nothing from either side for 60 days" onClick={() => set({ focus: f.focus === 'quiet' ? '' : 'quiet' })}>Gone quiet</button>
         <Select value={f.status} disabled={f.focus === 'quiet'} onChange={(e) => set({ status: e.target.value })} className="!h-8 !w-36 !py-0 text-[13px]" aria-label="Status">
           <option value="">Any status</option>
-          {RECRUITER_STATUSES.map((s) => <option key={s} value={s}>{s.replace(/_/g, ' ')}</option>)}
+          {RECRUITER_STATUSES.map((s) => <option key={s} value={s}>{RECRUITER_STATUS_LABELS[s]}</option>)}
+          <option value="stage:not_contacted">{CONTACT_STAGE_LABELS.not_contacted}</option>
+          <option value="stage:drafted">{CONTACT_STAGE_LABELS.drafted}</option>
         </Select>
         {!!twins.data?.length && <button type="button" className="text-[13px] font-semibold text-brand-2 hover:underline" onClick={() => setPairs(true)}>{plural(twins.data.length, 'possible duplicate')}: review</button>}
       </div>
@@ -98,7 +100,7 @@ function Contacts({ preset }: { preset?: 'recruiter' }) {
                           <button type="button" className="break-words text-left text-[13px] font-semibold hover:text-brand-2" onClick={(e) => { e.stopPropagation(); setOpen(r._id); }}>{r.name}</button>
                           <div className="break-words text-xs text-soft">{[r.role, r.company].filter(Boolean).join(' · ')}</div>
                           <div className="mt-1 sm:hidden"><Badge tone={TONE[r.category]}>{CONTACT_CATEGORY_LABELS[r.category as 'recruiter'] ?? 'Contact'}</Badge></div>
-                          {r.status === 'do_not_contact' && <Badge tone="red">do not contact</Badge>}
+                          {r.status === 'do_not_contact' ? <Badge tone="red">do not contact</Badge> : (r.stage || r.status !== 'new') && <span className="mt-0.5 block text-xs text-muted">{r.stage ? CONTACT_STAGE_LABELS[r.stage as 'drafted'] : RECRUITER_STATUS_LABELS[r.status as 'new']}</span>}
                         </th>
                         <td className={cn(table.td, 'max-sm:hidden')}><Badge tone={TONE[r.category]}>{CONTACT_CATEGORY_LABELS[r.category as 'recruiter'] ?? 'Contact'}</Badge></td>
                         <td className={cn(table.td, 'text-[13px] max-md:hidden')}>{r.lastContactedAt ? `${upper(daysAgo(r.lastContactedAt))}${r.lastChannel ? ` · ${SHORT[r.lastChannel] ?? r.lastChannel}` : ''}` : <span className="text-muted">Not yet</span>}</td>

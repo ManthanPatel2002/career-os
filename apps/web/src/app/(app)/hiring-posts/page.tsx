@@ -1,6 +1,6 @@
 import { redirect } from 'next/navigation';
 
-/** Hiring posts are part of the leads page; the old link opens the dialog to paste one. */
+/** The old address of this page. */
 export default function HiringPosts() {
-  redirect('/jobs/freelance?paste=1');
+  redirect('/hiring-feed?add=1');
 }

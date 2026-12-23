@@ -184,6 +184,8 @@ export class FreelanceService {
       const dup: any = await this.db.freelance.findOne({ userId, jobId: job._id }).lean();
       if (dup) return { ...dup, duplicate: true };
       base = { jobId: job._id, title: job.title, client: job.company ?? null, platform: job.sourceLabel ?? job.source, url: job.url ?? null, budget: job.budget ?? job.salaryText ?? null, duration: job.duration ?? null, deadline: job.deadline ?? null };
+      const person: any = input.contactId ? null : await this.db.recruiters.findOne({ userId, deletedAt: null, status: { $ne: 'do_not_contact' }, jobIds: job._id }).select('_id').lean();
+      if (person) base.contactId = person._id;
     }
     const doc = await this.db.freelance.create({
       userId,

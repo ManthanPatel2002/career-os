@@ -1,0 +1,21 @@
+From: =?UTF-8?Q?Ren=C3=A9e_Fixture?= <renee@quillmere.example.com>
+To: you@example.com
+Subject: =?UTF-8?B?V2UgYXJlIGhpcmluZyBhIERhdGEgQW5hbHlzdA==?=
+Date: Mon, 21 Dec 2026 09:00:00 +0530
+Message-ID: <fixture-hiring-1@quillmere.example.com>
+MIME-Version: 1.0
+Content-Type: multipart/alternative; boundary="b1"
+
+--b1
+Content-Type: text/plain; charset=utf-8
+Content-Transfer-Encoding: quoted-printable
+
+We are hiring a Data Analyst at Quillmere, Pune.
+Experience: 2-4 years. Skills: SQL, Excel, Power BI. The work is done in the=
+ office.
+Apply: jobs@quillmere.example.com
+--b1
+Content-Type: text/html; charset=utf-8
+
+<p>We are hiring a <b>Data Analyst</b> at Quillmere, Pune.</p>
+--b1--

@@ -11,10 +11,11 @@ import { safetyOf } from '../../common/safety';
 import { JobsModule, JobsService } from '../jobs/jobs';
 import { MatchingModule, MatchingService } from '../matching/matching';
 import { NotificationsModule, NotificationsService } from '../notifications/notifications';
+import { PostsModule, PostsService } from '../posts/posts';
 import { ProfileModule, ProfileService } from '../profile/profile';
 import { ADAPTERS, ADAPTER_MAP, BOARD_PROVIDERS, MIN_INTERVAL_MINUTES, type RawJob, HttpError, buildCustomAdapter, discoverBoards, customSourceDefSchema, type AdapterContext, type CustomSourceDef, type JobSourceAdapter } from '@careeros/integrations';
 import { createHash, randomBytes } from 'node:crypto';
-import { CIRCUIT_BREAKER_DEFAULTS, DEFAULT_MIN_INTERVAL_MINUTES } from '@careeros/config';
+import { CIRCUIT_BREAKER_DEFAULTS, DEFAULT_MIN_INTERVAL_MINUTES, restMinutes as restFor } from '@careeros/config';
 import { config } from '../../config';
 
 /** Implemented by the MCP module; registered at runtime so job sources can use MCP tools without a module cycle. */
@@ -36,12 +37,18 @@ export class JobSourcesService {
     private readonly notifications: NotificationsService,
     private readonly profile: ProfileService,
     private readonly audit: AuditService,
+    private readonly posts: PostsService,
   ) {}
 
   private async ctx(userId: string, key: string): Promise<AdapterContext & { doc: any }> {
     const doc: any = await this.db.sources.findOne({ userId, key }).select('+credentialsEnc').lean();
     const creds = doc?.credentialsEnc ? JSON.parse(this.crypto.decrypt(doc.credentialsEnc) ?? '{}') : {};
-    return { credentials: creds, options: doc?.options ?? {}, fetch: doc?.custom ? guardedFetch : fetch, userAgent: config().HTTP_USER_AGENT, doc };
+    return { credentials: creds, options: doc?.options ?? {}, fetch: doc?.custom || (ADAPTER_MAP.get(key)?.info.guarded && this.typed(doc)) ? guardedFetch : fetch, userAgent: config().HTTP_USER_AGENT, doc };
+  }
+
+  /** Has the user typed an address of their own? The addresses CareerOS brings along are known. */
+  private typed(doc: any) {
+    return ['server', 'feeds', 'postFeeds'].some((k) => !!String(doc?.options?.[k] ?? '').trim());
   }
 
   /** Build the adapter for a key: built-in from code, custom from its stored definition. */
@@ -85,6 +92,7 @@ export class JobSourcesService {
         options: d?.options ?? {},
         health: d?.health ?? null,
         lastRunAt: d?.lastRunAt ?? null,
+        lastOkAt: d?.lastOkAt ?? (d?.lastStatus === 'ok' ? d.lastRunAt : null) ?? null,
         lastStatus: d?.lastStatus ?? 'never',
         lastError: d?.lastError ?? null,
         lastCount: d?.lastCount ?? null,
@@ -187,7 +195,7 @@ export class JobSourcesService {
   /** Switches on the open job sites that need no account or key. One you switched off yourself stays off. */
   async enableFree(userId: string, keys?: string[]) {
     const known = new Set((await this.db.sources.find({ userId }).select('key').lean() as any[]).map((d) => d.key));
-    const free = ADAPTERS.filter((a) => ['public_api', 'feed'].includes(a.info.access) && !a.info.credentials.length && !known.has(a.info.key) && (!keys || keys.includes(a.info.key)));
+    const free = ADAPTERS.filter((a) => ['public_api', 'feed'].includes(a.info.access) && !a.info.credentials.length && !a.info.optIn && !known.has(a.info.key) && (!keys || keys.includes(a.info.key)));
     for (const a of free) await this.db.sources.updateOne({ userId, key: a.info.key }, { $set: { enabled: true }, $setOnInsert: { userId, key: a.info.key } }, { upsert: true });
     if (free.length) await this.audit.log({ userId, action: 'job_source.enable_free', meta: { keys: free.map((a) => a.info.key) } });
     return { enabled: free.map((a) => ({ key: a.info.key, label: a.info.label })) };
@@ -297,7 +305,9 @@ export class JobSourcesService {
               return true;
             })
           : raws;
-        const r = await this.jobs.ingest(userId, fresh, key, a.info.label, rules);
+        const r = await this.jobs.ingest(userId, fresh.filter((x) => !x.post), key, a.info.label, rules);
+        const p = await this.takePosts(userId, fresh, key, a.info.label, rules);
+        r.createdIds.push(...p.createdIds);
         createdIds.push(...r.createdIds);
         toMatch.push(...r.createdIds, ...(r.changedIds ?? []));
         const newest = raws.reduce<number>((m, x) => Math.max(m, x.postedAt?.getTime() ?? 0), cursor?.lastPostedAt ? new Date(cursor.lastPostedAt).getTime() : 0);
@@ -307,15 +317,15 @@ export class JobSourcesService {
           { $set: { seen: [...new Set(allSigs)].slice(0, 3000), ...(newest ? { lastPostedAt: new Date(newest) } : {}), [mode === 'full' ? 'lastFullScanAt' : 'lastIncrementalAt']: new Date() }, $setOnInsert: { userId, key } },
           { upsert: true },
         );
-        perSource.push({ ...base, fetched: r.fetched + olderThanCursor + unchanged, created: r.created, updated: r.updated, duplicates: r.duplicates, skipped: r.skipped, filtered: r.filtered, olderThanCursor, unchanged, rematched: r.changedIds?.length ?? 0, durationMs: Date.now() - t0, attempts });
-        await this.db.sources.updateOne({ userId, key }, { $set: { lastRunAt: new Date(), lastFetchAt: new Date(), lastStatus: 'ok', lastError: null, lastCount: raws.length, consecutiveFailures: 0, circuitOpenUntil: null, health: { ok: true, detail: `Last run fetched ${raws.length} listings`, checkedAt: new Date() } }, $setOnInsert: { userId, key } }, { upsert: true });
+        perSource.push({ ...base, fetched: r.fetched + p.fetched + olderThanCursor + unchanged, created: r.created + p.listed, updated: r.updated + p.updated, duplicates: r.duplicates + p.known, skipped: r.skipped + p.filed, filtered: r.filtered + p.leftOut, toCheck: p.check, olderThanCursor, unchanged, rematched: r.changedIds?.length ?? 0, durationMs: Date.now() - t0, attempts });
+        await this.db.sources.updateOne({ userId, key }, { $set: { lastRunAt: new Date(), lastFetchAt: new Date(), lastOkAt: new Date(), lastStatus: 'ok', lastError: null, lastCount: raws.length, consecutiveFailures: 0, circuitOpenUntil: null, health: { ok: true, detail: `Last run fetched ${raws.length} listings`, checkedAt: new Date() } }, $setOnInsert: { userId, key } }, { upsert: true });
       } catch (e) {
         const msg = (e as Error).message.slice(0, 300);
         const blocked = (e instanceof HttpError && (e.status === 401 || e.status === 403)) || /bot protection|captcha/i.test(msg);
         const failures = (doc?.consecutiveFailures ?? 0) + 1;
         const stop = blocked && safety.stopOnBlock;
         const open = stop || failures >= CIRCUIT_BREAKER_DEFAULTS.failureThreshold;
-        const restMinutes = stop ? 24 * 60 : CIRCUIT_BREAKER_DEFAULTS.coolDownMinutes;
+        const restMinutes = stop ? 24 * 60 : restFor(failures);
         perSource.push({ ...base, error: msg, durationMs: Date.now() - t0, attempts });
         await this.db.sources.updateOne(
           { userId, key },
@@ -345,6 +355,23 @@ export class JobSourcesService {
     return { searchId: String(search._id), mode, status, totals, perSource, highMatchAlerts: highAlerts, noSourcesEnabled: !keys.length, attemptedSources: attempted.length, skippedSources: perSource.length - attempted.length };
   }
 
+  /** Posts by people are read one by one, oldest first, so an update meets the post it updates. Rules read them; a model reads only posts you add yourself. */
+  private async takePosts(userId: string, raws: RawJob[], key: string, label: string, rules: ScanRules) {
+    const out = { fetched: 0, listed: 0, known: 0, updated: 0, check: 0, filed: 0, leftOut: 0, createdIds: [] as string[] };
+    for (const x of raws.filter((r) => r.post).sort((a, b) => (a.postedAt?.getTime() ?? 0) - (b.postedAt?.getTime() ?? 0))) {
+      out.fetched++;
+      const r = await this.posts.take(userId, { ...x.post!, url: x.url, postedAt: x.postedAt, channel: 'source', source: key, sourceLabel: label, externalId: x.externalId }, rules, { ai: false });
+      out.createdIds.push(...r.jobIds);
+      out.listed += r.jobIds.length;
+      out.updated += r.changed.length;
+      if (r.result === 'known') out.known++;
+      if (r.result === 'check') out.check++;
+      if (r.result === 'filed') out.filed++;
+      if (r.result === 'left_out') out.leftOut++;
+    }
+    return out;
+  }
+
   async alertHighMatches(userId: string, jobIds: string[]) {
     if (!jobIds.length) return 0;
     const s: any = await this.db.settings.findOne({ userId }).select('notifications').lean();
@@ -356,7 +383,7 @@ export class JobSourcesService {
       const job: any = await this.db.jobs.findOne({ _id: m.jobId }).select('title company kind locationTier notifiedScore').lean();
       if (!job || (job.notifiedScore != null && Math.abs(job.notifiedScore - m.score) < 5)) continue;
       const created = await this.notifications.notify(userId, {
-        type: job.kind === 'freelance' || job.kind === 'hiring_post' ? 'freelance' : 'high_match',
+        type: job.kind === 'freelance' ? 'freelance' : 'high_match',
         title: `${m.score}% match: ${job.title}`,
         body: `${job.company ?? 'Unknown company'} · ${labels[job.locationTier as 0] ?? ''}`,
         link: `/job/${job._id}`,
@@ -461,7 +488,7 @@ export class JobSearchController {
 }
 
 @Module({
-  imports: [JobsModule, MatchingModule, NotificationsModule, ProfileModule],
+  imports: [JobsModule, MatchingModule, NotificationsModule, PostsModule, ProfileModule],
   providers: [JobSourcesService],
   controllers: [JobSourcesController, JobSearchController],
   exports: [JobSourcesService],

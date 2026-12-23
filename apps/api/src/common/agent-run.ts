@@ -39,6 +39,21 @@ export function noteModelCall(u: UsageRecord) {
   current.getStore()?.models.push({ task: u.task, prompt: u.prompt, providerId: u.providerId, model: u.model, ok: u.ok, ms: u.latencyMs, tokens: u.inputTokens + u.outputTokens });
 }
 
+/** Work that is one step of the open run: it is listed with its name, time and result. Outside a run it is only done. */
+export async function agentStep<T>(agent: string, tool: string, fn: () => Promise<T>, level: ToolLevel = 'read'): Promise<T> {
+  const run = current.getStore();
+  const t0 = Date.now();
+  const note = (ok: boolean, error?: string) => run && run.steps.length < 200 && run.steps.push({ agent, tool, level, ok, attempts: 1, ms: Date.now() - t0, ...(error ? { error } : {}) });
+  try {
+    const out = await fn();
+    note(true);
+    return out;
+  } catch (e) {
+    note(false, String((e as Error).message ?? e).slice(0, 200));
+    throw e;
+  }
+}
+
 @Injectable()
 export class AgentRuns {
   private readonly log = new Logger('AgentRuns');

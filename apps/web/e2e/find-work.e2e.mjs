@@ -92,8 +92,7 @@ describe('Finding work', () => {
   });
 
   test('freelance leads: a pasted post, a reply that only counts as sent when confirmed, and the pipeline follows', async () => {
-    await page.goto(`${WEB}/hiring-posts`);
-    await page.waitForURL(/\/jobs\/freelance/);
+    await page.goto(`${WEB}/jobs/freelance?paste=1`);
     await page.getByLabel('Post text').fill('Looking for a freelance React and Node.js developer to build a booking page. Budget ₹60,000 fixed, 3-4 weeks. Send me a message.');
     await page.getByRole('button', { name: 'Extract details' }).click();
     await page.getByLabel('Role').fill('FIXTURE booking page');

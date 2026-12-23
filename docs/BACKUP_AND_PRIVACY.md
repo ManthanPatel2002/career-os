@@ -40,7 +40,7 @@ The containers run as user 10001, so that user must be able to write there. `BAC
 
 Emails planned in the backup are cancelled and never sent. What you decided about privacy, backups and connected accounts stays as it is now. While a restore runs you can read, but not change anything.
 
-`infrastructure/scripts/backup.sh` still exists. It copies the whole database, all accounts and the encrypted keys, for moving a complete installation.
+`infrastructure/scripts/backup.sh` still exists. It copies the whole database, all accounts and the encrypted keys, for moving a complete installation. `restore.sh` first reads the backup to its end, then empties the database, then fills it. So nothing of a newer version stays behind when you go back.
 
 ## Lock
 
@@ -56,7 +56,7 @@ Passwords, keys and file paths are not in any of them.
 
 ## Old records
 
-Two choices, both off until you make them: delete closed jobs after some time, and keep the log of agents and tools for a shorter time. Before you choose, the page says how many records go. Jobs you saved, applied to, added yourself or linked to a contact always stay. Your change history always stays.
+Two choices are off until you make them: delete closed jobs after some time, and keep the log of agents and tools for a shorter time. A third one starts at 30 days: the text of posts that you dismissed or that were no openings is deleted; its address stays, so the post does not come back. Before you choose, the page says how many records go. Jobs you saved, applied to, added yourself or linked to a contact always stay. Your change history always stays.
 
 ## Delete everything
 

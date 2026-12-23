@@ -4,6 +4,21 @@ Legend: ✅ implemented and verified by tests or a live run · 🟡 implemented,
 
 _Last updated: 2026-12-23. Plan: [PLAN_V2.md](PLAN_V2.md); all milestones M1–M12 are done. Tests: [TEST_REPORT.md](TEST_REPORT.md)._
 
+## Social hiring progress (branch `feature/social-hiring`, plan: [SOCIAL_DISCOVERY_PLAN.md](SOCIAL_DISCOVERY_PLAN.md))
+
+| Step | State | What it delivered |
+| --- | --- | --- |
+| **S0** base | ✅ | `origin` (listing or post) apart from the kind of work, `source_records` for original texts, an upgrade that can run twice, 200 labelled example posts and a measuring script |
+| **S1** reading posts | ✅ | Rules decide what a post is and read its details, each with its quote and sureness. A model may help when you allow it; what it says must stand in the post |
+| **S2** adding posts | ✅ | *Hiring feed* with the tabs To check, In your list, Not openings and Dismissed. Add a post by text, address, picture (read on this computer), PDF, Word, text or email file. Correct every detail; the original text stays |
+| **S3** judging | ✅ | Match with the number of known facts, risk level with reasons and your own report, joins, reposts, updates, closing. The job page shows every source with its text and can undo a join |
+| **S4** people and messages | ✅ | Contacts from an opening, new statuses, stages and relationship counted from the records, WhatsApp text (opened by you, never sent), proposal from a post, and a second yes before documents go to a contact whose opening looks suspicious |
+| **S5** one list | ✅ | *Job research* holds formal jobs and hiring posts: switch with counts, all filters, list and cards |
+| **S6** job alerts by email | ✅ | `posts/alerts.ts`, `gmail-alerts.tsx`. Only Gmail labels the user chose, every 30 minutes. Tested with a fake Google; no real mailbox was used |
+| **S7** browser button | ✅ | `apps/browser-button`, `posts/capture.ts`. Real extension tested in Chromium. The click in the right-click menu itself is raised by the test; Edge and Brave were not tried |
+| **S8** public sources, schedule | ✅ | Mastodon, Bluesky, Hacker News and news feeds through the post reader. The first three tested live on 2026-12-23. Evening round at 21:00, service states on *Accounts* |
+| **S9** finish | ✅ | Analytics for posts, final measurement, update and way back rehearsed in Docker, 1,000 tests passed, [HIRING_POSTS.md](HIRING_POSTS.md) and the [report](SOCIAL_DISCOVERY_REPORT.md). Merged into `main` on 2026-12-23 with the owner's approval. Open: the update of the PC (approved) and the real Gmail |
+
 ## Redesign progress (branch `feature/ui-redesign`, plan: [REDESIGN_PLAN.md](REDESIGN_PLAN.md))
 
 | Step | State | What it delivered |

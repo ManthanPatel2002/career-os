@@ -27,16 +27,22 @@ import { GithubModule, GithubService } from '../github/github';
 import { DbService } from '../../database/database.module';
 import { EmailModule, EmailService } from '../email/email';
 import { JobSourcesModule, JobSourcesService } from '../job-sources/job-sources';
+import { nextOccurrence } from '../../common/cron';
+import { AlertsModule, GmailAlertsService } from '../posts/alerts';
+import { CaptureModule, CaptureService } from '../posts/capture';
 import { MCP_CATALOG, McpModule, McpService } from '../mcp/mcp';
 
 export type AccountState = 'connected' | 'needs_auth' | 'not_connected' | 'not_configured' | 'error' | 'revoked' | 'assisted';
+
+/** What a service is for you right now, in the words of the page. "connected" is only said after it really answered. */
+export type ServiceState = 'connected' | 'available' | 'requires_authorisation' | 'requires_credentials' | 'restricted' | 'not_supported' | 'temporarily_unavailable' | 'error';
 
 export interface AccountCard {
   /** Stable id used by the revoke route: gmail, github, mcp:<id>, source:<key>, or a platform key. */
   id: string;
   platform: string;
   label: string;
-  group: 'communication' | 'code' | 'job_platforms' | 'ai' | 'data' | 'mcp' | 'job_apis' | 'calendar';
+  group: 'communication' | 'posts' | 'code' | 'job_platforms' | 'ai' | 'data' | 'mcp' | 'job_apis' | 'calendar';
   mode: 'oauth' | 'api_key' | 'mcp' | 'assisted' | 'link' | 'local' | 'none';
   state: AccountState;
   /** Safe to show: an email address or username the user connected; never a token. */
@@ -49,6 +55,11 @@ export interface AccountCard {
   note: string;
   health: { ok: boolean; detail: string; checkedAt: Date | null } | null;
   lastSyncAt: Date | null;
+  service: ServiceState;
+  /** When CareerOS asks it again by itself. */
+  nextSyncAt: Date | null;
+  limits: string | null;
+  lastError: string | null;
   tokenExpiry: string | null;
   stats: Record<string, number>;
   actions: { connectHref?: string; revoke?: boolean; revokeNote?: string };
@@ -71,8 +82,19 @@ const READS_ACTS: Record<string, [string, string]> = {
   indeed: ['Job search through Indeed’s own server', 'You apply on the job page'],
   dice: ['Job search through Dice’s own server', 'You apply on the job page'],
   upwork: ['Project search through Upwork’s own server', 'You send the proposal on Upwork'],
+  mastodon: ['Public posts under your hashtags', 'Nothing: you answer on Mastodon'],
+  bluesky: ['Public posts under your hashtags', 'Nothing: you answer on Bluesky'],
+  hackernews: ['The public hiring threads', 'Nothing: you answer on Hacker News'],
+  rss: ['The feeds you name', 'Nothing: you answer on the page'],
+  browser_button: ['The text you select, when you click', 'Adds it to your Hiring feed'],
+  reddit: ['Posts you paste', 'Nothing'],
+  chat_groups: ['Text or screenshots you add', 'Prepares text; you send it yourself'],
   google_calendar: ['Nothing', 'Nothing. Each interview can be downloaded as a calendar file'],
 };
+
+const serviceOf = (c: { state: AccountState; mode: string; actions: { connectHref?: string } }): ServiceState =>
+  c.state === 'connected' ? 'connected' : c.state === 'needs_auth' || c.state === 'revoked' ? 'requires_authorisation' : c.state === 'error' ? 'error' : c.state === 'assisted' ? 'restricted'
+    : c.mode === 'none' || !c.actions.connectHref ? 'not_supported' : c.state === 'not_configured' ? 'requires_credentials' : c.mode === 'oauth' ? 'requires_authorisation' : 'available';
 
 const capOf = (c: PlatformCapability | undefined) => (c ? { discover: c.discover, apply: c.apply, message: c.message, email: c.email } : null);
 
@@ -86,6 +108,8 @@ export class AccountsService {
     private readonly sources: JobSourcesService,
     private readonly github: GithubService,
     private readonly ai: AiService,
+    private readonly capture: CaptureService,
+    private readonly alerts: GmailAlertsService,
   ) {}
 
   async list(userId: string) {
@@ -99,9 +123,17 @@ export class AccountsService {
       this.db.repos.findOne({ userId }).sort({ updatedAt: -1 }).select('updatedAt').lean() as Promise<any>,
       this.countBySite(this.db.jobs, userId, 'url'),
       this.countAppsBySite(userId),
-      this.db.jobs.countDocuments({ userId, kind: 'hiring_post' }),
+      this.db.jobs.countDocuments({ userId, origin: 'post', mergedInto: null }),
     ]);
-    const cards: Omit<AccountCard, 'reads' | 'acts' | 'testable' | 'test'>[] = [];
+    const [buttonStatus, alerts, rules, zone] = await Promise.all([
+      this.capture.status(userId),
+      this.alerts.status(userId, false),
+      this.db.rules.find({ userId, enabled: true, task: { $in: ['full_scan', 'daily_research', 'incremental_scan'] } }).select('cron timezone').lean() as Promise<any[]>,
+      this.db.timeZone(userId),
+    ]);
+    const button = { ...buttonStatus, lastUsedAt: buttonStatus.keys.find((k: any) => k.lastUsedAt)?.lastUsedAt ?? null };
+    const nextScan = rules.map((r) => nextOccurrence(r.cron, r.timezone || zone)).filter((d): d is Date => !!d).sort((a, b) => +a - +b)[0] ?? null;
+    const cards: Array<Omit<AccountCard, 'reads' | 'acts' | 'testable' | 'test' | 'service' | 'nextSyncAt' | 'limits' | 'lastError'> & Partial<Pick<AccountCard, 'service' | 'nextSyncAt' | 'limits' | 'lastError'>>> = [];
 
     // Gmail (send-only OAuth).
     const g = gmail.account;
@@ -119,6 +151,9 @@ export class AccountsService {
       note: gmail.note ?? (gmail.reading?.enabled ? 'Reading answers is on: Google’s permission covers the whole mailbox, and CareerOS opens only messages from your contacts and applications.' : 'Send-only permission: CareerOS cannot read your inbox. Every email is shown to you and needs your approval before it is sent.'),
       health: g ? { ok: gmail.connected, detail: g.lastError ?? (gmail.connected ? 'Token stored encrypted' : `Status: ${g.status}`), checkedAt: null } : null,
       lastSyncAt: g?.connectedAt ?? null,
+      nextSyncAt: alerts.nextCheckAt,
+      limits: 'Job alerts: every 30 minutes, up to 100 emails at a time. Sending: your own daily limit.',
+      lastError: g?.lastError ?? alerts.lastError,
       tokenExpiry: gmail.connected ? 'Access token refreshes automatically; valid until you revoke it' : null,
       stats: { sent: await this.db.emails.countDocuments({ userId, status: 'sent' }) },
       actions: { connectHref: '/accounts?open=gmail', revoke: gmail.connected },
@@ -200,6 +235,8 @@ export class AccountsService {
         label: c.label,
         group: 'job_platforms',
         mode: 'mcp',
+        // Dice works without a sign-in; the others ask for one.
+        ...(!s && key !== 'dice' && c.officialMcp?.url ? { service: 'requires_authorisation' as const } : {}),
         state: !s ? 'not_connected' : s.status === 'connected' ? 'connected' : s.status === 'needs_auth' ? 'needs_auth' : s.status === 'error' ? 'error' : 'not_connected',
         identifier: null,
         scopes: s ? (((MCP_CATALOG.find((x) => x.key === key) as { scope?: string } | undefined)?.scope ?? '').split(' ').filter(Boolean)) : [],
@@ -258,8 +295,36 @@ export class AccountsService {
         tokenExpiry: keySet ? 'API keys do not expire unless the provider revokes them' : null,
         stats: { lastCount: s.lastCount ?? 0 },
         actions: { connectHref: '/integrations', revoke: keySet },
+        ...this.syncOf(s, nextScan),
       });
     }
+
+    // Where posts come from: public sources, the browser button, and what no program may read.
+    for (const key of ['mastodon', 'bluesky', 'hackernews', 'rss']) {
+      const s: any = sourceList.find((x: any) => x.key === key);
+      if (!s) continue;
+      cards.push({
+        id: `source:${key}`, platform: key, label: s.label, group: 'posts', mode: 'link',
+        state: s.state === 'connected' ? 'connected' : s.state === 'error' ? 'error' : 'not_connected',
+        identifier: key === 'mastodon' ? (s.options?.server || 'mastodon.social') : null, scopes: [],
+        can: { discover: 'official_api', apply: 'manual', message: 'manual', email: 'manual' }, canCondition: null,
+        note: `${s.description} ${s.terms}`,
+        health: s.health ? { ok: !!s.health.ok, detail: s.health.detail, checkedAt: s.health.checkedAt ?? null } : null,
+        lastSyncAt: s.lastOkAt ?? null, tokenExpiry: null, stats: { lastCount: s.lastCount ?? 0 },
+        actions: { connectHref: '/integrations', revoke: s.enabled, revokeNote: 'The source is switched off. Its posts and your settings stay.' },
+        ...this.syncOf(s, nextScan),
+      });
+    }
+    cards.push({
+      id: 'browser_button', platform: 'browser_button', label: 'Browser button', group: 'posts', mode: 'api_key', state: button.lastUsedAt ? 'connected' : 'not_connected', service: button.lastUsedAt ? 'connected' : 'available',
+      identifier: button.keys.length ? `${button.keys.length} ${button.keys.length === 1 ? 'key' : 'keys'}` : null, scopes: ['add posts, nothing else'], can: null, canCondition: null,
+      note: 'For Chrome, Edge and Brave. It hands over the text you selected and the address of the page, only when you click it. LinkedIn may dislike any extension: copy and paste stays the safest way there.',
+      health: null, lastSyncAt: button.lastAt, tokenExpiry: button.keys.length ? 'Each key ends after a year' : null, stats: { posts: button.added }, actions: { connectHref: '/accounts?open=browser_button' },
+    });
+    for (const [id, label, note] of [
+      ['reddit', 'Reddit', 'Reddit must approve each program, and new access is being ended. Paste a post, or use the browser button.'],
+      ['chat_groups', 'WhatsApp and Telegram groups', 'There is no permitted way for a program to read a group as a member. Paste the text or add a screenshot.'],
+    ] as const) cards.push({ id, platform: id, label, group: 'posts', mode: 'none', state: 'assisted', service: 'not_supported', identifier: null, scopes: [], can: { discover: 'manual', apply: 'manual', message: 'manual', email: 'manual' }, canCondition: null, note, health: null, lastSyncAt: null, tokenExpiry: null, stats: {}, actions: { connectHref: '/hiring-feed?add=1' } });
 
     cards.push({
       id: 'google_calendar',
@@ -313,15 +378,21 @@ export class AccountsService {
     const tests = new Map(((await this.db.accounts.find({ userId, 'test.at': { $exists: true } }).select('platform test').lean()) as any[]).map((a) => [a.platform as string, a.test]));
     const accounts = cards.map((c): AccountCard => {
       const s: any = c.id.startsWith('mcp:') ? servers.find((x: any) => `mcp:${x.id}` === c.id) : null;
-      const [reads, acts] = c.platform === 'gmail' && gmail.reading?.enabled ? ['Answers from your contacts and applications', READS_ACTS.gmail![1]]
+      const [reads, acts] = c.platform === 'gmail' && (gmail.reading?.enabled || alerts.enabled) ? [[gmail.reading?.enabled && 'Answers from your contacts and applications', alerts.enabled && `job alerts in ${alerts.labels.length} ${alerts.labels.length === 1 ? 'label' : 'labels'}`].filter(Boolean).join('; ').replace(/^j/, 'J'), READS_ACTS.gmail![1]]
         : READS_ACTS[c.platform] ?? (c.group === 'ai' ? [c.state !== 'connected' ? 'Nothing now' : c.mode === 'local' || providers.find((p) => `ai:${p.id}` === c.id)?.allowPersonalData ? 'Job texts and your profile' : 'Job texts only', 'Writes drafts for you to check']
         : c.group === 'data' ? ['Everything', 'Stores everything']
         : s ? [`${s.toolSummary.read} reading ${s.toolSummary.read === 1 ? 'tool' : 'tools'}`, s.toolSummary.external ? `${s.toolSummary.external} that act outside, each after your approval` : 'Nothing outside CareerOS']
         : ['Its job listings', 'Nothing: you apply on the job page']);
       const testable = ['gmail', 'github', 'portfolio', 'database'].includes(c.id) ? ['connected', 'error'].includes(c.state) : c.id.startsWith('ai:') ? c.state === 'connected' : c.id.startsWith('mcp:') ? c.state !== 'needs_auth' : c.id.startsWith('source:') && c.state !== 'not_configured';
-      return { ...c, reads: reads!, acts: acts!, testable, test: tests.get(c.id) ?? null };
+      return { nextSyncAt: null, limits: null, lastError: null, ...c, service: c.service ?? serviceOf(c), reads: reads!, acts: acts!, testable, test: tests.get(c.id) ?? null };
     });
     return { accounts, capabilities: PLATFORM_CAPABILITIES, tiers: PERMISSION_TIERS };
+  }
+
+  private syncOf(s: any, nextScan: Date | null): Pick<AccountCard, 'nextSyncAt' | 'limits' | 'lastError'> & { service?: ServiceState } {
+    const paused = s.circuitOpenUntil && +new Date(s.circuitOpenUntil) > Date.now() ? new Date(s.circuitOpenUntil) : null;
+    const passing = s.state === 'error' && s.lastStatus !== 'blocked' && (!!paused || /\b(?:429|5\d\d)\b|timeout|timed out|fetch failed|aborted/i.test(s.lastError ?? s.health?.detail ?? ''));
+    return { nextSyncAt: s.enabled && nextScan ? (paused && paused > nextScan ? paused : nextScan) : null, limits: s.rateLimit ?? null, lastError: s.lastStatus === 'ok' ? null : s.lastError, ...(passing ? { service: 'temporarily_unavailable' as const } : {}) };
   }
 
   private localData(): boolean {
@@ -392,9 +463,10 @@ export class AccountsService {
       result = await this.mcp.disconnect(userId, sid, true);
     } else if (id.startsWith('source:')) {
       const key = id.slice(7);
-      const r = await this.db.sources.updateOne({ userId, key }, { $set: { credentialsEnc: null, enabled: false, health: { ok: false, detail: 'Credentials revoked by you', checkedAt: new Date() } } });
+      const keyless = !(await this.sources.adapterFor(userId, key))?.info.credentials.length;
+      const r = await this.db.sources.updateOne({ userId, key }, { $set: keyless ? { enabled: false } : { credentialsEnc: null, enabled: false, health: { ok: false, detail: 'Credentials revoked by you', checkedAt: new Date() } } });
       if (!r.matchedCount) throw new NotFoundException('No credentials stored for this source');
-      result = { ok: true, revokedAtProvider: false, note: 'Key deleted from CareerOS and the source disabled. You can also rotate the key on the provider’s site.' };
+      result = keyless ? { ok: true, note: 'The source is switched off. Its posts and your settings stay.' } : { ok: true, revokedAtProvider: false, note: 'Key deleted from CareerOS and the source disabled. You can also rotate the key on the provider’s site.' };
     } else throw new BadRequestException('This account has nothing to revoke');
     await this.db.accounts.updateOne({ userId, platform: id }, { $set: { status: 'revoked', lastSyncAt: new Date() } });
     await this.audit.log({ userId, action: 'account.revoked', entity: 'connected_account', meta: { id } });
@@ -464,5 +536,5 @@ export class AccountsController {
   }
 }
 
-@Module({ imports: [EmailModule, McpModule, JobSourcesModule, GithubModule, AiModule], providers: [AccountsService], controllers: [AccountsController] })
+@Module({ imports: [EmailModule, McpModule, JobSourcesModule, GithubModule, AiModule, AlertsModule, CaptureModule], providers: [AccountsService], controllers: [AccountsController] })
 export class AccountsModule {}

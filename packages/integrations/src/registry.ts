@@ -35,4 +35,4 @@ export function discoverBoards(jobs: Array<Pick<RawJob, 'url' | 'applyUrl' | 'de
  * Minimum minutes between two automated calls to a source (incremental scans respect it).
  * Remotive asks for a few requests per day; HN threads change slowly. Others: 60 min default.
  */
-export const MIN_INTERVAL_MINUTES: Record<string, number> = { remotive: 360, hackernews: 720, workingnomads: 120, bundesagentur: 180, usajobs: 180, reed: 120, findwork: 120, adzuna: 120, jooble: 120, google_cse: 240 };
+export const MIN_INTERVAL_MINUTES: Record<string, number> = { remotive: 360, hackernews: 720, mastodon: 120, bluesky: 120, workingnomads: 120, bundesagentur: 180, usajobs: 180, reed: 120, findwork: 120, adzuna: 120, jooble: 120, google_cse: 240 };

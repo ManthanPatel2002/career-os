@@ -2,7 +2,7 @@ import { Controller, Get, Injectable, Module, Query, Res, StreamableFile } from 
 import { renderDocPdf } from '@careeros/document-engine';
 import { ADAPTER_MAP } from '@careeros/integrations';
 import { ApiTags } from '@nestjs/swagger';
-import { APPLICATION_STATUSES, APPLY_METHOD_LABELS, DEFAULT_JOB_TITLES, LANES, MIN_SAMPLE, byWeek, calendarDay, compareGroups, dayIn, laneOf, median, monthBefore, outcomeOf, rateOf, shiftDay, tierLabels, versus, zonedTime, type ApplicationOutcome } from '@careeros/shared';
+import { RESTING_STATUSES, APPLICATION_STATUSES, APPLY_METHOD_LABELS, DEFAULT_JOB_TITLES, LANES, MIN_SAMPLE, byWeek, calendarDay, compareGroups, dayIn, laneOf, median, monthBefore, outcomeOf, platformLabel, rateOf, shiftDay, tierLabels, versus, zonedTime, type ApplicationOutcome } from '@careeros/shared';
 import { z } from 'zod';
 import { AuthUser, CurrentUser, ZodPipe, oid, TokenScope } from '../../common/common';
 import { DbService } from '../../database/database.module';
@@ -62,7 +62,7 @@ export class AnalyticsService {
       this.db.applications.aggregate([{ $match: { userId: uid, deletedAt: null } }, { $group: { _id: '$status', n: { $sum: 1 } } }]),
       this.db.applications.find({ userId, deletedAt: null, followUpAt: { $lte: new Date(now.getTime() + 86400_000) }, status: { $in: ['applied', 'assessment', 'interview'] } }).select('title company followUpAt').sort({ followUpAt: 1 }).limit(10).lean(),
       this.db.interviews.find({ userId, scheduledAt: { $gte: now, $lte: weekAhead } }).sort({ scheduledAt: 1 }).limit(10).lean(),
-      this.db.recruiters.countDocuments({ userId, deletedAt: null, nextFollowUpAt: { $lte: now }, status: { $nin: ['do_not_contact', 'cold'] } }),
+      this.db.recruiters.countDocuments({ userId, deletedAt: null, nextFollowUpAt: { $lte: now }, status: { $nin: RESTING_STATUSES } }),
       this.db.searches.findOne({ userId }).sort({ createdAt: -1 }).lean(),
       this.profile.completeness(userId),
       this.db.notifications.countDocuments({ userId, readAt: null }),
@@ -105,7 +105,7 @@ export class AnalyticsService {
       this.db.appVersions.find({ userId, applicationId: { $in: apps.map((a) => a._id) } }).select('applicationId version match.score').sort({ version: 1 }).lean(),
       this.db.matches.find({ userId, jobId: { $in: jobIds } }).select('jobId score').lean(),
       this.db.resumes.find({ userId, _id: { $in: apps.map((a) => a.resumeVersionId).filter(Boolean) } }).select('name').lean(),
-      this.db.jobs.find({ userId, _id: { $in: jobIds } }).select('locationTier kind').lean(),
+      this.db.jobs.find({ userId, _id: { $in: jobIds } }).select('locationTier kind origin').lean(),
     ]);
     // The score as it was when you applied, or today's when no snapshot was kept.
     const now = new Map(matches.map((m) => [String(m.jobId), m.score as number]));
@@ -130,7 +130,8 @@ export class AnalyticsService {
     const waits = rows.map((r) => r.o.daysToResponse).filter((d): d is number => d != null);
     const scoreGroups = group((x) => (x.score == null ? null : BANDS.find(([min]) => x.score! >= min)![1]));
     scoreGroups.sort((x, y) => BANDS.findIndex((b) => b[1] === x.name) - BANDS.findIndex((b) => b[1] === y.name));
-    const [before, others] = await Promise.all([this.found(userId, since), this.otherChannels(userId, since)]);
+    const origin = new Map(places.map((j) => [String(j._id), j.origin === 'post' ? 'post' : 'listing']));
+    const [before, others, posts] = await Promise.all([this.found(userId, since), this.otherChannels(userId, since), this.posts(userId, since)]);
     const method = (a: any) => APPLY_METHOD_LABELS[a.confirmation?.method as 'email'] ?? 'Way not written down';
     const byChannel = group((x) => method(x.a)).map((g) => ({ name: g.name, what: 'applications', sent: g.applied, replied: g.responded, rate: g.response }));
     const channels = [...byChannel, ...others].filter((c) => c.sent).sort((x, y) => y.sent - x.sent);
@@ -143,6 +144,11 @@ export class AnalyticsService {
       pipeline: { threshold: before.threshold, matched: before.matched, saved: before.saved, applied, replied: count(rows, 'responded'), interview: count(rows, 'interviewed'), offer: count(rows, 'offer') },
       channels: { rows: channels, tip: compareGroups(channels.map((c) => ({ name: c.name, rate: c.rate })), 'answers') },
       matchesBySource: before.sources,
+      /** Hiring posts: what came in, and how applications to them did beside formal jobs. */
+      posts: {
+        ...posts,
+        applications: (['post', 'listing'] as const).map((k) => { const xs = rows.filter((x) => origin.get(String(x.a.jobId)) === k); return { origin: k, applied: xs.length, responded: count(xs, 'responded'), interviewed: count(xs, 'interviewed'), response: rateOf(count(xs, 'responded'), xs.length) }; }),
+      },
       interviewsByLane: Object.fromEntries([...LANES, 'other'].map((l) => [l, lanes.get(l) ?? 0])),
       funnel: { applied, responded: count(rows, 'responded'), interviewed: count(rows, 'interviewed'), offers: count(rows, 'offer'), rejected: count(rows, 'rejected'), waiting: count(rows, 'waiting') },
       rates: { responseRate: rateOf(count(rows, 'responded'), applied), interviewRate: rateOf(count(rows, 'interviewed'), applied), offerRate: rateOf(count(rows, 'offer'), applied) },
@@ -191,6 +197,19 @@ export class AnalyticsService {
     return { threshold, saved, matched: matches.reduce((n, r) => n + r.n, 0), sources: [...by].map(([name, n]) => ({ name, n })) };
   }
 
+  /** Posts that came in since a date, by platform. A post read twice is counted once. */
+  private async posts(userId: string, since: Date) {
+    const n = (cond: object) => ({ $sum: { $cond: [cond, 1, 0] } });
+    const by: any[] = await this.db.records.aggregate([
+      // Job boards keep a record per listing too; only what was read as a post counts here.
+      { $match: { userId: oid(userId), capturedAt: { $gte: since }, reading: { $ne: null } } },
+      { $group: { _id: '$platform', came: { $sum: 1 }, listed: n({ $eq: ['$state', 'listed'] }), waiting: n({ $eq: ['$state', 'check'] }), others: n({ $in: ['$state', ['filed', 'dismissed']] }) } },
+      { $sort: { came: -1, _id: 1 } },
+    ]);
+    const sum = (k: 'came' | 'listed' | 'waiting' | 'others') => by.reduce((t, r) => t + r[k], 0);
+    return { came: sum('came'), listed: sum('listed'), waiting: sum('waiting'), others: sum('others'), platforms: by.map(({ _id, ...r }) => ({ name: platformLabel(_id) ?? 'Pasted text', ...r })) };
+  }
+
   /** What went out that was not an application: proposals to clients, and messages to people. */
   private async otherChannels(userId: string, since: Date) {
     const [proposals, messages]: any[][] = await Promise.all([
@@ -199,13 +218,16 @@ export class AnalyticsService {
     ]);
     const leads = new Set(proposals.map((p) => String(p.jobId)).filter((x) => x !== 'undefined'));
     const plain = messages.filter((m) => !m.jobId || !leads.has(String(m.jobId)));
+    const chat = plain.filter((m) => m.channel === 'whatsapp');
+    const linkedin = plain.filter((m) => m.channel !== 'whatsapp' && m.channel !== 'email');
     const row = (name: string, what: string, sent: number, replied: number) => ({ name, what, sent, replied, rate: rateOf(replied, sent) });
-    const of = (email: boolean) => plain.filter((m) => (m.channel === 'email') === email);
+    const mails = plain.filter((m) => m.channel === 'email');
     const answered = (xs: any[]) => xs.filter((m) => m.status === 'replied').length;
     return [
       row('Freelance proposals', 'proposals', proposals.length, proposals.filter(proposalAnswered).length),
-      row('Emails to contacts', 'emails', of(true).length, answered(of(true))),
-      row('LinkedIn messages', 'messages', of(false).length, answered(of(false))),
+      row('Emails to contacts', 'emails', mails.length, answered(mails)),
+      row('LinkedIn messages', 'messages', linkedin.length, answered(linkedin)),
+      row('WhatsApp messages', 'messages', chat.length, answered(chat)),
     ];
   }
 
@@ -221,7 +243,7 @@ export class AnalyticsService {
     const [newJobs, topNew, applied, interviews, followUps, gaps, failures] = await Promise.all([
       this.db.jobs.countDocuments({ userId, createdAt: at }),
       this.db.matches.aggregate([
-        { $match: { userId: uid, createdAt: at } },
+        { $match: { userId: uid, createdAt: at, score: { $ne: null } } },
         { $sort: { score: -1, _id: -1 } },
         { $limit: 10 },
         { $lookup: { from: 'jobs', localField: 'jobId', foreignField: '_id', as: 'job' } },

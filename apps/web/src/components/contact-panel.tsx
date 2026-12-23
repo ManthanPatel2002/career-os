@@ -8,7 +8,7 @@ import { ContactForm } from '@/components/contact-form';
 import { MergeDialog } from '@/components/contact-merge';
 import { Button, Card, ErrorBox, Field, Initials, Input, LinkButton, Loading, Modal, Notice, Select, Textarea } from '@/components/ui';
 import { api } from '@/lib/api';
-import { CONTACT_CATEGORY_LABELS, INTERACTION_CHANNELS, RECRUITER_STATUSES, dayInput, fmtDate, fromTimeInput, timeInput } from '@/lib/constants';
+import { CONTACT_CATEGORY_LABELS, INTERACTION_CHANNELS, CONTACT_STAGE_LABELS, RECRUITER_STATUSES, RECRUITER_STATUS_LABELS, RELATIONSHIP_LABELS, dayInput, fmtDate, fromTimeInput, platformLabel, plural, timeInput } from '@/lib/constants';
 import { useAction, useApi } from '@/lib/hooks';
 
 const invOf = (id: string) => [['recruiter', id], ['recruiters'], ['communications'], ['company'], ['companies']];
@@ -52,6 +52,8 @@ function Tags({ tags, onSave }: { tags: string[]; onSave: (tags: string[]) => vo
   );
 }
 
+const relationWords = (r: { from: number; to: number; talks: number }) => [`${plural(r.to, 'message')} or talks from you`, `${r.from} from them`, r.talks ? `${plural(r.talks, 'talk')} in person or by phone` : ''].filter(Boolean).join(', ');
+
 /** Everything about one person. Shown beside the list, and on their own page (`full`). */
 export function ContactPanel({ id, full, onMerged }: { id: string; full?: boolean; onMerged?: (id: string) => void }) {
   const q = useApi<any>(['recruiter', id], `/contacts/${id}`);
@@ -84,18 +86,22 @@ export function ContactPanel({ id, full, onMerged }: { id: string; full?: boolea
           <Button size="sm" variant="ghost" onClick={() => setEdit(true)}>Edit</Button>
         </div>
         {blocked && <Notice tone="red">Marked Do Not Contact: outreach is blocked.</Notice>}
+        {x.stage && <Notice tone={x.stage === 'follow_up' ? 'amber' : 'brand'}>{CONTACT_STAGE_LABELS[x.stage as 'drafted']}{x.stage === 'drafted' && <>. <Link href={`/contacts/${id}`} className="font-semibold text-brand-2 hover:underline">See the draft</Link></>}</Notice>}
         <Tags tags={x.tags ?? []} onSave={(tags) => set.mutate({ tags })} />
         <dl className="space-y-1.5 text-[13px]">
-          <div><dt className="inline text-soft">Profile: </dt><dd className="inline">{x.linkedinUrl ? <a href={x.linkedinUrl} target="_blank" rel="noopener noreferrer" className="text-brand-2 hover:underline">public LinkedIn page ↗</a> : 'not saved'}</dd></div>
+          <div><dt className="inline text-soft">Profile: </dt><dd className="inline">{x.linkedinUrl ? <a href={x.linkedinUrl} target="_blank" rel="noopener noreferrer" className="text-brand-2 hover:underline">public LinkedIn page ↗</a> : x.profileUrl ? <a href={x.profileUrl} target="_blank" rel="noopener noreferrer nofollow" className="text-brand-2 hover:underline">page on {platformLabel(x.platform) ?? 'their site'} ↗</a> : 'not saved'}</dd></div>
+          {x.platform && <div><dt className="inline text-soft">Found on: </dt><dd className="inline">{platformLabel(x.platform)}{x.sourceUrl && <> · <a href={x.sourceUrl} target="_blank" rel="noopener noreferrer nofollow" className="text-brand-2 hover:underline">the post ↗</a></>}</dd></div>}
           <div className="break-words"><dt className="inline text-soft">Email: </dt><dd className="inline">{x.email ?? 'not known · only stored if they share it'}</dd></div>
           {x.phone && <div><dt className="inline text-soft">Phone: </dt><dd className="inline">{x.phone}</dd></div>}
           <div><dt className="inline text-soft">Last contact: </dt><dd className="inline">{x.lastContactedAt ? fmtDate(x.lastContactedAt) : 'not yet'}</dd></div>
+          <div><dt className="inline text-soft">Relationship: </dt><dd className="inline">{RELATIONSHIP_LABELS[x.relationship.level as 'none']}{x.relationship.level !== 'none' && <span className="text-muted"> · in the last year {relationWords(x.relationship)}</span>}</dd></div>
+          {!full && x.jobs?.length > 0 && <div className="break-words"><dt className="inline text-soft">Openings: </dt><dd className="inline">{x.jobs.slice(0, 3).map((j: any, i: number) => <span key={j._id}>{i ? ', ' : ''}<Link href={`/job/${j._id}`} className="text-brand-2 hover:underline">{j.title}</Link></span>)}{x.jobs.length > 3 ? ` and ${x.jobs.length - 3} more` : ''}</dd></div>}
           {x.goal && <div className="break-words"><dt className="inline text-soft">Goal: </dt><dd className="inline">{x.goal}</dd></div>}
           {x.publicInfo && <div className="break-words"><dt className="inline text-soft">Public info: </dt><dd className="inline">{x.publicInfo}</dd></div>}
           {x.notes && <div className="whitespace-pre-wrap break-words"><dt className="inline text-soft">Notes: </dt><dd className="inline">{x.notes}</dd></div>}
         </dl>
         <div className="grid grid-cols-2 gap-2.5">
-          <Field label="Status"><Select value={x.status} className="!h-9 !py-0 text-[13px]" onChange={(e) => set.mutate({ status: e.target.value })}>{RECRUITER_STATUSES.map((s) => <option key={s} value={s}>{s.replace(/_/g, ' ')}</option>)}</Select></Field>
+          <Field label="Status"><Select value={x.status} className="!h-9 !py-0 text-[13px]" onChange={(e) => set.mutate({ status: e.target.value })}>{RECRUITER_STATUSES.map((s) => <option key={s} value={s}>{RECRUITER_STATUS_LABELS[s]}</option>)}</Select></Field>
           <Field label="Next follow-up"><Input type="date" className="!h-9 !py-0 text-[13px]" value={dayInput(x.nextFollowUpAt)} onChange={(e) => set.mutate({ nextFollowUpAt: e.target.value ? morningOf(e.target.value) : null })} /></Field>
         </div>
         {twin && <Notice tone="amber">Possible duplicate: “{twin.b.name}”{twin.b.company ? ` (${twin.b.company})` : ''}. {twin.why}. <button type="button" className="font-semibold text-brand-2 underline" onClick={() => setMerge(twin)}>Review merge</button></Notice>}

@@ -3,11 +3,12 @@
 import { api } from '@/lib/api';
 import { fmtDateTime } from '@/lib/constants';
 import { useAction, useApi } from '@/lib/hooks';
+import { GmailAlerts } from './gmail-alerts';
 import { Badge, Button, ErrorBox, Loading, Notice } from './ui';
 
 /** Starts Google's own sign-in page. `from` is where Google sends you back to. */
-export function useGmailConnect(from: 'accounts' | 'onboarding') {
-  return useAction((read: boolean) => api<{ url: string }>('/email/gmail/connect', { body: { read, from } }), { onSuccess: (r) => { location.href = r.url; } });
+export function useGmailConnect(from: 'accounts' | 'onboarding', use: 'replies' | 'alerts' = 'replies') {
+  return useAction((read: boolean) => api<{ url: string }>('/email/gmail/connect', { body: { read, from, use } }), { onSuccess: (r) => { location.href = r.url; } });
 }
 
 export const GMAIL_RESULT: Record<string, { ok: boolean; text: string }> = {
@@ -44,6 +45,7 @@ export function GmailPanel({ from, onRevoke }: { from: 'accounts' | 'onboarding'
           {r.enabled && <p className="mt-1 text-xs text-muted">{r.lastError ? `Last check failed: ${r.lastError}` : r.lastCheckedAt ? `Last checked ${fmtDateTime(r.lastCheckedAt)}` : 'Not checked yet'}</p>}
         </div>
       )}
+      {g.connected && from === 'accounts' && <GmailAlerts from={from} />}
       <div className="flex flex-wrap justify-end gap-2">
         {g.connected ? onRevoke && <Button variant="danger" onClick={onRevoke}>Disconnect Gmail</Button> : <Button variant="primary" disabled={!g.oauthConfigured} loading={connect.isPending} onClick={() => connect.mutate(false)}>{g.account?.status === 'error' ? 'Sign in again' : 'Connect Gmail'}</Button>}
       </div>

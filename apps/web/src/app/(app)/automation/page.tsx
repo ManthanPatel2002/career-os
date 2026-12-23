@@ -147,7 +147,7 @@ function Sources() {
               );
             })}
           </ul>
-          {manual.length > 0 && <p className="mt-3 text-[13px] text-muted">{manual.map((s) => s.label).join(', ')} allow no automated reading. Open them from <Link href="/jobs" className="text-brand-2 underline">Discover</Link> and paste what you find.</p>}
+          {manual.length > 0 && <p className="mt-3 text-[13px] text-muted">{manual.map((s) => s.label).join(', ')} allow no automated reading. Open them from <Link href="/jobs" className="text-brand-2 underline">Job research</Link> and paste what you find.</p>}
         </>
       )}
     </Card>

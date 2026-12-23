@@ -17,7 +17,7 @@ describe('navigation', () => {
   });
   it('keeps every earlier page reachable', () => {
     const hrefs = [...items, ...MORE].map((i) => i.href);
-    for (const h of ['/matches', '/hiring-posts', '/jobs/area-1', '/jobs/area-2', '/jobs/area-3', '/jobs/remote-home', '/jobs/other-home', '/jobs/international', '/jobs/contract', '/jobs/startup', '/jobs/freelance', '/apply', '/messages', '/email', '/recruiters', '/portfolio?settings=github', '/integrations', '/freelance', '/reports']) expect(hrefs).toContain(h);
+    for (const h of ['/matches', '/hiring-feed', '/jobs/area-1', '/jobs/area-2', '/jobs/area-3', '/jobs/remote-home', '/jobs/other-home', '/jobs/international', '/jobs/contract', '/jobs/startup', '/jobs/freelance', '/apply', '/messages', '/email', '/recruiters', '/portfolio?settings=github', '/integrations', '/freelance', '/reports']) expect(hrefs).toContain(h);
   });
   it('names location pages from the user’s settings, with no built-in places', () => {
     const named = MORE.map((i) => navLabel(i, { 1: 'London', 4: 'Remote United Kingdom' }));

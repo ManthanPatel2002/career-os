@@ -15,6 +15,7 @@ export function fixEncoding(s: string): string {
 }
 
 /** Remove HTML tags and decode the common entities. */
+const ENTITIES: Record<string, string> = { middot: '·', bull: '•', ndash: '–', mdash: '—', hellip: '…', rsquo: '’', lsquo: '‘', rdquo: '”', ldquo: '“', euro: '€', pound: '£', reg: '®', trade: '™', copy: '©', zwnj: '', shy: '' };
 export function stripHtml(input: string | null | undefined): string {
   if (!input) return '';
   return input
@@ -29,7 +30,9 @@ export function stripHtml(input: string | null | undefined): string {
     .replace(/&gt;/g, '>')
     .replace(/&quot;/g, '"')
     .replace(/&#39;|&apos;/g, "'")
-    .replace(/&#(\d+);/g, (_, n: string) => String.fromCharCode(Number(n)))
+    .replace(/&(middot|bull|ndash|mdash|hellip|rsquo|lsquo|rdquo|ldquo|euro|pound|reg|trade|copy|zwnj|shy);/g, (_, n: string) => ENTITIES[n]!)
+    .replace(/&#(\d+);/g, (_, n: string) => (Number(n) > 0x10ffff ? '' : String.fromCodePoint(Number(n))))
+    .replace(/&#x([0-9a-f]{1,6});/gi, (_, n: string) => (parseInt(n, 16) > 0x10ffff ? '' : String.fromCodePoint(parseInt(n, 16))))
     .replace(/[ \t]+/g, ' ')
     .replace(/\n\s*\n+/g, '\n\n')
     .trim();

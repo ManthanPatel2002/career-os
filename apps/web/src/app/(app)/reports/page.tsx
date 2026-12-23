@@ -23,6 +23,7 @@ function ScanSummary({ s }: { s: any }) {
           ))}
         </div>
       )}
+      {s.posts && <p className="mb-3 text-[13px]"><Link href="/hiring-feed" className="font-semibold hover:text-brand-2">Hiring posts</Link>: {s.posts.came} came in, {s.posts.listed} listed, {s.posts.waiting} to check{s.posts.reposts ? `, ${s.posts.reposts} posted again` : ''}.{s.round?.error ? ` The evening round failed: ${s.round.error}` : s.round ? ` Evening round: ${s.round.joined} joined, ${s.round.offered} may be the same, ${s.round.closed} expired.` : ''}</p>}
       {sources.length > 0 && (
         <table className="w-full text-left text-xs">
           <thead className="text-muted"><tr><th className="py-1">Source</th><th>OK</th><th>Failed</th><th>Skipped</th><th>Retries</th><th>New</th><th>Last error</th></tr></thead>

@@ -143,7 +143,7 @@ export class ProfileService {
   }
 
   /** Inputs for the deterministic matcher: only verified/user-entered evidence counts as verified. */
-  async matchInput(userId: string): Promise<MatchProfileInput & { profileVersion: number }> {
+  async matchInput(userId: string): Promise<MatchProfileInput & { profileVersion: number; employmentTypes: string[] }> {
     const p: any = await this.get(userId);
     const items: any[] = await this.listItems(userId);
     const exps = items.filter((i) => i.type === 'experience');
@@ -171,6 +171,7 @@ export class ProfileService {
       salaryCurrency: p.preferences?.salaryCurrency ?? 'INR',
       targetTitles: [...(p.preferences?.jobTitles ?? []), p.headline ?? '', ...exps.map((e) => e.title)].filter(Boolean),
       careerFields: p.preferences?.careerFields ?? [],
+      employmentTypes: p.preferences?.employmentTypes ?? [],
     };
   }
 

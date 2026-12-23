@@ -1,7 +1,7 @@
-import { Body, Controller, Get, Injectable, Logger, Module, NotFoundException, Param, Post, Query } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Get, Injectable, Logger, Module, NotFoundException, Param, Post, Query } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import { createHash } from 'node:crypto';
-import { MATCH_ALGORITHM_VERSION, REQUIREMENTS_VERSION, applicationStrategy, computeMatch, cosine, extractRequirements, extractSalary, extractSkills, jobQuality, keywordMatch, postFacts, questionsToClarify, similarSkills, skillEvidence, skillKey, wordingFlags, type EvidenceSource, type MatchProfileInput, type MatchWeights } from '@careeros/shared';
+import { MATCH_ALGORITHM_VERSION, REQUIREMENTS_VERSION, applicationStrategy, computeMatch, cosine, extractRequirements, extractSalary, extractSkills, jobQuality, keywordMatch, matchPost, postFacts, questionsToClarify, requirementsFrom, similarSkills, skillEvidence, skillKey, wordingFlags, type EvidenceSource, type MatchProfileInput, type MatchWeights, type Salary } from '@careeros/shared';
 import { jobExtractionPrompt, jobExtractionSchema, matchExplanationPrompt } from '@careeros/ai';
 import { z } from 'zod';
 import { AgentTask } from '../../common/agent-run';
@@ -13,6 +13,9 @@ import { ProfileModule, ProfileService } from '../profile/profile';
 import { ResumeModule, ResumeService } from '../resume/resume';
 import { applyEmailFrom } from '@careeros/integrations';
 import { hashingEmbedding } from '@careeros/ai';
+
+/** An opening read from a post, with its details as facts. */
+const fromPost = (job: any): boolean => job.origin === 'post' && !!job.facts?.title;
 
 @Injectable()
 export class MatchingService {
@@ -30,12 +33,14 @@ export class MatchingService {
   }
 
   /** Stated pay, read again on scoring: the source's own field comes first, and stored values may predate the current parser. */
-  private pay(job: any) {
+  private pay(job: any): Salary | null {
+    if (fromPost(job)) return job.facts.pay?.value ?? null;
     return extractSalary(`${job.salaryText ?? ''}\n${(job.description ?? '').slice(0, 6000)}`);
   }
 
   /** Requirements read by an older version of the extractor are read again. Those refined by AI are kept. */
   private async refreshReading(job: any) {
+    if (fromPost(job)) return void (job.requirements = requirementsFrom(job.facts));
     if (job.requirements && (job.requirements.version ?? 1) >= REQUIREMENTS_VERSION && job.wordingWarnings) return;
     const refined = String(job.requirements?.method ?? '').startsWith('llm');
     job.requirements = refined ? { ...job.requirements, version: REQUIREMENTS_VERSION } : extractRequirements(job.title, job.description ?? '', job.company);
@@ -56,12 +61,9 @@ export class MatchingService {
   scoreJob(profile: MatchProfileInput, job: any, weights: MatchWeights) {
     const requirements = { ...(job.requirements ?? extractRequirements(job.title, job.description ?? '', job.company)), salary: this.pay(job) };
     const sim = (a: string, b: string) => Math.max(0, cosine(hashingEmbedding(a), hashingEmbedding(b)));
-    return computeMatch(
-      profile,
-      { title: job.title, description: job.description ?? '', locationTier: job.locationTier ?? 0, workMode: job.workMode ?? 'unknown', indiaEligible: job.indiaEligible ?? false, requirements },
-      weights,
-      sim,
-    );
+    const input = { title: job.title, description: job.description ?? '', locationTier: job.locationTier ?? 0, workMode: job.workMode ?? 'unknown', indiaEligible: job.indiaEligible ?? false, requirements };
+    // A post says less than a listing: only what it says counts, and with too little there is no score at all.
+    return fromPost(job) ? matchPost(profile, input, job.facts, weights, sim) : computeMatch(profile, input, weights, sim);
   }
 
   async matchJobs(userId: string, jobIds?: string[], opts: { force?: boolean } = {}) {
@@ -73,7 +75,7 @@ export class MatchingService {
     const jobs: any[] = await this.db.jobs.find(q).sort({ firstSeenAt: -1 }).limit(jobIds ? 500 : 2000).lean();
     const existing = new Map((await this.db.matches.find({ userId, jobId: { $in: jobs.map((j) => j._id) } }).select('jobId profileVersion weightsHash').lean()).map((m: any) => [String(m.jobId), m]));
     let computed = 0;
-    const results: Array<{ jobId: string; score: number }> = [];
+    const results: Array<{ jobId: string; score: number | null }> = [];
     for (const job of jobs) {
       const prev: any = existing.get(String(job._id));
       if (!opts.force && prev && prev.profileVersion === profile.profileVersion && prev.weightsHash === wh) continue;
@@ -90,6 +92,11 @@ export class MatchingService {
       results.push({ jobId: String(job._id), score: result.score });
     }
     return { computed, total: jobs.length, results };
+  }
+
+  /** The match of an opening that is not saved yet. */
+  async preview(userId: string, job: any) {
+    return this.scoreJob(await this.profile.matchInput(userId), job, await this.ai.weights(userId));
   }
 
   async get(userId: string, jobId: string) {
@@ -196,6 +203,7 @@ export class MatchingService {
   async refineRequirements(userId: string, jobId: string) {
     const job: any = await this.db.jobs.findOne({ _id: jobId, userId }).lean();
     if (!job) throw new NotFoundException('Job not found');
+    if (fromPost(job)) throw new BadRequestException('The details of a post are read in the Hiring feed, each with its quote. Open the post there and press "Read again".');
     const base = extractRequirements(job.title, job.description ?? '', job.company);
     const { data } = await this.ai.structured(userId, { task: 'job_extraction', messages: jobExtractionPrompt(job.title, job.description ?? ''), containsPersonalData: false, temperature: 0 }, jobExtractionSchema);
     const merged = {
@@ -247,7 +255,7 @@ export class MatchingService {
 
   async distribution(userId: string) {
     const rows = await this.db.matches.aggregate([
-      { $match: { userId: oid(userId) } },
+      { $match: { userId: oid(userId), score: { $ne: null } } },
       { $bucket: { groupBy: '$score', boundaries: [0, 40, 50, 60, 70, 80, 90, 101], default: 'other', output: { count: { $sum: 1 } } } },
     ]);
     const labels: Record<string, string> = { '0': '0-39', '40': '40-49', '50': '50-59', '60': '60-69', '70': '70-79', '80': '80-89', '90': '90-100' };

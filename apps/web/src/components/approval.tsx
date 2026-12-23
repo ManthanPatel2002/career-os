@@ -2,6 +2,7 @@
 
 import { FileText } from 'lucide-react';
 import Link from 'next/link';
+import { useState } from 'react';
 import { api } from '@/lib/api';
 import { runApproval, type Approval } from '@/lib/approvals';
 import { fmtDateTime } from '@/lib/constants';
@@ -25,6 +26,17 @@ export function PayloadView({ payload }: { payload: unknown }) {
 }
 
 export const preparedBy = (who: string) => (who === 'user' ? 'Prepared by you' : who === 'automation' ? 'Prepared by automation' : 'Prepared by an AI assistant');
+
+/** Documents to a contact whose opening looks suspicious: the reasons, and a second yes. */
+export function DocumentsQuestion({ caution, yes, onYes }: { caution: NonNullable<Approval['caution']>; yes: boolean; onYes: (v: boolean) => void }) {
+  return (
+    <Notice tone="red">
+      <p className="font-semibold">Your documents would go to a contact whose opening is marked “{caution.label}”: {caution.title}.</p>
+      {caution.reasons.length > 0 && <ul className="mt-1 list-disc pl-5">{caution.reasons.map((r) => <li key={r}>{r}</li>)}</ul>}
+      <label className="mt-2 flex items-start gap-2"><input type="checkbox" className="mt-0.5 size-4.5" checked={yes} onChange={(e) => onYes(e.target.checked)} /> I read this. Send my documents to this address anyway.</label>
+    </Notice>
+  );
+}
 
 /** What one request does, in plain words, with the exact text. The raw request stays one click away. */
 export function ApprovalFacts({ approval }: { approval: Approval }) {
@@ -69,7 +81,8 @@ export function ApprovalDialog({ approval, onClose, onApproved }: { approval: { 
   const a = q.data ?? (approval as Approval);
   // Nobody approves what is not on the screen yet.
   const ready = !!(q.data || a.payload);
-  const decide = useAction((approve: boolean) => api<any>(`/approvals/${id}/decision`, { body: { approve } }), {
+  const [documents, setDocuments] = useState(false);
+  const decide = useAction((approve: boolean) => api<any>(`/approvals/${id}/decision`, { body: { approve, ...(approve && a.caution ? { documentsAnyway: documents } : {}) } }), {
     invalidate: TOUCHED,
     onSuccess: (r) => {
       if (r.status === 'approved') onApproved(r.approvalToken, a);
@@ -87,9 +100,10 @@ export function ApprovalDialog({ approval, onClose, onApproved }: { approval: { 
         </div>
         {a.detail ? <ApprovalFacts approval={a} /> : ready ? <PayloadView payload={a.payload} /> : q.isError ? <ErrorBox error={q.error} retry={() => q.refetch()} /> : <Loading />}
         {a.detail?.blocked && <Notice tone="amber">{a.detail.blocked} <Link href="/accounts" className="font-semibold underline">Open Accounts</Link></Notice>}
+        {a.caution && <DocumentsQuestion caution={a.caution} yes={documents} onYes={setDocuments} />}
         <div className="flex flex-wrap justify-end gap-2">
           <Button onClick={() => decide.mutate(false)} disabled={decide.isPending}>Reject</Button>
-          <Button variant="primary" onClick={() => decide.mutate(true)} loading={decide.isPending} disabled={!ready || !!a.detail?.blocked}>{a.detail?.approveLabel ?? 'Approve'}</Button>
+          <Button variant="primary" onClick={() => decide.mutate(true)} loading={decide.isPending} disabled={!ready || !!a.detail?.blocked || (!!a.caution && !documents)}>{a.detail?.approveLabel ?? 'Approve'}</Button>
         </div>
       </div>
     </Modal>

@@ -135,14 +135,15 @@ export class HomeService {
 
   async nav(userId: string) {
     const min = await this.threshold(userId);
-    const [unread, approvals, fresh, nextScan, replies] = await Promise.all([
+    const [unread, approvals, fresh, nextScan, replies, posts] = await Promise.all([
       this.db.notifications.countDocuments({ userId, readAt: null }),
       this.db.approvals.countDocuments({ userId, status: 'pending', expiresAt: { $gt: new Date() } }),
       this.newMatches(userId, min),
       this.nextScan(userId),
       this.comms.waiting(userId),
+      this.db.records.countDocuments({ userId, state: 'check' }),
     ]);
-    return { unread, approvals, replies: replies.length, newJobs: fresh.local + fresh.remote + fresh.other, newLeads: fresh.freelance, nextScan };
+    return { unread, posts, approvals, replies: replies.length, newJobs: fresh.local + fresh.remote + fresh.other, newLeads: fresh.freelance, nextScan };
   }
 }
 

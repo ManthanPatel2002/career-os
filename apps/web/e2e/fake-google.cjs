@@ -2,6 +2,7 @@
 // With FAKE_CLOSED every other address outside this machine answers “nothing here”, so a scan stays on this machine too.
 // Emails "sent" are appended to sent.jsonl; the mailbox is read from mailbox.json, both in FAKE_GOOGLE_DIR.
 // google.json there says how Google behaves: { "token": "ended" | "busy", "short": true, "gmail": "offline" }.
+// labels.json holds the Gmail labels; a message in mailbox.json names its own with "label".
 // jobs.json is what the job board Remotive answers: a list of posts, or { "status": 503 }.
 const { appendFileSync, existsSync, readFileSync } = require('node:fs');
 const { join } = require('node:path');
@@ -52,6 +53,9 @@ if (dir)
       appendFileSync(join(dir, 'sent.jsonl'), `${JSON.stringify({ raw: Buffer.from(b.raw, 'base64url').toString(), threadId })}\n`);
       return json({ id: `g${sent}`, threadId });
     }
+    if (url.endsWith('/labels')) return json({ labels: read('labels.json', []) });
+    const label = new URL(url).searchParams.get('labelIds');
+    if (label) return json({ messages: mailbox().filter((m) => m.label === label).map((m) => ({ id: m.id })) });
     if (url.includes('/messages?')) {
       const q = new URL(url).searchParams.get('q') ?? '';
       return json({ messages: mailbox().filter((m) => q.includes(m.from.match(/<(.+)>/)[1])).map((m) => ({ id: m.id })) });

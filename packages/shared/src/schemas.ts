@@ -3,6 +3,9 @@ import { EVIDENCE_KINDS } from './evidence';
 import { isTimeZone, zoneName } from './time';
 import { ALERT_CHANNELS, DAILY_LIMITS } from './alerts';
 import { LANES } from './scan';
+import { AUTHOR_TYPES, POST_KINDS } from './posts';
+import { RISK_LEVELS } from './post-risk';
+import { JOB_ORIGINS } from './constants';
 import { z } from 'zod';
 import {
   ACHIEVEMENT_CATEGORIES,
@@ -245,6 +248,23 @@ export const hiringPostSchema = z.object({
   sourceName: optStr(80),
 });
 
+// ---------- posts ----------
+const pick = <T extends z.ZodTypeAny>(t: T) => t.nullable().optional();
+const postUrl = z.string().trim().max(2000).refine((u) => /^https?:\/\/\S+$/i.test(u), 'Use an address that starts with https://').optional().nullable().or(z.literal(''));
+const postAuthor = { authorName: optStr(160), authorUrl: postUrl, authorHeadline: optStr(300) };
+/** A post you add: its text, or its address, or both. */
+export const postAddSchema = z.object({ text: z.string().max(60_000).optional(), url: postUrl, platform: z.string().max(30).regex(/^[a-z_]+$/).optional().nullable(), postedAt: isoDate, ...postAuthor })
+  .refine((b) => (b.text?.trim().length ?? 0) >= 20 || (!b.text?.trim() && !!b.url), { message: 'Paste the text of the post (at least 20 characters), or give its address.', path: ['text'] });
+const openingEdit = z.object({
+  title: z.string().trim().min(2).max(200).optional(), company: pick(z.string().trim().max(200)), places: pick(z.array(z.string().trim().min(1).max(80)).max(10)), work: pick(z.enum(WORK_MODES)), employment: pick(z.enum(EMPLOYMENT_TYPES)),
+  years: pick(z.object({ min: z.number().min(0).max(60).nullable(), max: z.number().min(0).max(60).nullable() })), pay: pick(z.object({ min: z.number().min(0).max(1e10).nullable(), max: z.number().min(0).max(1e10).nullable(), currency: z.string().trim().max(5).nullable(), period: z.enum(['year', 'month', 'week', 'day', 'hour']).nullable() })),
+  skills: pick(z.array(z.string().trim().min(1).max(60)).max(40)), preferred: pick(z.array(z.string().trim().min(1).max(60)).max(40)), education: pick(z.string().trim().max(200)), duration: pick(z.string().trim().max(80)), deadline: pick(z.string().regex(/^\d{4}-\d{2}-\d{2}$/)), joining: pick(z.string().trim().max(120)), removed: z.boolean().optional(),
+});
+export const postEditSchema = z.object({
+  text: z.string().trim().min(20).max(60_000).optional(), url: postUrl, postedAt: isoDate, ...postAuthor, kind: z.enum(POST_KINDS).optional(), openings: z.record(z.string().max(200), openingEdit).optional(), added: z.array(openingEdit.extend({ title: z.string().trim().min(2).max(200) })).max(12).optional(),
+  publisher: z.object({ name: pick(z.string().trim().max(160)), type: pick(z.enum(AUTHOR_TYPES)), email: pick(z.string().trim().email().max(200)), phone: pick(z.string().trim().max(40)), link: pick(z.string().trim().url().max(2000)) }).optional(),
+});
+
 export const jobQuerySchema = paginationSchema.extend({
   tier: z.coerce.number().int().min(0).max(8).optional(),
   kind: z.enum(OPPORTUNITY_KINDS).optional(),
@@ -263,7 +283,32 @@ export const jobQuerySchema = paginationSchema.extend({
   /** Asks for at most this many years. Listings that state none are kept. */
   maxYears: z.coerce.number().int().min(0).max(40).optional(),
   hideApplied: z.enum(['true', 'false']).transform((v) => v === 'true').optional(),
-  /** Also count the lanes under the same filters. */
+  origin: z.enum(JOB_ORIGINS).optional(),
+  platform: z.string().max(30).optional(),
+  title: z.string().trim().max(120).optional(),
+  company: z.string().trim().max(120).optional(),
+  /** Name of the person who posted it, or of a contact linked to it. */
+  recruiter: z.string().trim().max(120).optional(),
+  /** Every one of these must be asked for, separated by commas. */
+  skills: z.string().trim().max(300).optional(),
+  place: z.string().trim().max(120).optional(),
+  /** Yearly pay, in the currency given. Openings that state none are left out. */
+  payMin: z.coerce.number().min(0).max(1e10).optional(),
+  payMax: z.coerce.number().min(0).max(1e10).optional(),
+  payCurrency: z.string().trim().toUpperCase().regex(/^[A-Z]{3}$/).optional(),
+  /** Asks for at least this many years. */
+  minYears: z.coerce.number().int().min(0).max(40).optional(),
+  hasContact: z.enum(['true', 'false']).transform((v) => v === 'true').optional(),
+  hasLink: z.enum(['true', 'false']).transform((v) => v === 'true').optional(),
+  /** `ask`: suspicious or high risk. */
+  risk: z.enum([...RISK_LEVELS, 'ask']).optional(),
+  /** Checked by you, or not. */
+  verified: z.enum(['true', 'false']).transform((v) => v === 'true').optional(),
+  /** Also those that are closed or expired, or only those. */
+  over: z.enum(['with', 'only']).optional(),
+  /** With `minScore`: keep posts that say too little for a score. */
+  unscored: z.enum(['true', 'false']).transform((v) => v === 'true').optional(),
+  /** Also count listings and posts under the same filters. */
   counts: z.enum(['true', 'false']).transform((v) => v === 'true').optional(),
 });
 export type JobQuery = z.infer<typeof jobQuerySchema>;
@@ -309,6 +354,9 @@ export const recruiterSchema = z.object({
   company: optStr(200),
   role: optStr(160),
   linkedinUrl: url,
+  /** A public profile somewhere else, and where. */
+  profileUrl: url,
+  platform: optStr(30),
   email: z.string().trim().email().max(200).optional().nullable().or(z.literal('')),
   phone: optStr(40),
   publicInfo: optStr(4000),

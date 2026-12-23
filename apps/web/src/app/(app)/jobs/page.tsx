@@ -6,13 +6,20 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { Suspense, useEffect, useState } from 'react';
 import { FindMore } from '@/components/find-more';
 import { ImportJobModal } from '@/components/import-job';
-import { Badge, Button, Empty, ErrorBox, Field, Input, LinkButton, Loading, Modal, PageHeader, Pager, Tabs, cn, table } from '@/components/ui';
+import { OriginBadge } from '@/components/job-post';
+import { JobCard } from '@/components/jobs';
+import { MODE, RiskBadge, TYPE } from '@/components/post-parts';
+import { Badge, Button, Empty, ErrorBox, Field, Input, LinkButton, Loading, Modal, PageHeader, Pager, Segmented, Select, Tabs, cn, table } from '@/components/ui';
 import { api, qs } from '@/lib/api';
+import { POST_PLATFORMS, RISK_LABELS, RISK_LEVELS, platformLabel } from '@/lib/constants';
 import { useAction, useApi, useLocationLabels } from '@/lib/hooks';
 import { LANE, age, applyHref, short } from '@/lib/lanes';
 
 const LIMIT = 25;
-const KEYS = ['lane', 'q', 'source', 'postedWithinDays', 'maxYears', 'minScore', 'hideApplied', 'sort', 'fresh', 'saved'] as const;
+const KEYS = ['lane', 'q', 'source', 'postedWithinDays', 'maxYears', 'minScore', 'hideApplied', 'sort', 'fresh', 'saved', 'origin', 'view', 'platform', 'title', 'company', 'recruiter', 'skills', 'place', 'workMode', 'employmentType', 'kind', 'payMin', 'payMax', 'payCurrency', 'minYears', 'verified', 'risk', 'over', 'hasContact', 'hasLink'] as const;
+/** The filters behind "More filters". */
+const MORE = ['platform', 'title', 'company', 'recruiter', 'skills', 'place', 'workMode', 'employmentType', 'kind', 'payMin', 'payMax', 'payCurrency', 'minYears', 'verified', 'risk', 'over', 'hasContact', 'hasLink'] as const;
+const CURRENCIES = ['INR', 'USD', 'EUR', 'GBP', 'AED', 'CAD', 'AUD', 'SGD'];
 type Filters = Partial<Record<(typeof KEYS)[number], string>>;
 const SORTS: Array<[string, string]> = [['posted', 'Newest first'], ['score', 'Best match first'], ['discovered', 'Found last first'], ['company', 'Company A to Z']];
 const pick = 'h-10 rounded-btn border border-line-strong bg-panel px-2.5 text-sm font-medium text-text focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/20';
@@ -26,6 +33,61 @@ function Filter({ label, value, onChange, options }: { label: string; value: str
         {options.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
       </select>
     </label>
+  );
+}
+
+/** Text filters apply together, so typing does not reload the list at every letter. */
+function MoreFilters({ f, go }: { f: Filters; go: (next: Filters) => void }) {
+  const TEXT = ['title', 'company', 'recruiter', 'skills', 'place', 'payMin', 'payMax', 'minYears'] as const;
+  const now = Object.fromEntries(TEXT.map((k) => [k, f[k] ?? ''])) as Record<(typeof TEXT)[number], string>;
+  const [t, setT] = useState(now);
+  const [currency, setCurrency] = useState(f.payCurrency ?? 'INR');
+  const whole = JSON.stringify(now);
+  useEffect(() => setT(JSON.parse(whole)), [whole]);
+  const text = (k: (typeof TEXT)[number], label: string, more: object = {}) => <Field label={label}><Input value={t[k]} maxLength={120} onChange={(e) => setT({ ...t, [k]: e.target.value })} {...more} /></Field>;
+  const digits = (s: string) => s.replace(/\D/g, '') || undefined;
+  const choose = (k: keyof Filters, label: string, options: Array<[string, string]>) => <Field label={label}><Select value={f[k] ?? ''} onChange={(e) => go({ [k]: e.target.value || undefined })}>{options.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</Select></Field>;
+  return (
+    <form
+      id="more-filters"
+      aria-label="More filters"
+      className="mb-5 space-y-4 rounded-card border border-line bg-panel p-4"
+      onSubmit={(e) => {
+        e.preventDefault();
+        const [payMin, payMax] = [digits(t.payMin), digits(t.payMax)];
+        go({ ...Object.fromEntries((['title', 'company', 'recruiter', 'skills', 'place'] as const).map((k) => [k, t[k].trim() || undefined])), minYears: digits(t.minYears), payMin, payMax, payCurrency: payMin || payMax ? currency : undefined });
+      }}
+    >
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        {text('title', 'Role')}
+        {text('company', 'Company')}
+        {text('recruiter', 'Recruiter or author')}
+        {text('place', 'Place')}
+        {text('skills', 'Skills', { placeholder: 'React, Node.js' })}
+        {text('minYears', 'Asks for at least (years)', { inputMode: 'numeric' })}
+        <Field label="Pay in a year" group>
+          <div className="flex items-center gap-1.5">
+            <Input aria-label="Lowest pay in a year" inputMode="numeric" value={t.payMin} onChange={(e) => setT({ ...t, payMin: e.target.value })} />
+            <span className="text-sm text-muted">to</span>
+            <Input aria-label="Highest pay in a year" inputMode="numeric" value={t.payMax} onChange={(e) => setT({ ...t, payMax: e.target.value })} />
+          </div>
+        </Field>
+        <Field label="Currency"><Select value={currency} onChange={(e) => setCurrency(e.target.value)}>{[...new Set([...CURRENCIES, currency])].map((c) => <option key={c} value={c}>{c}</option>)}</Select></Field>
+        {choose('workMode', 'Work arrangement', [['', 'Any'], ...Object.entries(MODE)])}
+        {choose('employmentType', 'Employment', [['', 'Any'], ...Object.entries(TYPE)])}
+        {choose('platform', 'Platform of the post', [['', 'Any'], ...POST_PLATFORMS.map((p): [string, string] => [p, platformLabel(p) ?? p])])}
+        {choose('verified', 'Checked by you', [['', 'Either'], ['true', 'Yes'], ['false', 'Not yet']])}
+        {choose('risk', 'Risk', [['', 'Any'], ...RISK_LEVELS.map((r): [string, string] => [r, RISK_LABELS[r]]), ['ask', 'Suspicious or high']])}
+        {choose('over', 'Expired and closed', [['', 'Leave out'], ['with', 'Show too'], ['only', 'Only these']])}
+        {choose('hasContact', 'Contact details', [['', 'Any'], ['true', 'Given']])}
+        {choose('hasLink', 'Application link', [['', 'Any'], ['true', 'Given']])}
+      </div>
+      <p className="text-[13px] text-muted">Openings that do not state their pay are left out when you filter by pay.</p>
+      <div className="flex flex-wrap justify-end gap-2">
+        <Button type="button" onClick={() => go(Object.fromEntries(MORE.map((k) => [k, undefined])))}>Clear these</Button>
+        <Button type="submit" variant="primary">Apply filters</Button>
+      </div>
+    </form>
   );
 }
 
@@ -56,13 +118,18 @@ function Discover() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [text]);
 
-  const params = { ...f, minScore: Number(min) ? min : undefined, hideApplied: f.hideApplied ?? 'true', sort: f.sort ?? 'posted' };
+  const { view: _view, ...asked } = f;
+  const cards = f.view === 'cards';
+  const extra = MORE.filter((k) => f[k] && k !== 'payCurrency').length;
+  const [wide, setWide] = useState(extra > 0);
+  const params = { ...asked, unscored: f.minScore ? undefined : 'true', minScore: Number(min) ? min : undefined, hideApplied: f.hideApplied ?? 'true', sort: f.sort ?? 'posted' };
   const res = useApi<any>(['jobs', 'discover', params, page], profile.isLoading ? null : `/jobs${qs({ ...params, counts: 'true', page, limit: LIMIT })}`, { keep: true });
   const stats = useApi<any>(['jobs', 'stats'], '/jobs/stats');
   const sources = useApi<any[]>(['job-sources'], '/job-sources');
   const searches = useApi<any[]>(['jobs', 'searches'], '/jobs/searches');
   const items: any[] = res.data?.items ?? [];
   const lanes = res.data?.lanes ?? {};
+  const origins = res.data?.origins ?? {};
 
   const [chosen, setChosen] = useState<string[]>([]);
   const here = items.filter((j) => chosen.includes(j._id)).map((j) => j._id as string);
@@ -77,12 +144,12 @@ function Discover() {
 
   const total = Object.values(lanes).reduce((a: number, b: any) => a + b, 0) as number;
   const sourceName = (k: string) => sources.data?.find((s) => s.key === k)?.label ?? k.replace(/^manual:?/, 'Pasted: ').replace(/_/g, ' ').replace(/: $/, '');
-  const narrowed = Object.keys(f).some((k) => !['sort', 'lane'].includes(k));
+  const narrowed = Object.keys(f).some((k) => !['sort', 'lane', 'view'].includes(k));
   const local = [labels[1], labels[2]].filter(Boolean).join(' and ');
   return (
     <>
       <PageHeader
-        title="Discover"
+        title="Job research"
         subtitle={`Every opening the scan found, scored against your profile. ${SORTS.find(([k]) => k === params.sort)?.[1] ?? 'Newest first'}.`}
         actions={
           <>
@@ -92,6 +159,13 @@ function Discover() {
           </>
         }
       />
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
+        <Segmented label="Kind of opening" value={f.origin ?? ''} onChange={(v) => go({ origin: v || undefined })} items={[{ value: '', label: `All ${(origins.listing ?? 0) + (origins.post ?? 0)}` }, { value: 'listing', label: `Formal jobs ${origins.listing ?? 0}` }, { value: 'post', label: `Hiring posts ${origins.post ?? 0}` }]} />
+        <div className="flex flex-wrap items-center gap-2.5">
+          <Button size="sm" aria-expanded={wide} aria-controls="more-filters" onClick={() => setWide(!wide)}>More filters{extra ? ` (${extra})` : ''}</Button>
+          <Segmented label="View" value={cards ? 'cards' : ''} onChange={(v) => go({ view: v || undefined, page: page > 1 ? String(page) : undefined })} items={[{ value: '', label: 'List' }, { value: 'cards', label: 'Cards' }]} />
+        </div>
+      </div>
       <div className="mb-4 flex flex-wrap items-center justify-between gap-x-4 gap-y-2.5">
         <Tabs label="Lane" value={f.lane ?? ''} onChange={(v) => go({ lane: v || undefined })} items={[{ value: '', label: 'All', count: total }, { value: 'local', label: local || 'Local', count: lanes.local ?? 0 }, { value: 'remote', label: 'Remote', count: lanes.remote ?? 0 }, { value: 'freelance', label: 'Freelance', count: lanes.freelance ?? 0 }, { value: 'other', label: 'Elsewhere', count: lanes.other ?? 0 }]} />
         <label className="flex items-center gap-2 text-[13px] text-soft"><input type="checkbox" className="size-4.5" checked={f.saved === 'true'} onChange={(e) => go({ saved: e.target.checked ? 'true' : undefined })} /> Saved only</label>
@@ -115,6 +189,7 @@ function Discover() {
         <label className="flex items-center gap-2 text-[13px] text-soft"><input type="checkbox" className="size-4.5" checked={f.hideApplied !== 'false'} onChange={(e) => go({ hideApplied: e.target.checked ? undefined : 'false' })} /> Hide applied</label>
         <span className="sm:ml-auto"><Filter label="Sort" value={params.sort} onChange={(v) => go({ sort: v === 'posted' ? undefined : v })} options={SORTS} /></span>
       </div>
+      {wide && <MoreFilters f={f} go={go} />}
       {here.length > 0 && (
         <div role="region" aria-label="Chosen jobs" className="mb-5 flex flex-wrap items-center gap-3 rounded-card bg-ink px-3.5 py-2.5 text-ink-text">
           <span className="text-sm font-semibold text-white">{here.length} selected</span>
@@ -128,7 +203,7 @@ function Discover() {
         <Empty title={stats.data && !Object.keys(stats.data.bySource ?? {}).length ? 'No listings yet' : 'No listing fits these filters'} body={Number(min) ? `Only listings from ${min}% are shown. The score comes from the skills in your profile.` : 'Run a search below, or import a listing you found yourself.'} action={Number(min) ? <Button variant="primary" onClick={() => go({ minScore: '0' })}>Show every score</Button> : narrowed ? <Button onClick={() => router.replace('/jobs?minScore=0')}>Clear the filters</Button> : undefined} />
       ) : (
         <>
-          <div className={table.wrap}>
+          {cards ? <div className="space-y-3">{items.map((j) => <JobCard key={j._id} job={j} />)}</div> : <div className={table.wrap}>
             <table className={`${table.table} md:min-w-[860px]`}>
               <thead>
                 <tr>
@@ -147,8 +222,9 @@ function Discover() {
                       <td className={table.td}><input type="checkbox" className="size-4.5" aria-label={`Select ${j.title}`} checked={chosen.includes(j._id)} onChange={(e) => setChosen(e.target.checked ? [...chosen, j._id] : chosen.filter((x) => x !== j._id))} /></td>
                       <td className={`${table.td} max-w-80`}>
                         <Link href={`/job/${j._id}`} className="block break-words text-sm font-semibold leading-snug hover:text-brand-2">{j.title}</Link>
-                        <span className="mt-0.5 block text-[13px] text-muted">{[j.company ?? j.authorName ?? 'Company not given', years].filter(Boolean).join(' · ')}</span>
+                        <span className="mt-0.5 block text-[13px] text-muted">{[j.company ?? j.authorName ?? 'Company not given', years, j.origin === 'post' && j.company && j.authorName ? `by ${j.authorName}` : null].filter(Boolean).join(' · ')}</span>
                         <span className="mt-1.5 flex flex-wrap items-center gap-1.5 text-xs text-muted md:hidden"><Place j={j} labels={labels} /> {[pay && short(pay, 22), age(j)].filter(Boolean).join(' · ')}</span>
+                        <span className="mt-1 flex flex-wrap gap-1"><OriginBadge origin={j.origin} />{j.riskLevel && j.riskLevel !== 'low' && <RiskBadge level={j.riskLevel} />}</span>
                         {(j.saved || j.application || j.wordingWarnings?.length > 0 || j.injectionWarnings?.length > 0) && (
                           <span className="mt-1 flex flex-wrap gap-1">
                             {j.saved && <Badge tone="brand">Saved</Badge>}
@@ -160,7 +236,7 @@ function Discover() {
                       <td className={cn(table.td, 'max-md:hidden')}><Place j={j} labels={labels} /></td>
                       <td className={cn(table.td, 'text-soft max-md:hidden')}>{short(j.sourceLabel ?? j.source, 22)}{j.sources?.length > 1 ? ` +${j.sources.length - 1}` : ''}</td>
                       <td className={cn(table.td, 'text-soft max-md:hidden')} title={pay ?? undefined}>{pay ? short(pay, 22) : <span className="text-muted">Not stated</span>}</td>
-                      <td className={`${table.td} font-bold tabular-nums ${j.match?.score >= 75 ? 'text-ok' : j.match?.score >= 50 ? 'text-warn' : 'text-muted'}`}>{j.match?.score != null ? `${Math.round(j.match.score)}%` : <span className="font-normal">not scored</span>}</td>
+                      <td className={`${table.td} font-bold tabular-nums ${j.match?.score >= 75 ? 'text-ok' : j.match?.score >= 50 ? 'text-warn' : 'text-muted'}`}>{j.match?.score != null ? `${Math.round(j.match.score)}%` : <span className="font-normal" title={j.match ? 'The post says too little for a match number' : undefined}>{j.match ? 'too little said' : 'not scored'}</span>}</td>
                       <td className={cn(table.td, 'whitespace-nowrap text-[13px] text-muted max-md:hidden')}>{age(j).replace(' ago', '')}</td>
                       <td className={table.td}>{j.application ? <LinkButton size="sm" href={`/applications/${j.application.id}`} aria-label={`Open the application for ${j.title}`}>Open</LinkButton> : <LinkButton size="sm" href={applyHref(j)} aria-label={`${j.lane === 'freelance' ? 'Reply to' : 'Apply for'} ${j.title}`}>{j.lane === 'freelance' ? 'Reply' : 'Apply'}</LinkButton>}</td>
                     </tr>
@@ -168,7 +244,7 @@ function Discover() {
                 })}
               </tbody>
             </table>
-          </div>
+          </div>}
           <p className="mt-3 text-[13px] text-muted">Showing {items.length} of {res.data.total}{f.fresh ? ' found in the last 24 hours' : ''}. The match says how well a listing fits your profile, not your chance of being hired.</p>
           <Pager page={page} total={res.data.total} limit={LIMIT} onPage={(p) => { setChosen([]); go({ page: p > 1 ? String(p) : undefined }); }} />
         </>

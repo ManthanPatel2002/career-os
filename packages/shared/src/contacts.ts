@@ -1,8 +1,15 @@
 /** Contacts: who may be the same person, and how two records become one. Nothing is merged without the user's choice. */
+import { RESTING_STATUSES, type RecruiterStatus } from './constants';
 import { normalizeCompany } from './text';
 
 export const contactName = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N} ]/gu, ' ').replace(/\s+/g, ' ').trim();
-export const linkedinKey = (u?: string | null) => (u ? u.toLowerCase().replace(/^https?:\/\/([a-z]{2,3}\.)?/, '').replace(/^www\./, '').split(/[?#]/)[0]!.replace(/\/+$/, '') : null);
+export const linkedinKey = (u?: string | null) => {
+  if (!u) return null;
+  const [path, query] = u.toLowerCase().replace(/#.*$/, '').replace(/^https?:\/\/([a-z]{2,3}\.)?/, '').replace(/^www\./, '').split('?') as [string, string?];
+  // On LinkedIn the rest is tracking. Elsewhere it can name the person: "news.ycombinator.com/user?id=…".
+  const who = query && !path.startsWith('linkedin.com') ? query.split('&').filter((x) => !/^(?:utm_|ref=|fbclid|gclid)/.test(x)).join('&') : '';
+  return path.replace(/\/+$/, '') + (who && `?${who}`);
+};
 const phoneKey = (p?: string | null) => {
   const d = (p ?? '').replace(/\D/g, '');
   return d.length >= 8 ? d.slice(-10) : null;
@@ -83,7 +90,7 @@ const same = (a: unknown, b: unknown) => String(a).trim().toLowerCase() === Stri
 /** Fields where both records say something different. */
 export const contactConflicts = (keep: Record<string, any>, other: Record<string, any>) => FIELDS.filter((f) => has(keep[f]) && has(other[f]) && !same(keep[f], other[f]));
 
-const RANK = ['new', 'cold', 'contacted', 'replied', 'engaged'];
+const RANK = ['archived', 'new', 'cold', 'connection_requested', 'connected', 'contacted', 'rejected', 'replied', 'interested', 'engaged'];
 /** The merged fields. Empty ones are filled from the other record, notes are joined, and Do Not Contact always wins. */
 export function mergedContact(keep: Record<string, any>, other: Record<string, any>, take: ContactField[] = []) {
   const out: Record<string, any> = {};
@@ -104,4 +111,39 @@ export function mergedContact(keep: Record<string, any>, other: Record<string, a
   const [na, nb] = [time(keep.nextFollowUpAt), time(other.nextFollowUpAt)];
   if (nb !== null && (na === null || nb < na)) out.nextFollowUpAt = other.nextFollowUpAt;
   return out;
+}
+
+const DAY = 86400_000;
+export const CONTACT_STAGE_LABELS = { not_contacted: 'Not contacted yet', drafted: 'Message drafted', follow_up: 'Follow-up required' } as const;
+export type ContactStage = keyof typeof CONTACT_STAGE_LABELS;
+
+/** What the records say beside the status you chose: a draft waits, a follow-up is due, or nobody has written yet. */
+export function contactStage(c: { status: string; nextFollowUpAt?: Date | string | null; createdAt?: Date | string | null }, drafts: number, now = new Date()): ContactStage | null {
+  if (RESTING_STATUSES.includes(c.status as RecruiterStatus)) return null;
+  if (c.nextFollowUpAt && +new Date(c.nextFollowUpAt) <= +now) return 'follow_up';
+  if (drafts) return 'drafted';
+  return c.status === 'new' && c.createdAt && +now - +new Date(c.createdAt) > DAY ? 'not_contacted' : null;
+}
+
+export const RELATIONSHIP_LABELS = { none: 'No contact yet', one_sided: 'One-sided', started: 'Started', good: 'Good', strong: 'Strong' } as const;
+export type Relationship = { level: keyof typeof RELATIONSHIP_LABELS; from: number; to: number; talks: number; lastAt: string | null };
+
+/** How well you know each other, counted from the recorded messages and talks of the last year. No guess and no score. */
+export function relationshipOf(entries: Array<{ direction?: string | null; channel?: string | null; occurredAt?: Date | string | null }>, now = new Date()): Relationship {
+  const at = (e: { occurredAt?: Date | string | null }) => (e.occurredAt ? +new Date(e.occurredAt) : 0);
+  const xs = entries.filter((e) => at(e) && +now - at(e) <= 365 * DAY);
+  const talks = xs.filter((e) => ['call', 'meeting', 'event'].includes(e.channel ?? '')).length;
+  const from = xs.filter((e) => e.direction === 'inbound').length;
+  const to = xs.length - from;
+  // A call or a meeting has two sides, whoever began it.
+  const both = Math.min(from + talks, to + talks);
+  const last = xs.length ? Math.max(...xs.map(at)) : null;
+  return { level: !xs.length ? 'none' : !both ? 'one_sided' : both >= 5 && talks > 0 ? 'strong' : both >= 3 || talks > 0 ? 'good' : 'started', from, to, talks, lastAt: last ? new Date(last).toISOString() : null };
+}
+
+/** The address that opens WhatsApp with this text. Only for a number with its country code: CareerOS adds none. */
+export function whatsappLink(phone: string | null | undefined, text = ''): string | null {
+  const p = (phone ?? '').trim();
+  const d = p.replace(/\D/g, '').replace(/^00/, '');
+  return /^(\+|00)/.test(p) && d.length >= 9 && d.length <= 15 ? `https://wa.me/${d}${text ? `?text=${encodeURIComponent(text)}` : ''}` : null;
 }

@@ -7,7 +7,7 @@ import { useRouter } from 'next/navigation';
 import { useState, type ReactNode } from 'react';
 import { toast } from 'sonner';
 import { api, download, qs } from '@/lib/api';
-import { CLOSED_JOB_DAYS, LOCK_MINUTES, LOG_DAYS, fmtDateTime, plural } from '@/lib/constants';
+import { CLOSED_JOB_DAYS, LOCK_MINUTES, LOG_DAYS, POST_DAYS, fmtDateTime, plural } from '@/lib/constants';
 import { useAction, useApi } from '@/lib/hooks';
 import { lockNow } from './lock';
 import { ProviderModal } from './settings-ai';
@@ -146,15 +146,17 @@ export function ExportAndRetention() {
   const save = useAction((b: object) => api('/retention', { method: 'PUT', body: b }), { success: 'Saved', invalidate: [['retention'], ['audit']], wait: true });
   const [asking, setAsking] = useState(false);
   /** Says what a shorter time deletes before it is chosen. */
-  const choose = async (key: 'closedJobDays' | 'logDays', value: string) => {
+  const choose = async (key: 'closedJobDays' | 'logDays' | 'postDays', value: string) => {
     const n = value ? Number(value) : null;
     const cur = q.data[key] as number | null;
     if (n && (!cur || n < cur)) {
       setAsking(true);
       try {
-        const p = await api<{ jobs: number; logs: number }>(`/retention/preview${qs({ [key]: n })}`);
+        const p = await api<{ jobs: number; logs: number; posts: number }>(`/retention/preview${qs({ [key]: n })}`);
         const text = key === 'closedJobDays'
           ? `${p.jobs ? `${plural(p.jobs, 'closed job')} from longer ago will be deleted` : 'No closed job is that old now. Older ones will be deleted'}, checked once a day. Jobs you saved, applied to, added yourself or linked to a contact always stay.`
+          : key === 'postDays'
+          ? `${p.posts ? `The text of ${plural(p.posts, 'dismissed post')} from longer ago will be deleted` : 'No dismissed post is that old now. The text of older ones will be deleted'}, checked once a day. The address stays, so the same post does not come back. Posts that led to an opening keep their text.`
           : `${p.logs ? `${plural(p.logs, 'log entry', 'log entries')} from longer ago will be deleted` : 'No entry is that old now. Older ones will be deleted'}, checked once a day. Your change history stays.`;
         if (!confirm(`${text}\n\nGo on?`)) return;
       } catch (e) {
@@ -172,6 +174,9 @@ export function ExportAndRetention() {
       <Row label="Export profile only"><Save path="/evidence/timeline/export?format=json" name="career-profile.json">Export JSON</Save></Row>
       <Row htmlFor="keep-jobs" label="Delete closed jobs after" hint={q.data?.closedJobDays && q.data.lastAt ? `Last checked ${fmtDateTime(q.data.lastAt)}: ${plural(q.data.lastJobs, 'job')} deleted.` : q.data ? `${plural(q.data.closedJobs, 'closed job')} stored now.` : undefined}>
         <Select id="keep-jobs" className="w-32" value={q.data?.closedJobDays ?? ''} disabled={busy} onChange={(e) => void choose('closedJobDays', e.target.value)}><option value="">Never</option>{CLOSED_JOB_DAYS.map((d) => <option key={d} value={d}>{d} days</option>)}</Select>
+      </Row>
+      <Row htmlFor="keep-posts" label="Delete the text of dismissed posts after" hint="Posts you left out or that were not openings. Their address stays, so they do not come back.">
+        <Select id="keep-posts" className="w-32" value={q.data?.postDays ?? ''} disabled={busy} onChange={(e) => void choose('postDays', e.target.value)}><option value="">Never</option>{POST_DAYS.map((d) => <option key={d} value={d}>{d} days</option>)}</Select>
       </Row>
       <Row htmlFor="keep-logs" label="Keep the log of agents and tools for" hint="Standard: agent runs 180 days, tool calls without an end.">
         <Select id="keep-logs" className="w-32" value={q.data?.logDays ?? ''} disabled={busy} onChange={(e) => void choose('logDays', e.target.value)}><option value="">Standard</option>{LOG_DAYS.map((d) => <option key={d} value={d}>{d} days</option>)}</Select>

@@ -6,6 +6,10 @@ import {
   JOB_STATUSES,
   NOTIFICATION_TYPES,
   OPPORTUNITY_KINDS,
+  JOB_ORIGINS,
+  POST_CHANNELS,
+  RECORD_STATES,
+  RISK_LEVELS,
   OUTREACH_CHANNELS,
   OUTREACH_STATUSES,
   PROFILE_ITEM_TYPES,
@@ -58,7 +62,7 @@ SessionSchema.index({ tokenHash: 1 }, { unique: true });
  * v2 M10: MCP access tokens. Let CareerOS's own MCP servers (or another MCP client) call an explicit
  * allowlist of API endpoints on the user's behalf. Only a hash is stored; the token is shown once.
  */
-export const API_TOKEN_SCOPES = ['read', 'prepare', 'send_approved'] as const;
+export const API_TOKEN_SCOPES = ['read', 'prepare', 'send_approved', 'capture'] as const;
 export const ApiTokenSchema = new Schema(
   {
     userId: uid,
@@ -288,6 +292,8 @@ export const JobSourceSchema = new Schema(
     consecutiveFailures: { type: Number, default: 0 },
     circuitOpenUntil: Date,
     lastFetchAt: Date,
+    /** The last time it answered. */
+    lastOkAt: Date,
     discoveredFrom: String,
   },
   { ...opts, collection: 'job_sources' },
@@ -362,9 +368,35 @@ export const JobSchema = new Schema(
     notifiedAt: Date,
     notifiedScore: Number,
     importedManually: { type: Boolean, default: false },
+    /** A formal job listing, or an opening read from a post. What kind of work it is stands in `kind`. */
+    origin: { type: String, enum: JOB_ORIGINS, default: 'listing' },
+    /** The kind before the upgrade that split origin and kind. */
+    wasKind: String,
+    platform: String,
+    /** Details of a post, each with its quote (OpeningFacts). */
+    facts: Mixed,
+    /** Risk level with reasons, and what you found out yourself. It never touches the match. */
+    trust: Mixed,
+    riskLevel: { type: String, enum: RISK_LEVELS },
+    authorUrl: String,
+    authorType: String,
+    contactEmail: String,
+    contactPhone: String,
+    contactLink: String,
+    contactWays: { type: [String], default: undefined },
+    /** Seen again as a new post by the same person. */
+    timesPosted: Number,
+    repostedAt: Date,
+    /** Openings that may be the same one. You decide. */
+    maybeSame: { type: [{ _id: false, jobId: ObjectId, relation: String, why: [String] }], default: undefined },
+    /** Openings you said are another one. */
+    apartFrom: { type: [ObjectId], default: undefined },
+    /** Set on an opening that was joined with another one. It stays here, so the join can be undone. */
+    mergedInto: ObjectId,
   },
   { ...opts, collection: 'jobs' },
 );
+JobSchema.index({ userId: 1, origin: 1, status: 1, firstSeenAt: -1 });
 JobSchema.index({ userId: 1, source: 1, externalId: 1 }, { unique: true, partialFilterExpression: { externalId: { $type: 'string' } } });
 JobSchema.index({ userId: 1, canonicalUrl: 1 }, { unique: true, partialFilterExpression: { canonicalUrl: { $type: 'string' } } });
 JobSchema.index({ userId: 1, fingerprint: 1 });
@@ -373,6 +405,78 @@ JobSchema.index({ userId: 1, locationTier: 1, postedAt: -1 });
 JobSchema.index({ userId: 1, kind: 1, status: 1, firstSeenAt: -1 });
 JobSchema.index({ userId: 1, createdAt: -1 }); // found since a date: dashboard, analytics, reports
 JobSchema.index({ title: 'text', company: 'text', description: 'text', tags: 'text' }, { weights: { title: 10, company: 5, tags: 3, description: 1 }, name: 'job_text' });
+
+/**
+ * One place where an opening was seen: a pasted post, an alert email, a feed entry. `text` is the original and is never changed.
+ * One post can lead to several openings, and one opening can have several records.
+ */
+export const SourceRecordSchema = new Schema(
+  {
+    userId: uid,
+    platform: String,
+    channel: { type: String, enum: POST_CHANNELS, required: true },
+    /** The job source it came from, for posts that were fetched. */
+    source: String,
+    sourceLabel: String,
+    url: String,
+    canonicalUrl: String,
+    externalId: String,
+    text: { type: String, default: '' },
+    /** Same words, whatever the spacing and the contact details. */
+    textHash: String,
+    authorName: String,
+    authorUrl: String,
+    authorHeadline: String,
+    postedAt: Date,
+    capturedAt: Date,
+    reading: Mixed,
+    readBy: String,
+    /** Your corrections. They win over the reading, and the reading stays as it was. */
+    edits: Mixed,
+    /** check: waits for you · listed: led to an opening · dismissed: by you · filed: read as something else than an opening. */
+    state: { type: String, enum: RECORD_STATES, default: 'check' },
+    reason: String,
+    /** Per opening: the saved one it seems to be. */
+    found: Mixed,
+    jobIds: [{ type: ObjectId, ref: 'Job' }],
+    contactId: ObjectId,
+    warnings: [String],
+    emailId: String,
+    fileName: String,
+    decidedAt: Date,
+    decidedBy: { type: String, enum: ['you', 'rule'] },
+    textRemovedAt: Date,
+  },
+  { ...opts, collection: 'source_records' },
+);
+SourceRecordSchema.index({ userId: 1, state: 1, capturedAt: -1 });
+SourceRecordSchema.index({ userId: 1, jobIds: 1 });
+SourceRecordSchema.index({ userId: 1, textHash: 1 });
+SourceRecordSchema.index({ userId: 1, canonicalUrl: 1 });
+SourceRecordSchema.index({ userId: 1, source: 1, externalId: 1 }, { unique: true, partialFilterExpression: { externalId: { $type: 'string' } } });
+
+/** What joining two openings changed, so that it can be taken back exactly. */
+export const OpportunityMergeSchema = new Schema(
+  {
+    userId: uid,
+    keptId: { type: ObjectId, required: true },
+    /** The other opening, or, when a new post was joined before it became one, the post and its place in it. */
+    otherId: ObjectId,
+    recordId: ObjectId,
+    opening: Number,
+    otherTitle: String,
+    relation: String,
+    why: [String],
+    by: { type: String, enum: ['you', 'rule'], default: 'you' },
+    before: Mixed,
+    after: Mixed,
+    sources: Mixed,
+    moved: Mixed,
+    undoneAt: Date,
+  },
+  { ...opts, collection: 'opportunity_merges' },
+);
+OpportunityMergeSchema.index({ userId: 1, keptId: 1, createdAt: -1 });
 
 /** A search on the Discover page under a name of your own. */
 export const SavedSearchSchema = new Schema(
@@ -385,7 +489,8 @@ export const JobMatchSchema = new Schema(
   {
     userId: uid,
     jobId: { type: ObjectId, ref: 'Job', required: true },
-    score: { type: Number, required: true },
+    /** Null: the post says too little to score. */
+    score: { type: Number, default: null },
     result: Mixed,
     profileVersion: Number,
     weightsHash: String,
@@ -534,6 +639,9 @@ export const RecruiterSchema = new Schema(
     role: String,
     linkedinUrl: String,
     linkedinNorm: String,
+    profileUrl: String,
+    profileNorm: String,
+    platform: String,
     email: String,
     phone: String,
     publicInfo: String,
@@ -683,6 +791,10 @@ export const EmailAccountSchema = new Schema(
     oauthFrom: String,
     /** Reading answers from Gmail. Off until the user switches it on. */
     reading: { enabled: { type: Boolean, default: false }, enabledAt: Date, /** The last good check. */ lastCheckedAt: Date, /** The last check that failed. */ triedAt: Date, lastError: String },
+    /** Job alerts from the Gmail labels the user chose. Of an email that is not about jobs only its number is kept, so it is not read twice. */
+    alerts: { enabled: { type: Boolean, default: false }, enabledAt: Date, labels: [{ _id: false, id: String, name: String }], lastCheckedAt: Date, triedAt: Date, lastError: String, fails: { type: Number, default: 0 }, last: Mixed, seen: { type: [String], default: undefined } },
+    /** What the reading permission was asked for: answers or alerts. */
+    oauthFor: String,
   },
   { ...opts, collection: 'email_accounts' },
 );
@@ -1464,6 +1576,8 @@ export const MODELS = [
   { name: 'JobSearch', schema: JobSearchSchema },
   { name: 'Job', schema: JobSchema },
   { name: 'JobMatch', schema: JobMatchSchema },
+  { name: 'SourceRecord', schema: SourceRecordSchema },
+  { name: 'OpportunityMerge', schema: OpportunityMergeSchema },
   { name: 'Application', schema: ApplicationSchema },
   { name: 'Company', schema: CompanySchema },
   { name: 'Achievement', schema: AchievementSchema },

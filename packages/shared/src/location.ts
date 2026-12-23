@@ -180,7 +180,7 @@ export function classifyLocation(
   const remoteInLoc = hasAny(loc, REMOTE_TERMS);
   const hybrid = /\bhybrid\b/.test(loc) || /\bhybrid\b/.test(desc.slice(0, 600));
   const remote = input.remote === true || remoteInLoc;
-  const freelance = input.kind === 'freelance' || input.kind === 'contract' || input.kind === 'hiring_post';
+  const freelance = input.kind === 'freelance' || input.kind === 'contract';
 
   const home = prefs.homeCountry;
   const homeCountry = country === home.code || country === home.name.toLowerCase();

@@ -9,6 +9,8 @@ CareerOS runs job discovery on a schedule in your time zone. A new account takes
 | Full scan (`full_scan`) | `0 8 * * *` (08:00) | Calls every enabled source, normalizes and deduplicates, re-matches against your profile, notifies about strong matches. Updates each source's cursor. |
 | Incremental scan (`incremental_scan`) | `0 9-20 * * *` (hourly 09:00–20:00) | Calls only sources that are **due** (see pacing), keeps only jobs that are new or changed since the cursor, and re-matches only those. Outside 08:00–21:00 it does nothing. |
 | Daily report (`daily_report`) | `0 21 * * *` (21:00) | Saves a report with every scan of the day, per-source successes / failures / skips / retries / new jobs, top new matches, and the next full scan. Shown in **Reports**. |
+| Evening round, part of the daily report (21:00) | same rule | Joins openings that are the same, ages posts (uncertain after 30 days, closed after 90), and counts what came in as posts. See [HIRING_POSTS.md](HIRING_POSTS.md#schedule). |
+| Job alerts from Gmail | every 30 minutes, needs no rule | Only when switched on, only the chosen labels. After failures the pause doubles, up to 6 hours. |
 | Goals, learning and certificates (`growth_reminders`) | `15 9 * * *` (09:15) | Due goals, reviews and steps, revision, quiet learning, certificates about to end. See [GROWTH.md](GROWTH.md). |
 | Work week summary (`journal_weekly`) | `5 17 * * 5` (Fridays 17:05) | Counts the week's journal entries and those without a result. Silent if the journal is not used. See [WORK_JOURNAL.md](WORK_JOURNAL.md). |
 | Monthly career report (`monthly_report`) | `25 8 1 * *` (the 1st, 08:25) | Saves the last complete month and compares it with the month before. One report per month, however often it runs. |

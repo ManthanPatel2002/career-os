@@ -17,7 +17,9 @@ export const SCHEDULE_DEFAULTS = {
 } as const;
 
 /** Circuit breaker for a failing source: open after N consecutive failures, retry after the cool-down. */
-export const CIRCUIT_BREAKER_DEFAULTS = { failureThreshold: 3, coolDownMinutes: 120 } as const;
+export const CIRCUIT_BREAKER_DEFAULTS = { failureThreshold: 3, coolDownMinutes: 120, longestMinutes: 24 * 60 } as const;
+/** How long a failing source rests: two hours at first, then twice as long with each further failure, a day at most. */
+export const restMinutes = (failures: number) => Math.min(CIRCUIT_BREAKER_DEFAULTS.coolDownMinutes * 2 ** Math.max(0, failures - CIRCUIT_BREAKER_DEFAULTS.failureThreshold), CIRCUIT_BREAKER_DEFAULTS.longestMinutes);
 
 /** Minimum minutes between two calls to the same source when the source does not publish a limit. */
 export const DEFAULT_MIN_INTERVAL_MINUTES = 60;

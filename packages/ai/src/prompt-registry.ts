@@ -6,12 +6,12 @@ import type { AgentKey } from './agents';
  * fails a test.
  */
 export const PROMPTS = {
-  agent_routing: { version: 4, fingerprint: 'da8eb8b782bd' },
+  agent_routing: { version: 5, fingerprint: '0f3d8cc0de1b' },
   chat: { version: 2, fingerprint: 'ca2c0105a9cb' },
   company_brief: { version: 1, fingerprint: '07693867aef9' },
   resume_extraction: { version: 1, fingerprint: '8012605fd88b' },
   job_extraction: { version: 1, fingerprint: '91e8fedd8f37' },
-  hiring_post_extraction: { version: 1, fingerprint: 'f2097f778979' },
+  hiring_post_extraction: { version: 2, fingerprint: '29e89f9d337a' },
   resume_tailoring: { version: 1, fingerprint: '18533d6a9fca' },
   cover_letter: { version: 1, fingerprint: 'd9f38e7065bb' },
   application_answers: { version: 1, fingerprint: '5893d3071975' },
@@ -39,7 +39,8 @@ export const AGENT_PROMPTS: Partial<Record<AgentKey, Array<keyof typeof PROMPTS>
   orchestrator: ['agent_routing', 'chat'],
   resume: ['resume_extraction', 'resume_tailoring'],
   evidence: ['achievement_line', 'achievement_assist'],
-  job_intelligence: ['job_extraction', 'hiring_post_extraction'],
+  hiring_posts: ['hiring_post_extraction'],
+  job_intelligence: ['job_extraction'],
   matching: ['match_explanation'],
   company: ['company_brief'],
   portfolio: ['presence_text'],

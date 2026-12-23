@@ -40,6 +40,8 @@ export class DbService implements OnModuleInit {
   get sources() { return this.m('JobSource'); }
   get searches() { return this.m('JobSearch'); }
   get jobs() { return this.m('Job'); }
+  get records() { return this.m('SourceRecord'); }
+  get jobMerges() { return this.m('OpportunityMerge'); }
   get matches() { return this.m('JobMatch'); }
   get applications() { return this.m('Application'); }
   get appVersions() { return this.m('ApplicationVersion'); }

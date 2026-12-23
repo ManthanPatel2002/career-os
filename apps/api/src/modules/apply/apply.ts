@@ -215,7 +215,7 @@ export class ApplyService {
   }
 
   /** Step 6: an application message for this job (sent only through its own approval later). */
-  async message(userId: string, id: string, channel: 'email' | 'linkedin_message' | 'linkedin_connection' | 'other', recruiterId?: string | null) {
+  async message(userId: string, id: string, channel: 'email' | 'linkedin_message' | 'linkedin_connection' | 'whatsapp' | 'other', recruiterId?: string | null) {
     const s = await this.session(userId, id);
     const o: any = await this.outreach.generate(userId, { channel, jobId: String(s.jobId), recruiterId: recruiterId ?? null, purpose: 'application' } as any);
     await this.set(id, { outreachId: o._id });
@@ -631,7 +631,7 @@ const startSchema = z.object({ jobId: z.string().regex(/^[a-f0-9]{24}$/) });
 const resumeStep = z.object({ mode: z.enum(['use', 'tailor']), resumeVersionId: z.string().regex(/^[a-f0-9]{24}$/).optional().nullable() });
 const docsStep = z.object({ coverLetter: z.boolean().default(false), answers: z.boolean().default(false), questions: z.boolean().default(false), tone: z.enum(['professional', 'warm', 'concise']).default('professional') });
 const answersStep = z.object({ answers: z.record(z.string().max(200), z.string().max(5000)) });
-const messageStep = z.object({ channel: z.enum(['email', 'linkedin_message', 'linkedin_connection', 'other']), recruiterId: z.string().regex(/^[a-f0-9]{24}$/).optional().nullable() });
+const messageStep = z.object({ channel: z.enum(['email', 'linkedin_message', 'linkedin_connection', 'whatsapp', 'other']), recruiterId: z.string().regex(/^[a-f0-9]{24}$/).optional().nullable() });
 const confirmStep = z.object({ via: z.enum(['user', 'gmail']), confirmSubmittedByUser: z.boolean().optional(), reference: z.string().trim().max(120).optional().nullable(), method: applicationStatusSchema.shape.method });
 
 @ApiTags('apply')

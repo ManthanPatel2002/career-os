@@ -203,7 +203,7 @@ export function ApplySteps({ id }: { id: string }) {
           <Step n={6} title="Message for this source (optional)" done={!!s.outreach}>
             <div className="space-y-2 text-sm">
               <div className="flex flex-wrap items-end gap-2">
-                <Field label="Channel"><Select value={channel} onChange={(e) => setChannel(e.target.value)}><option value="email">Email</option><option value="linkedin_message">LinkedIn message</option><option value="linkedin_connection">LinkedIn connection note</option><option value="other">Other</option></Select></Field>
+                <Field label="Channel"><Select value={channel} onChange={(e) => setChannel(e.target.value)}><option value="email">Email</option><option value="linkedin_message">LinkedIn message</option><option value="linkedin_connection">LinkedIn connection note</option><option value="whatsapp">WhatsApp</option><option value="other">Other</option></Select></Field>
                 <Button onClick={() => message.mutate(channel)} loading={message.isPending}>Draft message</Button>
               </div>
               {s.outreach && (

@@ -1,3 +1,5 @@
+import type { Mail } from '@careeros/integrations';
+
 /** Reading single Gmail messages: only what a search for known addresses returns, as plain text. */
 const API = 'https://gmail.googleapis.com/gmail/v1/users/me';
 
@@ -33,8 +35,9 @@ const decode = (d?: string) => (d ? Buffer.from(d, 'base64url').toString('utf8')
 const unescape = (s: string) => s.replace(/&nbsp;/g, ' ').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, '&');
 const plain = (html: string) => unescape(html.replace(/<(style|script|head)[\s\S]*?<\/\1>/gi, '').replace(/<br\s*\/?>|<\/(p|div|tr|li|h\d)>/gi, '\n').replace(/<[^>]+>/g, ''));
 
+const find = (x: any, mime: string): string => (x?.mimeType === mime && x.body?.data ? decode(x.body.data) : (x?.parts ?? []).map((y: any) => find(y, mime)).find(Boolean) ?? '');
+
 function textPart(p: any): string {
-  const find = (x: any, mime: string): string => (x?.mimeType === mime && x.body?.data ? decode(x.body.data) : (x?.parts ?? []).map((y: any) => find(y, mime)).find(Boolean) ?? '');
   return find(p, 'text/plain') || plain(find(p, 'text/html'));
 }
 
@@ -63,4 +66,10 @@ export function parseMail(m: any): ReceivedMail {
     messageIdHeader: h('message-id'),
     own: (m.labelIds ?? []).some((l: string) => l === 'SENT' || l === 'DRAFT'),
   };
+}
+
+/** A whole message in the form an email file has too, so both are read, and recognised, the same way. Attachments are not fetched. */
+export function wholeMail(m: any): Mail & { own: boolean } {
+  const p = parseMail(m);
+  return { id: p.messageIdHeader ?? `gmail:${m.id}`, from: p.from || null, fromName: p.fromName, subject: p.subject, date: p.at, text: find(m.payload, 'text/plain'), html: find(m.payload, 'text/html'), own: p.own };
 }

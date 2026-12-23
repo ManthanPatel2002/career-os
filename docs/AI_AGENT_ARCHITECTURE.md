@@ -6,7 +6,7 @@ CareerOS works fully without an AI provider. A provider improves parsing, wordin
 
 An agent is a named responsibility with a fixed list of tools. There is no autonomous loop: nothing decides on its own to act again, and nothing an agent does can send, submit, publish or delete.
 
-One catalogue (`packages/ai/src/agents.ts`) lists the 20 agents, what each is for, its page and whether it uses a model. One registry (`apps/api/src/modules/agents/tools.ts`) lists their tools. The page **Agent activity** (`/agents`) shows both, with the prompt versions each agent uses and when it last ran.
+One catalogue (`packages/ai/src/agents.ts`) lists the 23 agents, what each is for, its page and whether it uses a model. One registry (`apps/api/src/modules/agents/tools.ts`) lists their tools. The page **Agent activity** (`/agents`) shows both, with the prompt versions each agent uses and when it last ran.
 
 | Level | Meaning | Who can start it |
 | --- | --- | --- |
@@ -21,6 +21,8 @@ One catalogue (`packages/ai/src/agents.ts`) lists the 20 agents, what each is fo
 3. **Records.** The knowledge base returns up to six passages (below).
 4. **Answer.** With a provider: `chatSystemPrompt` with the profile, the passages and the figures, each marked as data. Whole parts are dropped when the figures exceed 7,000 characters; nothing is cut in the middle. Without one, or if it fails: a plain summary written by each tool from the same data.
 5. **Check.** `checkAnswer` removes references to sources that do not exist and lists money, percentages and counts that are not in your data. Warnings are saved with the conversation.
+
+Three agents belong to hiring posts: **Hiring Posts** reads them (a model is optional), **Risk Check** and **Opportunity Lifecycle** work by rules only.
 
 ## Follow-ups in the assistant
 

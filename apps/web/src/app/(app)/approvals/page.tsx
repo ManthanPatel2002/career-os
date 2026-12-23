@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { Suspense, useState } from 'react';
 import { toast } from 'sonner';
-import { ApprovalFacts, preparedBy } from '@/components/approval';
+import { ApprovalFacts, DocumentsQuestion, preparedBy } from '@/components/approval';
 import { Badge, Button, Card, Empty, ErrorBox, Field, Input, Loading, Modal, Notice, PageHeader, Pager, Split, Tabs, Textarea, cn, type Tone } from '@/components/ui';
 import { api } from '@/lib/api';
 import { RUNNABLE, runApproval, type Approval } from '@/lib/approvals';
@@ -53,9 +53,11 @@ function EditEmail({ a, onDone, onCancel }: { a: Approval; onDone: (id: string) 
 
 function Detail({ a, onMoved, onCode }: { a: Approval; onMoved: (id: string | null) => void; onCode: (code: string) => void }) {
   const [editing, setEditing] = useState(false);
+  const [documents, setDocuments] = useState(false);
+  const hold = !!a.caution && !documents;
   const refresh = [['approvals'], ['inbox'], ['app-board'], ['apps'], ['scheduled'], ['apply']];
   const decide = useAction(async (how: 'run' | 'code' | 'reject') => {
-    const r = await api<any>(`/approvals/${a.id}/decision`, { body: { approve: how !== 'reject' } });
+    const r = await api<any>(`/approvals/${a.id}/decision`, { body: { approve: how !== 'reject', ...(how !== 'reject' && a.caution ? { documentsAnyway: documents } : {}) } });
     if (how === 'reject') return { message: 'Rejected. Nothing was sent.' };
     if (how === 'code') return { code: r.approvalToken as string };
     return runApproval(a, r.approvalToken);
@@ -75,15 +77,16 @@ function Detail({ a, onMoved, onCode }: { a: Approval; onMoved: (id: string | nu
           {pending ? (
             <>
               {a.detail.blocked && <div className="mt-4"><Notice tone="amber">{a.detail.blocked} <Link href="/accounts" className="font-semibold underline">Open Accounts</Link></Notice></div>}
+              {a.caution && <div className="mt-4"><DocumentsQuestion caution={a.caution} yes={documents} onYes={setDocuments} /></div>}
               <div className="mt-5 flex flex-wrap items-center justify-between gap-2.5 border-t border-line-soft pt-4">
                 <div className="flex gap-2.5">
                   <Button onClick={() => decide.mutate('reject')} disabled={decide.isPending}>Reject</Button>
                   {a.detail.editable && <Button onClick={() => setEditing(true)} disabled={decide.isPending}>Edit</Button>}
                 </div>
-                {RUNNABLE.includes(a.action) && <Button variant="primary" loading={decide.isPending} disabled={!!a.detail.blocked} onClick={() => decide.mutate('run')}>{a.detail.approveLabel}</Button>}
+                {RUNNABLE.includes(a.action) && <Button variant="primary" loading={decide.isPending} disabled={!!a.detail.blocked || hold} onClick={() => decide.mutate('run')}>{a.detail.approveLabel}</Button>}
               </div>
               <p className="mt-3 text-xs text-muted">After it runs, CareerOS checks the result and records it. An application is only marked as submitted once that is confirmed. This request waits until {fmtDateTime(a.expiresAt)}.</p>
-              <button type="button" disabled={decide.isPending} onClick={() => decide.mutate('code')} className="mt-2 text-xs font-semibold text-brand-2 hover:underline">My AI app asked for this: approve and give me a one-time code</button>
+              <button type="button" disabled={decide.isPending || hold} onClick={() => decide.mutate('code')} className="mt-2 text-xs font-semibold text-brand-2 hover:underline">My AI app asked for this: approve and give me a one-time code</button>
             </>
           ) : (
             <div className="mt-5 space-y-3 border-t border-line-soft pt-4 text-sm">

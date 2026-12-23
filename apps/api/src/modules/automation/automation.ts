@@ -2,13 +2,14 @@ import { BadRequestException, Body, Controller, Delete, Get, HttpException, Inje
 import { ApiTags } from '@nestjs/swagger';
 import { Queue, Worker, type Job } from 'bullmq';
 import { createHash } from 'node:crypto';
-import { DEFAULT_LOCATION_TIERS, NO_SCAN_RULES, alertChannel, alertOn, digestText, laneOf, readScanCrons, recheckHours, scanCrons, scanRulesSchema, scanScheduleSchema, tierLabels, type ScanRules, automationRuleSchema, captureSchema, dayIn, interviewName, paginationSchema, startOfDayIn, timeZones, timeZoneSchema, updateOf } from '@careeros/shared';
+import { RESTING_STATUSES, DEFAULT_LOCATION_TIERS, NO_SCAN_RULES, alertChannel, alertOn, digestText, laneOf, readScanCrons, recheckHours, scanCrons, scanRulesSchema, scanScheduleSchema, tierLabels, type ScanRules, automationRuleSchema, captureSchema, dayIn, interviewName, paginationSchema, startOfDayIn, timeZones, timeZoneSchema, updateOf } from '@careeros/shared';
 import { z } from 'zod';
 import { AuthUser, CurrentUser, ObjectIdPipe, ZodPipe, paged } from '../../common/common';
 import { nextOccurrence, previousOccurrence, validateCron } from '../../common/cron';
 import { AuditService } from '../../database/audit.service';
 import { DbService } from '../../database/database.module';
 import { EmailModule, EmailService, GmailRepliesService } from '../email/email';
+import { AlertsModule, GmailAlertsService } from '../posts/alerts';
 import { HomeModule, HomeService } from '../home/home';
 import { ProfileModule, ProfileService } from '../profile/profile';
 import { config } from '../../config';
@@ -18,6 +19,7 @@ import { DataCareModule, DataCareService } from '../backup/data-care';
 import { CareerInsightsService } from '../analytics/career';
 import { JobSourcesModule, JobSourcesService } from '../job-sources/job-sources';
 import { JobsModule, JobsService } from '../jobs/jobs';
+import { LifecycleService } from '../jobs/lifecycle';
 import { MatchingModule, MatchingService } from '../matching/matching';
 import { NotificationsModule, NotificationsService } from '../notifications/notifications';
 import { ClientWorkService } from '../freelance/business';
@@ -67,6 +69,7 @@ export class AutomationRunner {
     private readonly home: HomeService,
     private readonly email: EmailService,
     private readonly backup: BackupService,
+    private readonly life: LifecycleService,
   ) {}
 
   async execute(data: RunData, attempt = 1): Promise<{ runId: string; result: unknown }> {
@@ -196,6 +199,9 @@ export class AutomationRunner {
     const tz = rule.timezone || (await this.db.timeZone(userId));
     const today = dayIn(tz);
     const start = startOfDayIn(tz);
+    // First the evening round, so the report counts what is really there.
+    const round = await this.life.round(userId).catch((e: Error) => ({ error: e.message.slice(0, 300) }));
+    const posts = await this.postsToday(userId, start);
     const searches: any[] = await this.db.searches.find({ userId, startedAt: { $gte: start } }).sort({ startedAt: 1 }).lean();
     const runs: any[] = await this.db.runs.find({ userId, scheduledFor: { $gte: start }, task: { $in: ['full_scan', 'incremental_scan', 'daily_research'] } }).sort({ scheduledFor: 1 }).lean();
     const sources: Record<string, { label: string; ok: number; failed: number; skipped: number; retries: number; created: number; lastError: string | null }> = {};
@@ -219,18 +225,27 @@ export class AutomationRunner {
     const nextFullScan = fullRule ? nextOccurrence(fullRule.cron, fullRule.timezone || tz) : null;
     const data = {
       ...report,
-      scanSummary: { date: today, overall, scans, schedule: runs.map((r) => ({ runId: String(r._id), task: r.task, scheduledFor: r.scheduledFor, startedAt: r.startedAt ?? null, status: r.status, attempts: r.attempts ?? 0, error: r.error ?? null })), sources, nextFullScan },
+      scanSummary: { date: today, overall, scans, schedule: runs.map((r) => ({ runId: String(r._id), task: r.task, scheduledFor: r.scheduledFor, startedAt: r.startedAt ?? null, status: r.status, attempts: r.attempts ?? 0, error: r.error ?? null })), sources, nextFullScan, round, posts },
     };
     await this.db.reports.create({ userId, type: 'daily', periodStart: report.periodStart, periodEnd: report.periodEnd, data });
     const failedSources = Object.entries(sources).filter(([, v]) => v.failed && !v.ok).map(([k, v]) => (v as any).label ?? k);
     await this.notifications.notify(userId, {
       type: 'daily_report',
       title: overall === 'failed' ? 'Daily report: every scan failed today' : overall === 'no_scans' ? 'Daily report: no scans ran today' : `Daily report: ${scans.reduce((n, s) => n + s.created, 0)} new listings in ${scans.length} scans`,
-      body: `${(report.topNew as any[]).length} top new matches. ${failedSources.length ? `Failing all day: ${failedSources.join(', ')}.` : 'No source failed all day.'} Next full scan: ${nextFullScan ? nextFullScan.toLocaleString('en-GB', { timeZone: tz, weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : 'not scheduled'}.`,
+      body: `${(report.topNew as any[]).length} top new matches. ${failedSources.length ? `Failing all day: ${failedSources.join(', ')}.` : 'No source failed all day.'}${posts.waiting ? ` ${posts.waiting} ${posts.waiting === 1 ? 'post waits' : 'posts wait'} for you in the Hiring feed.` : ''} Next full scan: ${nextFullScan ? nextFullScan.toLocaleString('en-GB', { timeZone: tz, weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : 'not scheduled'}.`,
       link: '/reports',
       dedupeKey: `daily_v2:${today}`,
     });
-    return { overall, scans: scans.length, newListings: scans.reduce((n, s) => n + s.created, 0), failedSources };
+    if ('error' in round) this.log.warn(`evening round: ${round.error}`);
+    return { overall, round, posts, scans: scans.length, newListings: scans.reduce((n, s) => n + s.created, 0), failedSources };
+  }
+
+  private async postsToday(userId: string, start: Date) {
+    const today = { userId, capturedAt: { $gte: start } };
+    const [came, listed, waiting, reposts] = await Promise.all([
+      this.db.records.countDocuments(today), this.db.records.countDocuments({ ...today, state: 'listed' }), this.db.records.countDocuments({ userId, state: 'check' }), this.db.jobs.countDocuments({ userId, repostedAt: { $gte: start } }),
+    ]);
+    return { came, listed, waiting, reposts };
   }
 
   async followUps(userId: string) {
@@ -240,7 +255,7 @@ export class AutomationRunner {
     const soon = new Date(now.getTime() + 86400_000);
     const [apps, recs, interviews] = await Promise.all([
       this.db.applications.find({ userId, deletedAt: null, followUpAt: { $lte: soon }, status: { $in: ['applied', 'assessment', 'interview'] } }).select('title company').lean(),
-      this.db.recruiters.find({ userId, deletedAt: null, nextFollowUpAt: { $lte: soon }, status: { $nin: ['do_not_contact', 'cold'] } }).select('name company').lean(),
+      this.db.recruiters.find({ userId, deletedAt: null, nextFollowUpAt: { $lte: soon }, status: { $nin: RESTING_STATUSES } }).select('name company').lean(),
       this.db.interviews.find({ userId, scheduledAt: { $gte: now, $lte: new Date(now.getTime() + 2 * 86400_000) }, outcome: 'pending' }).lean(),
     ]);
     for (const a of apps as any[]) await this.notifications.notify(userId, { type: 'follow_up', title: `Follow up: ${a.title} @ ${a.company}`, link: `/applications/${a._id}`, dedupeKey: `fu_app:${a._id}:${day}` });
@@ -316,6 +331,7 @@ export class AutomationScheduler implements OnApplicationShutdown {
     private readonly replies: GmailRepliesService,
     private readonly care: DataCareService,
     private readonly backup: BackupService,
+    private readonly alerts: GmailAlertsService,
   ) {
     // Schedules follow the rules a restore brought back.
     backup.onRestored = async () => {
@@ -325,7 +341,7 @@ export class AutomationScheduler implements OnApplicationShutdown {
   }
 
   /**
-   * Scheduled emails, answers from Gmail, interview reminders, the nightly backup and the clean-up. They need no Redis, so they work with queues switched off too. Only the
+   * Scheduled emails, answers and job alerts from Gmail, interview reminders, the nightly backup and the clean-up. They need no Redis, so they work with queues switched off too. Only the
    * process that does the work runs this; each scheduled email is claimed before it is sent.
    */
   private startMail() {
@@ -337,6 +353,7 @@ export class AutomationScheduler implements OnApplicationShutdown {
       await this.backup.settled().catch(() => undefined);
       await this.email.runDue().catch((e: Error) => this.log.warn(`scheduled email: ${e.message}`));
       await this.replies.checkAll().catch((e: Error) => this.log.warn(`reading answers: ${e.message}`));
+      await this.alerts.checkAll().catch((e: Error) => this.log.warn(`reading job alerts: ${e.message}`));
       await this.runner.interviewReminders().catch((e: Error) => this.log.warn(`interview reminders: ${e.message}`));
       busy = false;
     };
@@ -767,7 +784,7 @@ export class AutomationController {
 }
 
 @Module({
-  imports: [JobSourcesModule, JobsModule, MatchingModule, AnalyticsModule, NotificationsModule, GrowthModule, JournalModule, FreelanceModule, HomeModule, EmailModule, ProfileModule, DataCareModule],
+  imports: [JobSourcesModule, JobsModule, MatchingModule, AnalyticsModule, NotificationsModule, GrowthModule, JournalModule, FreelanceModule, HomeModule, EmailModule, AlertsModule, ProfileModule, DataCareModule],
   providers: [AutomationRunner, AutomationScheduler, AutomationService],
   controllers: [AutomationController],
   exports: [AutomationRunner, AutomationScheduler],

@@ -10,12 +10,16 @@ export const CLOSED_JOB_DAYS = [30, 90, 180] as const;
 /** Days the record of agent work and tool calls is kept. */
 export const LOG_DAYS = [30, 90, 180] as const;
 
+/** Days the text of a dismissed post is kept. */
+export const POST_DAYS = [7, 30, 90] as const;
+export const POST_DAYS_START = 30;
+
 const oneOf = <T extends number>(xs: readonly T[]) => z.number().refine((n): n is T => (xs as readonly number[]).includes(n), 'Choose one of the listed values');
 const time = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Use a time such as 02:00');
 
 export const lockSchema = z.object({ minutes: oneOf(LOCK_MINUTES).nullable() });
 export const backupSettingsSchema = z.object({ enabled: z.boolean(), time, keep: oneOf(BACKUP_KEEP) }).partial();
-export const retentionSchema = z.object({ closedJobDays: oneOf(CLOSED_JOB_DAYS).nullable(), logDays: oneOf(LOG_DAYS).nullable() }).partial();
+export const retentionSchema = z.object({ closedJobDays: oneOf(CLOSED_JOB_DAYS).nullable(), logDays: oneOf(LOG_DAYS).nullable(), postDays: oneOf(POST_DAYS).nullable() }).partial();
 
 export type BackupKind = 'daily' | 'manual' | 'safety' | 'uploaded';
 export const BACKUP_KIND_LABELS: Record<BackupKind, string> = { daily: 'Daily', manual: 'Made by you', safety: 'Before a restore or deletion', uploaded: 'Added from a file' };

@@ -168,7 +168,7 @@ function SnapshotModal({ id, version, onClose }: { id: string; version: number; 
               <div className="mt-3"><QualityList items={v.quality.items} /></div>
             </details>
           )}
-          {v.match && <p className="text-sm text-muted">Match score at the time: {v.match.score}</p>}
+          {v.match?.score != null && <p className="text-sm text-muted">Match score at the time: {v.match.score}</p>}
           <details className="rounded-lg border border-line p-3">
             <summary className="cursor-pointer text-sm font-medium">Job: {v.job?.title} · {v.job?.company ?? 'Unknown company'}</summary>
             <pre className="mt-2 whitespace-pre-wrap font-sans text-sm text-muted">{v.job?.description || 'No job description was stored.'}</pre>
