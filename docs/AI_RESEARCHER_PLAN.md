@@ -1,6 +1,6 @@
 # Plan: AI Job Researcher with OpenRouter
 
-Status: **waiting for the owner's approval.** Written on 2026-12-23 on top of `main` (`56314c4`), which holds the redesign, the hiring posts and the Resume Studio. All 1,265 tests passed there before this plan was written.
+Status: **approved by the owner on 2026-12-23**, with the recommended answers of section 9. Written on 2026-12-23 on top of `main` (`56314c4`), which holds the redesign, the hiring posts and the Resume Studio. All 1,265 tests passed there before this plan was written.
 
 "CareerWays" means this app, CareerOS.
 
