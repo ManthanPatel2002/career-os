@@ -108,6 +108,8 @@ export const PROFILE_ITEM_TYPES = [
   'achievement',
   /** A promotion, a change of field or another turning point, with its own date. */
   'milestone',
+  /** Languages, awards, publications and similar. The kind stands in `category`, see EXTRA_KINDS. */
+  'extra',
 ] as const;
 export type ProfileItemType = (typeof PROFILE_ITEM_TYPES)[number];
 

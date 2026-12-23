@@ -91,9 +91,9 @@ export class LibraryService {
     return new Set([...docs.map((x: string) => `upload:${x}`), ...letters.map((x: string) => `letter:${x}`)]);
   }
 
-  /** Text of one record, for search and preview. A resume is put together from today's profile entries. */
+  /** Text of one record, for search and preview. */
   private async textOf(userId: string, kind: LibraryKind, d: any): Promise<string> {
-    if (kind === 'resume') return d.content ? renderResumeText(await this.resumes.buildDocument(userId, d.content)) : '';
+    if (kind === 'resume') return d.content ? renderResumeText(await this.resumes.buildDocument(userId, d)) : '';
     if (kind === 'cv') return d.extractedText ?? textsOf(d.parsed);
     if (kind === 'letter') return typeof d.content === 'string' ? d.content : textsOf(d.content);
     if (kind === 'upload') return d.text ?? '';
@@ -105,7 +105,7 @@ export class LibraryService {
   async list(userId: string, q?: string) {
     const search = q?.toLowerCase();
     const [resumes, letters, uploads, texts, reviews, proposals]: any[][] = await Promise.all([
-      this.db.resumes.find({ userId, deletedAt: null }).select(`${search ? '+extractedText ' : ''}-history.content -groundingIssues${search ? '' : ' -parsed'}`).sort({ updatedAt: -1 }).lean(),
+      this.db.resumes.find({ userId, deletedAt: null }).select(`${search ? '+extractedText ' : ''}-history.content -history.facts -groundingIssues${search ? '' : ' -parsed'}`).sort({ updatedAt: -1 }).lean(),
       this.db.appDocs.find({ userId, deletedAt: null }).select('-previousVersions.content -groundingIssues').sort({ updatedAt: -1 }).limit(500).lean(),
       this.db.documents.find({ userId, deletedAt: null }).select(search ? '+text' : '').sort({ updatedAt: -1 }).lean(),
       this.db.presence.find({ userId, text: { $ne: '' } }).select('-versions.text -sources -original').sort({ updatedAt: -1 }).lean(),
@@ -224,7 +224,7 @@ export class LibraryService {
       remove:
         kind === 'proposal'
           ? { path: null, why: 'A proposal belongs to its lead. Change or delete it there.', warnings: [] }
-          : { path: { resume: `/resumes/${docId}`, cv: `/resumes/${docId}`, letter: `/application-documents/${docId}`, upload: `/career-documents/${docId}`, text: `/presence/${docId}`, review: `/journal/reviews/${docId}` }[kind], why: null, warnings: warn },
+          : { path: { resume: `/resumes/${docId}?confirm=true`, cv: `/resumes/${docId}`, letter: `/application-documents/${docId}`, upload: `/career-documents/${docId}`, text: `/presence/${docId}`, review: `/journal/reviews/${docId}` }[kind], why: null, warnings: warn },
     };
   }
 
@@ -276,7 +276,8 @@ export class LibraryService {
     switch (kind) {
       case 'resume': {
         const h: any[] = d.history ?? [];
-        return this.textOf(userId, kind, { content: at(h.slice(0, -1), d.version ?? 1)?.content });
+        const old = at(h.slice(0, -1), d.version ?? 1);
+        return this.textOf(userId, kind, { content: old?.content, facts: old?.facts ?? d.facts });
       }
       case 'letter':
         return this.textOf(userId, kind, { content: at(d.previousVersions ?? [], d.version ?? 1)?.content });

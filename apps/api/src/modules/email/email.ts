@@ -288,7 +288,7 @@ export class EmailService {
           return [a, x.title, x.client, version.text, version.plan];
         }
         const r: any = kind === 'resume' ? await this.resumes.get(userId, id) : await this.docs.get(userId, id);
-        return [a, kind === 'resume' ? await this.resumes.buildDocument(userId, r.content) : r.content];
+        return [a, kind === 'resume' ? await this.resumes.buildDocument(userId, r) : r.content];
       }),
     );
     return createHash('sha256').update(JSON.stringify(parts)).digest('hex');

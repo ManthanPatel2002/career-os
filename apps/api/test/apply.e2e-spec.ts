@@ -299,7 +299,10 @@ describe('CareerOS redesign: apply and communicate (e2e)', () => {
       const row = await rowOf(stopped.approvalId);
       await del(`/email/scheduled/${row._id}`).expect(200);
       await del(`/email/scheduled/${row._id}`).expect(400);
-      await put('/profile', { summary: 'A new summary changes the resume.' }).expect(200);
+      // A change of the profile leaves an approved resume alone. A new wording of the resume itself is a change.
+      await put('/profile', { summary: 'A new summary in the profile.' }).expect(200);
+      const cv = (await get(`/resumes/${resumeId}`).expect(200)).body;
+      await put(`/resumes/versions/${resumeId}`, { ...cv.content, summary: 'A new summary changes the resume.' }).expect(200);
       expect((await email.runDue(at)).map((x: any) => x.status)).toEqual(['changed']);
       expect((await rowOf(file.approvalId)).reason).toBe('An attached document changed.');
 

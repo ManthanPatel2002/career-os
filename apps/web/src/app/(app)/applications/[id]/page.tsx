@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { CommHistory } from '@/components/comm-history';
+import { ResumeText } from '@/components/resume-text';
 import { QualityCard, QualityList } from '@/components/quality-card';
 import { ConfirmAppliedModal, type SubmissionEvidence } from '@/components/status-modal';
 import { Badge, Button, Card, ErrorBox, Field, Input, Loading, Modal, Notice, PageHeader, Select, Textarea, LinkButton } from '@/components/ui';
@@ -173,7 +174,13 @@ function SnapshotModal({ id, version, onClose }: { id: string; version: number; 
             <summary className="cursor-pointer text-sm font-medium">Job: {v.job?.title} · {v.job?.company ?? 'Unknown company'}</summary>
             <pre className="mt-2 whitespace-pre-wrap font-sans text-sm text-muted">{v.job?.description || 'No job description was stored.'}</pre>
           </details>
-          {v.resume ? doc(`Resume: ${v.resume.name}`, v.resume) : <p className="text-sm text-muted">No resume version was linked to this application.</p>}
+          {v.resume?.document ? (
+            <details className="rounded-lg border border-line p-3">
+              <summary className="cursor-pointer text-sm font-medium">Resume: {v.resume.name}{v.resume.number ? ` · version ${v.resume.number}` : ''}</summary>
+              {v.resume.note && <div className="mt-3"><Notice tone="amber">{v.resume.note}</Notice></div>}
+              <div className="mt-3"><ResumeText doc={v.resume.document} /></div>
+            </details>
+          ) : v.resume ? doc(`Resume: ${v.resume.name}`, v.resume) : <p className="text-sm text-muted">No resume version was linked to this application.</p>}
           {doc('Cover letter', v.coverLetter)}
           {doc('Application answers', v.answers)}
         </div>

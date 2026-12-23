@@ -189,7 +189,7 @@ export class ApplicationsService {
     };
     const [job, resume, match, last, coverLetter, answers, quality]: any[] = await Promise.all([
       app.jobId ? this.db.jobs.findOne({ _id: app.jobId, userId }).select('title company location url applyUrl salaryText description status source workMode').lean() : null,
-      app.resumeVersionId ? this.db.resumes.findOne({ _id: app.resumeVersionId, userId }).select('name version status kind fileName sha256 content').lean() : null,
+      this.resumeSent(userId, app),
       app.jobId ? this.db.matches.findOne({ userId, jobId: app.jobId }).select('score result.algorithmVersion').lean() : null,
       this.db.appVersions.findOne({ applicationId: app._id }).sort({ version: -1 }).select('version').lean(),
       docFor('cover_letter', app.coverLetterId),
@@ -211,6 +211,17 @@ export class ApplicationsService {
       if (e?.code === 11000) throw new ConflictException('This submission is already being recorded.');
       throw e;
     }
+  }
+
+  /** The complete resume of an application: the version it holds on to, else the approved one, else the draft as it is now. */
+  private async resumeSent(userId: string, app: any) {
+    if (!app.resumeVersionId) return null;
+    const r: any = await this.db.resumes.findOne({ _id: app.resumeVersionId, userId }).select('-history').lean();
+    if (!r) return null;
+    const { _id, name, version, status, kind, fileName, sha256 } = r;
+    if (kind !== 'version') return { _id, name, version, status, kind, fileName, sha256 };
+    const v = app.resumeFixedId ? await this.resumes.drafts.fixed(userId, app.resumeFixedId) : await this.resumes.drafts.forUse(userId, r);
+    return { _id, name: v.name ?? name, version, status, kind, fixedId: v._id, number: v.number, note: v.note ?? null, content: v.content, document: v.document, look: v.look, contentHash: v.contentHash };
   }
 
   /** The document sent with this application: a linked one, else the latest approved one for the job. */
@@ -235,7 +246,7 @@ export class ApplicationsService {
   async quality(userId: string, app: any, draft?: { message: NonNullable<QualityInput['message']> }) {
     const [job, resume, cover, answers, session, duplicate, p, skills]: any[] = await Promise.all([
       app.jobId ? this.db.jobs.findOne({ _id: app.jobId, userId }).select('title company requirements status lastVerifiedAt lastSeenAt url applyUrl').lean() : null,
-      app.resumeVersionId ? this.db.resumes.findOne({ _id: app.resumeVersionId, userId, deletedAt: null }).select('+extractedText name kind status content groundingIssues').lean() : null,
+      app.resumeVersionId ? this.db.resumes.findOne({ _id: app.resumeVersionId, userId, deletedAt: null }).select('+extractedText name kind status content facts groundingIssues').lean() : null,
       draft && !app.coverLetterId ? null : this.documentFor(userId, app, 'cover_letter', app.coverLetterId),
       draft ? null : this.documentFor(userId, app, 'application_answers'),
       app.jobId ? this.db.applySessions.findOne({ userId, jobId: app.jobId, status: { $ne: 'abandoned' } }).sort({ updatedAt: -1 }).select('questions answers questionsSource channel emailApprovalId applyEmail').lean() : null,
@@ -245,7 +256,7 @@ export class ApplicationsService {
     ]);
     const claims = (d: any): string[] => (d.groundingIssues ?? []).filter((g: any) => g.kind !== 'info').map((g: any) => g.message);
     const doc = (f: any) => f && { approved: f.doc.status === 'approved', issues: claims(f.doc), text: plain(f.doc.content) };
-    const resumeText = resume ? (resume.kind === 'version' && resume.content ? plain(await this.resumes.buildDocument(userId, resume.content)) : (resume.extractedText ?? '')) : '';
+    const resumeText = resume ? (resume.kind === 'version' && resume.content ? plain(await this.resumes.buildDocument(userId, resume)) : (resume.extractedText ?? '')) : '';
     // Standard question lists are a guess at the form, so only a published form counts as known.
     const message = draft?.message ?? (await this.sentAsMessage(userId, session));
     const known = !message && session?.questions && !/^standard/.test(session.questionsSource ?? 'standard') ? (session.questions as any[]) : null;
@@ -282,8 +293,13 @@ export class ApplicationsService {
   }
 
   async version(userId: string, id: string, version: number) {
-    const v = await this.db.appVersions.findOne({ userId, applicationId: id, version }).lean();
+    const v: any = await this.db.appVersions.findOne({ userId, applicationId: id, version }).lean();
     if (!v) throw new NotFoundException('Snapshot not found');
+    // Records from before the complete text was kept hold ids only. They are shown with today's entries, and say so.
+    if (v.resume?.content && !v.resume.document) {
+      const { document } = await this.resumes.drafts.build(userId, { content: v.resume.content }, true);
+      return { ...v, resume: { ...v.resume, document, note: 'Company, titles and dates come from today’s profile. They were not stored when you sent this.' } };
+    }
     return v;
   }
 

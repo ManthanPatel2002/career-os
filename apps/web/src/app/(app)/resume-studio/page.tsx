@@ -5,57 +5,13 @@ import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { Suspense, useEffect, useState } from 'react';
 import { toast } from 'sonner';
+import { ResumeText } from '@/components/resume-text';
 import { JobPicker } from '@/components/job-picker';
 import { Badge, Button, Card, Empty, ErrorBox, Field, Input, LinkButton, Loading, Modal, Notice, PageHeader, Select, Tabs, Textarea, cn, table } from '@/components/ui';
 import { api, download } from '@/lib/api';
 import { ago } from '@/lib/constants';
 import { useDraft } from '@/lib/draft';
 import { useAction, useApi } from '@/lib/hooks';
-
-/** The page as it is exported. The text comes from the same document as the PDF. */
-function ResumePreview({ doc }: { doc: any }) {
-  return (
-    <article aria-label="Resume" className="rounded-xl border border-line bg-white px-5 py-7 text-[13px] leading-relaxed sm:px-10 sm:py-9">
-      <header>
-        <div className="break-words font-head text-2xl font-bold">{doc.name}</div>
-        <div className="mt-0.5 break-words text-soft">{[doc.headline, ...doc.contact].filter(Boolean).join(' · ')}</div>
-      </header>
-      {doc.summary && <Section title="Summary"><p>{doc.summary}</p></Section>}
-      {doc.skills.length > 0 && <Section title="Skills">{doc.skills.map((s: any) => <div key={s.category}><b>{s.category}:</b> {s.items.join(', ')}</div>)}</Section>}
-      {doc.experience.length > 0 && (
-        <Section title="Experience">
-          {doc.experience.map((e: any, i: number) => (
-            <div key={i} className="mb-3">
-              <div className="flex flex-wrap justify-between gap-x-3"><b>{e.title}{e.organization ? ` · ${e.organization}` : ''}</b><span className="text-soft">{e.dates}</span></div>
-              <ul className="list-disc pl-5">{e.bullets.map((b: string, k: number) => <li key={k}>{b}</li>)}</ul>
-            </div>
-          ))}
-        </Section>
-      )}
-      {doc.projects.length > 0 && (
-        <Section title="Projects">
-          {doc.projects.map((p: any, i: number) => (
-            <div key={i} className="mb-3">
-              <div className="flex flex-wrap justify-between gap-x-3"><b>{p.title}</b><span className="text-soft">{p.dates}</span></div>
-              {p.subtitle && <div className="text-soft">{p.subtitle}</div>}
-              <ul className="list-disc pl-5">{p.bullets.map((b: string, k: number) => <li key={k}>{b}</li>)}</ul>
-            </div>
-          ))}
-        </Section>
-      )}
-      {doc.education.length > 0 && <Section title="Education">{doc.education.map((e: any, i: number) => <div key={i} className="flex flex-wrap justify-between gap-x-3"><span><b>{e.title}</b>{e.organization ? `, ${e.organization}` : ''}{e.detail ? `, ${e.detail}` : ''}</span><span className="text-soft">{e.dates}</span></div>)}</Section>}
-      {doc.certifications.length > 0 && <Section title="Certifications">{doc.certifications.map((c: any, i: number) => <div key={i}>{c.title}{c.organization ? `, ${c.organization}` : ''}</div>)}</Section>}
-    </article>
-  );
-}
-function Section({ title, children }: { title: string; children: React.ReactNode }) {
-  return (
-    <section className="mt-4">
-      <h3 className="mb-1 text-[11px] font-bold uppercase tracking-[0.08em] text-brand-2">{title}</h3>
-      {children}
-    </section>
-  );
-}
 
 function GroundingIssues({ issues }: { issues?: any[] }) {
   if (!issues?.length) return null;
@@ -98,7 +54,7 @@ function VersionEditor({ id, onClose }: { id: string; onClose: () => void }) {
             </Field>
           );
         })}
-        <p className="text-xs text-muted">Only verified and user-entered items are rendered. Unverified items stay out of exports until you verify them in Career Profile.</p>
+        <p className="text-xs text-muted">Unconfirmed entries, and skills that are not in your profile, are left out of the file. Confirm or remove them before you approve.</p>
         <div className="flex justify-end gap-2">
           <Button variant="ghost" onClick={onClose}>Close</Button>
           <Button variant="primary" onClick={() => save.mutate(c)} loading={save.isPending}>Save</Button>
@@ -201,7 +157,7 @@ function Versions({ focus, onOpen }: { focus?: string | null; onOpen: (id: strin
               </div>
             </Card>
           )}
-          {preview.isLoading ? <Loading rows={6} /> : preview.isError ? <ErrorBox error={preview.error} /> : preview.data && <ResumePreview doc={preview.data.document} />}
+          {preview.isLoading ? <Loading rows={6} /> : preview.isError ? <ErrorBox error={preview.error} /> : preview.data && <ResumeText doc={preview.data.document} />}
         </div>
         <div className="space-y-4">
           <Keywords demand={studio.data!.demand} versionId={cur.id} />

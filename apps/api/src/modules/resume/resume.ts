@@ -1,6 +1,7 @@
 import {
   BadRequestException,
   Body,
+  ConflictException,
   Controller,
   Delete,
   Get,
@@ -8,6 +9,8 @@ import {
   Module,
   NotFoundException,
   Param,
+  ParseIntPipe,
+  Patch,
   Post,
   Put,
   Query,
@@ -22,7 +25,6 @@ import type { Response } from 'express';
 import { z } from 'zod';
 import {
   extractText,
-  formatRange,
   parseResumeText,
   renderResumeDocx,
   fromJsonResume,
@@ -33,7 +35,7 @@ import {
   type ResumeDocument,
 } from '@careeros/document-engine';
 import { resumeExtractionPrompt, resumeExtractionSchema } from '@careeros/ai';
-import { PRESENCE_TYPES, keywordDemand, keywordMatch, normalizeSkill, openClaims, resumeVersionSchema, skillCategory, skillKey, type OpenClaim, type PresenceType, type ResumeVersionInput } from '@careeros/shared';
+import { PRESENCE_TYPES, keywordDemand, keywordMatch, normalizeSkill, openClaims, profileItemSchema, profileItemUpdateSchema, profileSchema, resumeCreateSchema, resumePatchSchema, resumeVersionSchema, resumeWords, compareResumes, extraKindMissing, skillCategory, skillKey, type OpenClaim, type PresenceType, type ProfileInput, type ProfileItemInput, type ResumeCreate, type ResumePatch, type ResumeVersionInput } from '@careeros/shared';
 import { AgentTask } from '../../common/agent-run';
 import { AuthUser, CurrentUser, ObjectIdPipe, ZodPipe, TokenScope, oid } from '../../common/common';
 import { config } from '../../config';
@@ -43,6 +45,7 @@ import { AiModule, AiService } from '../ai/ai';
 import { EvidenceModule, EvidenceService } from '../evidence/evidence';
 import { ProfileModule, ProfileService, TRUSTED } from '../profile/profile';
 import { StorageService } from '../storage/storage.service';
+import { ResumeDrafts, type ResumeParts } from './drafts';
 
 const importSchema = z.object({
   parsed: z.any().optional(),
@@ -65,6 +68,7 @@ export class ResumeService {
     private readonly ai: AiService,
     private readonly audit: AuditService,
     private readonly evidence: EvidenceService,
+    readonly drafts: ResumeDrafts,
   ) {}
 
   async upload(userId: string, file: Express.Multer.File | undefined, useAi: boolean) {
@@ -121,7 +125,7 @@ export class ResumeService {
    */
   async claims(userId: string) {
     const [versions, letters, texts, achievements, items, skills]: [any[], any[], any[], any[], any[], Awaited<ReturnType<EvidenceService['skills']>>] = await Promise.all([
-      this.db.resumes.find({ userId, kind: 'version', deletedAt: null }).select('name content isDefault').sort({ isDefault: -1, updatedAt: -1 }).limit(1).lean(),
+      this.db.resumes.find({ userId, kind: 'version', deletedAt: null }).select('name content facts isDefault').sort({ isDefault: -1, updatedAt: -1 }).limit(1).lean(),
       this.db.appDocs.find({ userId, type: 'cover_letter', deletedAt: null }).select('title content jobId updatedAt').sort({ updatedAt: -1 }).limit(20).lean(),
       this.db.presence.find({ userId }).select('type text').sort({ updatedAt: -1 }).limit(12).lean(),
       this.evidence.list(userId),
@@ -141,7 +145,7 @@ export class ResumeService {
     const out: Array<OpenClaim & { document: { kind: 'resume' | 'cover_letter' | 'text'; id: string; name: string; href: string }; entry: { id: string; type: string; title: string } | null }> = [];
     const scan = (text: string, document: (typeof out)[number]['document']) => { for (const c of openClaims(text, backed, shown)) out.push({ ...c, document, entry: owner(c.line) }); };
     for (const v of versions) {
-      const d = await this.buildDocument(userId, v.content ?? {});
+      const d = await this.buildDocument(userId, v);
       scan([d.summary, ...d.experience.flatMap((e) => e.bullets), ...d.projects.flatMap((p) => p.bullets)].filter(Boolean).join('\n'), { kind: 'resume', id: String(v._id), name: v.name, href: `/resume-studio?version=${v._id}` });
     }
     for (const l of letters) {
@@ -219,7 +223,7 @@ export class ResumeService {
   list(userId: string, kind?: string) {
     return this.db.resumes
       .find({ userId, deletedAt: null, ...(kind ? { kind } : {}) })
-      .select('-history')
+      .select('-history -facts')
       .sort({ createdAt: -1 })
       .limit(100)
       .lean();
@@ -231,10 +235,15 @@ export class ResumeService {
     return r;
   }
 
-  async remove(userId: string, id: string) {
+  /** `confirmed`: you saw where it is used. Applications and emails that were sent keep their own copy. */
+  async remove(userId: string, id: string, confirmed = false) {
     const r: any = await this.db.resumes.findOne({ _id: id, userId, deletedAt: null }).select('+storagePath');
     if (!r) throw new NotFoundException('Resume not found');
-    await this.db.resumes.updateOne({ _id: id }, { deletedAt: new Date() });
+    const uses = r.kind === 'version' ? await this.drafts.uses(userId, id) : [];
+    if (uses.length && !confirmed) {
+      throw new ConflictException({ message: `${uses.length === 1 ? 'One record uses' : `${uses.length} records use`} this resume. What was sent keeps its own copy; what is not sent yet loses this file.`, code: 'RESUME_IN_USE', uses });
+    }
+    await this.db.resumes.updateOne({ _id: id }, { deletedAt: new Date(), isDefault: false });
     await this.storage.remove(r.storagePath);
     await this.audit.log({ userId, action: 'resume.delete', entity: 'resume', entityId: id });
     return { ok: true };
@@ -247,95 +256,39 @@ export class ResumeService {
   }
 
   // ---------------- versions ----------------
-  async createVersion(userId: string, input: ResumeVersionInput, extra: Record<string, unknown> = {}) {
-    await this.assertOwnedItems(userId, input);
-    const count = await this.db.resumes.countDocuments({ userId, kind: 'version' });
-    const doc = await this.db.resumes.create({ userId, kind: 'version', name: input.name, content: input, jobId: input.jobId ?? null, status: 'draft', version: 1, history: [{ at: new Date(), note: 'created', content: input }], isDefault: count === 0, ...extra });
-    return doc.toObject();
+  createVersion(userId: string, input: ResumeVersionInput, extra: Record<string, unknown> = {}) {
+    return this.drafts.create(userId, input, extra);
   }
-
-  async updateVersion(userId: string, id: string, input: ResumeVersionInput) {
-    await this.assertOwnedItems(userId, input);
-    const r = await this.db.resumes.findOneAndUpdate(
-      { _id: id, userId, kind: 'version', deletedAt: null },
-      { $set: { content: input, name: input.name, status: 'draft' }, $inc: { version: 1 }, $push: { history: { $each: [{ at: new Date(), note: 'edited', content: input }], $slice: -30 } } },
-      { new: true },
-    ).lean();
-    if (!r) throw new NotFoundException('Resume version not found');
-    return r;
+  updateVersion(userId: string, id: string, input: ResumeVersionInput) {
+    return this.drafts.replace(userId, id, input);
   }
-
-  async approve(userId: string, id: string) {
-    const r = await this.db.resumes.findOneAndUpdate({ _id: id, userId, kind: 'version' }, { $set: { status: 'approved' } }, { new: true }).lean();
-    if (!r) throw new NotFoundException('Resume version not found');
-    await this.audit.log({ userId, action: 'resume.approve', entity: 'resume', entityId: id });
-    return r;
+  approve(userId: string, id: string) {
+    return this.drafts.approve(userId, id);
   }
 
   async setDefault(userId: string, id: string) {
+    const r = await this.drafts.find(userId, id);
+    if (r.archivedAt) throw new BadRequestException('An archived resume cannot be the default. Take it out of the archive first.');
     await this.db.resumes.updateMany({ userId, kind: 'version' }, { $set: { isDefault: false } });
     await this.db.resumes.updateOne({ _id: id, userId }, { $set: { isDefault: true } });
     return { ok: true };
   }
 
-  private async assertOwnedItems(userId: string, input: ResumeVersionInput) {
-    const ids = [...input.experienceIds, ...input.projectIds, ...input.educationIds, ...(input.certificationIds ?? [])];
-    if (!ids.length) return;
-    const n = await this.db.items.countDocuments({ _id: { $in: ids }, userId, deletedAt: null });
-    if (n !== new Set(ids).size) throw new BadRequestException('Resume references items that are not in your profile');
-  }
-
   /** Base version from every trusted profile item. */
   async versionFromProfile(userId: string, name = 'Master resume') {
-    const items: any[] = await this.db.items.find({ userId, deletedAt: null, inApplications: { $ne: false }, verification: { $in: ['verified', 'user'] } }).sort({ order: 1, startDate: -1 }).lean();
-    const p: any = await this.profile.get(userId);
-    const ids = (t: string) => items.filter((i) => i.type === t).map((i) => String(i._id));
-    if (!items.length) throw new BadRequestException('No verified profile items yet. Verify your profile first.');
-    return this.createVersion(userId, {
-      name,
-      headline: p.headline ?? null,
-      summary: p.summary ?? null,
-      skills: items.filter((i) => i.type === 'skill').map((s) => s.title),
-      experienceIds: ids('experience'),
-      projectIds: ids('project'),
-      educationIds: ids('education'),
-      certificationIds: ids('certification'),
-      bulletOverrides: {},
-      jobId: null,
-      notes: null,
-    });
+    const n = await this.db.items.countDocuments({ userId, deletedAt: null, inApplications: { $ne: false }, verification: { $in: TRUSTED } });
+    if (!n) throw new BadRequestException('No verified profile items yet. Verify your profile first.');
+    return this.drafts.start(userId, { name, from: 'profile', type: 'general' });
   }
 
-  /** Assemble a renderable document. Items come from the DB, so content is always grounded. */
-  async buildDocument(userId: string, content: ResumeVersionInput): Promise<ResumeDocument> {
-    const p: any = await this.profile.get(userId);
-    const ids = [...content.experienceIds, ...content.projectIds, ...content.educationIds, ...(content.certificationIds ?? [])];
-    const items: any[] = await this.db.items.find({ _id: { $in: ids }, userId, deletedAt: null }).lean();
-    const byId = new Map(items.map((i) => [String(i._id), i]));
-    const pick = (list: string[]) => list.map((id) => byId.get(id)).filter(Boolean);
-    const bullets = (i: any) => content.bulletOverrides?.[String(i._id)] ?? i.bullets ?? [];
-    const groups = new Map<string, string[]>();
-    const allSkills: any[] = await this.db.items.find({ userId, type: 'skill', deletedAt: null }).lean();
-    for (const s of content.skills) {
-      const cat = allSkills.find((x) => x.title.toLowerCase() === s.toLowerCase())?.category ?? skillCategory(s);
-      groups.set(cat, [...(groups.get(cat) ?? []), normalizeSkill(s)]);
-    }
-    return {
-      name: p.fullName ?? 'Your Name',
-      headline: content.headline ?? p.headline,
-      contact: [p.email, p.phone, p.location, p.links?.linkedin, p.links?.github, p.links?.portfolio].filter(Boolean),
-      summary: content.summary ?? p.summary,
-      skills: [...groups.entries()].map(([category, items]) => ({ category, items })),
-      experience: pick(content.experienceIds).map((e: any) => ({ title: e.title, organization: e.organization, location: e.location, dates: formatRange(e.startDate, e.endDate, e.current), bullets: bullets(e) })),
-      projects: pick(content.projectIds).map((pr: any) => ({ title: pr.title, subtitle: pr.organization ?? (pr.skills?.length ? pr.skills.slice(0, 6).join(', ') : null), dates: formatRange(pr.startDate, pr.endDate, pr.current ?? (!pr.endDate && !!pr.startDate)), bullets: bullets(pr) })),
-      education: pick(content.educationIds).map((e: any) => ({ title: e.title, organization: e.organization, dates: formatRange(e.startDate, e.endDate), detail: e.level ?? e.description })),
-      certifications: pick(content.certificationIds ?? []).map((c: any) => ({ title: c.title, organization: c.organization })),
-    };
+  /** The document of a draft or an earlier state. Unconfirmed entries are left out. */
+  async buildDocument(userId: string, r: ResumeParts): Promise<ResumeDocument> {
+    return (await this.drafts.build(userId, r)).document;
   }
 
   /** The versions with what they were built for, how well they name what posts ask for, and where they were used. */
   async studio(userId: string) {
-    const versions: any[] = await this.db.resumes.find({ userId, kind: 'version', deletedAt: null }).select('name status isDefault jobId version content updatedAt createdAt').sort({ isDefault: -1, updatedAt: -1 }).limit(50).lean();
+    const versions: any[] = await this.db.resumes.find({ userId, kind: 'version', deletedAt: null }).select('name status isDefault jobId version content facts updatedAt createdAt').sort({ isDefault: -1, updatedAt: -1 }).limit(50).lean();
     const [built, used, open]: any[][] = await Promise.all([
       this.db.jobs.find({ userId, _id: { $in: versions.map((v) => v.jobId).filter(Boolean) } }).select('title company requirements.requiredSkills requirements.preferredSkills').lean(),
       this.db.applications.find({ userId, deletedAt: null, resumeVersionId: { $in: versions.map((v) => v._id) }, appliedAt: { $ne: null } }).select('resumeVersionId').lean(),
@@ -355,8 +308,7 @@ export class ResumeService {
     const out: Array<{ id: string; name: string; status: string; isDefault: boolean; updatedAt: Date; builtFor: { id: string; title: string; company: string | null } | null; keywords: { found: number; total: number; pct: number | null; missing: string[]; basis: 'job' | 'matches' } | null; usedIn: number }> = [];
     const texts = new Map<string, unknown>();
     for (const v of versions) {
-      const page = v.content ? await this.buildDocument(userId, v.content) : null;
-      const doc = page && { ...page, name: '', contact: [] };
+      const doc = v.content ? resumeWords(await this.buildDocument(userId, v)) : null;
       texts.set(String(v._id), doc);
       const job = v.jobId ? built.find((j) => String(j._id) === String(v.jobId)) : null;
       const m = doc ? keywordMatch(doc, job ? asked(job) : top) : null;
@@ -371,20 +323,22 @@ export class ResumeService {
     return { versions: out, demand: { jobs: posts.length, skills: demand } };
   }
 
-  async export(userId: string, id: string, format: 'pdf' | 'docx' | 'txt') {
-    const r: any = await this.get(userId, id);
-    if (r.kind !== 'version') throw new BadRequestException('Only resume versions can be exported');
-    const doc = await this.buildDocument(userId, r.content);
+  /** A file of the draft as it is now, of one fixed version (`number`), or of the version with this id. */
+  async export(userId: string, id: string, format: 'pdf' | 'docx' | 'txt', which: { number?: number; fixedId?: unknown } = {}) {
+    const r: any = which.fixedId ? null : await this.get(userId, id);
+    if (r && r.kind !== 'version') throw new BadRequestException('Only resume versions can be exported');
+    const fixed = which.fixedId ? await this.drafts.fixed(userId, which.fixedId) : which.number ? await this.drafts.byNumber(userId, id, which.number) : r.status === 'approved' ? await this.drafts.latest(userId, id) : null;
+    const doc: ResumeDocument = fixed?.document ?? (await this.buildDocument(userId, r));
     const buf = format === 'pdf' ? await renderResumePdf(doc) : format === 'docx' ? await renderResumeDocx(doc) : Buffer.from(renderResumeText(doc), 'utf8');
-    await this.audit.log({ userId, action: 'resume.export', entity: 'resume', entityId: id, meta: { format } });
-    const base = `${doc.name.replace(/\s+/g, '_')}_${r.name.replace(/[^\w]+/g, '_')}`.slice(0, 80);
+    await this.audit.log({ userId, action: 'resume.export', entity: 'resume', entityId: id, meta: { format, number: fixed?.number ?? null } });
+    const base = `${doc.name.replace(/\s+/g, '_')}_${String(fixed?.name ?? r.name).replace(/[^\w]+/g, '_')}`.slice(0, 80);
     return { buf, name: `${base}.${format}`, mime: format === 'pdf' ? 'application/pdf' : format === 'txt' ? 'text/plain; charset=utf-8' : 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' };
   }
 
   /** Side-by-side diff data between two versions. */
   async compare(userId: string, a: string, b: string) {
     const [ra, rb]: any[] = await Promise.all([this.get(userId, a), this.get(userId, b)]);
-    const [da, dbb] = await Promise.all([this.buildDocument(userId, ra.content), this.buildDocument(userId, rb.content)]);
+    const [da, dbb] = await Promise.all([this.buildDocument(userId, ra), this.buildDocument(userId, rb)]);
     const flatSkills = (d: ResumeDocument) => d.skills.flatMap((s) => s.items);
     const sa = new Set(flatSkills(da));
     const sb = new Set(flatSkills(dbb));
@@ -395,6 +349,7 @@ export class ResumeService {
       skillsRemoved: [...sa].filter((s) => !sb.has(s)),
       summaryChanged: da.summary !== dbb.summary,
       headlineChanged: da.headline !== dbb.headline,
+      changes: compareResumes(da, dbb),
     };
   }
 }
@@ -418,7 +373,11 @@ function mergeParsed(h: ParsedResume, a: any): ParsedResume {
   };
 }
 
-const exportQuery = z.object({ format: z.enum(['pdf', 'docx', 'txt']).default('pdf') });
+const exportQuery = z.object({ format: z.enum(['pdf', 'docx', 'txt']).default('pdf'), number: z.coerce.number().int().min(1).optional() });
+const openQuery = z.object({ number: z.coerce.number().int().min(1).optional(), state: z.string().regex(/^[a-f0-9]{24}$/).optional() }).refine((q) => !!q.number !== !!q.state, 'Name a version or a state');
+const takeOverSchema = z.object({ ids: z.array(z.string().regex(/^([a-f0-9]{24}|person)$/)).min(1).max(200).optional() });
+const reorderSchema = z.object({ order: resumeVersionSchema.shape.order.unwrap() });
+const entrySchema = profileItemSchema.refine((i) => !extraKindMissing(i), { message: 'Choose what kind of entry this is.', path: ['category'] });
 const uploadQuery = z.object({ useAi: z.enum(['true', 'false']).optional() });
 
 @ApiTags('resumes')
@@ -472,12 +431,12 @@ export class ResumeController {
   }
   @Get('versions/:id/preview')
   async preview(@CurrentUser() u: AuthUser, @Param('id', ObjectIdPipe) id: string) {
-    const r: any = await this.svc.get(u.id, id);
-    return { version: r, document: await this.svc.buildDocument(u.id, r.content) };
+    const { history: _h, facts, ...r } = await this.svc.drafts.find(u.id, id);
+    return { version: r, facts, ...(await this.svc.drafts.build(u.id, { content: r.content, facts })) };
   }
   @Get('versions/:id/export')
-  async export(@CurrentUser() u: AuthUser, @Param('id', ObjectIdPipe) id: string, @Query(new ZodPipe(exportQuery)) q: { format: 'pdf' | 'docx' | 'txt' }, @Res({ passthrough: true }) res: Response) {
-    const f = await this.svc.export(u.id, id, q.format);
+  async export(@CurrentUser() u: AuthUser, @Param('id', ObjectIdPipe) id: string, @Query(new ZodPipe(exportQuery)) q: { format: 'pdf' | 'docx' | 'txt'; number?: number }, @Res({ passthrough: true }) res: Response) {
+    const f = await this.svc.export(u.id, id, q.format, { number: q.number });
     res.set({ 'Content-Type': f.mime, 'Content-Disposition': `attachment; filename="${f.name}"` });
     return new StreamableFile(f.buf);
   }
@@ -492,15 +451,79 @@ export class ResumeController {
     res.set({ 'Content-Type': f.mime, 'Content-Disposition': `attachment; filename="${f.name}"` });
     return new StreamableFile(f.buf);
   }
+  @Post()
+  start(@CurrentUser() u: AuthUser, @Body(new ZodPipe(resumeCreateSchema)) b: ResumeCreate) {
+    return this.svc.drafts.start(u.id, b);
+  }
+  @Patch(':id')
+  patch(@CurrentUser() u: AuthUser, @Param('id', ObjectIdPipe) id: string, @Body(new ZodPipe(resumePatchSchema)) b: ResumePatch) {
+    return this.svc.drafts.patch(u.id, id, b);
+  }
+  @Patch(':id/sections')
+  sections(@CurrentUser() u: AuthUser, @Param('id', ObjectIdPipe) id: string, @Body(new ZodPipe(resumePatchSchema)) b: ResumePatch) {
+    return this.svc.drafts.patch(u.id, id, b);
+  }
+  @Post(':id/sections/reorder')
+  reorder(@CurrentUser() u: AuthUser, @Param('id', ObjectIdPipe) id: string, @Body(new ZodPipe(reorderSchema)) b: { order: ResumePatch['order'] }) {
+    return this.svc.drafts.patch(u.id, id, { order: b.order, note: 'sections reordered' });
+  }
+  @Post(':id/entries')
+  addEntry(@CurrentUser() u: AuthUser, @Param('id', ObjectIdPipe) id: string, @Body(new ZodPipe(entrySchema)) b: ProfileItemInput) {
+    return this.svc.drafts.addEntry(u.id, id, b);
+  }
+  @Patch(':id/entries/:item')
+  editEntry(@CurrentUser() u: AuthUser, @Param('id', ObjectIdPipe) id: string, @Param('item', ObjectIdPipe) item: string, @Body(new ZodPipe(profileItemUpdateSchema)) b: Partial<ProfileItemInput>) {
+    return this.svc.drafts.editEntry(u.id, id, item, b);
+  }
+  @Patch(':id/person')
+  editPerson(@CurrentUser() u: AuthUser, @Param('id', ObjectIdPipe) id: string, @Body(new ZodPipe(profileSchema)) b: ProfileInput) {
+    return this.svc.drafts.editPerson(u.id, id, b);
+  }
+  @Post(':id/duplicate')
+  duplicate(@CurrentUser() u: AuthUser, @Param('id', ObjectIdPipe) id: string, @Body(new ZodPipe(z.object({ name: z.string().trim().max(160).optional() }))) b: { name?: string }) {
+    return this.svc.drafts.duplicate(u.id, id, b.name);
+  }
+  @Post(':id/archive')
+  archive(@CurrentUser() u: AuthUser, @Param('id', ObjectIdPipe) id: string, @Body(new ZodPipe(z.object({ archived: z.boolean().default(true) }))) b: { archived: boolean }) {
+    return this.svc.drafts.archive(u.id, id, b.archived);
+  }
+  @Post(':id/approve')
+  approveDraft(@CurrentUser() u: AuthUser, @Param('id', ObjectIdPipe) id: string) {
+    return this.svc.drafts.approve(u.id, id);
+  }
+  @Get(':id/versions')
+  versions(@CurrentUser() u: AuthUser, @Param('id', ObjectIdPipe) id: string) {
+    return this.svc.drafts.versions(u.id, id);
+  }
+  @Get(':id/open')
+  open(@CurrentUser() u: AuthUser, @Param('id', ObjectIdPipe) id: string, @Query(new ZodPipe(openQuery)) q: { number?: number; state?: string }) {
+    return this.svc.drafts.open(u.id, id, q);
+  }
+  @Post(':id/versions/:n/restore')
+  restoreVersion(@CurrentUser() u: AuthUser, @Param('id', ObjectIdPipe) id: string, @Param('n', ParseIntPipe) n: number) {
+    return this.svc.drafts.restore(u.id, id, { number: n });
+  }
+  @Post(':id/states/:state/restore')
+  restoreState(@CurrentUser() u: AuthUser, @Param('id', ObjectIdPipe) id: string, @Param('state', ObjectIdPipe) state: string) {
+    return this.svc.drafts.restore(u.id, id, { state });
+  }
+  @Get(':id/profile-changes')
+  profileChanges(@CurrentUser() u: AuthUser, @Param('id', ObjectIdPipe) id: string) {
+    return this.svc.drafts.profileChanges(u.id, id);
+  }
+  @Post(':id/profile-changes')
+  takeOver(@CurrentUser() u: AuthUser, @Param('id', ObjectIdPipe) id: string, @Body(new ZodPipe(takeOverSchema)) b: { ids?: string[] }) {
+    return this.svc.drafts.takeOver(u.id, id, b.ids);
+  }
   @Post(':id/import')
   import(@CurrentUser() u: AuthUser, @Param('id', ObjectIdPipe) id: string, @Body(new ZodPipe(importSchema)) body: z.infer<typeof importSchema>) {
     return this.svc.importParsed(u.id, id, body);
   }
   @Delete(':id')
-  remove(@CurrentUser() u: AuthUser, @Param('id', ObjectIdPipe) id: string) {
-    return this.svc.remove(u.id, id);
+  remove(@CurrentUser() u: AuthUser, @Param('id', ObjectIdPipe) id: string, @Query('confirm') confirm?: string) {
+    return this.svc.remove(u.id, id, confirm === 'true');
   }
 }
 
-@Module({ imports: [ProfileModule, AiModule, EvidenceModule], providers: [ResumeService, StorageService], controllers: [ResumeController], exports: [ResumeService, StorageService] })
+@Module({ imports: [ProfileModule, AiModule, EvidenceModule], providers: [ResumeService, ResumeDrafts, StorageService], controllers: [ResumeController], exports: [ResumeService, ResumeDrafts, StorageService] })
 export class ResumeModule {}

@@ -6,6 +6,7 @@ import { LANES } from './scan';
 import { AUTHOR_TYPES, POST_KINDS } from './posts';
 import { RISK_LEVELS } from './post-risk';
 import { JOB_ORIGINS } from './constants';
+import { DETAIL_KEYS, EXTRA_KEYS, RESUME_LANGUAGES, RESUME_SECTIONS, RESUME_TYPES } from './resume';
 import { z } from 'zod';
 import {
   ACHIEVEMENT_CATEGORIES,
@@ -122,10 +123,15 @@ export const profileSchema = z.object({
   email: z.string().trim().email().max(200).optional().nullable().or(z.literal('')),
   phone: optStr(40),
   location: optStr(200),
+  city: optStr(120),
+  state: optStr(120),
+  country: optStr(120),
   links: z
     .object({ github: url, linkedin: url, portfolio: url, website: url, naukri: url })
     .partial()
     .optional(),
+  /** Other public profiles, with the name you give them. */
+  otherLinks: z.array(z.object({ label: z.string().trim().min(1).max(60), url: z.string().trim().max(500).regex(/^https?:\/\/\S+$/i, 'Must start with http:// or https://') })).max(10).optional(),
   /** The day you last updated your profile on Naukri, as you say it. */
   naukriUpdatedAt: z.string().datetime().nullable().optional(),
   softSkills: z.array(z.string().trim().max(80)).max(50).optional(),
@@ -168,6 +174,21 @@ export const evidenceRefSchema = z
   })
   .refine((r) => (r.kind === 'link' ? !!r.url : !!r.id), { message: 'A link needs a url; other evidence needs an id' });
 
+/** Further facts of an entry: roles have a team size, projects a role and a problem, education a field. */
+export const itemDetailsSchema = z.object({
+  teamSize: z.number().int().min(1).max(100_000).nullable(),
+  projectType: z.string().trim().max(80).nullable(),
+  role: z.string().trim().max(120).nullable(),
+  problem: z.string().trim().max(1000).nullable(),
+  architecture: z.string().trim().max(1000).nullable(),
+  features: z.array(z.string().trim().min(1).max(200)).max(20).nullable(),
+  repoUrl: url,
+  demoUrl: url,
+  state: z.enum(['planned', 'in_progress', 'finished', 'paused']).nullable(),
+  field: z.string().trim().max(160).nullable(),
+  picture: z.string().max(80).regex(/^[a-z0-9.-]+$/).nullable(),
+}).partial();
+
 export const profileItemSchema = z.object({
   type: z.enum(PROFILE_ITEM_TYPES),
   title: z.string().trim().min(1).max(200),
@@ -196,8 +217,11 @@ export const profileItemSchema = z.object({
   employmentType: z.enum(EMPLOYMENT_TYPES).optional().nullable(),
   /** A certificate, letter or page that shows this entry is true. */
   evidenceRefs: z.array(evidenceRefSchema).max(10).optional(),
+  details: itemDetailsSchema.nullable().optional(),
 });
 export type ProfileItemInput = z.infer<typeof profileItemSchema>;
+/** An entry of the kind “extra” has to say which one it is. */
+export const extraKindMissing = (i: { type?: string; category?: string | null }) => i.type === 'extra' && !(EXTRA_KEYS as string[]).includes(i.category ?? '');
 export const profileItemUpdateSchema = updateOf(profileItemSchema);
 
 export const achievementSchema = z.object({
@@ -550,6 +574,12 @@ export const generateDocSchema = z.object({
   tone: z.enum(['professional', 'warm', 'concise']).default('professional'),
 });
 
+const ids = (max: number) => z.array(z.string().max(40)).max(max).optional();
+export const resumeDesignSchema = z.object({
+  font: z.string().max(40).nullable(), size: z.number().min(8).max(13).nullable(), spacing: z.number().min(0.8).max(1.6).nullable(), margin: z.number().min(24).max(90).nullable(),
+  accent: z.string().regex(/^#[0-9a-fA-F]{6}$/).nullable(), pageSize: z.enum(['A4', 'LETTER']).nullable(), photo: z.boolean().nullable(), pictures: z.boolean().nullable(), pageNumbers: z.boolean().nullable(),
+  dateStyle: z.enum(['long', 'short', 'number', 'year']).nullable(), breakBefore: z.array(z.string().max(40)).max(30).nullable(),
+}).partial();
 export const resumeVersionSchema = z.object({
   name: z.string().trim().min(1).max(160),
   headline: optStr(200),
@@ -562,8 +592,43 @@ export const resumeVersionSchema = z.object({
   bulletOverrides: z.record(z.string(), z.array(z.string().max(1000)).max(20)).optional(),
   jobId: z.string().max(40).optional().nullable(),
   notes: optStr(4000),
+  extraIds: ids(60),
+  type: z.enum(keysOf(RESUME_TYPES)).nullable().optional(),
+  targetTitle: optStr(160),
+  company: optStr(160),
+  industry: optStr(120),
+  country: optStr(80),
+  language: z.enum(keysOf(RESUME_LANGUAGES)).nullable().optional(),
+  objective: z.boolean().nullable().optional(),
+  skillGroups: z.array(z.object({ name: z.string().trim().min(1).max(80), items: z.array(z.string().trim().min(1).max(80)).max(80) })).max(20).nullable().optional(),
+  intros: z.record(objectId, z.string().max(2000)).optional(),
+  details: z.record(objectId, z.array(z.enum(DETAIL_KEYS)).max(12)).optional(),
+  links: z.record(objectId, z.array(z.enum(['url', 'repoUrl', 'demoUrl'])).max(3)).optional(),
+  hideContact: z.array(z.enum(['email', 'phone', 'location', 'linkedin', 'github', 'portfolio', 'website', 'other'])).max(8).optional(),
+  order: z.array(z.enum(RESUME_SECTIONS as [string, ...string[]])).max(30).nullable().optional(),
+  hidden: z.array(z.enum(RESUME_SECTIONS as [string, ...string[]])).max(30).optional(),
+  template: z.string().max(40).regex(/^[a-z-]+$/).nullable().optional(),
+  design: resumeDesignSchema.nullable().optional(),
 });
 export type ResumeVersionInput = z.infer<typeof resumeVersionSchema>;
+/** An autosave: only what changed. `rev` is the state it was made on. */
+export const resumePatchSchema = updateOf(resumeVersionSchema).and(z.object({ rev: z.number().int().min(0).optional(), step: z.number().int().min(1).max(10).optional(), note: z.string().trim().max(120).optional() }));
+export type ResumePatch = Partial<ResumeVersionInput> & { rev?: number; step?: number; note?: string };
+export const resumeCreateSchema = z.object({
+  name: z.string().trim().min(1).max(160),
+  /** `profile`: every confirmed entry. `empty`: you choose in the steps. */
+  from: z.enum(['profile', 'empty']).default('profile'),
+  type: z.enum(keysOf(RESUME_TYPES)).default('general'),
+  targetTitle: optStr(160),
+  company: optStr(160),
+  industry: optStr(120),
+  country: optStr(80),
+  language: z.enum(keysOf(RESUME_LANGUAGES)).nullable().optional(),
+  template: z.string().max(40).regex(/^[a-z-]+$/).nullable().optional(),
+  design: resumeDesignSchema.nullable().optional(),
+  jobId: objectId.nullable().optional(),
+});
+export type ResumeCreate = z.infer<typeof resumeCreateSchema>;
 
 export const mockAnswerSchema = z.object({
   questionIndex: z.number().int().min(0).max(200),

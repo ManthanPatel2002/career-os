@@ -4,6 +4,22 @@ Legend: ✅ implemented and verified by tests or a live run · 🟡 implemented,
 
 _Last updated: 2026-12-23. Plan: [PLAN_V2.md](PLAN_V2.md); all milestones M1–M12 are done. Tests: [TEST_REPORT.md](TEST_REPORT.md)._
 
+## Resume & CV Studio progress (branch `feature/resume-studio`, plan: [RESUME_STUDIO_PLAN.md](RESUME_STUDIO_PLAN.md))
+
+| Step | State | What it delivered |
+| --- | --- | --- |
+| **CV0** repair and base | ✅ | Faults 2, 3, 4 and 8, each shown by a test before the repair. `resume_versions` (complete, append-only), facts copied into each resume, changes of the profile shown and taken over on request, source per field, entry kind `extra`, upgrade that can run twice |
+| **CV1** files | ⏳ | |
+| **CV2** templates | | |
+| **CV3** builder | | |
+| **CV4** import | | |
+| **CV5** the check | | |
+| **CV6** writing help | | |
+| **CV7** tailoring | | |
+| **CV8** letters and downloads | | |
+| **CV9** connections | | |
+| **CV10** finish | | |
+
 ## Social hiring progress (branch `feature/social-hiring`, plan: [SOCIAL_DISCOVERY_PLAN.md](SOCIAL_DISCOVERY_PLAN.md))
 
 | Step | State | What it delivered |

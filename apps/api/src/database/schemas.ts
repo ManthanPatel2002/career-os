@@ -88,7 +88,13 @@ export const CareerProfileSchema = new Schema(
     email: String,
     phone: String,
     location: String,
+    city: String,
+    state: String,
+    country: String,
     links: { github: String, linkedin: String, portfolio: String, website: String, naukri: String },
+    otherLinks: { type: [new Schema({ label: String, url: String }, { _id: false })], default: undefined },
+    /** For templates that show a photo. The file lies under STORAGE_DIR/photos. */
+    photo: { type: new Schema({ key: String, mime: String, size: Number, sha256: String, storagePath: { type: String, select: false } }, { _id: false }) },
     naukriUpdatedAt: Date,
     softSkills: [String],
     totalYearsExperience: Number,
@@ -117,6 +123,8 @@ export const CareerProfileSchema = new Schema(
     },
     /** field name -> verification state for the scalar fields above */
     fieldVerification: { type: Mixed, default: {} },
+    /** field name -> where its value came from and when: { source, at } */
+    fieldSource: Mixed,
     profileVersion: { type: Number, default: 1 },
   },
   { ...opts, collection: 'career_profiles' },
@@ -157,6 +165,11 @@ export const ProfileItemSchema = new Schema(
     evidenceRefs: { type: [new Schema({ kind: { type: String, enum: EVIDENCE_KINDS, required: true }, id: String, url: String, label: String }, { _id: false, id: false })], default: undefined },
     source: { type: String, enum: ['resume', 'github', 'manual', 'seed', 'ai'], default: 'manual' },
     sourceRef: String,
+    /** Further facts: team size, role in a project, field of study. See itemDetailsSchema. */
+    details: Mixed,
+    /** field name -> { source, state, at }. A field that is not named has the source and state of the entry. */
+    fields: Mixed,
+    picture: { type: new Schema({ key: String, mime: String, size: Number, sha256: String, storagePath: { type: String, select: false } }, { _id: false }) },
     order: { type: Number, default: 0 },
     deletedAt: Date,
   },
@@ -212,13 +225,56 @@ export const ResumeSchema = new Schema(
     groundingIssues: [Mixed],
     generatedBy: String,
     isDefault: { type: Boolean, default: false },
-    history: [{ at: Date, note: String, content: Mixed }],
+    history: [{ at: Date, note: String, content: Mixed, facts: Mixed }],
+    /** Facts copied from the profile when they were taken over: { takenAt, person, items: { id: facts } }. */
+    facts: Mixed,
+    /** Counts every save, so that two open windows cannot overwrite each other. */
+    rev: { type: Number, default: 0 },
+    /** The step of the form you were at. */
+    step: Number,
+    archivedAt: Date,
     deletedAt: Date,
   },
-  { ...opts, collection: 'resumes' },
+  { ...opts, collection: 'resumes', minimize: false },
 );
 ResumeSchema.index({ userId: 1, kind: 1, createdAt: -1 });
 ResumeSchema.index({ userId: 1, sha256: 1 });
+
+/**
+ * A resume as it was approved or sent: complete text, template and settings. Append-only. Nothing in it points to the profile,
+ * so no later edit can change what it says.
+ */
+export const ResumeVersionSchema = new Schema(
+  {
+    userId: uid,
+    resumeId: { type: ObjectId, ref: 'Resume', required: true },
+    number: { type: Number, required: true },
+    parentNumber: Number,
+    name: String,
+    reason: { type: String, enum: ['approved', 'sent', 'upgrade'], required: true },
+    /** Something the reader has to know, for example that it was made from an older record. */
+    note: String,
+    content: Mixed,
+    facts: Mixed,
+    document: { type: Mixed, required: true },
+    /** Template and settings with every value filled in. */
+    look: Mixed,
+    changes: [Mixed],
+    summary: String,
+    jobId: { type: ObjectId, ref: 'Job' },
+    target: { type: new Schema({ title: String, company: String }, { _id: false }) },
+    contentHash: { type: String, required: true },
+    at: { type: Date, required: true },
+  },
+  { ...opts, collection: 'resume_versions', minimize: false },
+);
+ResumeVersionSchema.index({ resumeId: 1, number: 1 }, { unique: true });
+ResumeVersionSchema.index({ userId: 1, at: -1 });
+for (const op of ['updateOne', 'updateMany', 'findOneAndUpdate', 'replaceOne', 'findOneAndReplace'] as const) {
+  ResumeVersionSchema.pre(op, function () {
+    throw new Error('resume_versions is append-only');
+  });
+}
 
 export const CareerDocumentSchema = new Schema(
   {
@@ -521,6 +577,8 @@ export const ApplicationSchema = new Schema(
     appliedAt: Date,
     followUpAt: Date,
     resumeVersionId: { type: ObjectId, ref: 'Resume' },
+    /** The fixed version that belongs to this application. */
+    resumeFixedId: { type: ObjectId, ref: 'ResumeVersion' },
     coverLetterId: { type: ObjectId, ref: 'ApplicationDocument' },
     recruiterIds: [{ type: ObjectId, ref: 'Recruiter' }],
     notes: String,
@@ -1570,6 +1628,7 @@ export const MODELS = [
   { name: 'CareerProfile', schema: CareerProfileSchema },
   { name: 'ProfileItem', schema: ProfileItemSchema },
   { name: 'Resume', schema: ResumeSchema },
+  { name: 'ResumeVersion', schema: ResumeVersionSchema },
   { name: 'CareerDocument', schema: CareerDocumentSchema },
   { name: 'GithubRepo', schema: GithubRepoSchema },
   { name: 'JobSource', schema: JobSourceSchema },

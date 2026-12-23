@@ -1,12 +1,19 @@
 import { BadRequestException, Body, Controller, Delete, Get, Injectable, Module, NotFoundException, Param, Patch, Post, Put, Query } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
-import { PROFILE_ITEM_TYPES, normalizeSkill, profileItemSchema, profileItemUpdateSchema, profileSchema, seniorityFromYears, skillCategory, skillKey, type LocationTier, type MatchProfileInput, type ProfileInput, type ProfileItemInput, type ProfileItemType, type WorkMode, DEFAULT_LOCATION_TIERS, cleanLocationPreferences, DEFAULT_LOCATION_PREFERENCES, type LocationPreferences, checkAchievement, coveredMonths, isExpired, skillEvidence, type EvidenceRef, type EvidenceSource, type ResolvedRef } from '@careeros/shared';
+import { PROFILE_ITEM_TYPES, normalizeSkill, profileItemSchema, profileItemUpdateSchema, profileSchema, seniorityFromYears, skillCategory, skillKey, type LocationTier, type MatchProfileInput, type ProfileInput, type ProfileItemInput, type ProfileItemType, type WorkMode, DEFAULT_LOCATION_TIERS, cleanLocationPreferences, extraKindMissing, EXTRA_KINDS, type ExtraKind, DEFAULT_LOCATION_PREFERENCES, type LocationPreferences, checkAchievement, coveredMonths, isExpired, skillEvidence, type EvidenceRef, type EvidenceSource, type ResolvedRef } from '@careeros/shared';
 import { z } from 'zod';
 import { AuthUser, CurrentUser, ObjectIdPipe, ZodPipe, TokenScope } from '../../common/common';
 import { DbService } from '../../database/database.module';
 import { AuditService } from '../../database/audit.service';
 
 export const TRUSTED = ['verified', 'user'];
+/** Facts whose source is kept field by field. */
+export const FACT_FIELDS = ['title', 'organization', 'location', 'startDate', 'endDate', 'current', 'description', 'bullets', 'skills', 'url', 'level', 'expiresAt', 'credentialId', 'employmentType', 'details'] as const;
+/** Where each filled field came from, its state and its day. Without a note of its own a field has those of the entry. */
+export function fieldEvidence(i: any): Record<string, { source: string; state: string; at: Date | null }> {
+  const whole = { source: i.source ?? 'manual', state: i.verification ?? 'user', at: i.verifiedAt ?? i.createdAt ?? null };
+  return Object.fromEntries(FACT_FIELDS.filter((k) => i[k] != null && i[k] !== '' && !(Array.isArray(i[k]) && !i[k].length)).map((k) => { const f = i.fields?.[k]; return [k, f ? { ...f, state: whole.state === 'extracted' || f.state === 'user' ? f.state : whole.state } : whole]; }));
+}
 
 /** A profile item as evidence for skills. */
 export function evidenceSource(i: any): EvidenceSource {
@@ -36,7 +43,10 @@ export class ProfileService {
       if ((k === 'preferences' || k === 'links') && v && typeof v === 'object') {
         for (const [kk, vv] of Object.entries(v)) if (vv !== undefined) set[`${k}.${kk}`] = vv;
       } else set[k] = v;
-      if (!['preferences', 'links'].includes(k)) set[`fieldVerification.${k}`] = 'user';
+      if (!['preferences', 'links'].includes(k)) {
+        set[`fieldVerification.${k}`] = 'user';
+        set[`fieldSource.${k}`] = { source: 'manual', at: new Date() };
+      }
     }
     const p = await this.db.profiles.findOneAndUpdate({ userId }, { $set: set, $inc: { profileVersion: 1 } }, { new: true, upsert: true }).lean();
     await this.audit.log({ userId, action: 'profile.update', meta: { fields: Object.keys(input) } });
@@ -60,6 +70,7 @@ export class ProfileService {
   }
 
   async createItem(userId: string, input: ProfileItemInput, source = 'manual') {
+    if (extraKindMissing(input)) throw new BadRequestException('Choose what kind of entry this is.');
     if (input.type === 'skill') {
       input.title = normalizeSkill(input.title);
       input.category = input.category || skillCategory(input.title);
@@ -85,7 +96,13 @@ export class ProfileService {
   async updateItem(userId: string, id: string, input: Partial<ProfileItemInput>) {
     if (input.type === 'skill' && input.title) input.title = normalizeSkill(input.title);
     await this.checkProof(userId, input.evidenceRefs, id);
-    const set = { ...input, ...(input.verification ? { verifiedAt: input.verification === 'verified' ? new Date() : null } : {}) };
+    const before: any = await this.db.items.findOne({ _id: id, userId, deletedAt: null }).select('-evidenceRefs').lean();
+    if (!before) throw new NotFoundException('Item not found');
+    if (before.type === 'extra' && 'category' in input && extraKindMissing({ type: 'extra', category: input.category })) throw new BadRequestException('Choose what kind of entry this is.');
+    const at = new Date();
+    // What you type is confirmed by you, field by field. The rest of the entry keeps its source.
+    const typed = FACT_FIELDS.filter((k) => k in input && JSON.stringify((input as any)[k] ?? null) !== JSON.stringify(before[k] ?? null));
+    const set = { ...input, ...Object.fromEntries(typed.map((k) => [`fields.${k}`, { source: 'manual', state: 'user', at }])), ...(input.verification ? { verifiedAt: input.verification === 'verified' ? at : null } : {}) };
     const item = await this.db.items.findOneAndUpdate({ _id: id, userId, deletedAt: null }, { $set: set }, { new: true }).lean();
     if (!item) throw new NotFoundException('Item not found');
     // Scores worked out earlier name the projects that fit. One taken out of applications must not come back through them.
@@ -200,6 +217,7 @@ export class ProfileService {
     sec('education', 'Education', (e) => `- ${e.title}${e.organization ? `, ${e.organization}` : ''} (${e.startDate ?? ''}–${e.endDate ?? ''})${e.level ? ` ${e.level}` : ''}${e.description ? ` ${e.description}` : ''}`);
     sec('certification', 'Certifications', (c) => `- ${c.title}${c.organization ? `, ${c.organization}` : ''}${isExpired(c.expiresAt) ? ` (expired ${c.expiresAt})` : ''}`);
     sec('achievement', 'Achievements', (a) => `- ${a.title}${a.description ? `: ${a.description}` : ''}`);
+    sec('extra', 'Languages, awards and more', (x) => `- ${EXTRA_KINDS[x.category as ExtraKind] ?? 'Other'}: ${x.title}${x.organization ? `, ${x.organization}` : ''}${x.level ? ` (${x.level})` : ''}${x.description ? `: ${x.description}` : ''}`);
     const vault = await this.usableAchievements(userId);
     if (vault.length) lines.push(`\n## Achievements with evidence\n${vault.map((a) => `[ach:${a._id}] ${a.title}: ${[a.situation, a.task, a.action, a.result].filter(Boolean).join(' ')}`).join('\n')}`);
     if (p.softSkills?.length) lines.push(`\nSoft skills: ${p.softSkills.join(', ')}`);
@@ -310,6 +328,13 @@ export class ProfileController {
   @Get('items')
   items(@CurrentUser() u: AuthUser, @Query(new ZodPipe(typeQuery)) q: { type?: ProfileItemType }) {
     return this.svc.listItems(u.id, q.type);
+  }
+  /** Source, state and day of every field of one entry. */
+  @Get('items/:id/fields')
+  async fields(@CurrentUser() u: AuthUser, @Param('id', ObjectIdPipe) id: string) {
+    const i = (await this.svc.listItems(u.id)).find((x: any) => String(x._id) === id);
+    if (!i) throw new NotFoundException('Item not found');
+    return fieldEvidence(i);
   }
   @Post('items')
   create(@CurrentUser() u: AuthUser, @Body(new ZodPipe(profileItemSchema)) body: ProfileItemInput) {

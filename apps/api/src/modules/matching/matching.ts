@@ -1,7 +1,7 @@
 import { BadRequestException, Body, Controller, Get, Injectable, Logger, Module, NotFoundException, Param, Post, Query } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import { createHash } from 'node:crypto';
-import { MATCH_ALGORITHM_VERSION, REQUIREMENTS_VERSION, applicationStrategy, computeMatch, cosine, extractRequirements, extractSalary, extractSkills, jobQuality, keywordMatch, matchPost, postFacts, questionsToClarify, requirementsFrom, similarSkills, skillEvidence, skillKey, wordingFlags, type EvidenceSource, type MatchProfileInput, type MatchWeights, type Salary } from '@careeros/shared';
+import { MATCH_ALGORITHM_VERSION, REQUIREMENTS_VERSION, applicationStrategy, computeMatch, cosine, extractRequirements, extractSalary, extractSkills, jobQuality, keywordMatch, resumeWords, matchPost, postFacts, questionsToClarify, requirementsFrom, similarSkills, skillEvidence, skillKey, wordingFlags, type EvidenceSource, type MatchProfileInput, type MatchWeights, type Salary } from '@careeros/shared';
 import { jobExtractionPrompt, jobExtractionSchema, matchExplanationPrompt } from '@careeros/ai';
 import { z } from 'zod';
 import { AgentTask } from '../../common/agent-run';
@@ -124,7 +124,7 @@ export class MatchingService {
       this.profile.locationPrefs(userId),
       this.profile.matchInput(userId),
       this.evidence.sources(userId),
-      this.db.resumes.find({ userId, kind: 'version', deletedAt: null, $or: [{ jobId: job._id }, { jobId: null }] }).select('name status isDefault jobId content updatedAt').sort({ updatedAt: -1 }).limit(20).lean() as Promise<any[]>,
+      this.db.resumes.find({ userId, kind: 'version', deletedAt: null, archivedAt: null, $or: [{ jobId: job._id }, { jobId: null }] }).select('name status isDefault jobId content facts updatedAt').sort({ updatedAt: -1 }).limit(20).lean() as Promise<any[]>,
     ]);
     const description: string = job.description ?? '';
     const req = job.requirements;
@@ -153,13 +153,13 @@ export class MatchingService {
     // The version made for this job comes first, then your default, then an approved one, then the newest.
     const best = resumes.map((v) => ({ v, rank: (String(v.jobId ?? '') === jobId ? 8 : 0) + (v.isDefault ? 4 : 0) + (v.status === 'approved' ? 2 : 0) })).sort((a, b) => b.rank - a.rank)[0]?.v;
     // The words on the page, as it would be exported. Contact lines are left out: a GitHub link is not a skill.
-    const page = best?.content ? await this.resumes.buildDocument(userId, best.content) : null;
+    const page = best?.content ? await this.resumes.buildDocument(userId, best) : null;
     return {
       quality,
       facts,
       achievements,
       requirements: this.requirements(job, r, mine, sources),
-      resume: best ? { id: String(best._id), name: best.name, status: best.status, forThisJob: String(best.jobId ?? '') === jobId, ...keywordMatch(page && { ...page, name: '', contact: [] }, wantedSkills) } : null,
+      resume: best ? { id: String(best._id), name: best.name, status: best.status, forThisJob: String(best.jobId ?? '') === jobId, ...keywordMatch(page && resumeWords(page), wantedSkills) } : null,
       apply: { url: job.applyUrl ?? job.url ?? null, ...(applyEmailFrom(job) ?? { email: null, from: null }) },
       questions: questionsToClarify({ salary, workMode: job.workMode ?? 'unknown', eligible: !!job.indiaEligible, homeCountry: prefs.homeCountry.name, employmentType: job.employmentType ?? 'unknown', minYears: req.minYears ?? null, responsibilities: req.responsibilities ?? [], missingSkills: r.missingSkills ?? [], facts, employerKnown: !!job.company }),
       strategy: applicationStrategy({

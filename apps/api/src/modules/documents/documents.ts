@@ -83,7 +83,7 @@ export class DocumentsService {
     }
     content.name = `${job.title} @ ${job.company ?? 'Company'}`.slice(0, 150);
     content.jobId = String(job._id);
-    const version = await this.resumes.createVersion(userId, content, { generatedBy, groundingIssues: issues, parentId: base._id, jobId: job._id });
+    const version = await this.resumes.createVersion(userId, content, { generatedBy, groundingIssues: issues, parentId: base._id, jobId: job._id, facts: base.facts });
     await this.audit.log({ userId, action: 'document.tailored_resume', entity: 'resume', entityId: String(version._id), meta: { jobId: input.jobId, generatedBy, issues: issues.length } });
     return { resumeVersion: version, groundingIssues: issues, generatedBy };
   }

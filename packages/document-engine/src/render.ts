@@ -14,19 +14,10 @@ import {
   WidthType,
 } from 'docx';
 import PDFDocument from 'pdfkit';
+import type { ResumeDocument } from '@careeros/shared';
 
-/** A resume ready to render. Built by the API only from verified profile data + approved edits. */
-export interface ResumeDocument {
-  name: string;
-  headline?: string | null;
-  contact: string[];
-  summary?: string | null;
-  skills: Array<{ category: string; items: string[] }>;
-  experience: Array<{ title: string; organization?: string | null; location?: string | null; dates: string; bullets: string[] }>;
-  projects: Array<{ title: string; dates?: string | null; subtitle?: string | null; bullets: string[] }>;
-  education: Array<{ title: string; organization?: string | null; dates?: string | null; detail?: string | null }>;
-  certifications: Array<{ title: string; organization?: string | null }>;
-}
+export type { ResumeDocument } from '@careeros/shared';
+export { formatRange } from '@careeros/shared';
 
 export interface LetterDocument {
   name: string;
@@ -34,19 +25,6 @@ export interface LetterDocument {
   date: string;
   recipient?: string | null;
   body: string;
-}
-
-export function formatRange(start?: string | null, end?: string | null, current?: boolean): string {
-  const f = (d?: string | null) => {
-    if (!d) return '';
-    const [y, m] = d.split('-');
-    if (!m) return y;
-    const name = new Date(Number(y), Number(m) - 1, 1).toLocaleString('en-US', { month: 'short' });
-    return `${name} ${y}`;
-  };
-  const s = f(start);
-  const e = current ? 'Present' : f(end);
-  return [s, e].filter(Boolean).join(' – ');
 }
 
 // ---------------- DOCX ----------------

@@ -35,6 +35,7 @@ export class DbService implements OnModuleInit {
   get companies() { return this.m('Company'); }
   get achievements() { return this.m('Achievement'); }
   get resumes() { return this.m('Resume'); }
+  get resumeVersions() { return this.m('ResumeVersion'); }
   get documents() { return this.m('CareerDocument'); }
   get repos() { return this.m('GithubRepo'); }
   get sources() { return this.m('JobSource'); }
