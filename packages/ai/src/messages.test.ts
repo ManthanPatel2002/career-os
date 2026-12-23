@@ -21,8 +21,8 @@ describe('message generator templates', () => {
   const factsFor = (k: MessageTypeKey): MessageFacts =>
     ['thank_you', 'interview_follow_up'].includes(k) ? { ...facts, interview: held } : k === 'interview_confirm' ? { ...facts, interview: ahead } : k === 'interview_reschedule' ? { ...facts, interview: ahead, extra: 'I am free on Monday after 2 pm' } : k === 'collaboration' ? { ...facts, extra: 'I would like to co-write a talk on testing data pipelines' } : facts;
 
-  it('defines seventeen types, each with a letter, a group and a purpose', () => {
-    expect(MESSAGE_TYPES.map((t) => t.letter).join('')).toBe('ABCDEFGHIJKLMNOPQ');
+  it('defines eighteen types, each with a letter, a group and a purpose', () => {
+    expect(MESSAGE_TYPES.map((t) => t.letter).join('')).toBe('ABCDEFGHIJKLMNOPQR');
     expect(MESSAGE_TYPES.map((t) => t.key)).toEqual([...MESSAGE_TYPE_KEYS]);
     for (const t of MESSAGE_TYPES) expect(messagePurpose(t.key, factsFor(t.key)), t.key).toMatch(/^[A-Z].{20,}\.$/);
     for (const xs of Object.values(TYPES_FOR_CONTACT)) for (const k of xs) expect(messageType(k)).toBeTruthy();

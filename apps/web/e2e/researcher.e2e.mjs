@@ -141,6 +141,39 @@ describe('AI Job Researcher', { concurrency: false }, () => {
     await page.waitForFunction(() => document.querySelector('textarea')?.value === 'remote customer support jobs');
   });
 
+  test('from a result: a wrong detail is put right, a letter and an application are made, nothing is sent', async () => {
+    const { page, WEB } = s;
+    await page.goto(`${WEB}/researcher?tab=history`);
+    await page.getByRole('link', { name: /^Open:/ }).first().click();
+    const card = page.locator('article').filter({ hasText: 'Customer Support Night Team' });
+    await card.getByRole('button', { name: 'More' }).click();
+    for (const name of ['Tailored resume', 'Cover letter']) assert.ok(await card.getByRole('button', { name }).isVisible());
+    await both(page, 'more-actions');
+    await card.getByRole('link', { name: 'Report wrong details' }).click();
+    await page.waitForURL(/\/job\/[a-f0-9]{24}#wrong$/);
+    const box = page.locator('#wrong');
+    await box.getByLabel('What is wrong').selectOption('company');
+    assert.ok(await box.getByRole('button', { name: 'Correct it' }).isDisabled());
+    await box.getByLabel('Right is').fill('Fogwich Example Ltd');
+    await box.getByRole('button', { name: 'Correct it' }).click();
+    await box.getByText('(was Fogwich)').waitFor();
+    await box.getByLabel('What is wrong').selectOption('years');
+    await box.getByLabel('The listing does not say it').check();
+    await box.getByRole('button', { name: 'Correct it' }).click();
+    await box.getByText('not stated').first().waitFor();
+    await both(page, 'corrected');
+    await box.getByRole('button', { name: 'Undo' }).last().click();
+    await page.waitForFunction(() => document.querySelectorAll('#wrong li').length === 1);
+    await page.getByRole('button', { name: 'Cover letter' }).click();
+    await page.waitForURL(/\/resume-studio\?doc=/);
+    await page.getByText('Fogwich Example Ltd').first().waitFor();
+    await page.goBack();
+    await page.getByRole('button', { name: 'Track application' }).click();
+    await page.waitForURL(/\/applications\/[a-f0-9]{24}/);
+    const sent = await call(page, WEB, 'GET', '/approvals');
+    assert.equal(((sent.body ?? sent).items ?? sent.body ?? sent).length ?? 0, 0);
+  });
+
   test('ten views on the same list in Job research', async () => {
     const { page, WEB } = s;
     await page.goto(`${WEB}/jobs?minScore=0`);

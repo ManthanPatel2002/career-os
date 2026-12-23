@@ -2,6 +2,7 @@
 
 import { Play } from 'lucide-react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { api, qs } from '@/lib/api';
 import { AUTHOR_TYPE_LABELS, ago, fmtDate, plural, recommendationFor } from '@/lib/constants';
@@ -9,6 +10,7 @@ import { useAction, useApi, useLocationLabels } from '@/lib/hooks';
 import { applyHref, short } from '@/lib/lanes';
 import { OriginBadge, useReport, verifiedOf } from './job-post';
 import { MODE, RiskBadge, TYPE } from './post-parts';
+import { useTailor } from './resume/connections';
 import { Badge, Button, Card, Empty, ErrorBox, Input, Loading, MatchRing, Pager, Select, LinkButton } from './ui';
 
 const STATUS_TONE: Record<string, 'green' | 'amber' | 'red' | 'default'> = { active: 'green', possibly_active: 'amber', unverified: 'amber', expired: 'red', closed: 'red' };
@@ -23,16 +25,22 @@ function MoreActions({ job }: { job: any }) {
   const track = useAction(() => api<any>(`/applications/from-job/${job._id}`, { method: 'POST' }), { success: 'Added to Applications', invalidate: [...inv, ['apps'], ['app-board']] });
   const gig = ['freelance', 'contract'].includes(job.kind) || ['freelance', 'contract'].includes(job.employmentType);
   const lead = useAction(() => api<any>('/freelance', { body: { jobId: job._id } }), { success: (r: any) => (r.duplicate ? 'Already in your freelance pipeline' : 'Added to your freelance pipeline'), invalidate: [['freelance']] });
+  const router = useRouter();
+  const tailor = useTailor();
+  const letter = useAction(() => api<any>('/application-documents/cover-letter', { body: { jobId: job._id } }), { success: 'Cover letter draft created', onSuccess: (d: any) => router.push(`/resume-studio?doc=${d._id}`) });
   const hide = useAction(() => api(`/jobs/${job._id}`, { method: 'PATCH', body: { hidden: true } }), { success: 'Hidden', invalidate: [['jobs'], ['research']] });
   const own = job.trust?.own?.verdict;
   return (
     <div role="group" aria-label={`More for ${job.title}`} className="mt-3 flex flex-wrap gap-2 border-t border-line-soft pt-3">
+      <button type="button" className={act} disabled={tailor.isPending} onClick={() => tailor.mutate({ jobId: job._id })}>Tailored resume</button>
+      <button type="button" className={act} disabled={letter.isPending} onClick={() => letter.mutate(undefined)}>Cover letter</button>
       {job.authorUrl && <a href={job.authorUrl} target="_blank" rel="noopener noreferrer nofollow" className={act}>Open their profile</a>}
       {job.authorName && <button type="button" className={act} disabled={add.isPending} onClick={() => add.mutate(undefined)}>Add to contacts</button>}
       {job.authorName && <button type="button" className={act} disabled={add.isPending} onClick={() => confirm(`Write down that you wrote to ${job.authorName}?`) && add.mutate('other')}>I wrote to them</button>}
       {!job.application && <button type="button" className={act} disabled={track.isPending} onClick={() => track.mutate(undefined)}>Track application</button>}
       {gig && <button type="button" className={act} disabled={lead.isPending} onClick={() => lead.mutate(undefined)}>Add to freelance pipeline</button>}
       {own ? <button type="button" className={act} disabled={report.isPending} onClick={() => report.mutate(null)}>Take back your report</button> : <button type="button" className={act} disabled={report.isPending} onClick={() => report.mutate('suspicious')}>Report as suspicious</button>}
+      <Link href={`/job/${job._id}#wrong`} className={act}>Report wrong details</Link>
       <button type="button" className={act} disabled={hide.isPending} onClick={() => hide.mutate(undefined)}>Not interested</button>
     </div>
   );

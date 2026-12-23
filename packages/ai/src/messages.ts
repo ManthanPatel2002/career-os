@@ -5,7 +5,7 @@ import { bracketsIn } from './templates';
 import type { LlmMessage } from './types';
 
 /**
- * Message generator: seventeen types, each in three or four versions.
+ * Message generator: eighteen types, each in three or four versions.
  * Templates use only the facts passed in (confirmed profile items, the contact and interview the user recorded, the job as
  * published, the logged conversation, the user's own note). checkMessage() flags anything in a draft, from an edit or a
  * model, that those facts do not back.
@@ -32,6 +32,7 @@ export const MESSAGE_TYPE_KEYS = [
   'collaboration',
   'lead_dm',
   'post_comment',
+  'hr_contact',
 ] as const;
 export type MessageTypeKey = (typeof MESSAGE_TYPE_KEYS)[number];
 
@@ -85,13 +86,14 @@ export const MESSAGE_TYPES: MessageTypeDef[] = [
   { key: 'collaboration', letter: 'O', group: 'business', label: 'Collaboration proposal', description: 'Suggests working together on something specific.', channels: ['email', 'linkedin_message', 'whatsapp'], limit: 1900, subject: false, needs: ['person', 'note'], noteHint: 'The idea in one or two sentences, e.g. “I would like to co-write a talk on testing data pipelines.”' },
   { key: 'lead_dm', letter: 'P', group: 'business', label: 'Reply to a hiring post', description: 'Direct message to the person who posted a project: who you are, similar work and how you would start.', channels: ['linkedin_message', 'email', 'whatsapp', 'other'], limit: 1900, subject: false, needs: ['job'] },
   { key: 'post_comment', letter: 'Q', group: 'business', label: 'Public comment', description: 'Short comment under a hiring post. Everyone can read it, so it names no contact details.', channels: ['other'], limit: 600, subject: false, needs: ['job'] },
+  { key: 'hr_contact', letter: 'R', group: 'introduce', label: 'Message to HR', description: 'Short message to the HR team: who you are, the role, and who the right person is.', channels: ['email', 'linkedin_message', 'whatsapp'], limit: 1900, subject: false, needs: [] },
 ];
 
 export const messageType = (k: string) => MESSAGE_TYPES.find((t) => t.key === k);
 
 /** Which types usually fit a contact, by how you know them. */
 export const TYPES_FOR_CONTACT: Record<string, MessageTypeKey[]> = {
-  recruiter: ['linkedin_recruiter', 'recruiter_email', 'follow_up'],
+  recruiter: ['linkedin_recruiter', 'recruiter_email', 'hr_contact', 'follow_up'],
   hiring_manager: ['hiring_manager', 'follow_up', 'thank_you'],
   colleague: ['networking', 'referral_request', 'collaboration'],
   mentor: ['networking', 'thank_you'],
@@ -294,6 +296,17 @@ const T: Record<MessageTypeKey, Builder> = {
     if (v === 'detailed')
       return { subject, body: para(greet(f, v), join(`${whoAmI(f)}.`, interest ? `${interest} and wanted to write to you directly.` : 'I wanted to introduce myself.'), proof(f, 'The parts of my work that seem closest to yours:'), "I'd like to hear what the team needs most in the first few months. Would you have 15 minutes for a call?", sign(f)), why: `For a manager who wants specifics: shows ${proofWhy(f)} and asks about the team's needs.` };
     return { subject, body: para(greet(f, v), join(`${whoAmI(f)}.`, interest ? `${interest} and wanted to reach out to you directly.` : 'I wanted to reach out directly.'), join(sk ? `The work lines up with what I do: ${sk}.` : null, pr ? `One example is ${pr.name}${pr.tech?.length ? `, built with ${list(pr.tech, 3)}` : ''}.` : null), pr ? 'If it helps, I can walk you through that project in 15 minutes.' : 'Would you have 15 minutes for a short call?', sign(f)), why: pr ? 'Connects your real project to the role and offers something concrete.' : 'Connects your verified skills to the role and makes a concrete offer.' };
+  },
+  hr_contact: (f, v, ch) => {
+    const role = roleAt(f);
+    const co = company(f);
+    const sk = skillLine(f);
+    const subject = ch === 'email' ? (f.job ? `${f.job.title}: ${f.me.name ?? 'question about the role'}` : `Open roles${co ? ` at ${co}` : ''}: ${f.me.name ?? ''}`.replace(/: $/, '')) : null;
+    const about = role ? `${f.applied ? "I've applied for" : "I'm interested in"} ${role}.` : `I'm looking at open roles${co ? ` at ${co}` : ''}.`;
+    if (v === 'concise') return { subject, body: para(greet(f, v), join(`${whoAmI(f, true)}.`, about), 'Who is the right person to talk to?', sign(f)), why: 'One question that is quick to answer or to forward.' };
+    if (v === 'formal') return { subject, body: para(greet(f, v), join(`${whoAmI(f)}.`, role ? `I ${f.applied ? 'have applied for' : 'would like to apply for'} ${role}.` : `I would like to ask about open roles${co ? ` at ${co}` : ''}.`), sk ? `My experience centres on ${sk}.` : null, 'Could you please tell me how the selection works and whether you need anything else from me?', sign(f)), why: 'Asks how the selection works, which HR can answer.' };
+    if (v === 'detailed') return { subject, body: para(greet(f, v), join(`${whoAmI(f)}.`, about), proof(f, 'What I would bring:'), 'Could you tell me what the next steps are, and who the right person is if it is not you?', sign(f)), why: 'Adds your evidence, so that HR can forward it to the team.' };
+    return { subject, body: para(greet(f, v), join(`${whoAmI(f)}.`, about), sk ? `I work mainly with ${sk}.` : null, 'Could you tell me what the next steps are, or forward this to the right person?', sign(f)), why: 'Short, names the role, and is easy to forward.' };
   },
   founder: (f, v, ch) => {
     const co = company(f);
@@ -514,6 +527,8 @@ export function messagePurpose(type: MessageTypeKey, f: MessageFacts): string {
       return `Get a first call with ${who}${role ? ` about ${role}` : ''}.`;
     case 'hiring_manager':
       return `Introduce yourself to ${who}${role ? ` before a decision on ${role}` : ''}.`;
+    case 'hr_contact':
+      return `Learn the next step${role ? ` for ${role}` : ''} from ${who}, or reach the right person.`;
     case 'founder':
       return `Start a conversation with ${who} about joining early.`;
     case 'freelance_proposal':

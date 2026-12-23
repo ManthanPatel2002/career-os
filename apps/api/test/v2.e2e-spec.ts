@@ -315,7 +315,7 @@ describe('CareerOS v2 (e2e)', () => {
   it('message generator: every type in several versions from verified facts, copy for LinkedIn, Gmail only with approval', async () => {
     // Uses the profile, approved resume and FIXTURE job from the application-assistant test above.
     const types = (await get('/messages/types').expect(200)).body;
-    expect(types.types.map((t: any) => t.letter).join('')).toBe('ABCDEFGHIJKLMNOPQ');
+    expect(types.types.map((t: any) => t.letter).join('')).toBe('ABCDEFGHIJKLMNOPQR');
     expect(types.gmailConnected).toBe(false);
     const job = (await get('/jobs?q=FIXTURE%20Node').expect(200)).body;
     const jobId = (job.items ?? job)[0]._id;

@@ -444,6 +444,7 @@ Indexes: `{"userId":1}`; `{"userId":1,"startedAt":-1}`
 | `platform` | String |
 | `facts` | Mixed |
 | `aiRead` | Mixed |
+| `corrections` | [Mixed] |
 | `trust` | Mixed |
 | `riskLevel` | String (low \| check \| suspicious \| high) |
 | `authorUrl` | String |

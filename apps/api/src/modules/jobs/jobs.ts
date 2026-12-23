@@ -51,6 +51,7 @@ import {
   JOB_ORIGINS,
 } from '@careeros/shared';
 import { detectInjection } from '@careeros/ai';
+import { afterReading, applyCorrections, correctionSchema, sameSpot, takeBack, undoSchema, type Correction, type CorrectionInput } from './corrections';
 import { LifecycleService } from './lifecycle';
 import { PostReader, postInstructions } from './post-reader';
 import { ProfileModule, ProfileService } from '../profile/profile';
@@ -205,6 +206,7 @@ export class JobsService {
         else if (!s && n.descriptionHash !== existing.descriptionHash) await this.keepText(userId, existing, source, sourceLabel, n.url, n.description, 'The same opening in another place');
         if (fuller) Object.assign(set, { facts: null, salary: n.salary, salaryText: n.salaryText ?? existing.salaryText });
         if (changed || fuller) Object.assign(set, { description: n.description, descriptionHash: n.descriptionHash, requirements: n.requirements, wordingWarnings: n.wordingWarnings, aiRead: null });
+        if ((changed || fuller) && existing.corrections?.length) { const c = afterReading(existing.toObject(), set, existing.corrections, prefs); Object.assign(set, c.set, { corrections: c.corrections }); }
         await this.db.jobs.updateOne({ _id: existing._id }, { $set: set });
         if (reason === 'source_id') res.updated++;
         else res.duplicates++;
@@ -347,6 +349,37 @@ export class JobsService {
     const job = await this.db.jobs.findOneAndUpdate({ _id: id, userId }, { $set: patch }, { new: true }).lean();
     if (!job) throw new NotFoundException('Job not found');
     return job;
+  }
+
+  /** You say that a detail is wrong. The text of the listing stays, and the match is worked out again. */
+  async correct(userId: string, id: string, b: CorrectionInput) {
+    return this.corrections(userId, id, (job, prefs) => {
+      const list: Correction[] = job.corrections ?? [];
+      const old = list.find((c) => sameSpot(c, b));
+      const base = old ? takeBack(job, list, b, prefs) : { set: {}, corrections: list };
+      const c: Correction = { field: b.field, ...(b.field === 'skill' ? { skill: b.skill } : {}), value: b.value, was: null, before: {}, at: new Date() };
+      const has = { ...job, ...base.set };
+      if (b.field === 'skill' && ![...(has.requirements?.requiredSkills ?? []), ...(has.requirements?.preferredSkills ?? [])].some((s: string) => s.toLowerCase() === b.skill.toLowerCase())) throw new BadRequestException('This opening does not list that skill');
+      const r = applyCorrections(has, [c], prefs);
+      return { set: { ...base.set, ...r.set }, corrections: [...base.corrections, ...r.corrections] };
+    }, { field: b.field });
+  }
+  async uncorrect(userId: string, id: string, b: { field: string; skill?: string }) {
+    return this.corrections(userId, id, (job, prefs) => {
+      const list: Correction[] = job.corrections ?? [];
+      if (!list.some((c) => sameSpot(c, b))) throw new NotFoundException('There is no such correction');
+      return takeBack(job, list, b, prefs);
+    }, { field: b.field, back: true });
+  }
+  private async corrections(userId: string, id: string, work: (job: any, prefs: LocationPreferences) => { set: Record<string, unknown>; corrections: Correction[] }, meta: Record<string, unknown>) {
+    const job: any = await this.db.jobs.findOne({ _id: id, userId }).lean();
+    if (!job) throw new NotFoundException('Job not found');
+    if (job.origin === 'post' || job.facts?.title) throw new BadRequestException({ message: 'The details of a post are corrected in the hiring feed, next to its words.', code: 'IS_POST' });
+    const r = work(job, await this.profile.locationPrefs(userId));
+    await this.db.jobs.updateOne({ _id: job._id, userId }, { $set: { ...r.set, corrections: r.corrections } });
+    await this.audit.log({ userId, action: 'job.correct', entity: 'job', entityId: id, meta });
+    await this.score(userId, [id]);
+    return { corrections: r.corrections.map(({ before: _, ...c }) => c) };
   }
 
   /** Save, unsave or hide several listings at once. */
@@ -571,11 +604,12 @@ export class JobsService {
   /** Re-classify stored jobs with the given preferences. Keeps an explicit remote flag from the source. */
   async reclassifyAll(userId: string, prefs: LocationPreferences) {
     let n = 0;
-    const cursor = this.db.jobs.find({ userId }).select('location country description kind source title workMode facts.title aiRead.facts').lean().cursor();
+    const cursor = this.db.jobs.find({ userId }).select('location country description kind source title workMode facts.title aiRead.facts corrections').lean().cursor();
     for await (const j of cursor as AsyncIterable<any>) {
       const loc = classifyLocation({ location: j.location, country: j.country, description: j.facts?.title ? '' : j.description, kind: j.kind, remote: j.workMode === 'remote' ? true : null }, prefs);
       // What a post, or a model with a quote, says about it stays.
-      if (j.facts?.title || (loc.workMode === 'unknown' && j.aiRead?.facts?.some((f: any) => f.field === 'work'))) loc.workMode = j.workMode;
+      const own = j.corrections?.some((c: any) => c.field === 'work' || c.field === 'place');
+      if (own || j.facts?.title || (loc.workMode === 'unknown' && j.aiRead?.facts?.some((f: any) => f.field === 'work'))) loc.workMode = j.workMode;
       await this.db.jobs.updateOne({ _id: j._id }, { $set: { locationTier: loc.tier, workMode: loc.workMode, indiaEligible: loc.indiaEligible, city: loc.city, relocation: loc.relocation } });
       n++;
     }
@@ -735,6 +769,15 @@ export class JobsController {
   @Post(':id/report')
   report(@CurrentUser() u: AuthUser, @Param('id', ObjectIdPipe) id: string, @Body(new ZodPipe(reportSchema)) b: z.infer<typeof reportSchema>) {
     return this.life.report(u.id, id, b);
+  }
+  /** A detail was read wrongly. */
+  @Post(':id/correct')
+  correct(@CurrentUser() u: AuthUser, @Param('id', ObjectIdPipe) id: string, @Body(new ZodPipe(correctionSchema)) b: CorrectionInput) {
+    return this.svc.correct(u.id, id, b);
+  }
+  @Post(':id/correct/undo')
+  uncorrect(@CurrentUser() u: AuthUser, @Param('id', ObjectIdPipe) id: string, @Body(new ZodPipe(undoSchema)) b: z.infer<typeof undoSchema>) {
+    return this.svc.uncorrect(u.id, id, b);
   }
   @Patch(':id')
   update(@CurrentUser() u: AuthUser, @Param('id', ObjectIdPipe) id: string, @Body(new ZodPipe(updateSchema)) body: z.infer<typeof updateSchema>) {

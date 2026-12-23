@@ -527,6 +527,8 @@ export const JobSchema = new Schema(
     facts: Mixed,
     /** Details a model added, each with its words from this very listing: { at, model, facts: [{ field, value, quote }], refused }. */
     aiRead: Mixed,
+    /** Details you corrected: [{ field, skill, value, was, before, at }]. Later scans keep them. */
+    corrections: { type: [Mixed], default: undefined },
     /** Risk level with reasons, and what you found out yourself. It never touches the match. */
     trust: Mixed,
     riskLevel: { type: String, enum: RISK_LEVELS },

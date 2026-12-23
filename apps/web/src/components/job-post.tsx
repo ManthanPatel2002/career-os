@@ -1,9 +1,9 @@
 'use client';
 
 import Link from 'next/link';
-import { useState } from 'react';
-import { OriginalText, RiskBadge, RiskReasons } from '@/components/post-parts';
-import { Badge, Button, Card, ErrorBox, LinkButton, Loading, Notice, Select } from '@/components/ui';
+import { useEffect, useRef, useState } from 'react';
+import { MODE, OriginalText, TYPE, RiskBadge, RiskReasons } from '@/components/post-parts';
+import { Badge, Button, Card, ErrorBox, Field, Input, LinkButton, Loading, Notice, Select } from '@/components/ui';
 import { api } from '@/lib/api';
 import { INTERACTION_CHANNELS, fmtDate, plural } from '@/lib/constants';
 import { useAction, useApi } from '@/lib/hooks';
@@ -36,6 +36,57 @@ export function RiskCard({ job }: { job: any }) {
       )}
       <p className="mt-3 text-xs text-muted">Your report stays in CareerOS. Nothing is sent to the site or to the person. Never pay for a job, and send no ID before you know the company.</p>
     </Card>
+  );
+}
+
+const DETAIL = { company: 'Company', place: 'Place', work: 'Work arrangement', employment: 'Kind of employment', years: 'Years of experience', pay: 'Pay', skill: 'A skill it does not ask for' } as const;
+type Detail = keyof typeof DETAIL;
+const said = (f: Detail, v: any): string => (v == null ? 'not stated' : f === 'work' ? (MODE[v] ?? v) : f === 'employment' ? (TYPE[v] ?? v) : f === 'years' && typeof v === 'object' ? (v.max != null ? `${v.min} to ${v.max}` : `${v.min}+`) : String(v));
+
+/** A detail was read wrongly: you put it right here. The words of the listing stay, and later scans keep your value. */
+export function WrongDetail({ job }: { job: any }) {
+  const id = job._id as string;
+  const inv = [['job', id], ['jobs'], ['research']];
+  const [f, setF] = useState<Detail | ''>('');
+  const [v, setV] = useState('');
+  const [max, setMax] = useState('');
+  const [none, setNone] = useState(false);
+  const pick = (x: Detail | '') => { setF(x); setV(''); setMax(''); setNone(false); };
+  const save = useAction((b: object) => api(`/jobs/${id}/correct`, { body: b }), { invalidate: inv, success: 'Corrected. The match was worked out again.', onSuccess: () => pick('') });
+  const undo = useAction((c: { field: string; skill?: string }) => api(`/jobs/${id}/correct/undo`, { body: { field: c.field, ...(c.skill ? { skill: c.skill } : {}) } }), { invalidate: inv, success: 'As it was read' });
+  const sources = useApi<any>(['job', id, 'sources'], job.origin === 'post' ? `/jobs/${id}/sources` : null);
+  const box = useRef<HTMLDivElement>(null);
+  // The page fills in after it opens, so the browser cannot jump here by itself.
+  useEffect(() => { if (location.hash === '#wrong') box.current?.scrollIntoView(); }, []);
+  if (job.mergedInto) return null;
+  const post = sources.data?.sources.find((s: any) => s.kind === 'post' && /^[a-f0-9]{24}$/.test(s.id) && s.id !== id);
+  const skills = [...(job.requirements?.requiredSkills ?? []), ...(job.requirements?.preferredSkills ?? [])] as string[];
+  const value = none ? null : f === 'years' ? (v === '' ? undefined : { min: Number(v), max: max === '' ? null : Number(max) }) : v.trim() || undefined;
+  const ready = f === 'skill' ? !!v : value !== undefined;
+  return (
+    <div ref={box} id="wrong" className="scroll-mt-20"><Card title="Wrong detail?">
+      {job.origin === 'post' || job.facts?.title ? (
+        <p className="text-sm text-muted">This comes from a short text. {post ? <>Correct its details next to its words in the <Link href={`/hiring-feed?view=listed&open=${post.id}`} className="font-semibold text-brand-2 underline">Hiring feed</Link>.</> : 'Its details are corrected in the Hiring feed.'}</p>
+      ) : (
+        <>
+          {job.corrections?.length > 0 && (
+            <ul className="mb-3 space-y-1.5 text-sm" aria-label="Your corrections">
+              {job.corrections.map((c: any) => <li key={c.field + (c.skill ?? '')} className="break-words">{c.field === 'skill' ? <>“{c.skill}” is not asked for</> : <>{DETAIL[c.field as Detail]}: <b className="font-semibold">{said(c.field, c.value)}</b> <span className="text-muted">(was {said(c.field, c.was)})</span></>} <button type="button" className="font-semibold text-brand-2 hover:underline" disabled={undo.isPending} onClick={() => undo.mutate(c)}>Undo</button></li>)}
+            </ul>
+          )}
+          <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); if (ready) save.mutate(f === 'skill' ? { field: f, skill: v, value: null } : { field: f, value }); }}>
+            <Field label="What is wrong"><Select value={f} onChange={(e) => pick(e.target.value as Detail | '')}><option value="">Choose…</option>{(Object.keys(DETAIL) as Detail[]).filter((k) => k !== 'skill' || skills.length).map((k) => <option key={k} value={k}>{DETAIL[k]}</option>)}</Select></Field>
+            {f && f !== 'skill' && <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={none} onChange={(e) => setNone(e.target.checked)} /> The listing does not say it</label>}
+            {f === 'skill' && <Field label="Which one"><Select value={v} onChange={(e) => setV(e.target.value)}><option value="">Choose…</option>{skills.map((s) => <option key={s}>{s}</option>)}</Select></Field>}
+            {(f === 'work' || f === 'employment') && !none && <Field label="Right is"><Select value={v} onChange={(e) => setV(e.target.value)}><option value="">Choose…</option>{Object.entries(f === 'work' ? MODE : TYPE).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</Select></Field>}
+            {(f === 'company' || f === 'place' || f === 'pay') && !none && <Field label="Right is"><Input value={v} maxLength={200} onChange={(e) => setV(e.target.value)} /></Field>}
+            {f === 'years' && !none && <div className="grid grid-cols-2 gap-3"><Field label="At least"><Input type="number" min={0} max={60} value={v} onChange={(e) => setV(e.target.value)} /></Field><Field label="At most (optional)"><Input type="number" min={0} max={60} value={max} onChange={(e) => setMax(e.target.value)} /></Field></div>}
+            {f && <Button size="sm" type="submit" variant="primary" disabled={!ready} loading={save.isPending}>Correct it</Button>}
+          </form>
+          <p className="mt-3 text-xs text-muted">Stays in CareerOS. The text of the listing does not change, and later scans and AI keep your value.</p>
+        </>
+      )}
+    </Card></div>
   );
 }
 

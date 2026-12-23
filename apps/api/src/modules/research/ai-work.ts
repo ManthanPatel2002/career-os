@@ -16,7 +16,9 @@ const AGAIN = 15 * 60_000;
 /** How often waiting work is taken up again before it is given up. */
 export const WAIT_TRIES = 4;
 const NEED = ['workMode', 'years', 'skills', 'employment', 'place'] as const;
-const PICK = 'title company companyNorm location country description authorName workMode locationTier indiaEligible city kind origin requirements salary employmentType facts aiRead';
+/** Details you corrected yourself. A model never changes them. */
+const closedBy = (j: any): string[] => (j.corrections ?? []).flatMap((c: any) => (c.field === 'skill' ? [`skill:${c.skill.toLowerCase()}`] : c.field === 'place' ? ['places', 'place'] : c.field === 'work' ? ['work', 'workMode'] : [c.field]));
+const PICK = 'title company companyNorm location country description authorName workMode locationTier indiaEligible city kind origin requirements salary employmentType facts aiRead corrections';
 
 export interface Waiting { left: number; at: Date | null; why: string; tries?: number }
 /** What stopped the AI part. `at`: when it goes on by itself; null when it needs you. */
@@ -88,7 +90,8 @@ export class ResearchAi {
     if ((j.description ?? '').length < 80) return [];
     const r = j.requirements ?? {};
     const have = { workMode: j.workMode && j.workMode !== 'unknown', years: r.minYears != null || j.facts?.years, skills: r.requiredSkills?.length || r.preferredSkills?.length || j.facts?.skills, employment: j.employmentType && j.employmentType !== 'unknown', place: j.location };
-    return NEED.filter((k) => !have[k]);
+    const said = closedBy(j);
+    return NEED.filter((k) => !have[k] && !said.includes(k));
   }
 
   /** The openings a model should read, the ones that need it most first. Read ones do not come again until their text changes. */
@@ -153,7 +156,8 @@ export class ResearchAi {
     const o = reading.openings[0]!;
     const facts: Array<{ field: string; value: string; quote: string }> = [];
     const set: Record<string, unknown> = {};
-    const fresh = <K extends keyof OpeningFacts>(k: K) => { const f = o[k] as Fact<unknown> | null; return f && f.by === 'ai' && f !== start[k] ? f : null; };
+    const said = closedBy(j);
+    const fresh = <K extends keyof OpeningFacts>(k: K) => { const f = o[k] as Fact<unknown> | null; return f && !said.includes(k) && f.by === 'ai' && f !== start[k] ? f : null; };
     const add = (field: string, v: string, quote: string) => facts.push({ field, value: v.slice(0, 200), quote });
     const work = fresh('work');
     if (work) { set.workMode = work.value; add('work', String(work.value), work.quote); }
@@ -174,7 +178,7 @@ export class ResearchAi {
     const req = { ...r };
     const years = fresh('years') as OpeningFacts['years'];
     if (years) { Object.assign(req, { minYears: years.value.min, maxYears: years.value.max }); add('years', years.value.max != null ? `${years.value.min ?? 0} to ${years.value.max}` : `${years.value.min}+`, years.quote); }
-    const more = (o.skills?.value ?? []).filter((k) => !(start.skills?.value ?? []).includes(k));
+    const more = (o.skills?.value ?? []).filter((k) => !(start.skills?.value ?? []).includes(k) && !said.includes(`skill:${k.toLowerCase()}`));
     if (more.length) { req.requiredSkills = [...(r.requiredSkills ?? []), ...more]; for (const k of more) add('skill', k, value.skills.find((x) => (postSkills(x.value)[0] ?? x.value.trim()) === k)?.quote ?? ''); }
     if (years || more.length) set.requirements = req;
     if (j.facts?.title && facts.length) set.facts = o;

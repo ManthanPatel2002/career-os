@@ -728,6 +728,8 @@ _modules/jobs/jobs.ts_
 | `POST` | `/jobs/:id/merge` | session |
 | `POST` | `/jobs/:id/split` | session |
 | `POST` | `/jobs/:id/report` | session |
+| `POST` | `/jobs/:id/correct` | session |
+| `POST` | `/jobs/:id/correct/undo` | session |
 | `PATCH` | `/jobs/:id` | session |
 | `DELETE` | `/jobs/:id` | session |
 

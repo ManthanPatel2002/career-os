@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { EmployerWords, InjectionWarning, JobApproach, ListingQuality, ReadByAi, Requirements, ScoreBreakdown, WhoToContact, useInsights } from '@/components/job-insights';
-import { MergedNotice, OriginBadge, PublisherActions, RiskCard, SeenCard } from '@/components/job-post';
+import { MergedNotice, OriginBadge, PublisherActions, RiskCard, SeenCard, WrongDetail } from '@/components/job-post';
 import { KnownFacts, MODE, RiskBadge, TYPE } from '@/components/post-parts';
 import { ProjectsForJob } from '@/components/portfolio-health';
 import { Badge, Button, Card, ErrorBox, Initials, LinkButton, Loading, MatchRing, Notice, Select } from '@/components/ui';
@@ -112,6 +112,7 @@ export default function JobDetail() {
           <RiskCard job={j} />
           <WhoToContact job={j}><PublisherActions job={j} /></WhoToContact>
           <SeenCard job={j} />
+          <WrongDetail job={j} />
           <ListingQuality jobId={id} quotes={!j.trust} />
           <ResumeForJob jobId={id} />
           <Card title="More documents" actions={<Select value={tone} onChange={(e) => setTone(e.target.value)} className="w-34" aria-label="Tone">{Object.entries(LETTER_TONES).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</Select>}>

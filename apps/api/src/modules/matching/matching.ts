@@ -16,6 +16,13 @@ import { applyEmailFrom } from '@careeros/integrations';
 import { hashingEmbedding } from '@careeros/ai';
 
 /** An opening read from a post, with its details as facts. */
+/** A new reading keeps what you corrected. */
+const withYourCorrections = (req: any, list: any[] = []) => {
+  const gone = list.filter((c) => c.field === 'skill').map((c) => c.skill.toLowerCase());
+  const years = list.find((c) => c.field === 'years');
+  const left = (xs: string[] = []) => xs.filter((s) => !gone.includes(s.toLowerCase()));
+  return { ...req, requiredSkills: left(req.requiredSkills), preferredSkills: left(req.preferredSkills), ...(years ? { minYears: years.value?.min ?? null, maxYears: years.value?.max ?? null } : {}) };
+};
 const fromPost = (job: any): boolean => job.origin === 'post' && !!job.facts?.title;
 
 @Injectable()
@@ -36,6 +43,7 @@ export class MatchingService {
   /** Stated pay, read again on scoring: the source's own field comes first, and stored values may predate the current parser. */
   private pay(job: any): Salary | null {
     if (fromPost(job)) return job.facts.pay?.value ?? null;
+    if (job.corrections?.some((c: any) => c.field === 'pay')) return job.salary ?? null;
     return extractSalary(`${job.salaryText ?? ''}\n${(job.description ?? '').slice(0, 6000)}`);
   }
 
@@ -48,6 +56,7 @@ export class MatchingService {
     // Skills that stand only in the title were counted as asked for until version 3.
     const inText = (list: string[] = []) => list.filter((s) => !now.titleSkills?.includes(s));
     job.requirements = refined ? { ...job.requirements, requiredSkills: inText(job.requirements.requiredSkills), preferredSkills: inText(job.requirements.preferredSkills), titleSkills: now.titleSkills, version: REQUIREMENTS_VERSION } : now;
+    job.requirements = withYourCorrections(job.requirements, job.corrections);
     job.wordingWarnings = wordingFlags(job.description ?? '').map((f) => f.key);
     await this.db.jobs.updateOne({ _id: job._id }, { $set: { requirements: job.requirements, wordingWarnings: job.wordingWarnings } });
   }
@@ -228,7 +237,7 @@ export class MatchingService {
       responsibilities: data.responsibilities.length ? data.responsibilities : base.responsibilities,
       method: 'llm+deterministic' as const,
     };
-    await this.db.jobs.updateOne({ _id: jobId }, { $set: { requirements: merged } });
+    await this.db.jobs.updateOne({ _id: jobId }, { $set: { requirements: withYourCorrections(merged, job.corrections) } });
     await this.matchJobs(userId, [jobId], { force: true });
     return this.get(userId, jobId);
   }
