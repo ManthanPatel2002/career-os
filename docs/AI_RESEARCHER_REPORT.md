@@ -1,6 +1,6 @@
 # Report: AI Job Researcher
 
-Branch `feature/ai-researcher`, 2026-12-23. Plan: [AI_RESEARCHER_PLAN.md](AI_RESEARCHER_PLAN.md). All steps AR0 to AR11 are built.
+Branch `feature/ai-researcher`, 2026-12-23. Plan: [AI_RESEARCHER_PLAN.md](AI_RESEARCHER_PLAN.md). All steps AR0 to AR11 are built. Merged into `main` on 2026-12-24, after the owner's yes.
 
 **In short.** You write one sentence. CareerOS shows how it understood it, asks your sources, shows results while it works, and ends with a counted report. This was tried for real with the open job sources. **No AI model has answered yet**, because no OpenRouter key was given. Everything with AI was tested with a fake.
 
@@ -262,11 +262,10 @@ First use: open **AI Job Researcher**, write a sentence, press *Start research*.
 
 ## 23. What needs your yes
 
-1. May this branch go into `main`?
-2. May the PC be updated? This is a separate question. Steps: [PC_UPDATE_STEPS.md](PC_UPDATE_STEPS.md).
-3. If you want AI: enter a free key in the app. Never write it in a chat.
+1. May the PC be updated? Steps: [PC_UPDATE_STEPS.md](PC_UPDATE_STEPS.md).
+2. If you want AI: enter a free key in the app. Never write it in a chat.
 
-Nothing was merged, deployed, bought or sent.
+Nothing was deployed, bought or sent.
 
 ## 24. Tested on your PC
 
