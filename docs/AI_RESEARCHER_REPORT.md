@@ -269,4 +269,67 @@ Nothing was deployed, bought or sent.
 
 ## 24. Tested on your PC
 
-Not done yet.
+Date: 2026-12-24. In a visible browser, with the owner's own account; the owner signed in personally. All test records were named `TEST` and are removed. Nothing was sent to anyone. The PC had run the hiring posts and the Resume studio since the evening before without a test round, so those parts were tested here too.
+
+### The update
+
+| Step | Result |
+| --- | --- |
+| Start | Commit `56314c4` (hiring posts and Resume studio). The way back is this commit |
+| Warning about Ollama | Ollama was the default AI here. The owner was told before the update and said yes. The `ollama` container still runs; it was not removed |
+| Backup | `storage/backups/20261224-093059`, made with the new scripts. A second one, `20261224-092913`, was checked with a test restore |
+| Build | `api`, `worker`, `web`, one at a time, no error. All three run the new images |
+| Start of API and worker | Healthy, no error in the logs. "Scored N jobs again" is not in the log: this account has no jobs, so nothing was scored |
+| Records after the update | None lost. `automation_rules` 10 to 12 (08:00 and 15:00). `research_runs`, `research_events`, `research_sync`, `raw_items`, `llm_models` and `llm_cache` are new and empty |
+| Going back | Not needed, so not tried on the PC |
+
+### Pages
+
+Every page was opened at 1440 and 390 pixels wide. None had an error, a failed request or a page wider than the phone.
+
+| Pages | Result |
+| --- | --- |
+| The 37 screens of the redesign | Passed |
+| Hiring feed, Accounts & capabilities, Analytics → Jobs | Passed |
+| Resume studio, all six tabs, and one resume with form and preview | Passed |
+| AI Job Researcher with *Saved* and *History* | Passed |
+| AI models, all four tabs | Passed. It says that OpenRouter is not set up and that Ollama is switched off |
+| The ten views on *Job research* | Passed; each view selects its filter |
+| Older pages: matches, email, job sources, messages, recruiters, the job lanes | Passed |
+
+### Scenarios
+
+| Scenario | Result |
+| --- | --- |
+| `TEST` post with an invented name and an `example.com` address | Passed. Company, place, remote, full-time, skills and the email were read, each with its quote. Accepted, it appears in *Job research* as a hiring post |
+| `TEST` resume: form, PDF, Word, check, delete | Passed. The PDF and the Word file are real files (14.7 and 9.8 KB). The check gave 88 |
+| One research with a sentence | Not testable. No job source is switched on, so *Start research* stays off. Switching sources on would change the owner's settings |
+| One real scan | Not testable, for the same reason |
+| Mastodon, Bluesky, Gmail alerts | Left off |
+
+### Services
+
+| Service | What the page says |
+| --- | --- |
+| Gmail | Not configured |
+| GitHub | Not connected |
+| Indeed, Upwork | Need the owner's sign-in |
+| Adzuna, Jooble | Need a key |
+| OpenRouter | Not set up. The owner enters a key under **AI models → Add key** |
+| Ollama, Anthropic | Switched off, as planned |
+| Database | Connected. *Test now* passed |
+| Remotive | Switched off. The read-only test reached it: "API reachable (12 jobs listed)" |
+
+Not tested: a research with AI and *Test connection and models*, because there is no OpenRouter key yet.
+
+### Seen on the way
+
+- A post that scores low is not shown in the view *Hiring posts* until *Show every score* is chosen, and the counters above the list then say 0. The test post scored 8%, because this profile has no skills saved yet.
+- *Start research* is off when no source is on. The reason is only shown in the plan preview ("0 switched on"), not beside the button.
+- *Delete* on a job only hides it, and a deleted resume stays in the database marked as deleted. So the `TEST` records were removed in the database by their id.
+- Opening `/analytics?tab=…` sets the tab when the page loads. Changing only `?tab=` on an open page does not switch it.
+- Two Claude sessions ran these steps at the same time. Both made a backup, signed in and made a `TEST` resume. Only one should run the update.
+
+### Records after the clean-up
+
+No record of the owner is missing or changed. Compared with the count right after the update, only these grew: logs (`agent_runs`, `audit_logs`, `automation_runs`, `job_searches`), two sign-ins (`sessions`), the model list (`llm_models`, 547), eight rows that the Accounts page makes for the new sources (`connected_accounts`), and the stored result of the Remotive test (`job_sources`, still switched off).

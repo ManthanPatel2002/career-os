@@ -201,7 +201,7 @@ Measured here with 40 resumes of 8 roles with 12 lines each:
 - Spelling is checked in English only. Headings are read in English, German, French and Spanish.
 - Old records of sent applications cannot be completed, because the text was never stored. They carry a note.
 - The image of the API grew from 619 to 899 MB: fonts, the page pictures and the spelling check.
-- Your PC still runs its present version. Its update is a separate step: [PC_UPDATE_STEPS.md](PC_UPDATE_STEPS.md).
+- Tested on your PC on 2026-12-24: passed, see section 24 of [AI_RESEARCHER_REPORT.md](AI_RESEARCHER_REPORT.md).
 
 ## 15. Settings
 

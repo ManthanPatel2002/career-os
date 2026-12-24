@@ -135,13 +135,13 @@ The first 50 were used afterwards to improve the rules, the second 50 were read 
 
 ## 9. What remains
 
-- Not tested: your real Gmail, a real AI model, Edge and Brave, your PC.
+- Not tested: your real Gmail, a real AI model, Edge and Brave.
 - The reader knows English only.
 - It names a wrong company now and then. The quote beside it shows where it comes from.
 - Mastodon and Bluesky may close their public lists at any time. CareerOS then says so.
 - Without line breaks, as some pages give selected text, titles are found less often: about 62 of 68 instead of 68 of 68 on the posts used for building.
 - Joining happens at once only when the signs are clear. In doubt you are asked.
-- Merged into `main` on 2026-12-23 with the owner's approval. The PC still runs the version before until it is updated.
+- Merged into `main` on 2026-12-23 with the owner's approval. Tested on the owner's PC on 2026-12-24: passed, see section 24 of [AI_RESEARCHER_REPORT.md](AI_RESEARCHER_REPORT.md).
 
 ## 10. Commands
 
