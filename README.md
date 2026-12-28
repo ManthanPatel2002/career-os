@@ -52,7 +52,7 @@ pnpm --filter @careeros/api start      # http://127.0.0.1:4000/api/docs (Swagger
 pnpm --filter @careeros/web start      # http://localhost:3000
 ```
 
-Open http://localhost:3000; the first account you create becomes the owner. Full instructions: [docs/LOCAL_SETUP.md](docs/LOCAL_SETUP.md). Docker deployment: [docs/PRODUCTION_DEPLOYMENT.md](docs/PRODUCTION_DEPLOYMENT.md).
+Open http://localhost:3000; the first account you create becomes the owner. Full instructions: [docs/LOCAL_SETUP.md](docs/LOCAL_SETUP.md). Keys and sign-ins, step by step: [docs/CONNECT_KEYS.md](docs/CONNECT_KEYS.md). Docker deployment: [docs/PRODUCTION_DEPLOYMENT.md](docs/PRODUCTION_DEPLOYMENT.md).
 
 ## Repository layout
 

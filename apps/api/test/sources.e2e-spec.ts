@@ -15,6 +15,10 @@ process.env.ENABLE_QUEUES = 'false';
 process.env.STORAGE_DIR = `${__dirname}/../.e2e-storage-sources`;
 process.env.GOOGLE_CLIENT_ID = 'fixture';
 process.env.GOOGLE_CLIENT_SECRET = 'fixture';
+// A whole key, half a pair, and nothing for the others.
+process.env.JOOBLE_API_KEY = 'fixture-jooble-0123456789';
+process.env.ADZUNA_APP_ID = 'fixture-id';
+process.env.ADZUNA_APP_KEY = '';
 
 const load = createRequire(__filename);
 const { createApp } = load('../dist/main.js');
@@ -84,6 +88,18 @@ describe('Where posts come from (e2e)', () => {
     globalThis.fetch = fake;
   });
   beforeEach(() => { box.clear(); Object.assign(google, { down: 0, read: [], granted: '' }); toots = []; });
+
+  it('takes keys from the settings file of the server, never shows them, and what is entered in the app comes first', async () => {
+    const me = await join();
+    const list = async () => { const r = await me.get('/job-sources').expect(200); expect(r.text).not.toContain('fixture-jooble-0123456789'); return new Map<string, any>(r.body.map((s: any) => [s.key, s])); };
+    let s = await list();
+    expect(s.get('jooble')).toMatchObject({ state: 'disabled', missingCredentials: [] });
+    expect(s.get('adzuna')).toMatchObject({ state: 'needs_credentials', missingCredentials: ['App key'] });
+    for (const k of ['findwork', 'reed', 'usajobs', 'brave_search']) expect(s.get(k).state).toBe('needs_credentials');
+    await me.put('/job-sources/jooble', { credentials: { apiKey: 'entered-in-the-app-98765' } }).expect(200);
+    s = await list();
+    expect(s.get('jooble').credentialsSet.apiKey).toMatch(/8765$|765$|65$/);
+  });
   afterAll(async () => {
     globalThis.fetch = real;
     await app?.close();

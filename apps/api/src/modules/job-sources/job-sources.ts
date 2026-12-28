@@ -74,9 +74,18 @@ export async function inGroups<T, R>(items: T[], n: number, work: (item: T, i: n
 
 /** Keys from the settings file of the server. What was entered in the app comes first. */
 function serverCredentials(key: string): Record<string, string> {
-  const { ADZUNA_APP_ID: appId, ADZUNA_APP_KEY: appKey, BRAVE_SEARCH_API_KEY: brave } = config();
-  if (key === 'brave_search' && brave) return { apiKey: brave };
-  return key === 'adzuna' && appId && appKey ? { appId, appKey } : {};
+  const c = config();
+  const all: Record<string, Record<string, string | undefined>> = {
+    adzuna: { appId: c.ADZUNA_APP_ID, appKey: c.ADZUNA_APP_KEY },
+    jooble: { apiKey: c.JOOBLE_API_KEY },
+    brave_search: { apiKey: c.BRAVE_SEARCH_API_KEY },
+    findwork: { apiKey: c.FINDWORK_API_KEY },
+    reed: { apiKey: c.REED_API_KEY },
+    usajobs: { apiKey: c.USAJOBS_API_KEY, email: c.USAJOBS_EMAIL },
+    themuse: { apiKey: c.THEMUSE_API_KEY },
+  };
+  // Of a pair that is only half there, the page names the missing half.
+  return Object.fromEntries(Object.entries(all[key] ?? {}).filter((e): e is [string, string] => !!e[1]));
 }
 
 @Injectable()

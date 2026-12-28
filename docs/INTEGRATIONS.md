@@ -61,8 +61,8 @@ There is no LinkedIn API (or MCP connector) that allows personal job search or r
 ## Gmail
 
 1. In Google Cloud Console create a project → *APIs & Services* → enable **Gmail API**.
-2. *OAuth consent screen*: External, add your Google account as a test user. Scopes: `gmail.send`, `openid`, `email`.
-3. *Credentials* → *Create OAuth client ID* → Web application. Authorized redirect URI: `http://localhost:3000/api/v1/email/gmail/callback` (or your domain).
+2. [*Google Auth platform*](https://console.cloud.google.com/auth/overview) → *Get started*. Choose the user type **Personal** if Google offers it: it is for the one Google account that made the app, needs no verification, and cannot be changed later ([Google's help](https://support.google.com/cloud/answer/15549945)). Otherwise choose External and add your account as a test user; Google then ends the connection after 7 days, and you connect again. Scopes: `gmail.send`, `openid`, `email`.
+3. *Clients* → *Create client* → Web application. Authorized redirect URI: `http://localhost:3000/api/v1/email/gmail/callback` (or your domain).
 4. Put `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_REDIRECT_URI` in `.env`, restart the API.
 5. **Accounts & capabilities → Gmail → Connect** (or step 2 of the setup). This asks for sending only: CareerOS cannot read your inbox. Disconnect revokes the token at Google.
 
@@ -91,6 +91,8 @@ Set your username in **Portfolio & GitHub** and click *Sync*. Without a token th
 - Search in your own records works by words, without a model.
 
 ## Job sources
+
+**Keys in one file.** Every key can be entered in the app under *Job sources*, where it is stored encrypted, or stand in `.env` beside `docker-compose.yml`: `ADZUNA_APP_ID` and `ADZUNA_APP_KEY`, `JOOBLE_API_KEY`, `BRAVE_SEARCH_API_KEY`, `FINDWORK_API_KEY`, `REED_API_KEY`, `USAJOBS_API_KEY` and `USAJOBS_EMAIL`, `THEMUSE_API_KEY`. Run `docker compose up -d` after a change. What is entered in the app comes first. A key alone switches nothing on: switch the source on and press *Test*.
 
 ### Remotive (`remotive`)
 
@@ -245,12 +247,13 @@ Set your username in **Portfolio & GitHub** and click *Sync*. Without a token th
 | | |
 |---|---|
 | Access | api_key |
-| Website | https://jooble.org/api/about |
-| Authentication | API key in the URL path (POST https://jooble.org/api/{key}) |
+| Website | https://in.jooble.org/api/about (India), https://jooble.org/api/about (United States), and so on: [one key for each country](https://help.jooble.org/en/support/solutions/articles/60000922689-how-to-connect-to-the-jooble-rest-api) |
+| Authentication | API key in the URL path, at the address of its country (POST https://in.jooble.org/api/{key} for India) |
 | Credentials | API key |
-| Rate limit | Per-key limits set by Jooble on request. |
-| Free tier | Free key on request via jooble.org/api/about. |
-| Coverage | India cities and remote (tiers 1-5). |
+| Rate limit | [100 requests a day for each key](https://help.jooble.org/en/support/solutions/articles/60001448238-rest-api-documentation). CareerOS makes at most 4 in a scan, 12 in a research. |
+| Free tier | Free key by email, after the form on the Jooble site of your country. |
+| Option | `country`: the country of your key. Default: your home country |
+| Coverage | Cities of your home country and remote (tiers 1-5). |
 | Terms | Attribution to Jooble; use Jooble links. |
 
 ### Web search (Brave) (`brave_search`)

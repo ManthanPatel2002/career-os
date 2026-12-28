@@ -59,6 +59,12 @@ const schema = z.object({
   BRAVE_SEARCH_API_KEY: z.string().trim().optional(),
   ADZUNA_APP_ID: z.string().trim().optional(),
   ADZUNA_APP_KEY: z.string().trim().optional(),
+  JOOBLE_API_KEY: z.string().trim().optional(),
+  FINDWORK_API_KEY: z.string().trim().optional(),
+  REED_API_KEY: z.string().trim().optional(),
+  USAJOBS_API_KEY: z.string().trim().optional(),
+  USAJOBS_EMAIL: z.string().trim().optional(),
+  THEMUSE_API_KEY: z.string().trim().optional(),
   HTTP_USER_AGENT: z.string().default('CareerOS/0.1 (personal job research; respects robots.txt)'),
   TZ_DEFAULT: z.string().default('Asia/Kolkata'),
   /** Allow local STDIO MCP servers (runs programs on this machine). Off by default. */
