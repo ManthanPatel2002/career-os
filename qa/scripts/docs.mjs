@@ -160,6 +160,33 @@ ${table(['Agent', 'Duty', 'May use only'], AGENTS.map((a) => [a.name, a.duty, a.
 - Unit tests in \`qa/unit\`.
 - \`node qa/scripts/self-test.mjs\` builds ten faults into the private copy. Each must be found with the right area and severity. In the healthy app nothing may be found.
 
+## Security: the OWASP testing guide as a checklist
+
+Only against the private copy, never against an outside service. "Done" means that there is a check, not that the app is free of faults.
+
+${table(['Part of the guide', 'State', 'What is checked, or why not'], [
+    ['Information gathering', 'done', 'The app is known: every route and page comes from the code. Errors say nothing about the inside'],
+    ['Configuration', 'done', 'Protective headers, no program text or stack in an answer, no path out of the folders'],
+    ['Transport (TLS)', 'not possible', 'The app runs at 127.0.0.1 without a certificate. A server on the internet needs its own check'],
+    ['Identity: sign-up, roles', 'done', 'Second account with the same address, more rights through a form. The app has no roles between persons'],
+    ['Login', 'done', 'Weak password, lock after wrong passwords, no hint which part was wrong, the lock screen'],
+    ['Access to records', 'done', 'Every route with a record: asked by another person and without login'],
+    ['Session', 'done', 'Cookie that a page cannot read, fingerprint only in the database, logout, expiry, made-up cookies, requests from another page (CSRF)'],
+    ['Input: script in text (XSS)', 'done', 'Names, jobs, notes, messages'],
+    ['Input: orders for the database', 'done', 'Mongo operators in body and address, slow search patterns'],
+    ['Input: SQL, LDAP, XML', 'not needed', 'The app uses none of them. Word files are XML inside; they are read by a library, which was not attacked'],
+    ['Input: programs and paths', 'done', 'MCP servers cannot start a program, names of files and backups lead nowhere else'],
+    ['Requests to inside addresses (SSRF)', 'done', 'Private and local addresses, also after a redirect'],
+    ['Files', 'done', 'Judged by content, too large, photo written anew'],
+    ['Error handling', 'done', 'Database away, queue away, too large, wrong form'],
+    ['Weak cryptography', 'partly', 'Saved keys never come back in an answer, export or log. The methods themselves were read, not attacked'],
+    ['Business rules', 'done', 'Rules with sources, two requests at the same moment, a yes that counts once'],
+    ['In the browser', 'done', 'Errors, foreign addresses, headers. Clickjacking through the headers'],
+    ['Orders hidden in foreign text (prompt injection)', 'done', 'Posts, jobs and AI answers from a stand-in. A real model can behave differently'],
+    ['Known weaknesses of packages', 'not possible', 'The private copy has no internet. By hand: pnpm audit'],
+    ['Load and denial of service', 'partly', 'The limit of 300 requests a minute. No load test, because it could stop your computer'],
+  ])}
+
 ## Not covered
 
 - Safari and Firefox.

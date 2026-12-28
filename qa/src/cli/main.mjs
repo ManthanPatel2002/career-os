@@ -88,6 +88,8 @@ const COMMANDS = {
       say(`${b.bug_id}  ${b.severity}  ${b.status}\n${b.title}\n`);
       for (const [k, v] of [['Kind', KINDS[b.kind]], ['Area', b.module ?? 'general'], ['Route', b.endpoint], ['Expected', b.expected], ['Happened', b.actual], ['Test', b.test && `${b.test.file}: ${b.test.title}`], ['Look at', b.suspected_files?.join(', ')], ['Cause', b.verified_root_cause ?? (b.suspected_cause && `suspected: ${b.suspected_cause}`) ?? 'not known yet'], ['First seen', b.first_seen?.slice(0, 16)], ['Last seen', b.last_seen?.slice(0, 16)], ['Seen in', `${b.times} run(s)`], ['Repair', b.repair?.branch && `branch ${b.repair.branch}`]]) if (v) say(`${`${k}:`.padEnd(12)}${v}`);
       if (b.steps?.length) say(`\nSteps:\n${b.steps.map((s, i) => `  ${i + 1}. ${s}`).join('\n')}`);
+      if (b.repair_plan) say(`\nRepair plan:\n  Cause: ${b.repair_plan.root_cause}\n${b.repair_plan.steps.map((s, i) => `  ${i + 1}. ${s}`).join('\n')}\n  Files: ${b.repair_plan.files.join(', ')}\n  Risk: ${b.repair_plan.risk}`);
+      if (b.fix) say(`\nRepaired on the branch ${b.fix.branch}. Look: git diff HEAD...${b.fix.branch}`);
       say(`\nHistory:\n${b.history.map((h) => `  ${h.at.slice(0, 16).replace('T', ' ')}  ${h.from ? `${h.from} → ` : ''}${h.to}  (${h.by}${h.why ? `: ${h.why}` : ''})`).join('\n')}`);
       return 0;
     }

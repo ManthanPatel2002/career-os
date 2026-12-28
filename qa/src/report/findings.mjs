@@ -36,7 +36,7 @@ export function readError(error) {
 }
 
 /** A sentence of a check is a good title. A bare message of the test program is not: then the test speaks. */
-const titleOf = (r, e) => (/^(locator|page|expect|Timeout|Test timeout|Failed request|Request failed|browserContext)\b|[{}]/.test(e.sentence) ? `${r.title}: ${e.sentence.split(/[{\n]/)[0]}` : e.sentence).slice(0, 160);
+const titleOf = (r, e) => (/^expect\(/.test(e.sentence) ? r.title : /^(locator|page|Timeout|Test timeout|Failed request|Request failed|browserContext)\b|[{}]/.test(e.sentence) ? `${r.title}: ${e.sentence.split(/[{\n]/)[0]}` : e.sentence).slice(0, 160);
 export function findingsOf(results, /** @type {any} */ { broken = [], source, map } = {}) {
   const out = [];
   for (const b of broken) out.push({ kind: 'test_infrastructure_failure', severity: 'INFORMATIONAL', module: null, title: `${b.suite} did not finish`, expected: 'The test program runs to its end.', actual: b.why, steps: [], evidence: { log: b.tail }, suspected_files: [], fingerprint: `broken:${b.suite}` });
@@ -67,7 +67,9 @@ export function group(list) {
     const [top, less] = rank(f) < rank(same) ? [f, same] : [same, f];
     by.set(same.fingerprint, { ...top, fingerprint: same.fingerprint, also: [...new Set([...(same.also ?? []), less.test?.title ?? less.title])] });
   }
-  return [...by.values()].sort((a, b) => SEVERITIES.indexOf(a.severity) - SEVERITIES.indexOf(b.severity) || (a.title < b.title ? -1 : 1));
+  // A route that broke during the run is worth a line of its own only when no test has said so already.
+  const told = new Set([...by.values()].filter((f) => f.kind === 'confirmed_bug' && f.endpoint).map((f) => f.endpoint));
+  return [...by.values()].filter((f) => !(f.crash && told.has(f.endpoint))).sort((a, b) => SEVERITIES.indexOf(a.severity) - SEVERITIES.indexOf(b.severity) || (a.title < b.title ? -1 : 1));
 }
 function evidenceOf(r) {
   const f = (re) => r.files?.find((x) => re.test(x.name) || re.test(x.path))?.path ?? null;

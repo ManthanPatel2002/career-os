@@ -26,7 +26,7 @@ export const api = defineAgent({
   async run(ctx, { phase }) {
     if (phase === 'plan') return ctx.use('tests.choose')({ folders: ['api'], existing: (f) => f.startsWith('apps/api/') });
     const c = await ctx.use('requests.read')();
-    const findings = c.crashes.map((x) => ({ kind: 'suspected_bug', severity: 'MEDIUM', module: x.module, title: `${x.key} answered with an internal error (${x.status}) during the run`, expected: 'The server answers with a clear refusal, never with an internal error.', actual: `${x.times} time(s) status ${x.status}.`, steps: ['See api-logs/requests.json for the requests around it.'], endpoint: x.key, suspected_files: x.file ? [x.file] : [], fingerprint: `crash:${x.key}` }));
+    const findings = c.crashes.map((x) => ({ crash: true, kind: 'suspected_bug', severity: 'MEDIUM', module: x.module, title: `${x.key} answered with an internal error (${x.status}) during the run`, expected: 'The server answers with a clear refusal, never with an internal error.', actual: `${x.times} time(s) status ${x.status}.`, steps: ['See api-logs/requests.json for the requests around it.'], endpoint: x.key, suspected_files: x.file ? [x.file] : [], fingerprint: `crash:${x.key}` }));
     return { findings, facts: { requests: c }, said: `${c.total} requests, ${c.ok} of ${c.routes} routes with success, ${c.refused} with a refused case` };
   },
 });

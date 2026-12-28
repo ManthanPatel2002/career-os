@@ -11,6 +11,7 @@
     "docs": "node scripts/docs.mjs",
     "docs:check": "node scripts/docs.mjs --check",
     "self-test": "node scripts/self-test.mjs",
+    "repair-test": "node scripts/repair-test.mjs",
     "qa": "node bin/careerways.mjs qa"
   },
   "dependencies": {

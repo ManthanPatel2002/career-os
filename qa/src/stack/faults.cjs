@@ -32,6 +32,7 @@ if (website) {
     const script = event === 'request' && !req.headers.rsc && pages.get(req.url.split('?')[0]);
     if (script) {
       delete req.headers['accept-encoding'];
+      const set = res.setHeader; res.setHeader = function (k, v) { return /^content-length$/i.test(k) ? this : set.call(this, k, v); }; // the page gets longer
       const end = res.end;
       res.end = function (chunk, ...x) { if (/html/.test(String(res.getHeader('content-type')))) { if (chunk && typeof chunk !== 'function') res.write(chunk); return end.call(res, `<script>${script}</script>`); } return end.call(res, chunk, ...x); };
     }

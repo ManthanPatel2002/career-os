@@ -1,5 +1,5 @@
 /** Unusual situations, built by rules: what a person or a weak network does. Each has one fixed expected result. */
-import { about, connect, expect, stateOf, test, until } from '../fixtures/qa.mjs';
+import { about, atOnce, connect, expect, stateOf, test, until } from '../fixtures/qa.mjs';
 import { JOB, day, profile } from '../fixtures/furnish.mjs';
 import { button, dialog, opening, researchInPage, sites } from '../fixtures/steps.mjs';
 
@@ -52,7 +52,7 @@ test('the same application open in two tabs: the second tab sees the change of t
 });
 test('two researches at the same moment: one runs, nothing is asked twice', T('researcher', 'sev-high', 'db'), async ({ me, world }) => {
   await sites(me, world, { remotive: { waitMs: 1500, jobs: [opening('1')] } });
-  const r = await Promise.all([1, 2, 3].map(() => me.call('POST', '/research', { sentence: 'React developer jobs' })));
+  const r = await atOnce(me, () => me.call('POST', '/research', { sentence: 'React developer jobs' }));
   for (const x of r) expect(x.status, 'A clear answer').toBeLessThan(500);
   await until('The end', async () => ((await me.ok('GET', '/research')).items.every((x) => !/running|queued/.test(x.status)) ? true : null), { ms: 45_000 });
   expect((await me.ok('GET', '/research')).items.length).toBe(1);

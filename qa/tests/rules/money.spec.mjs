@@ -1,5 +1,5 @@
 /** Rules about leads, projects and invoices. Two calls at the same moment are sent where a rule says "never". */
-import { expect } from '../fixtures/qa.mjs';
+import { atOnce, expect } from '../fixtures/qa.mjs';
 import { rule } from '../fixtures/rule.mjs';
 import { day, JOB, invoice, project, sent } from '../fixtures/furnish.mjs';
 
@@ -55,7 +55,7 @@ rule('INV-1', async ({ me, db }) => {
   const p = await project(me);
   await invoice(me, p, { number: '2026-014' });
   expect((await me.call('POST', '/freelance/invoices', { projectId: p, number: '2026-014', lines: [{ label: 'x', qty: 1, unitPrice: 1 }] })).status).toBe(409);
-  const two = await Promise.all([1, 2, 3, 4].map(() => me.call('POST', '/freelance/invoices', { projectId: p, lines: [{ label: 'x', qty: 1, unitPrice: 1 }] })));
+  const two = await atOnce(me, () => me.call('POST', '/freelance/invoices', { projectId: p, lines: [{ label: 'x', qty: 1, unitPrice: 1 }] }));
   expect(two.every((r) => r.status === 201 || r.status === 409), `Clear answers: ${two.map((r) => r.status)}`).toBe(true);
   const numbers = (await me.ok('GET', '/freelance/business')).invoices.map((i) => i.number);
   expect(new Set(numbers).size, `Numbers: ${numbers}`).toBe(numbers.length);

@@ -1,5 +1,5 @@
 /** Login, sessions and the lock. */
-import { connect, expect, nextAddress, register, run, test } from '../fixtures/qa.mjs';
+import { about, connect, expect, nextAddress, register, run, test } from '../fixtures/qa.mjs';
 import { profile } from '../fixtures/furnish.mjs';
 
 const T = (...t) => ({ tag: ['@auth', '@security', ...t] });
@@ -89,4 +89,9 @@ test('more than 300 requests a minute from one address are slowed down, and othe
   expect(codes.filter((c) => c === 429).length, 'Refused').toBe(50);
   expect((await me.get('/auth/me')).status, 'Somebody else is not touched').toBe(200);
   await n.ctx.dispose(); void run;
+});
+test('a page of somebody else cannot send a request in the name of the person (CSRF)', { tag: ['@auth', '@security', '@sev-critical', '@db'] }, async ({ me }) => {
+  about({ problem: 'A foreign page can send requests in the name of the person', expected: 'A writing request needs the token of the page, the cookie alone is not enough.' });
+  for (const csrf of ['', 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa']) expect((await me.call('POST', '/contacts', { name: 'qa_mentor_001', category: 'mentor' }, { csrf })).status).toBe(403);
+  expect((await me.ok('GET', '/contacts')).items?.length ?? 0, 'Nothing was saved').toBe(0);
 });

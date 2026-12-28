@@ -3,7 +3,7 @@ import { createRequire } from 'node:module';
 import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { QA, ROOT } from '../paths.mjs';
-import { modulesOfTest } from '../map/modules.mjs';
+import { MODULE_KEYS, modulesOfTest } from '../map/modules.mjs';
 import { bareEnv, testEnv } from '../stack/env.mjs';
 import { lockDatabase, lockRedis } from '../stack/locks.mjs';
 import { balance, expected } from './jobs.mjs';
@@ -67,7 +67,7 @@ export function newJobs({ settings, copy, dir, logs, browser, folders, grep, wor
   const job = (id, names, n, order) => ({
     id, layer: 'new', agent: FOLDERS[names[0]].agent, step: FOLDERS[names[0]].step, cmd: process.execPath,
     args: [PLAYWRIGHT.replace(/index\.js$/, 'cli.js'), 'test', '-c', join(root, 'playwright.config.mjs'), `--reporter=${PLAY}`, `--workers=${n}`, ...names.map((x) => `--project=${x}`), ...(grep ? ['--grep', grep] : []), ...(times > 1 ? [`--repeat-each=${times}`] : []), '--pass-with-no-tests'],
-    cwd: root, env: { ...bareEnv(), QA_RUN_FILE: runFile, QA_ROOT: ROOT, QA_PART: 'new-tests', QA_TEST_ROOT: root, NODE_PATH: join(QA, 'node_modules') }, group: 'copy', mb: 700, cpus: n > 1 ? 2 : 1.5, order, modules: (m) => (m.tags ?? []).map((t) => t.slice(1)).filter((t) => !['quick', 'phone', 'desktop'].includes(t) && !t.startsWith('sev-')), timeoutMs: 2_400_000,
+    cwd: root, env: { ...bareEnv(), QA_RUN_FILE: runFile, QA_ROOT: ROOT, QA_PART: 'new-tests', QA_TEST_ROOT: root, NODE_PATH: join(QA, 'node_modules') }, group: 'copy', mb: 700, cpus: n > 1 ? 2 : 1.5, order, modules: (m) => (m.tags ?? []).map((t) => t.slice(1)).filter((t) => MODULE_KEYS.includes(t)), timeoutMs: 2_400_000,
   });
   const has = (n) => folders.includes(n);
   const jobs = [];

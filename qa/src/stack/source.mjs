@@ -16,7 +16,8 @@ const walk = (dir, keep, out = []) => {
 export function programHash(dist) {
   if (!existsSync(dist)) return null;
   const h = createHash('sha256');
-  for (const f of walk(dist, (n) => n.endsWith('.js'))) h.update(relative(dist, f)).update(readFileSync(f));
+  // The image holds a second copy in dist/dist, which is not used.
+  for (const f of walk(dist, (n) => n.endsWith('.js'))) if (!relative(dist, f).startsWith('dist/')) h.update(relative(dist, f)).update(readFileSync(f));
   return h.digest('hex').slice(0, 12);
 }
 const newest = (dir, keep) => (existsSync(dir) ? walk(dir, keep).reduce((m, f) => Math.max(m, statSync(f).mtimeMs), 0) : 0);

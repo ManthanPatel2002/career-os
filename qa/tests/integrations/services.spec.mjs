@@ -3,7 +3,7 @@ import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { ROOT } from '../../src/paths.mjs';
-import { ObjectId, expect, test, until } from '../fixtures/qa.mjs';
+import { atOnce, expect, ObjectId, test, until } from '../fixtures/qa.mjs';
 import { profile } from '../fixtures/furnish.mjs';
 import { opening, researchInPage, sites } from '../fixtures/steps.mjs';
 
@@ -28,8 +28,8 @@ test('Gmail: nothing leaves without the yes of the person, a changed text needs 
   expect((await me.call('POST', '/email/send', { ...MAIL, body: 'Something else', ...ok })).status, 'Another text than the approved one').toBeGreaterThanOrEqual(400);
   expect((await me.call('POST', '/email/send', { ...MAIL, to: 'qa_other@example.com', ...ok })).status, 'Another receiver').toBeGreaterThanOrEqual(400);
   expect((await world.get()).sent).toEqual([]);
-  const all = await Promise.all([1, 2, 3].map(() => me.call('POST', '/email/send', { ...MAIL, ...ok })));
-  expect(all.filter((r) => r.status < 300).length, 'Three clicks at once').toBe(1);
+  const all = await atOnce(me, () => me.call('POST', '/email/send', { ...MAIL, ...ok }));
+  expect(all.filter((r) => r.status < 300).length, 'Twelve clicks at once').toBe(1);
   const { sent } = await world.get();
   expect(sent.length).toBe(1); expect(sent[0].raw).toContain(TO);
   const kept = await db.collection('email_messages').findOne({ to: TO }) ?? (await me.ok('GET', '/email/messages'))[0];

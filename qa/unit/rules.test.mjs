@@ -27,3 +27,11 @@ test('each tag of a new test is a known area, connection or level, so that --mod
   for (const dir of ['journeys', 'security', 'integrations', 'scenarios', 'regression', 'speed', 'last', 'real', 'api', 'pages']) for (const f of readdirSync(join(QA, 'tests', dir)).filter((n) => n.endsWith('.spec.mjs'))) for (const m of read(join(QA, 'tests', dir, f)).matchAll(/(?<=(?:tag: \[|T\()[^\])]*)'@?([\w-]+)'/g)) if (!words.has(m[1]) && !/^(con-)?(openrouter|jobsites|gmail|oauth|github|mcp|websearch|files|redis|database|worker)$/.test(m[1]) && !m[1].endsWith('-')) strange.push(`${dir}/${f}: ${m[1]}`);
   assert.deepEqual([...new Set(strange)], []);
 });
+test('the four documents are up to date with the code', async (t) => {
+  if (!existsSync(join(ROOT, 'apps/api/dist/main.js'))) return t.skip('The server is not built.');
+  const { documents } = await import('../scripts/docs.mjs');
+  for (const [n, text] of Object.entries(await documents())) assert.ok(read(join(QA, 'docs', n)) === text, `qa/docs/${n} is old. Write it again: pnpm --filter @careeros/qa run docs`);
+});
+test('a route that is left out of the general test names a file that exists', () => {
+  for (const [, f] of read(join(QA, 'tests/api/exceptions.mjs')).matchAll(/at\('([\w/.-]+)'\)/g)) assert.ok(existsSync(join(QA, 'tests', f)), f);
+});

@@ -1,5 +1,5 @@
 /** Rules about applications, matching, resumes, messages, goals, the journal and posts. */
-import { ObjectId, expect, world } from '../fixtures/qa.mjs';
+import { atOnce, expect, ObjectId, world } from '../fixtures/qa.mjs';
 import { rule } from '../fixtures/rule.mjs';
 import { day, JOB, profile } from '../fixtures/furnish.mjs';
 
@@ -20,8 +20,8 @@ rule('APP-1', async ({ me }) => {
 });
 rule('APP-2', async ({ me }) => {
   const job = await imported(me);
-  const all = await Promise.all([1, 2, 3].map(() => me.call('POST', `/applications/from-job/${job}`, {})));
-  expect(all.map((r) => r.status).sort(), 'Three clicks at the same moment').toEqual([201, 409, 409]);
+  const all = await atOnce(me, () => me.call('POST', `/applications/from-job/${job}`, {}));
+  expect(all.map((r) => r.status).sort(), 'Twelve clicks at the same moment').toEqual([201, ...Array(11).fill(409)]);
   expect((await me.ok('GET', '/applications')).items.length).toBe(1);
   expect((await me.call('POST', `/applications/from-job/${job}?force=true`, {})).status, 'You may say that you want it').toBe(201);
 });
