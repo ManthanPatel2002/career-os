@@ -80,14 +80,14 @@ function RowActions({ r, onTailor }: { r: ResumeCard; onTailor: (r: ResumeCard) 
   const of = ` ${r.name}`;
   return (
     <div className="flex flex-wrap items-center gap-x-3.5 gap-y-1.5">
-      <LinkButton size="sm" variant="primary" href={`/resume-studio/${r.id}`} aria-label={`Edit${of}`}><PenLine className="size-3.5" /> {r.progress.done < 5 ? 'Continue' : 'Edit'}</LinkButton>
+      <LinkButton size="sm" variant="primary" href={`/resume-studio/${r.id}`} aria-label={`${r.progress.done < 5 ? 'Continue' : 'Edit'}${of}`}><PenLine className="size-3.5" /> {r.progress.done < 5 ? 'Continue' : 'Edit'}</LinkButton>
       <Link className={act} aria-label={`Preview${of}`} href={`/resume-studio/${r.id}?panel=preview`}>Preview</Link>
       <button type="button" className={act} aria-label={`Tailor${of} for a job`} onClick={() => onTailor(r)}>Tailor</button>
       <button type="button" className={act} aria-label={`Download${of}`} onClick={() => setOpen('files')}>Download</button>
       <button type="button" className={act} aria-label={`Duplicate${of}`} onClick={() => copy.mutate(undefined)}>Duplicate</button>
       <button type="button" className={act} aria-label={`Rename${of}`} onClick={() => setOpen('rename')}>Rename</button>
-      {!r.isDefault && !r.archived && <button type="button" className={act} aria-label={`Make${of} the default`} onClick={() => main.mutate(undefined)}>Make default</button>}
-      {!r.isDefault && <button type="button" className={act} aria-label={`${r.archived ? 'Take out of the archive:' : 'Archive'}${of}`} onClick={() => archive.mutate(undefined)}>{r.archived ? 'Take out of archive' : 'Archive'}</button>}
+      {!r.isDefault && !r.archived && <button type="button" className={act} aria-label={`Make default:${of}`} onClick={() => main.mutate(undefined)}>Make default</button>}
+      {!r.isDefault && <button type="button" className={act} aria-label={`${r.archived ? 'Take out of archive:' : 'Archive'}${of}`} onClick={() => archive.mutate(undefined)}>{r.archived ? 'Take out of archive' : 'Archive'}</button>}
       <button type="button" className="text-[13px] font-semibold text-accent hover:underline" aria-label={`Delete${of}`} onClick={() => { setUses(null); setOpen('delete'); }}>Delete</button>
       {open === 'rename' && <Modal open title="Rename" onClose={done}><form onSubmit={(e) => { e.preventDefault(); if (name.trim()) rename.mutate(name.trim()); }}><Field label="New name"><Input autoFocus value={name} maxLength={160} onChange={(e) => setName(e.target.value)} /></Field><div className="mt-4 flex justify-end gap-2"><Button variant="ghost" onClick={done}>Cancel</Button><Button type="submit" variant="primary" disabled={!name.trim()} loading={rename.isPending}>Rename</Button></div></form></Modal>}
       {open === 'files' && <Modal open title={`Download ${r.name}`} onClose={done}><Downloads id={r.id} note={r.status === 'approved' ? `The approved version ${r.number ?? ''}.` : 'This is a draft. Approve it before you send it to somebody.'} /></Modal>}
