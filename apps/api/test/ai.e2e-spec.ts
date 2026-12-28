@@ -210,6 +210,21 @@ describe('AI through OpenRouter', () => {
       expect(ai.or.asked).toHaveLength(5);
       expect(r.filter((x) => x === 'ok')).toHaveLength(5);
     });
+    it('a request that ends while the next one is being counted is not lost', async () => {
+      const me = await fresh({ quota: { used: 0, limit: 10, at: new Date() }, budget: { research: 5, other: 0, reserve: 0 } });
+      // The count reaches the server a little late, as with a busy database.
+      const find = s.db.aiUsage.find.bind(s.db.aiUsage);
+      const slow = vi.spyOn(s.db.aiUsage, 'find').mockImplementation(((...a: Parameters<typeof find>) => {
+        const q = find(...a); const exec = q.exec.bind(q);
+        q.exec = async () => { const r = await exec(); await new Promise((ok) => setTimeout(ok, 15)); return r; };
+        return q;
+      }) as never);
+      try {
+        ai.or.delayMs = 5;
+        const r = await Promise.all(Array.from({ length: 12 }, (_, i) => kind(svc.structured(me.id, ask(`w${i}`), schema, { budget: 'research' }))));
+        expect([ai.or.asked.length, r.filter((x) => x === 'ok').length]).toEqual([5, 5]);
+      } finally { slow.mockRestore(); }
+    });
     it('when OpenRouter says the day is used up, nothing is asked until the time it named', async () => {
       const me = await fresh();
       ai.or.faults.push(ai.or.FAULTS.day);

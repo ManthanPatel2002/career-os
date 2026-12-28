@@ -163,8 +163,8 @@ export class AiService {
     await oneAtATime(`ai-claim:${userId}`, async () => {
       for (;;) {
         const o = (await this.settings(userId)).ai?.openrouter;
-        const q = await quotaOf(this.db, userId, o);
-        const open = this.open.get(userId) ?? 0;
+        // Read together: a request that ends between the two would be counted nowhere, and one too many would be sent.
+        const { q, open } = await oneAtATime(`ai-count:${userId}`, async () => ({ q: await quotaOf(this.db, userId, o), open: this.open.get(userId) ?? 0 }));
         if (q.left - open <= 0 || q.budgets[budget].left - open <= 0) throw new LlmError('The free requests of today are used up', 'quota_day', { retryAt: q.resetsAt });
         const minute: any[] = await this.db.aiUsage.find({ userId, free: true, createdAt: { $gte: new Date(Date.now() - 60_000) } }).select('createdAt').sort({ createdAt: 1 }).lean();
         if (minute.length + open < PER_MINUTE) break;
@@ -179,12 +179,14 @@ export class AiService {
 
   /** After every request, good or bad: write it down, and act on what it tells about the model, the key, the quota and the cost. */
   private async used(userId: string, u: UsageRecord, m: Ranked, e?: LlmError, runId?: string): Promise<void> {
-    try {
-      noteModelCall(u);
-      await this.db.aiUsage.create({ userId, ...u, researchRunId: runId });
-    } finally {
-      if (m.model!.free) this.open.set(userId, Math.max(0, (this.open.get(userId) ?? 1) - 1));
-    }
+    await oneAtATime(`ai-count:${userId}`, async () => {
+      try {
+        noteModelCall(u);
+        await this.db.aiUsage.create({ userId, ...u, researchRunId: runId });
+      } finally {
+        if (m.model!.free) this.open.set(userId, Math.max(0, (this.open.get(userId) ?? 1) - 1));
+      }
+    });
     const set = (v: Record<string, unknown>) => this.db.settings.updateOne({ userId }, { $set: Object.fromEntries(Object.entries(v).map(([k, x]) => [`ai.openrouter.${k}`, x])) });
     const now = new Date();
     await this.db.settings.updateOne({ userId, 'ai.openrouter.checks.model': m.id }, { $set: u.ok ? { 'ai.openrouter.checks.$.lastOkAt': now } : { 'ai.openrouter.checks.$.lastErrorAt': now, 'ai.openrouter.checks.$.lastError': LLM_ERROR_TEXT[u.why!], ...(u.why === 'gone' ? { 'ai.openrouter.checks.$.ok': false, 'ai.openrouter.checks.$.at': now, 'ai.openrouter.checks.$.kind': 'gone', 'ai.openrouter.checks.$.detail': LLM_ERROR_TEXT.gone } : {}) } });
