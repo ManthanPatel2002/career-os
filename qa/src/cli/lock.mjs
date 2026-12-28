@@ -1,9 +1,11 @@
 /** One run at a time. The lock names the program that holds it; a lock of a program that is gone does not count. */
 import { closeSync, openSync, readFileSync, rmSync, writeSync } from 'node:fs';
-import { inLocal } from '../paths.mjs';
+import { tmpdir, userInfo } from 'node:os';
+import { join } from 'node:path';
 
 export class BusyError extends Error {}
-const file = () => inLocal('run.lock');
+/** One for this computer and user, not one for each folder: two copies of the project would share ports and database. */
+const file = () => join(tmpdir(), `careerways-qa-${userInfo().uid}.lock`);
 const startedAt = (pid) => { try { return readFileSync(`/proc/${pid}/stat`, 'utf8').split(') ').pop().split(' ')[19]; } catch { try { process.kill(pid, 0); return 'alive'; } catch { return null; } } };
 
 export function holder() {
@@ -14,6 +16,8 @@ export function holder() {
   } catch { return null; }
 }
 export function takeLock(what) {
+  // The check of a repair is a part of the run that started it.
+  if (process.env.QA_PARENT_RUN && holder()?.pid === Number(process.env.QA_PARENT_RUN)) return () => {};
   for (let i = 0; i < 3; i++) {
     try {
       const fd = openSync(file(), 'wx', 0o600);

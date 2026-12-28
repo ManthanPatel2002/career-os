@@ -123,7 +123,7 @@ export async function judgeChange(dir, id, base) {
 async function qaIn({ dir, args, env, log }) {
   const local = mkdtempSync(join(tmpdir(), 'careerways-qa-proof-'));
   try {
-    const p = start('check of the repair', process.execPath, [join(dir, 'qa/bin/careerways.mjs'), 'qa', ...args], { cwd: dir, log, env: { ...claudeless(), QA_LOCAL_DIR: join(local, 'local'), QA_REPORTS_DIR: join(local, 'reports'), QA_SOURCE: 'build', ...env } });
+    const p = start('check of the repair', process.execPath, [join(dir, 'qa/bin/careerways.mjs'), 'qa', ...args], { cwd: dir, log, env: { ...claudeless(), QA_PARENT_RUN: String(process.pid), QA_LOCAL_DIR: join(local, 'local'), QA_REPORTS_DIR: join(local, 'reports'), QA_SOURCE: 'build', ...env } });
     const { code } = await p.done;
     const reports = existsSync(join(local, 'reports')) ? readdirSync(join(local, 'reports')).filter((n) => n !== 'latest').sort() : [];
     const data = reports.length ? JSON.parse(readFileSync(join(local, 'reports', reports.at(-1), 'test-results.json'), 'utf8')) : null;

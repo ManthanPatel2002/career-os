@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
 
-const home = mkdtempSync(join(tmpdir(), 'qa-parts-')); process.env.QA_LOCAL_DIR = join(home, 'local');
+const home = mkdtempSync(join(tmpdir(), 'qa-parts-')); process.env.QA_LOCAL_DIR = join(home, 'local'); process.env.TMPDIR = home;
 after(() => rmSync(home, { recursive: true, force: true }));
 const { BusyError, holder, takeLock } = await import('../src/cli/lock.mjs');
 const { createScreen } = await import('../src/cli/screen.mjs');
@@ -22,7 +22,8 @@ const { accepts } = await import('../src/run/ideas-form.mjs');
 
 test('only one run at a time; the lock of a program that is gone does not count', () => {
   const free = takeLock('complete'); assert.equal(holder().pid, process.pid); assert.throws(() => takeLock('quick'), BusyError); free(); assert.equal(holder(), null);
-  writeFileSync(join(home, 'local/run.lock'), JSON.stringify({ pid: process.pid, started: 'another program with the same number', what: 'x', at: new Date().toISOString() }));
+  { const f2 = takeLock('complete'); process.env.QA_PARENT_RUN = String(process.pid); takeLock('check of a repair')(); assert.equal(holder().pid, process.pid); delete process.env.QA_PARENT_RUN; f2(); }
+  writeFileSync(join(home, `careerways-qa-${process.getuid()}.lock`), JSON.stringify({ pid: process.pid, started: 'another program with the same number', what: 'x', at: new Date().toISOString() }));
   takeLock('quick')();
 });
 test('the screen shows ten steps with counted numbers only, and plain lines in a log file', () => {
