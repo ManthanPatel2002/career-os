@@ -16,7 +16,8 @@ import { prepareSource } from '../stack/source.mjs';
 import { check } from '../run/form.mjs';
 import { defineAgent, runAgent } from './agent.mjs';
 
-const form = (n) => JSON.parse(readFileSync(join(QA, 'schemas', `${n}.json`), 'utf8'));
+/** Without the line that names the version of the schema language: Claude Code refuses it. */
+const form = (n) => { const { $schema: _v, ...f } = JSON.parse(readFileSync(join(QA, 'schemas', `${n}.json`), 'utf8')); return f; };
 /** What the agent may change. Everything else in its result stops the repair. */
 const MAY = /^(apps\/(api|web)\/(src|test|e2e)\/|packages\/[\w-]+\/src\/|docs\/)/;
 const IS_TEST = /\.(test|spec|e2e-spec|e2e)\.(tsx?|mjs)$|^apps\/web\/e2e\/|^apps\/api\/test\//;
@@ -310,4 +311,4 @@ History:
 ${b.history.map((h) => `- ${h.at.slice(0, 16).replace('T', ' ')} ${h.from ?? ''} → ${h.to} (${h.by}${h.why ? `: ${h.why}` : ''})`).join('\n')}
 `;
 }
-export const forTests = { promptFor, inLocal };
+export const forTests = { promptFor, inLocal, askClaude, form };
