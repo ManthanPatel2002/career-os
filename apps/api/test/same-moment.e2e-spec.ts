@@ -1,0 +1,32 @@
+/** The same request several times at the same moment, as a double click or a second tab sends it. Real MongoDB, invented data. */
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { startApp, type Me } from './helpers';
+
+describe('the same request at the same moment (e2e)', () => {
+  let s: Awaited<ReturnType<typeof startApp>>;
+  let me: Me;
+  beforeAll(async () => {
+    s = await startApp('same_moment');
+    me = await s.person('same');
+  });
+  afterAll(() => s?.stop());
+
+  it('tracks a job once', async () => {
+    const job = (await me.post('/jobs/import', { title: 'FIXTURE Developer', company: 'FIXTURE Works', description: 'We need a developer with React and Node.js for our shop.' }).expect(201)).body;
+    // Through the service, so that nothing on the way can put the calls in a row.
+    const all = await Promise.allSettled(Array.from({ length: 5 }, () => s.app.get(s.load('../dist/modules/applications/applications.js').ApplicationsService).fromJob(me.id, String(job._id ?? job.id))));
+    expect(all.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
+    expect(all.find((r) => r.status === 'rejected')).toMatchObject({ reason: { response: { code: 'DUPLICATE_APPLICATION' } } });
+    expect((await me.get('/applications').expect(200)).body.items).toHaveLength(1);
+  });
+
+  it('never takes more money for an invoice than is open', async () => {
+    const day = new Date(Date.now() - 86400_000).toISOString().slice(0, 10);
+    const project = (await me.post('/freelance/projects', { title: 'FIXTURE Shop', currency: 'USD' }).expect(201)).body._id;
+    const invoice = (await me.post('/freelance/invoices', { projectId: project, issueDate: day, lines: [{ label: 'Work', qty: 1, unitPrice: 100 }] }).expect(201)).body._id;
+    await me.post(`/freelance/invoices/${invoice}/sent`, { on: day, confirmSentByUser: true }).expect(201);
+    const all = await Promise.all([1, 2, 3].map(() => me.post(`/freelance/invoices/${invoice}/payments`, { date: day, amount: 60 })));
+    expect(all.map((r) => r.status).sort()).toEqual([201, 400, 400]);
+    expect((await me.get('/freelance/business').expect(200)).body.invoices[0].totals).toMatchObject({ paid: 60, due: 40 });
+  });
+});

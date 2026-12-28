@@ -4,6 +4,7 @@ import { ApiTags } from '@nestjs/swagger';
 import { APPLICATION_STATUSES, applicationQuality, applicationSchema, applicationStatusSchema, applicationUpdateSchema, interviewName, normalizeCompany, normalizeTitle, paginationSchema, zonedTime, type QualityInput } from '@careeros/shared';
 import { z } from 'zod';
 import { AuthUser, CurrentUser, ObjectIdPipe, ZodPipe, escapeRegex, oid, paged, parseSort, toDate, TokenScope } from '../../common/common';
+import { oneAtATime } from '../../common/one-at-a-time';
 import { DbService } from '../../database/database.module';
 import { AuditService } from '../../database/audit.service';
 import { ProfileModule, ProfileService, TRUSTED } from '../profile/profile';
@@ -46,7 +47,12 @@ export class ApplicationsService {
     return { resumeVersionId: resumeId, resumeFixedId: r.kind === 'version' && r.status === 'approved' ? ((await this.resumes.drafts.latest(userId, resumeId))?._id ?? null) : null };
   }
 
-  async create(userId: string, input: AppInput, force = false) {
+  /** One at a time per person, so that a double click does not track the same job twice. */
+  create(userId: string, input: AppInput, force = false) {
+    return oneAtATime(`applications:${userId}`, () => this.add(userId, input, force));
+  }
+
+  private async add(userId: string, input: AppInput, force: boolean) {
     if (input.jobId && !(await this.db.jobs.exists({ _id: input.jobId, userId }))) throw new BadRequestException('Job not found');
     const dup: any = await this.findDuplicate(userId, input);
     if (dup && !force) throw new ConflictException({ message: `You already track an application for ${dup.title} at ${dup.company} (${dup.status}).`, code: 'DUPLICATE_APPLICATION', existingId: String(dup._id) });

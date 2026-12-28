@@ -42,6 +42,7 @@ import type { Response } from 'express';
 import { z } from 'zod';
 import { AgentTask } from '../../common/agent-run';
 import { AuthUser, CurrentUser, ObjectIdPipe, TokenScope, ZodPipe, fileHeader } from '../../common/common';
+import { oneAtATime } from '../../common/one-at-a-time';
 import { AuditService } from '../../database/audit.service';
 import { DbService } from '../../database/database.module';
 import { AiService } from '../ai/ai';
@@ -366,7 +367,11 @@ export class ClientWorkService {
     return this.invoiceOut(await this.invoice(userId, id), await this.today(userId));
   }
 
-  async cancelInvoice(userId: string, id: string) {
+  cancelInvoice(userId: string, id: string) {
+    return oneAtATime(`invoice:${id}`, () => this.cancel(userId, id));
+  }
+
+  private async cancel(userId: string, id: string) {
     const i = await this.invoice(userId, id);
     if (i.status !== 'sent') throw new ConflictException(i.status === 'draft' ? 'Delete the draft instead.' : 'This invoice is already cancelled.');
     if (i.payments?.length) throw new ConflictException('Payments are recorded on this invoice. Remove them first if they were entered by mistake.');
@@ -382,7 +387,12 @@ export class ClientWorkService {
     return { ok: true };
   }
 
-  async pay(userId: string, id: string, input: z.infer<typeof paymentSchema>) {
+  /** One at a time per invoice, so that two payments at the same moment never add up to more than the open amount. */
+  pay(userId: string, id: string, input: z.infer<typeof paymentSchema>) {
+    return oneAtATime(`invoice:${id}`, () => this.addPayment(userId, id, input));
+  }
+
+  private async addPayment(userId: string, id: string, input: z.infer<typeof paymentSchema>) {
     const i = await this.invoice(userId, id);
     if (i.status !== 'sent') throw new ConflictException('Record the invoice as sent before you add a payment.');
     const { due } = invoiceTotals(i as InvoiceInput, await this.today(userId));
