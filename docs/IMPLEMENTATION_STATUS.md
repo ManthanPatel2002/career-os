@@ -8,19 +8,19 @@ _Last updated: 2026-12-23. Plan: [PLAN_V2.md](PLAN_V2.md); all milestones M1–M
 
 | Step | State | What it delivers |
 | --- | --- | --- |
-| **QA0** base | ⏳ | Command `careerways`, ten-step screen, settings, help, run lock. Works; more unit tests are to come |
-| **QA1** private copy | ⏳ | Four locks, internet guard, memory check, own database and queue. Works from the code; the way with Docker images is still to be proved |
-| **QA2** project map | ⏳ | 581 routes, 59 pages, four documents written from the code (`pnpm --filter @careeros/qa run docs`) |
-| **QA3** existing tests | ⏳ | They run from the command; one more complete run is to come |
-| **QA4** Chrome | ⏳ | Every page on desktop and phone |
-| **QA5** journeys | ⏳ | Twelve workflows |
-| **QA6** server and database | ⏳ | Every route with and without login, own and foreign records |
-| **QA7** business rules | ⏳ | 36 rules, each with its source and a test; unusual situations |
-| **QA8** connections | ⏳ | Stand-ins for all services and job sites; real checks can be switched on |
-| **QA9** security, access, speed | ⏳ | Tests written |
-| **QA10** findings and reports | ⏳ | Reports, bug list, ten built-in faults; the self-test is to be run |
-| **QA11** Developer Agent | ⏳ | Written with unit tests; the complete way is to be proved |
-| **QA12** daily run, documents, final report | ⏳ | Timer written with unit tests |
+| **QA0** base | ✅ | Command `careerways`, ten-step screen, settings, help, one lock for the whole computer |
+| **QA1** private copy | ✅ | Four locks, internet guard, memory check, own database and queue; from the Docker images and from the code. Rehearsed on a stand-in for the PC |
+| **QA2** project map | ✅ | 581 routes, 59 pages, four documents written from the code; same numbers as the audit, or explained in [QA_REPORT.md](QA_REPORT.md) |
+| **QA3** existing tests | ✅ | All 1,503 run from the command and pass |
+| **QA4** Chrome | ✅ | Every page on desktop and phone, with pictures, traces and videos of failures |
+| **QA5** journeys | ✅ | All workflows pass; number 8 is the daily run itself |
+| **QA6** server and database | ✅ | 581 routes called, 576 with success; every closed route without login, every record asked by another person |
+| **QA7** business rules | ✅ | 36 rules, each with its source and a test; 14 unusual situations |
+| **QA8** connections | 🟡 | Stand-ins for all services and job sites. Real services are NOT VERIFIED until the owner switches them on |
+| **QA9** security, access, speed | ✅ | 24 security tests, access on every page, speed with `--full` |
+| **QA10** findings and reports | ✅ | Reports, bug list; all ten built-in faults found, nothing else |
+| **QA11** Developer Agent | ✅ | Shown with the real Claude Code from found to VERIFIED, and REOPENED |
+| **QA12** daily run, documents, final report | 🟡 | Timer tried in a real systemd session; two identical complete runs; [final report](QA_REPORT.md). Not run on the PC yet |
 
 ## AI Job Researcher progress (branch `feature/ai-researcher`, plan: [AI_RESEARCHER_PLAN.md](AI_RESEARCHER_PLAN.md))
 

@@ -100,7 +100,7 @@ The way back is only the old commit: this update changes no records when it star
 4. Build one after another, and look at `free -m` before each: `pnpm -r --filter "./packages/*" --workspace-concurrency=1 run build`, then `pnpm --filter @careeros/api run build`. Do not run `next build` on this PC.
 5. `node qa/scripts/install.mjs`, then in a new terminal `careerways qa --help`.
 6. Close other heavy programs. `careerways qa --quick`. It must say that the four locks are closed. Look afterwards: `docker ps` shows the same containers of `careeros` as before, and the app still opens at port 3000.
-7. The report says which version was tested. When the images are older than the code, it says so. That is right until the app is updated.
+7. The report says which version was tested. When the images are older than the code, it says so. That is right until the app is updated. Until then the run also finds bugs that are repaired in the code but not yet in the running app; the list is in [QA_REPORT.md](QA_REPORT.md), point 7. That is not a fault of the installation.
 8. `careerways qa` for the complete suite, once, with time.
 9. Only if the owner wants the daily run: `careerways qa schedule --time 09:00`.
 10. Write into section "On the owner's PC" of [QA_REPORT.md](QA_REPORT.md): time, memory, result, and whether Google Chrome was used. No open HIGH, CRITICAL or security bug goes into that file, because the repository is public.
