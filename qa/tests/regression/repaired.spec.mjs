@@ -1,0 +1,33 @@
+/** One test for every bug that was found and repaired. They run in every kind of run except --quick and --module. */
+import { expect, test } from '../fixtures/qa.mjs';
+import { JOB, day, project, sent } from '../fixtures/furnish.mjs';
+
+test('a change on the page of a job does not show “could not be refreshed”', { tag: ['@sources', '@matching', '@sev-low'] }, async ({ app: page, me }) => {
+  const j = await me.ok('POST', '/jobs/import', JOB);
+  await page.goto(`/jobs/${j._id ?? j.id}`); await expect(page.getByRole('heading', { name: JOB.title }).first()).toBeVisible();
+  await me.ok('POST', `/applications/from-job/${j._id ?? j.id}`, {}); await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await page.getByRole('button', { name: /save|shortlist/i }).first().click(); await page.waitForTimeout(1500);
+  await expect(page.getByText(/could not be refreshed/i)).toHaveCount(0);
+});
+test('a link inside a sentence on the analytics page can be recognised without its colour', { tag: ['@growth', '@sev-low'] }, async ({ app: page }) => {
+  await page.goto('/analytics'); await page.getByRole('heading', { level: 1 }).first().waitFor();
+  const plain = await page.locator('main p a').evaluateAll((l) => l.filter((a) => !getComputedStyle(a).textDecorationLine.includes('underline')).map((a) => a.textContent));
+  expect(plain).toEqual([]);
+});
+test('several clicks at the same moment track a job once', { tag: ['@applications', '@sev-medium'] }, async ({ me }) => {
+  const j = await me.ok('POST', '/jobs/import', JOB); const id = j._id ?? j.id;
+  await Promise.all([1, 2, 3, 4, 5].map(() => me.call('POST', `/applications/from-job/${id}`, {})));
+  expect((await me.ok('GET', '/applications')).items.length).toBe(1);
+});
+test('several payments at the same moment never go over the open amount of an invoice', { tag: ['@freelance', '@sev-medium'] }, async ({ me }) => {
+  const i = await sent(me, await project(me));
+  const r = await Promise.all([1, 2, 3, 4].map(() => me.call('POST', `/freelance/invoices/${i._id}/payments`, { amount: 100, date: day() })));
+  expect(r.filter((x) => x.status < 300).length, 'Payments that were taken').toBe(1);
+});
+test('a request that is too large is refused in plain words', { tag: ['@dashboard', '@sev-low'] }, async ({ me }) => {
+  expect((await me.call('POST', '/contacts', { name: 'x'.repeat(2 << 20) })).status).toBe(413);
+});
+test('a day that does not exist is refused', { tag: ['@growth', '@freelance', '@sev-medium', '@db'] }, async ({ me }) => {
+  for (const [path, body] of [['/journal', { text: 'qa entry' }], ['/journal/meetings', { title: 'qa meeting' }]]) for (const date of ['2026-02-30', '2026-13-45']) expect((await me.call('POST', path, { ...body, date })).status, `${path} ${date}`).toBe(400);
+  expect((await me.call('POST', '/freelance/projects', { title: 'qa', clientName: 'qa_client_001', currency: 'USD', price: 1, deadline: '2026-02-30' })).status).toBe(400);
+});

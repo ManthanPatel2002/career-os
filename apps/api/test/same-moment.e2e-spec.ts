@@ -25,6 +25,15 @@ describe('unusual requests (e2e)', () => {
     expect(r.body).toMatchObject({ code: 'TOO_LARGE' });
   });
 
+  it('refuses a day that does not exist, in the journal, a meeting, a client project and an invoice', async () => {
+    for (const date of ['2026-02-30', '2026-13-45']) {
+      await me.post('/journal', { text: 'FIXTURE entry', date }).expect(400);
+      await me.post('/journal/meetings', { title: 'FIXTURE', date }).expect(400);
+      await me.post('/freelance/projects', { title: 'FIXTURE', clientName: 'FIXTURE', currency: 'USD', price: 1, deadline: date }).expect(400);
+    }
+    await me.post('/journal', { text: 'FIXTURE entry', date: '2026-02-28' }).expect(201);
+  });
+
   it('never takes more money for an invoice than is open', async () => {
     const day = new Date(Date.now() - 86400_000).toISOString().slice(0, 10);
     const project = (await me.post('/freelance/projects', { title: 'FIXTURE Shop', currency: 'USD' }).expect(201)).body._id;

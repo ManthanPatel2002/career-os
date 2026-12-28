@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { AUTHOR_TYPES, PLAN_KINDS, RESEARCH_MODES, tierSearchLocations, type LocationPreferences, type ResearchMode, type ResearchPlan } from '@careeros/shared';
+import { AUTHOR_TYPES, PLAN_KINDS, RESEARCH_MODES, daySchema, tierSearchLocations, type LocationPreferences, type ResearchMode, type ResearchPlan } from '@careeros/shared';
 import { z } from 'zod';
 
 const word = z.string().trim().min(1).max(80);
@@ -11,7 +11,7 @@ export const planEdits = z.object({
 }).partial().strict();
 export type PlanEdits = z.infer<typeof planEdits>;
 
-const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+const day = daySchema;
 export const researchInput = z.object({
   sentence: z.string().trim().max(1000).default(''),
   mode: z.enum(RESEARCH_MODES).default('all'),

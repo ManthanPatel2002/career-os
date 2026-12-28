@@ -37,6 +37,7 @@ import {
   type InvoiceFields,
   type InvoiceInput,
   type ProjectLogInput,
+  daySchema,
 } from '@careeros/shared';
 import type { Response } from 'express';
 import { z } from 'zod';
@@ -471,7 +472,7 @@ export class ClientWorkService {
 
 const fileName = (s: string) => s.replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '').slice(0, 60).toLowerCase() || 'document';
 const exportQuery = z.object({ format: z.enum(['pdf', 'docx']).default('pdf') });
-const dayInput = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use YYYY-MM-DD');
+const dayInput = daySchema;
 const agreeSchema = z.object({ on: dayInput, note: z.string().trim().max(500).optional().nullable(), confirmAgreedByClient: z.literal(true) });
 const sentSchema = z.object({ on: dayInput, confirmSentByUser: z.literal(true) });
 const briefSchema = z.object({ text: z.string().trim().min(10, 'Paste the brief').max(40000) });

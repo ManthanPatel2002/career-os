@@ -1,7 +1,7 @@
 import { BadRequestException, Body, ConflictException, Controller, Delete, Get, Injectable, Module, NotFoundException, Param, Patch, Post, Query, Res, StreamableFile } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import { checkMessage, messageType, type MessageFacts } from '@careeros/ai';
-import { analyseBrief, compareProposals, FREELANCE_STATUSES, FREELANCE_STATUS_LABELS, LEAD_STAGES, NOT_ADVICE, planFigures, proposalPlanSchema, proposalRisks, type FreelanceStatus } from '@careeros/shared';
+import { analyseBrief, compareProposals, daySchema, FREELANCE_STATUSES, FREELANCE_STATUS_LABELS, LEAD_STAGES, NOT_ADVICE, planFigures, proposalPlanSchema, proposalRisks, type FreelanceStatus } from '@careeros/shared';
 import type { Response } from 'express';
 import { z } from 'zod';
 import { AgentTask } from '../../common/agent-run';
@@ -53,7 +53,7 @@ const createSchema = z
     url: z.string().trim().url().max(1000).refine((u) => u.startsWith('https://'), 'Use an https link').nullable().optional(),
     budget: str(120),
     duration: str(120),
-    deadline: z.string().datetime({ offset: true }).or(z.string().regex(/^\d{4}-\d{2}-\d{2}$/)).nullable().optional(),
+    deadline: z.string().datetime({ offset: true }).or(daySchema).nullable().optional(),
     notes: str(5000),
     brief: str(40000),
     contactId: idField,
@@ -67,7 +67,7 @@ const updateSchema = z.object({
   budget: str(120),
   duration: str(120),
   rate: str(120),
-  deadline: z.string().datetime({ offset: true }).or(z.string().regex(/^\d{4}-\d{2}-\d{2}$/)).nullable().optional(),
+  deadline: z.string().datetime({ offset: true }).or(daySchema).nullable().optional(),
   notes: str(5000),
   brief: str(40000),
   contactId: idField,

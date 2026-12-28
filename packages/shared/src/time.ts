@@ -2,6 +2,14 @@
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 
+/** Is there such a day (or month)? The calendar decides: 30 February and month 13 do not exist. */
+export function isRealDay(v: string): boolean {
+  const m = /^(\d{4})-(\d{2})(?:-(\d{2}))?/.exec(v);
+  if (!m) return false;
+  const d = new Date(`${m[1]}-${m[2]}-${m[3] ?? '01'}T00:00:00Z`);
+  return !Number.isNaN(+d) && d.toISOString().slice(0, 10) === `${m[1]}-${m[2]}-${m[3] ?? '01'}`;
+}
+
 export function isTimeZone(tz: unknown): tz is string {
   if (typeof tz !== 'string' || !tz || tz.length > 60) return false;
   try {

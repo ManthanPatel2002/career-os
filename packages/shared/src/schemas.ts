@@ -1,6 +1,6 @@
 import { LINE_STYLES } from './achievement-text';
 import { EVIDENCE_KINDS } from './evidence';
-import { isTimeZone, zoneName } from './time';
+import { isRealDay, isTimeZone, zoneName } from './time';
 import { ALERT_CHANNELS, DAILY_LIMITS } from './alerts';
 import { LANES } from './scan';
 import { AUTHOR_TYPES, POST_KINDS } from './posts';
@@ -65,9 +65,13 @@ const url = z
   .refine((v) => v === '' || /^https?:\/\//i.test(v), 'Must start with http:// or https://')
   .optional()
   .nullable();
+/** One day of the calendar, for example 2026-12-28. */
+export const daySchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use YYYY-MM-DD').refine(isRealDay, 'There is no such day');
+const day = daySchema;
 const isoDate = z
   .string()
   .regex(/^\d{4}-\d{2}(-\d{2})?([T ].*)?$/, 'Use YYYY-MM or YYYY-MM-DD')
+  .refine(isRealDay, 'There is no such day')
   .optional()
   .nullable();
 
@@ -291,7 +295,7 @@ export const postAddSchema = z.object({ text: z.string().max(60_000).optional(),
 const openingEdit = z.object({
   title: z.string().trim().min(2).max(200).optional(), company: pick(z.string().trim().max(200)), places: pick(z.array(z.string().trim().min(1).max(80)).max(10)), work: pick(z.enum(WORK_MODES)), employment: pick(z.enum(EMPLOYMENT_TYPES)),
   years: pick(z.object({ min: z.number().min(0).max(60).nullable(), max: z.number().min(0).max(60).nullable() })), pay: pick(z.object({ min: z.number().min(0).max(1e10).nullable(), max: z.number().min(0).max(1e10).nullable(), currency: z.string().trim().max(5).nullable(), period: z.enum(['year', 'month', 'week', 'day', 'hour']).nullable() })),
-  skills: pick(z.array(z.string().trim().min(1).max(60)).max(40)), preferred: pick(z.array(z.string().trim().min(1).max(60)).max(40)), education: pick(z.string().trim().max(200)), duration: pick(z.string().trim().max(80)), deadline: pick(z.string().regex(/^\d{4}-\d{2}-\d{2}$/)), joining: pick(z.string().trim().max(120)), removed: z.boolean().optional(),
+  skills: pick(z.array(z.string().trim().min(1).max(60)).max(40)), preferred: pick(z.array(z.string().trim().min(1).max(60)).max(40)), education: pick(z.string().trim().max(200)), duration: pick(z.string().trim().max(80)), deadline: pick(day), joining: pick(z.string().trim().max(120)), removed: z.boolean().optional(),
 });
 export const postEditSchema = z.object({
   text: z.string().trim().min(20).max(60_000).optional(), url: postUrl, postedAt: isoDate, ...postAuthor, kind: z.enum(POST_KINDS).optional(), openings: z.record(z.string().max(200), openingEdit).optional(), added: z.array(openingEdit.extend({ title: z.string().trim().min(2).max(200) })).max(12).optional(),
@@ -757,7 +761,6 @@ export const learnedSkillSchema = z.object({ skill: z.string().trim().min(1).max
 
 // ---------- Work journal (v3 M7) ----------
 
-const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use YYYY-MM-DD');
 const names = z.array(z.string().trim().min(1).max(120)).max(40).default([]);
 
 export const journalEntrySchema = z.object({

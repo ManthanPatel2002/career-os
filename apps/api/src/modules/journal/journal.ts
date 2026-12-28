@@ -17,6 +17,7 @@ import { markdownBlocks, renderDocDocx, renderDocPdf } from '@careeros/document-
 import {
   JOURNAL_KIND_LABELS, PROMOTION_AREAS, REVIEW_TYPES, buildReview, calendarDay, checkReviewText, dayIn, draftAchievement, extractSkills, journalDaySchema, journalDraftSchema, journalEntrySchema, journalEntryUpdateSchema, journalQuerySchema, meetingSchema, meetingTextSchema, meetingUpdateSchema, mondayOf, normalizeSkill, parseMeetingNotes, promotionAreas, promotionSchema, recordLine, reviewDraftSchema, reviewParts, reviewText, reviewTextSchema, reviewWordingSchema, rewordPoints, shiftDay, shortenReview, specifyReview, suggestFor, talkingPoints, unsupportedClaims, weekSummary, withoutSources,
   type JournalDayInput, type JournalEntryInput, type JournalKind, type MeetingInput, type PlanLine, type PromotionInput, type ReviewSection, type ReviewType, type WorkRecord,
+  daySchema,
 } from '@careeros/shared';
 import { z } from 'zod';
 import { AgentTask } from '../../common/agent-run';
@@ -36,7 +37,7 @@ const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const ALWAYS: [string, string] = ['0000-01-01', '9999-12-31'];
 /** Goals that may appear in a work review. The others can show that someone is looking for another job. */
 const WORK_GOALS: Record<'review' | 'growth', string[]> = { review: ['work'], growth: ['work', 'skill', 'leadership'] };
-const weekQuerySchema = z.object({ date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional() });
+const weekQuerySchema = z.object({ date: daySchema.optional() });
 const doneSchema = z.object({ done: z.boolean() });
 const reviewExportSchema = z.object({ format: z.enum(['docx', 'pdf', 'md']).default('docx') });
 const DOCX = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';

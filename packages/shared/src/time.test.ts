@@ -1,5 +1,6 @@
+import { daySchema } from './schemas';
 import { describe, expect, it } from 'vitest';
-import { dateTimeInput, dayIn, isDayOnly, isTimeZone, mondayOf, monthBefore, shiftDay, startOfDayIn, timeZones, zoneName, zonedTime } from './time';
+import { dateTimeInput, dayIn, isDayOnly, isRealDay, isTimeZone, mondayOf, monthBefore, shiftDay, startOfDayIn, timeZones, zoneName, zonedTime } from './time';
 
 describe('time zones', () => {
   it('knows which day it is where the person is', () => {
@@ -52,5 +53,13 @@ describe('time zones', () => {
     expect(new Set(all).size).toBe(all.length);
     expect(zoneName('Asia/Calcutta')).toBe('Asia/Kolkata');
     expect(zoneName('Asia/Tokyo')).toBe('Asia/Tokyo');
+  });
+});
+
+describe('a day of the calendar', () => {
+  it('takes days and months that exist and refuses the others', () => {
+    for (const ok of ['2026-12-28', '2028-02-29', '2026-07', '2026-07-01T10:00:00Z']) expect(isRealDay(ok), ok).toBe(true);
+    for (const no of ['2026-02-30', '2026-02-29', '2026-13-01', '2026-00-10', '2026-04-31', '2026-13', 'x']) expect(isRealDay(no), no).toBe(false);
+    expect(daySchema.safeParse('2026-02-30').error?.issues[0]?.message).toBe('There is no such day');
   });
 });
