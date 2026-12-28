@@ -73,7 +73,7 @@ export interface MatchResult {
 
 export type SimilarityFn = (a: string, b: string) => number;
 
-export const MATCH_ALGORITHM_VERSION = 'v7-deterministic';
+export const MATCH_ALGORITHM_VERSION = 'v8-deterministic';
 
 const TECH_ROLE = /\b(develop(er|ment)|engineer(ing)?|software|programmer|coder|full[- ]?stack|front[- ]?end|back[- ]?end|web|mobile|android|ios|devops|sre|cloud|data|machine learning|ml|ai|llm|architect|sde|qa|test automation|mern|mean|react|node|python|java|typescript|javascript|php|golang|\.net|technical lead|tech lead|cto)\b/i;
 const TITLE_STOP = new Set(['senior', 'junior', 'jr', 'sr', 'lead', 'principal', 'staff', 'associate', 'intern', 'remote', 'the', 'and', 'of', 'for', 'with', 'in', 'a', 'mid', 'level', 'i', 'ii', 'iii', 'f', 'm', 'd', 'w', 'x']);

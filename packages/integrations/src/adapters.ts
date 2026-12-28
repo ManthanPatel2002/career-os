@@ -454,27 +454,36 @@ export const adzuna: JobSourceAdapter = {
   },
 };
 
+/** Jooble gives a key for one country, and the key works at the address of that country only: jooble.org is the United States, in.jooble.org India. */
+export function joobleSite(country: unknown): string {
+  const c = String(country ?? '').trim().toLowerCase();
+  const code = /^[a-z]{2}$/.test(c) ? c : 'in';
+  return code === 'us' ? 'jooble.org' : `${code === 'gb' ? 'uk' : code}.jooble.org`;
+}
+
 export const jooble: JobSourceAdapter = {
   info: {
     key: 'jooble',
     label: 'Jooble',
     access: 'api_key',
-    website: 'https://jooble.org/api/about',
+    website: 'https://in.jooble.org/api/about',
     description: 'Job aggregator API with India coverage and keyword + location search.',
-    authentication: 'API key in the URL path (POST https://jooble.org/api/{key})',
+    authentication: 'API key in the URL path (POST https://in.jooble.org/api/{key} for India). Each country has its own address and its own key',
     credentials: [{ key: 'apiKey', label: 'API key', secret: true }],
-    rateLimit: 'Per-key limits set by Jooble on request.',
-    freeTier: 'Free key on request via jooble.org/api/about.',
+    rateLimit: '100 requests a day for each key. CareerOS makes at most 4 in a scan, 12 in a research.',
+    freeTier: 'Free key by email, after the form on the Jooble site of your country (in.jooble.org/api/about for India).',
     terms: 'Attribution to Jooble; use Jooble links.',
-    coverage: 'India cities and remote (tiers 1-5).',
+    coverage: 'Cities of your home country and remote (tiers 1-5).',
+    options: [{ key: 'country', label: 'Country of your key', help: 'Two letters, for example in, us, gb or de. Default: your home country. A key from one country is not accepted for another.' }],
   },
   async search(q, ctx) {
     const key = ctx.credentials.apiKey;
     if (!key) throw new HttpError(401, 'Jooble API key missing');
+    const site = joobleSite(ctx.options.country || q.homeCountry?.code);
     const out: RawJob[] = [];
     for (const location of (q.locations.length ? q.locations : [q.homeCountry?.name ?? 'India']).slice(0, 4)) {
       for (let page = 1; page <= pagesOf(q, 1, 3); page++) {
-      const data = await getJson(ctx, `https://jooble.org/api/${encodeURIComponent(key)}`, {
+      const data = await getJson(ctx, `https://${site}/api/${encodeURIComponent(key)}`, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ keywords: keywords(q.titles).slice(0, 3).join(' '), location, page: String(page) }),
@@ -489,8 +498,9 @@ export const jooble: JobSourceAdapter = {
   },
   async healthCheck(ctx) {
     if (!ctx.credentials.apiKey) return { ok: false, detail: 'Needs API key' };
-    await getJson(ctx, `https://jooble.org/api/${encodeURIComponent(ctx.credentials.apiKey)}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ keywords: 'developer', location: 'India' }) });
-    return { ok: true, detail: 'Key accepted' };
+    const site = joobleSite(ctx.options.country);
+    await getJson(ctx, `https://${site}/api/${encodeURIComponent(ctx.credentials.apiKey)}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ keywords: 'developer', location: 'Remote' }) });
+    return { ok: true, detail: `Key accepted by ${site}` };
   },
 };
 
@@ -561,7 +571,8 @@ export const lever: JobSourceAdapter = {
       for (const j of data ?? []) {
         if (!titleRelevant(j.text, q.titles)) continue;
         const lists = (j.lists ?? []).map((l: any) => `${l.text}\n${stripHtml(l.content)}`).join('\n\n');
-        out.push({ externalId: `${c}:${j.id}`, url: j.hostedUrl, applyUrl: j.applyUrl, title: j.text, company: c, location: j.categories?.location ?? null, remote: j.workplaceType === 'remote' || /remote/i.test(j.categories?.location ?? '') || null, description: `${j.descriptionPlain ?? ''}\n\n${lists}\n\n${j.additionalPlain ?? ''}`.trim(), employmentType: j.categories?.commitment ?? null, postedAt: dateOrNull(j.createdAt) });
+        out.push({ externalId: `${c}:${j.id}`, url: j.hostedUrl, applyUrl: j.applyUrl, title: j.text, company: c, location: j.categories?.location ?? null, remote: j.workplaceType === 'remote' || /remote/i.test(j.categories?.location ?? '') || null, // Some companies write the whole job text into the field that Lever has for the pay.
+          description: [j.descriptionPlain, lists, j.salaryDescriptionPlain, j.additionalPlain].filter((x) => x?.trim()).join('\n\n').trim(), employmentType: j.categories?.commitment ?? null, postedAt: dateOrNull(j.createdAt) });
       }
     }
     return out;

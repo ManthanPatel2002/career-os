@@ -20,6 +20,24 @@ describe('job source adapters (fixtures)', () => {
     expect(jobs[0].postedAt).toBeInstanceOf(Date);
   });
 
+  it('reads the job text also where a company wrote it into the pay field of Lever', async () => {
+    const posting = { id: 'a1', text: 'FIXTURE React Developer', hostedUrl: 'https://example.com/a1', categories: { location: 'India' }, descriptionPlain: 'Min Experience: 2+ years', lists: [], salaryDescriptionPlain: 'You build interfaces with React and TypeScript.', additionalPlain: '' };
+    const [j] = await ADAPTER_MAP.get('lever')!.search({ titles: ['React Developer'], locations: [], remote: true, limit: 10, includeFreelance: false }, { ...ctx([posting]), options: { companies: 'fixtureco' } });
+    expect(j!.description).toBe('Min Experience: 2+ years\n\nYou build interfaces with React and TypeScript.');
+  });
+
+  it('asks Jooble at the address of the country that the key is for', async () => {
+    const asked: string[] = [];
+    const c = (options: object) => ({ credentials: { apiKey: 'fixture' }, options: options as never, fetch: (async (u: any) => { asked.push(String(u)); return new Response('{"jobs":[]}', { status: 200 }); }) as typeof fetch });
+    const jooble = ADAPTER_MAP.get('jooble')!;
+    const q = { titles: ['React Developer'], locations: ['Fixture City'], remote: true, limit: 10, includeFreelance: false };
+    await jooble.search(q, c({}));
+    await jooble.search({ ...q, homeCountry: { name: 'United States', code: 'us' } }, c({}));
+    await jooble.search(q, c({ country: 'GB' }));
+    expect((await jooble.healthCheck(c({ country: 'evil.example/' }))).detail).toBe('Key accepted by in.jooble.org');
+    expect(asked).toEqual(['https://in.jooble.org/api/fixture', 'https://jooble.org/api/fixture', 'https://uk.jooble.org/api/fixture', 'https://in.jooble.org/api/fixture']);
+  });
+
   it('surfaces HTTP failures as HttpError (e.g. proxy/403) instead of returning empty results', async () => {
     await expect(remotive.search({ titles: ['x'], locations: [], remote: true, limit: 1, includeFreelance: false }, ctx('blocked', 403))).rejects.toBeInstanceOf(HttpError);
   });

@@ -3,6 +3,7 @@ import type { EmploymentType, MatchWeights, OpportunityKind, WorkMode } from './
 import { computeMatch, scoreAdvice, type FactorScore, type MatchJobInput, type MatchProfileInput, type MatchResult, type SimilarityFn } from './matching';
 import { AUTHOR_TYPES, emptyOpening, hideContacts, knownFacts, plainPost, LISTED_KINDS, MATCH_FACTS, type AuthorType, type Fact, type MatchFact, type OpeningFacts, type PostKind, type PostReading } from './posts';
 import { detectSeniority, REQUIREMENTS_VERSION, type ExtractedRequirements } from './requirements';
+import { roleFits } from './research';
 import { formatSalary, type Salary } from './salary';
 
 // ---------- your corrections ----------
@@ -97,16 +98,17 @@ const factsOf = (has: Record<MatchFact, unknown>) => {
 
 /**
  * Only what the text says counts. A part it does not mention gets no points and no weight, instead of a middle value. Role,
- * company and place alone say nothing about the work, so skills, tasks or experience must be among the known facts.
+ * company and place alone say nothing about the work, so skills, tasks or experience must be among the known facts. Years
+ * count only where they are years of your own work: "Service Engineer, 2 years, India" would fit everybody who has worked that long.
  */
-function onlyKnown(r: MatchResult, needs: Needs, { known, missing }: { known: MatchFact[]; missing: MatchFact[] }, what: 'post' | 'listing'): PostMatch {
+function onlyKnown(r: MatchResult, needs: Needs, { known, missing }: { known: MatchFact[]; missing: MatchFact[] }, what: 'post' | 'listing', ownWork = true): PostMatch {
   const total = r.factors.filter((f) => needs[f.key]).reduce((n, f) => n + f.weight, 0);
   const factors: FactorScore[] = r.factors.map((f) => {
     const on = !!needs[f.key] && total > 0;
     const weight = on ? Math.round((f.weight / total) * 1000) / 10 : 0;
     return { ...f, weight, points: on ? Math.round(f.score * weight * 10) / 10 : 0, score: on ? f.score : 0, detail: on ? f.detail : `The ${what} does not say` };
   });
-  const enough = known.length >= MIN_FACTS && known.includes('title') && (['skills', 'duties', 'years'] as const).some((k) => known.includes(k)) && total > 0;
+  const enough = known.length >= MIN_FACTS && known.includes('title') && (['skills', 'duties'].some((k) => known.includes(k as MatchFact)) || (ownWork && known.includes('years'))) && total > 0;
   const score = enough ? Math.min(100, Math.round(factors.reduce((n, f) => n + f.points, 0))) : null;
   const ask = (n: number) => missing.slice(0, n).map((k) => MATCH_FACTS[k]).join(', ');
   // The advice of the raw comparison is replaced where it was made from the raw number.
@@ -145,7 +147,7 @@ export function matchListing(profile: MatchProfileInput, job: MatchJobInput & { 
   const text = duties || job.description.length >= TEXT_ENOUGH;
   return onlyKnown(computeMatch(profile, job, weights, sim), {
     skills, experience: years, projects: skills || text, responsibilities: text, seniority: q.seniority, location: place, compensation: q.salary, other: q.degreeRequired || q.certifications.length,
-  }, factsOf({ title: job.title.trim(), skills, years, place, employment: q.employmentType !== 'unknown', pay: q.salary, company: job.company, duties: text }), 'listing');
+  }, factsOf({ title: job.title.trim(), skills, years, place, employment: q.employmentType !== 'unknown', pay: q.salary, company: job.company, duties: text }), 'listing', !!profile.targetTitles?.length && roleFits(job.title, profile.targetTitles) === 'yes');
 }
 export type { MatchFact };
 

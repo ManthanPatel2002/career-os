@@ -36,6 +36,12 @@ describe('fault 2: a listing that says almost nothing has no score', () => {
     expect(m.score).toBeNull();
     expect(m.known.missing).toContain('skills');
   });
+  it('counts years alone only for the work you do; otherwise they would fit everybody with that experience', () => {
+    const m = score(listing('Service Engineer', 'This role is for one of our clients\n\nMin Experience: 2+ years\nLocation: India\nJobType: full-time', { locationTier: 4, workMode: 'onsite' }), 'FIXTURE GmbH');
+    expect(m.known.facts).toContain('years');
+    expect(m.score).toBeNull();
+    expect(score(listing('Senior React Engineer', 'Min Experience: 3+ years', { locationTier: 4, workMode: 'onsite' }), 'FIXTURE GmbH').score).toBeGreaterThan(50);
+  });
   it('gives a part that is not mentioned no points and no weight', () => {
     const m = score(listing('React Developer', 'Requirements:\n- React, Node.js, TypeScript, MongoDB\n- 3+ years of experience', { locationTier: 1, workMode: 'remote' }), 'FIXTURE GmbH');
     const pay = m.factors.find((f: any) => f.key === 'compensation');
