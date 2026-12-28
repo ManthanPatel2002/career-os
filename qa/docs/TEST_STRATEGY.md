@@ -11,7 +11,7 @@
 
 | Folder | What | Files |
 | --- | --- | --- |
-| `qa/tests/api` | Every route: without login, own record, record of another person, wrong input; the record in the database | 2 |
+| `qa/tests/api` | Every route: without login, own record, record of another person, wrong input; the record in the database | 3 |
 | `qa/tests/integrations` | Gmail, GitHub, MCP, web search, OpenRouter and every job site against stand-ins | 2 |
 | `qa/tests/journeys` | Complete workflows in Chrome | 2 |
 | `qa/tests/last` | Computer off, database away, queue away, restart. They run alone | 1 |

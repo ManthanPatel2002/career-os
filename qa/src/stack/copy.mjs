@@ -7,7 +7,7 @@ import { WORLD_NAMES } from '../world/server.mjs';
 import { memory, portFree } from './computer.mjs';
 import { bareEnv, copyEnv, webEnv } from './env.mjs';
 import { DB_PREFIX, FORBIDDEN_PORTS, LockError, lockDatabase, lockPorts, lockRedis } from './locks.mjs';
-import { onEnd, run, start, stop } from './processes.mjs';
+import { keepCopy, onEnd, run, start, stop } from './processes.mjs';
 
 export const COMPOSE_PROJECT = 'careerways-qa';
 const STATE = () => join(LOCAL, 'copy.json');
@@ -53,7 +53,7 @@ export async function startServices({ settings, log }) {
   if (!had) {
     for (const p of [ports.mongo, ports.redis]) if (!(await portFree(p))) throw new LockError('ports', `Port ${p} is used by another program. Choose another port in qa/config/settings.local.json.`);
     log?.('starting the QA database and queue');
-    onEnd(() => compose(ports, settings.memory, 'down', '-v', '--timeout', '3'));
+    onEnd(() => compose(ports, settings.memory, 'down', '-v', '--timeout', '3'), { copy: true });
     const r = await compose(ports, databaseMemory(settings.memory, memory().freeMb), 'up', '-d', '--quiet-pull');
     if (r.code) throw new Error(`The QA database did not start: ${r.err.trim().split('\n').slice(-3).join(' ')}`);
   }
@@ -89,14 +89,6 @@ const waitFor = async (url, entry, what, ms = 90_000) => {
 
 const readState = () => { try { return JSON.parse(readFileSync(STATE(), 'utf8')); } catch { return null; } };
 
-/** A copy that an earlier run left open (--keep), if it is healthy and tests the same version. */
-export async function runningCopy(/** @type {any} */ { settings, source, fault }) {
-  const s = readState();
-  if (!s || s.version !== source.version || s.web !== source.web || (s.fault ?? null) !== (fault ?? null) || !s.pids.every(alive)) return null;
-  const [api, web, world] = await Promise.all([get(`http://127.0.0.1:${settings.ports.api}/api/v1/health`), get(`http://127.0.0.1:${settings.ports.web}/login`), get(`http://127.0.0.1:${settings.ports.world}/__world`)]);
-  return api?.status === 200 && web?.status === 200 && world?.status === 200 ? s : null;
-}
-
 /** Ends a copy that was left open. Only programs whose number we wrote down and that still look like ours. */
 export async function stopLeftover({ settings }) {
   const s = readState();
@@ -108,6 +100,7 @@ export async function stopLeftover({ settings }) {
     try { process.kill(-pid, 'SIGTERM'); } catch { try { process.kill(pid, 'SIGTERM'); } catch { /* gone */ } }
   }
   await compose(settings.ports, settings.memory, 'down', '-v', '--timeout', '3');
+  rmSync(join(inLocal('storage'), 'copy'), { recursive: true, force: true });
   rmSync(STATE(), { force: true });
   return true;
 }
@@ -120,7 +113,7 @@ export async function startCopy({ settings, source, services, logs, fault = null
   const storage = join(inLocal('storage'), 'copy');
   rmSync(storage, { recursive: true, force: true });
   mkdirSync(storage, { recursive: true });
-  onEnd(() => rmSync(storage, { recursive: true, force: true }));
+  onEnd(() => rmSync(storage, { recursive: true, force: true }), { copy: true });
   lockDatabase(mongoUri(ports), ports);
   await services.client.db(DB).dropDatabase();
   await services.client.db(DB).setProfilingLevel('slow_only').catch(() => {});
@@ -180,11 +173,11 @@ export async function startCopy({ settings, source, services, logs, fault = null
     async on() { server = startServer(); await waitFor(`http://127.0.0.1:${ports.api}/api/v1/health`, server, 'server'); if (separate) worker = part('worker', ['dist/worker.js'], { cwd: source.api, env: env('worker') }); save(); copy.quiet = false; },
     closed: false,
     async stop() { copy.closed = true; await Promise.all([web, server, worker, world].filter(Boolean).map((e) => stop(e))); rmSync(STATE(), { force: true }); },
-    keep() { for (const e of [server, worker, web, world]) if (e) e.keep = true; },
+    keep() { keepCopy(); for (const e of [server, worker, web, world]) if (e) { e.keep = true; e.p.unref(); } },
   };
   const save = () => writeFileSync(STATE(), JSON.stringify({ version: source.version, web: source.web, fault, pids: [server, worker, web, world].filter(Boolean).map((e) => e.p.pid), at: new Date().toISOString() }), { mode: 0o600 });
   save();
-  onEnd(() => { rmSync(STATE(), { force: true }); });
+  onEnd(() => { rmSync(STATE(), { force: true }); }, { copy: true });
   return copy;
 }
 

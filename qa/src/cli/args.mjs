@@ -19,7 +19,8 @@ export const HELP = `careerways qa   tests your CareerWays app in a private copy
   --headed                       with a visible Chrome
   --headless                     without a visible Chrome (normal)
   --ai                           let free AI models suggest causes and ideas (at most 5 requests)
-  --keep                         leave the private copy open, so that the next run starts faster
+  --keep                         leave the private copy open to look at it (http://localhost:3900);
+                                 the next run closes it and starts a new one
   --stop                         close a private copy that was left open
 
   careerways qa bugs             the list of bugs (--all: also the finished ones)

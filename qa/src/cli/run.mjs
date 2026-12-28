@@ -16,7 +16,7 @@ import { runJobs } from '../run/jobs.mjs';
 import { grepFor, planOf, wantExisting } from '../run/plan.mjs';
 import { existingJobs, newJobs } from '../run/suites.mjs';
 import { lookAtComputer, memory } from '../stack/computer.mjs';
-import { emptyDatabases, guardLog, runningCopy, servicesLost, startCopy, startServices, stopLeftover, yourAppIsUp } from '../stack/copy.mjs';
+import { emptyDatabases, guardLog, servicesLost, startCopy, startServices, stopLeftover, yourAppIsUp } from '../stack/copy.mjs';
 import { onEnd, run } from '../stack/processes.mjs';
 import { startControl, startDoor } from '../stack/side.mjs';
 import { buildServer, prepareSource } from '../stack/source.mjs';
@@ -51,7 +51,7 @@ export async function qaRun({ profile, options, settings, screen, signal, testRo
     'plan.make': async (changedModules) => { plan = planOf({ profile, options, changedModules }); const news = plan.folders ?? ['pages', 'journeys', 'api', 'rules', 'scenarios', 'integrations', 'security', 'regression', 'last']; plan.folders = news; plan.needsCopy = !options.only || options.only === 'new'; log(`plan: ${plan.name}, areas ${plan.scope?.join(', ') ?? 'all'}, folders ${news.join(', ')}`); return plan; },
     'computer.look': async () => { [computer, yours] = await Promise.all([lookAtComputer({ settings }), yourAppIsUp(settings.yourApp)]); return computer; },
     'source.prepare': async () => { await buildIfNew(2); return prepareSource({ settings, log }); },
-    'services.start': async () => { if (!(await runningCopy({ settings, source: { version: null, web: null } }))) await stopLeftoverIfOther(); services = await startServices({ settings, log }); return services; },
+    'services.start': async () => { await stopLeftoverIfOther(); services = await startServices({ settings, log }); return services; },
     'copy.start': async ({ source }) => {
       door = await startDoor({ port: settings.ports.world + 3, logs });
       copy = await startCopy({ settings, source, services, logs, fault: options.fault ?? null, log });
