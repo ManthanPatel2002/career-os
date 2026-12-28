@@ -117,7 +117,7 @@ export class DbService implements OnModuleInit {
 @Module({
   imports: [
     MongooseModule.forRootAsync({
-      useFactory: () => ({ uri: config().MONGODB_URI, autoIndex: true, serverSelectionTimeoutMS: 8000 }),
+      useFactory: () => ({ uri: config().MONGODB_URI, autoIndex: true, serverSelectionTimeoutMS: 8000, connectTimeoutMS: 10_000 }),
     }),
     MongooseModule.forFeature(MODELS.map((m) => ({ name: m.name, schema: m.schema }))),
   ],
