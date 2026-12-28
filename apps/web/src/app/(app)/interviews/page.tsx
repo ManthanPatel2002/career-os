@@ -2,7 +2,7 @@
 
 import { Plus } from 'lucide-react';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { Suspense, useState } from 'react';
+import { Suspense, useEffect, useState } from 'react';
 import { InterviewForm } from '@/components/interview-form';
 import { InterviewMessages } from '@/components/interview-messages';
 import { InterviewPack } from '@/components/interview-pack';
@@ -85,6 +85,7 @@ function Coach() {
   const [adding, setAdding] = useState(!!applicationId);
   const [tab, setTab] = useState<'pack' | 'mock'>(params.get('round') || params.get('jobId') || params.get('tab') === 'mock' ? 'mock' : 'pack');
   const [round, setRound] = useState<string | null>(params.get('round'));
+  useEffect(() => { if (params.get('tab') === 'mock') setTab('mock'); }, [params]);
   const all = list.data ?? [];
   const time = (i: any) => (i.scheduledAt ? +new Date(i.scheduledAt) : Infinity);
   const now = Date.now();

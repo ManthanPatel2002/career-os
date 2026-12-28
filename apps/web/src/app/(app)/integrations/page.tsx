@@ -151,7 +151,8 @@ function Integrations() {
   const router = useRouter();
   // Accounts have their own page now. Old links still get there.
   useEffect(() => { if (asked === 'accounts') router.replace('/accounts'); }, [asked, router]);
-  const [tab, setTab] = useState<(typeof TABS)[number]>(TABS.find((t) => t === asked) ?? 'sources');
+  const tab = TABS.find((t) => t === asked) ?? 'sources';
+  const setTab = (t: (typeof TABS)[number]) => router.replace(t === 'sources' ? '/integrations' : `/integrations?tab=${t}`, { scroll: false });
   return (
     <>
       <PageHeader back={{ href: '/automation', label: 'Automation' }} title="Job sources" subtitle="Built-in sources worldwide, your own feeds, careers pages and MCP tools, and company boards found in your listings. Each with its real verified status." actions={<LinkButton href="/accounts">Accounts</LinkButton>} />

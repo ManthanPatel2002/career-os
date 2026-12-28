@@ -67,6 +67,41 @@ describe('Finding work', () => {
     await page.getByText('No listing fits these filters').waitFor();
   });
 
+  test('Discover: a low score is never a silent zero, and an unwanted opening can be deleted for good', async () => {
+    const low = await job('Mainframe programmer', { description: 'You need COBOL, JCL, DB2 and Assembler. Payroll batch programs on z/OS.' });
+    await page.goto(`${WEB}/jobs?q=mainframe&minScore=60`);
+    await page.getByText('One opening is below 60%').waitFor();
+    await page.getByText('Only a match from 60% is shown and counted here.').waitFor();
+    await page.getByRole('button', { name: 'Show every score' }).click();
+    await page.getByRole('link', { name: 'Mainframe programmer', exact: true }).waitFor();
+    // Beside others that fit, it is a line above the list.
+    await page.goto(`${WEB}/jobs?minScore=40`);
+    await page.getByText(/below 40% and not counted above/).waitFor();
+    await page.goto(`${WEB}/job/${low.id}`);
+    await page.getByRole('button', { name: 'Not interested' }).click();
+    page.once('dialog', (d) => d.accept());
+    await page.getByRole('button', { name: 'Delete it for good' }).click();
+    await toast('Deleted').waitFor();
+    await page.waitForURL(/\/jobs$/);
+    await api('GET', `/jobs/${low.id}`, undefined, 404);
+  });
+
+  test('a page follows its address: another ?tab= on an open page shows that tab, and a tab writes the address', async () => {
+    const tab = (name) => page.getByRole('tab', { name, exact: true }).or(page.getByRole('button', { name, exact: true })).first();
+    const chosen = async (name) => { for (let i = 0; i < 40; i++) { if (await tab(name).evaluate((e) => e.getAttribute('aria-selected') === 'true' || e.getAttribute('aria-pressed') === 'true' || e.getAttribute('aria-current') !== null)) return; await page.waitForTimeout(100); } assert.fail(`${name} is not chosen`); };
+    for (const [path, start, next, other, key] of [['/analytics', 'Overview', 'jobs', 'Jobs', 'jobs'], ['/reports', 'Month or week', 'daily', 'Last 24 hours', 'daily'], ['/integrations', 'Built-in sources', 'custom', 'Your sources', 'custom']]) {
+      await page.goto(`${WEB}${path}`);
+      await chosen(start);
+      await page.evaluate((u) => history.pushState(null, '', u), `${path}?tab=${next}`);
+      await chosen(other);
+      await tab(start).click();
+      await page.waitForURL((u) => u.pathname === path && !u.search);
+      await tab(other).click();
+      await page.waitForURL((u) => u.searchParams.get('tab') === key);
+      await chosen(other);
+    }
+  });
+
   test('Discover: drafts for several jobs are written and reported, and nothing is sent', async () => {
     await page.goto(`${WEB}/jobs?minScore=0`);
     await page.getByLabel('Select React developer, Ahmedabad').check();

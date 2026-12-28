@@ -67,6 +67,21 @@ describe('Resume studio: base (e2e)', () => {
     await me.post('/applications', { title: 'Baker two', company: 'Fixture Foods', status: 'preparing', resumeVersionId: r._id }).expect(201);
     expect((await me.del(`/resumes/${r._id}`).expect(409)).body).toMatchObject({ code: 'RESUME_IN_USE' });
     await me.del(`/resumes/${r._id}?confirm=true`).expect(200);
+    // An application holds on to it, so it stays readable there. The earlier states are gone.
+    expect(await t.db.resumes.findOne({ _id: r._id }).lean()).toMatchObject({ deletedAt: expect.any(Date), history: [] });
+  });
+
+  it('a resume nobody refers to is deleted for good, with its versions', async () => {
+    const r = (await me.post('/resumes/versions/from-profile').expect(201)).body;
+    await me.post(`/resumes/versions/${r._id}/approve`).expect((x) => expect([201, 400]).toContain(x.status));
+    const x = (await me.post(`/resumes/${r._id}/exports`, { format: 'txt' }).expect(202)).body.id;
+    for (let i = 0; i < 100 && (await me.get(`/resume-exports/${x}`).expect(200)).body.state !== 'done'; i++) await new Promise((ok) => setTimeout(ok, 100));
+    await me.get(`/resume-exports/${x}/file`).expect(200);
+    await me.del(`/resumes/${r._id}`).expect(200);
+    expect(await t.db.resumes.exists({ _id: r._id })).toBeNull();
+    expect(await t.db.resumeExports.exists({ resumeId: r._id })).toBeNull();
+    expect(await t.db.resumeVersions.exists({ resumeId: r._id })).toBeNull();
+    await me.get(`/resumes/${r._id}`).expect(404);
   });
 
   it('shows what changed in the profile, takes it over on request, and never by itself', async () => {

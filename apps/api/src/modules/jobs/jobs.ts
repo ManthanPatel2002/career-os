@@ -1,4 +1,4 @@
-import { OnApplicationBootstrap, BadRequestException, Body, Controller, Delete, Get, Injectable, Logger, Module, NotFoundException, Param, Patch, Post, Put, Query } from '@nestjs/common';
+import { OnApplicationBootstrap, BadRequestException, Body, ConflictException, Controller, Delete, Get, Injectable, Logger, Module, NotFoundException, Param, Patch, Post, Put, Query } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import { createHash } from 'node:crypto';
 import {
@@ -58,6 +58,7 @@ import { PostReader, postInstructions } from './post-reader';
 import { ProfileModule, ProfileService } from '../profile/profile';
 import { z } from 'zod';
 import { AgentTask } from '../../common/agent-run';
+import { dropJobs, usedJobs } from './remove';
 import { AuthUser, CurrentUser, ObjectIdPipe, ZodPipe, escapeRegex, oid, paged, toDate, TokenScope } from '../../common/common';
 import { NO_FETCH_HOSTS, fetchPublic, isPublicHost, robotsDisallows } from '../../common/public-fetch';
 import { config } from '../../config';
@@ -199,6 +200,7 @@ export class JobsService {
         const set: Record<string, unknown> = { sources, lastSeenAt: now };
         // A feed re-sighting refreshes status; a manual re-import never upgrades an unverified listing.
         if (!source.startsWith('manual') && !existing.importedManually && (existing.status === 'possibly_active' || existing.status === 'unverified')) set.status = n.status;
+        if (existing.textRemovedAt) Object.assign(set, { textRemovedAt: null, status: n.status });
         const changed = reason === 'source_id' && n.descriptionHash !== existing.descriptionHash && !opts.short;
         // An alert named it with a line or two. Now the listing itself is here.
         const fuller = !opts.short && existing.facts && existing.origin !== 'post' && n.description.length > (existing.description ?? '').length;
@@ -312,13 +314,16 @@ export class JobsService {
       { $lookup: { from: 'job_matches', let: { jid: '$_id' }, pipeline: [{ $match: { $expr: { $eq: ['$jobId', '$$jid'] } } }, { $project: { score: 1, 'result.matchedSkills': 1, 'result.missingSkills': 1, 'result.known': 1 } }], as: 'match' } },
       { $unwind: { path: '$match', preserveNullAndEmptyArrays: true } },
     ];
+    const anyScore = [...pipeline];
     // A post that says too little has no score. It is not a bad match, so it can stay in the list.
     if (q.minScore != null) pipeline.push({ $match: q.unscored ? { $or: [{ 'match.score': { $gte: q.minScore } }, { 'match.score': null }] } : { 'match.score': { $gte: q.minScore } } });
     const inLane = [...(q.lane ? [{ $match: laneFilter(q.lane) }] : []), ...(q.origin ? [{ $match: { origin: q.origin } }] : [])];
-    const [items, count, lanes] = await Promise.all([
+    const [items, count, lanes, whole] = await Promise.all([
       this.db.jobs.aggregate([...pipeline, ...inLane, { $sort: { ...sort, _id: -1 } }, { $skip: (q.page - 1) * q.limit }, { $limit: q.limit }, { $project: { description: { $substrCP: ['$description', 0, 400] }, title: 1, company: 1, location: 1, locationTier: 1, city: 1, workMode: 1, indiaEligible: 1, kind: 1, source: 1, sourceLabel: 1, sources: 1, url: 1, status: 1, postedAt: 1, firstSeenAt: 1, employmentType: 1, salaryText: 1, saved: 1, budget: 1, duration: 1, origin: 1, platform: 1, authorName: 1, authorUrl: 1, authorType: 1, contactEmail: 1, contactPhone: 1, contactLink: 1, applyUrl: 1, riskLevel: 1, 'trust.own': 1, timesPosted: 1, repostedAt: 1, maybeSame: { $size: { $ifNull: ['$maybeSame', []] } }, skills: { $slice: [{ $ifNull: ['$requirements.requiredSkills', []] }, 8] }, deadline: 1, tags: 1, match: 1, injectionWarnings: 1, wordingWarnings: 1, requirements: { minYears: '$requirements.minYears', maxYears: '$requirements.maxYears' } } }]),
       this.db.jobs.aggregate([...pipeline, ...inLane, { $count: 'n' }]),
       q.counts ? this.db.jobs.aggregate([...pipeline, { $group: { _id: { kind: '$kind', tier: '$locationTier', origin: '$origin' }, n: { $sum: 1 } } }]) : null,
+      // What the lowest score leaves out, so that a count of 0 never looks like "nothing was found".
+      q.counts && q.minScore ? this.db.jobs.aggregate([...anyScore, ...inLane, { $count: 'n' }]) : null,
     ]);
     const apps: any[] = items.length ? await this.db.applications.find({ userId, deletedAt: null, jobId: { $in: items.map((j: any) => j._id) } }).select('jobId status appliedAt').lean() : [];
     const appOf = new Map(apps.map((x) => [String(x.jobId), { id: String(x._id), status: x.status, appliedAt: x.appliedAt ?? null }]));
@@ -327,7 +332,7 @@ export class JobsService {
     const groups = (lanes ?? []).map((r: any) => ({ lane: laneOf({ kind: r._id.kind, locationTier: r._id.tier }), origin: r._id.origin ?? 'listing', n: r.n as number }));
     const sum = (f: (g: (typeof groups)[number]) => boolean) => groups.filter(f).reduce((t, g) => t + g.n, 0);
     const counted = { lanes: Object.fromEntries(LANES.map((l) => [l, sum((g) => g.lane === l && (!q.origin || g.origin === q.origin))])), origins: Object.fromEntries(JOB_ORIGINS.map((o) => [o, sum((g) => g.origin === o && (!q.lane || g.lane === q.lane))])) };
-    return { ...paged(rows, count[0]?.n ?? 0, q.page, q.limit), ...(lanes ? counted : {}) };
+    return { ...paged(rows, count[0]?.n ?? 0, q.page, q.limit), ...(lanes ? counted : {}), ...(whole ? { below: (whole[0]?.n ?? 0) - (count[0]?.n ?? 0) } : {}) };
   }
 
   async get(userId: string, id: string) {
@@ -350,6 +355,17 @@ export class JobsService {
     const job = await this.db.jobs.findOneAndUpdate({ _id: id, userId }, { $set: patch }, { new: true }).lean();
     if (!job) throw new NotFoundException('Job not found');
     return job;
+  }
+
+  /** Deletes an opening for good. One that a record of yours refers to stays. */
+  async deleteForGood(userId: string, id: string) {
+    const job: any = await this.db.jobs.findOne({ _id: id, userId }).select('title source').lean();
+    if (!job) throw new NotFoundException('Job not found');
+    if ((await usedJobs(this.db, userId, [job._id])).size || (await this.db.jobs.exists({ userId, mergedInto: job._id }))) throw new ConflictException({ message: 'An application, a document, a contact or a joined opening of yours uses this one, so it stays. It is left out of your lists.', code: 'JOB_IN_USE' });
+    await this.db.records.updateMany({ userId, jobIds: job._id }, { $pull: { jobIds: job._id } });
+    await this.db.jobs.updateMany({ userId, 'maybeSame.jobId': job._id }, { $pull: { maybeSame: { jobId: job._id } } });
+    await dropJobs(this.db, userId, [job._id]);
+    return { ok: true };
   }
 
   /** You say that a detail is wrong. The text of the listing stays, and the match is worked out again. */
@@ -785,8 +801,8 @@ export class JobsController {
     return this.svc.update(u.id, id, body);
   }
   @Delete(':id')
-  hide(@CurrentUser() u: AuthUser, @Param('id', ObjectIdPipe) id: string) {
-    return this.svc.update(u.id, id, { hidden: true });
+  hide(@CurrentUser() u: AuthUser, @Param('id', ObjectIdPipe) id: string, @Query('forever') forever?: string) {
+    return forever === 'true' ? this.svc.deleteForGood(u.id, id) : this.svc.update(u.id, id, { hidden: true });
   }
 }
 

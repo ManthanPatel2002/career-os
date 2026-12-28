@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useSearchParams } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { Suspense, useState } from 'react';
 import { CareerReport } from '@/components/career-report';
 import { Badge, Button, Card, Empty, ErrorBox, Loading, MatchRing, Notice, PageHeader, Stat, Tabs, LinkButton } from '@/components/ui';
@@ -106,7 +106,9 @@ const NAMES: Record<string, string> = { daily: 'Daily', weekly: 'Weekly', monthl
 
 function Inner() {
   const wanted = useSearchParams().get('tab');
-  const [tab, setTab] = useState<Tab>(wanted === 'daily' || wanted === 'weekly' || wanted === 'history' ? wanted : 'career');
+  const router = useRouter();
+  const tab: Tab = wanted === 'daily' || wanted === 'weekly' || wanted === 'history' ? wanted : 'career';
+  const setTab = (t: Tab) => router.replace(t === 'career' ? '/reports' : `/reports?tab=${t}`, { scroll: false });
   const live = useApi<any>(['report-preview', tab], tab === 'daily' || tab === 'weekly' ? `/reports/preview?type=${tab}` : null);
   const list = useApi<any[]>(['reports'], '/reports');
   const [open, setOpen] = useState<string | null>(null);

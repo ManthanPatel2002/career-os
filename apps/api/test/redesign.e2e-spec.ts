@@ -98,6 +98,34 @@ describe('CareerOS redesign (e2e)', () => {
     await get('/jobs?lane=somewhere').expect(400);
   });
 
+  it('says how many openings only the lowest score leaves out, under the same filters', async () => {
+    const all = (await get('/jobs?counts=true&limit=50').expect(200)).body;
+    const scored = await db.matches.find({ userId, jobId: { $in: all.items.map((j: any) => j._id) }, score: { $ne: null } }).lean();
+    expect(all).not.toHaveProperty('below');
+    const high = (await get('/jobs?counts=true&limit=50&minScore=100').expect(200)).body;
+    expect(high.below).toBe(all.total - high.total);
+    expect(high.below).toBeGreaterThan(0);
+    // A post without a score is not a low one: it stays in the list and is not counted as left out.
+    const kept = (await get('/jobs?counts=true&limit=50&minScore=100&unscored=true').expect(200)).body;
+    expect(kept.below).toBe(scored.filter((m: any) => m.score < 100).length);
+    const lane = (await get('/jobs?counts=true&limit=50&minScore=100&lane=freelance').expect(200)).body;
+    expect(lane.below + lane.total).toBe((await get('/jobs?lane=freelance&limit=50').expect(200)).body.total);
+  });
+
+  it('an opening is hidden, or deleted for good when no record of yours uses it', async () => {
+    await ingest([raw('extra', 'Listing nobody needs')]);
+    const list = (await get('/jobs?limit=50').expect(200)).body.items;
+    const [free, held] = [list.find((j: any) => j.title === 'Listing nobody needs'), list.find((j: any) => j.title === 'Local developer')];
+    await del(`/jobs/${free._id}`).expect(200);
+    expect(await db.jobs.findOne({ _id: free._id }).lean()).toMatchObject({ hidden: true });
+    await del(`/jobs/${free._id}?forever=true`).expect(200);
+    expect(await db.jobs.exists({ _id: free._id })).toBeNull();
+    expect(await db.matches.exists({ jobId: free._id })).toBeNull();
+    await get(`/jobs/${free._id}`).expect(404);
+    expect((await del(`/jobs/${held._id}?forever=true`).expect(409)).body).toMatchObject({ code: 'JOB_IN_USE' });
+    expect(await db.jobs.exists({ _id: held._id })).not.toBeNull();
+  });
+
   it('saved searches keep their filters and count only what is new since the last look', async () => {
     const s = (await post('/jobs/searches', { name: 'Remote React', params: { lane: 'remote', q: 'react', minScore: 10 } }).expect(201)).body;
     expect((await get('/jobs/searches').expect(200)).body).toEqual([{ id: s.id, name: 'Remote React', params: { lane: 'remote', q: 'react', minScore: '10' }, fresh: 0 }]);

@@ -93,7 +93,7 @@ function RowActions({ r, onTailor }: { r: ResumeCard; onTailor: (r: ResumeCard) 
       {open === 'files' && <Modal open title={`Download ${r.name}`} onClose={done}><Downloads id={r.id} note={r.status === 'approved' ? `The approved version ${r.number ?? ''}.` : 'This is a draft. Approve it before you send it to somebody.'} /></Modal>}
       {open === 'delete' && (
         <Modal open title="Delete this resume?" onClose={done}>
-          <p className="text-sm">“{r.name}” and its history are deleted. Your profile stays as it is.</p>
+          <p className="text-sm">“{r.name}” and its history are deleted for good. Your profile stays as it is, and an application or email keeps the copy it uses.</p>
           {uses && <div className="mt-3"><Notice tone="amber">It is used here:<ul className="mt-1 list-disc pl-5">{uses.map((u, i) => <li key={i}><Link className="underline" href={u.href}>{u.label}</Link>{u.sent ? ' (sent, keeps its own copy)' : ' (not sent yet, loses this file)'}</li>)}</ul></Notice></div>}
           <div className="mt-4 flex justify-end gap-2"><Button variant="ghost" onClick={done}>Keep it</Button><Button variant="danger" loading={busy} onClick={() => void remove(!!uses)}>{uses ? 'Delete anyway' : 'Delete'}</Button></div>
         </Modal>

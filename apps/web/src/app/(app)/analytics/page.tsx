@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useSearchParams } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { Suspense, useState, type ReactNode } from 'react';
 import { BarList, ChartCard } from '@/components/charts';
 import { LANE } from '@/lib/lanes';
@@ -266,8 +266,9 @@ function Freelance({ d }: { d: any }) {
 
 function Inner() {
   const params = useSearchParams();
-  const wanted = params.get('tab') as Tab;
-  const [tab, setTab] = useState<Tab>(TABS.some((t) => t.value === wanted) ? wanted : 'overview');
+  const router = useRouter();
+  const tab: Tab = TABS.find((t) => t.value === params.get('tab'))?.value ?? 'overview';
+  const setTab = (t: Tab) => router.replace(t === 'overview' ? '/analytics' : `/analytics?tab=${t}`, { scroll: false });
   const [days, setDays] = useState(30);
   const path = PATH[tab];
   const q = useApi<any>([path.slice(1), days], `${path}?days=${days}`, { keep: true });

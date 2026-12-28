@@ -331,6 +331,15 @@ export class ResumeService {
     return r;
   }
 
+  /** Does an application, an email or a sent copy still need this resume? Then it is marked as deleted and stays readable there. Else nothing of it is kept. */
+  private async referred(userId: string, id: string): Promise<boolean> {
+    const found = await Promise.all([
+      this.db.applications.exists({ userId, resumeVersionId: id }), this.db.applySessions.exists({ userId, $or: [{ resumeVersionId: id }, { baseResumeVersionId: id }] }), this.db.emails.exists({ userId, attachmentIds: `resume:${id}` }),
+      this.db.appDocs.exists({ userId, resumeId: id }), this.db.resumeVersions.exists({ userId, resumeId: id, reason: { $in: ['sent', 'attached'] } }), this.db.resumeExports.exists({ userId, resumeId: id, $or: [{ keep: true }, { usedFor: { $ne: 'download' } }] }),
+    ]);
+    return found.some(Boolean);
+  }
+
   /** `confirmed`: you saw where it is used. Applications and emails that were sent keep their own copy. */
   async remove(userId: string, id: string, confirmed = false) {
     const r: any = await this.db.resumes.findOne({ _id: id, userId, deletedAt: null }).select('+storagePath');
@@ -339,7 +348,12 @@ export class ResumeService {
     if (uses.length && !confirmed) {
       throw new ConflictException({ message: `${uses.length === 1 ? 'One record uses' : `${uses.length} records use`} this resume. What was sent keeps its own copy; what is not sent yet loses this file.`, code: 'RESUME_IN_USE', uses });
     }
-    await this.db.resumes.updateOne({ _id: id }, { deletedAt: new Date(), isDefault: false });
+    if (await this.referred(userId, id)) await this.db.resumes.updateOne({ _id: id }, { $set: { deletedAt: new Date(), isDefault: false, history: [] } });
+    else {
+      for (const x of (await this.db.resumeExports.find({ userId, resumeId: id, storageKey: { $exists: true } }).select('+storageKey').lean()) as any[]) await this.storage.removeNamed('exports', userId, x.storageKey);
+      await Promise.all([this.db.resumeVersions, this.db.resumeChecks, this.db.resumeSuggestions, this.db.resumeExports].map((c: any) => c.deleteMany({ userId, resumeId: id })));
+      await this.db.resumes.deleteOne({ _id: id, userId });
+    }
     await this.storage.remove(r.storagePath);
     await this.audit.log({ userId, action: 'resume.delete', entity: 'resume', entityId: id });
     return { ok: true };

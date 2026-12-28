@@ -51,6 +51,7 @@ export default function JobDetail() {
   const cover = useAction(() => api('/application-documents/cover-letter', { body: { jobId: id, tone } }), { success: 'Cover letter draft created', onSuccess: (d: any) => router.push(`/resume-studio?doc=${d._id}`) });
   const answers = useAction(() => api('/application-documents/answers', { body: { jobId: id, tone } }), { success: 'Answers drafted', onSuccess: (d: any) => router.push(`/resume-studio?doc=${d._id}`) });
   const change = useAction((body: Record<string, unknown>) => api(`/jobs/${id}`, { method: 'PATCH', body }), { invalidate: inv, success: 'Saved' });
+  const gone = useAction(() => api(`/jobs/${id}?forever=true`, { method: 'DELETE' }), { invalidate: [['jobs'], ['research']], success: 'Deleted', onSuccess: () => router.push('/jobs') });
   if (job.isLoading) return <Loading rows={6} />;
   if (job.isError) return <ErrorBox error={job.error} retry={() => job.refetch()} back={{ href: '/jobs', label: 'All jobs' }} />;
   const j = job.data;
@@ -84,7 +85,7 @@ export default function JobDetail() {
         </div>
       </section>
       <MergedNotice into={j.mergedInto} />
-      {j.hidden && !j.mergedInto && <div className="mb-4"><Notice>You marked this job as not interesting. It is left out of your lists and counts.</Notice></div>}
+      {j.hidden && !j.mergedInto && <div className="mb-4"><Notice>You marked this job as not interesting. It is left out of your lists and counts. <button type="button" className="text-brand-2 underline" disabled={gone.isPending} onClick={() => confirm(`Delete “${j.title}” for good? A later scan can find it again while its site shows it.`) && gone.mutate(undefined)}>Delete it for good</button></Notice></div>}
       {j.status === 'unverified' && (
         <div className="mb-4">
           <Notice tone="amber">
@@ -101,7 +102,7 @@ export default function JobDetail() {
           <ReadByAi read={j.aiRead} />
           <Card title="About the role" actions={j.url && <LinkButton size="sm" external href={j.url} rel="noopener noreferrer nofollow"><ExternalLink className="size-3.5" /> Original listing</LinkButton>}>
             <InjectionWarning show={j.injectionWarnings?.length > 0} />
-            <div className="max-h-[70vh] overflow-y-auto whitespace-pre-wrap break-words text-sm leading-relaxed" tabIndex={0} role="region" aria-label="Job description">{j.description}</div>
+            <div className="max-h-[70vh] overflow-y-auto whitespace-pre-wrap break-words text-sm leading-relaxed" tabIndex={0} role="region" aria-label="Job description">{j.textRemovedAt ? `The text is gone since ${fmtDate(j.textRemovedAt)}: ${j.sourceLabel ?? j.source} allows a copy for one day only. The original listing may still have it.` : j.description}</div>
           </Card>
           <EmployerWords jobId={id} />
           <JobApproach jobId={id} />

@@ -136,6 +136,8 @@ function Discover() {
   const items: any[] = res.data?.items ?? [];
   const lanes = res.data?.lanes ?? {};
   const origins = res.data?.origins ?? {};
+  /** Openings that only the lowest score leaves out. */
+  const below: number = Number(min) ? (res.data?.below ?? 0) : 0;
 
   const [chosen, setChosen] = useState<string[]>([]);
   const here = items.filter((j) => chosen.includes(j._id)).map((j) => j._id as string);
@@ -208,9 +210,10 @@ function Discover() {
         </div>
       )}
       {res.isLoading || profile.isLoading ? <Loading rows={6} /> : res.isError ? <ErrorBox error={res.error} retry={() => { if (profile.isError) void profile.refetch(); void res.refetch(); }} /> : !items.length ? (
-        <Empty title={stats.data && !Object.keys(stats.data.bySource ?? {}).length ? 'No listings yet' : 'No listing fits these filters'} body={Number(min) ? `Only listings from ${min}% are shown. The score comes from the skills in your profile.` : 'Run a search below, or import a listing you found yourself.'} action={Number(min) ? <Button variant="primary" onClick={() => go({ minScore: '0' })}>Show every score</Button> : narrowed ? <Button onClick={() => router.replace('/jobs?minScore=0')}>Clear the filters</Button> : undefined} />
+        <Empty title={below ? `${below === 1 ? 'One opening is' : `${below} openings are`} below ${min}%` : stats.data && !Object.keys(stats.data.bySource ?? {}).length ? 'No listings yet' : 'No listing fits these filters'} body={below ? `Only a match from ${min}% is shown and counted here. The score comes from the skills in your profile.` : narrowed ? 'Take a filter away, or run a search.' : 'Run a search below, or import a listing you found yourself.'} action={below ? <Button variant="primary" onClick={() => go({ minScore: '0' })}>Show every score</Button> : narrowed ? <Button onClick={() => router.replace('/jobs?minScore=0')}>Clear the filters</Button> : undefined} />
       ) : (
         <>
+          {below > 0 && <p className="mb-3 text-[13px] text-muted">{below === 1 ? 'One more opening is' : `${below} more openings are`} below {min}% and not counted above. <button type="button" className="font-semibold text-brand-2 hover:underline" onClick={() => go({ minScore: '0' })}>Show every score</button></p>}
           {cards ? <div className="space-y-3">{items.map((j) => <JobCard key={j._id} job={j} />)}</div> : <div className={table.wrap}>
             <table className={`${table.table} md:min-w-[860px]`}>
               <thead>
