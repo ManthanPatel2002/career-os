@@ -110,3 +110,8 @@ export async function research(me, body, { ms = 60_000 } = {}) {
 /** The openings the stand-in job sites have: { site: { jobs } }. */
 export const opening = (id, more = {}) => ({ id: String(id), title: 'React Developer', company: `qa_opportunity_${String(id).padStart(3, '0')}`, place: 'India', hours: 3, text: 'We are a small team. You work with React and Node.js every day and build APIs. Requirements: 3+ years of experience with React, Node.js and MongoDB.', ...more });
 export { until };
+
+/** A client project, an invoice over 100 and one that is marked as sent. */
+export const project = async (me, more = {}) => (await me.ok('POST', '/freelance/projects', { title: 'qa Web shop', clientName: 'qa_client_001', currency: 'USD', price: 1000, ...more }))._id;
+export const invoice = (me, projectId, more = {}) => me.ok('POST', '/freelance/invoices', { projectId, lines: [{ label: 'Work', qty: 1, unitPrice: 100 }], ...more });
+export const sent = async (me, projectId, more) => { const i = await invoice(me, projectId, more); await me.ok('POST', `/freelance/invoices/${i._id}/sent`, { on: day(), confirmSentByUser: true }); return i; };

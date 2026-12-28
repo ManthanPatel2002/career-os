@@ -1,12 +1,9 @@
 /** Rules about leads, projects and invoices. Two calls at the same moment are sent where a rule says "never". */
 import { expect } from '../fixtures/qa.mjs';
 import { rule } from '../fixtures/rule.mjs';
-import { day, JOB } from '../fixtures/furnish.mjs';
+import { day, JOB, invoice, project, sent } from '../fixtures/furnish.mjs';
 
 const lead = async (me, more = {}) => (await me.ok('POST', '/freelance', { title: 'qa_opportunity_003 web shop', platform: 'direct', description: 'A small web shop.', ...more }))._id;
-const project = async (me, more = {}) => (await me.ok('POST', '/freelance/projects', { title: 'qa Web shop', clientName: 'qa_client_001', currency: 'USD', price: 1000, ...more }))._id;
-const invoice = (me, projectId, more = {}) => me.ok('POST', '/freelance/invoices', { projectId, lines: [{ label: 'Work', qty: 1, unitPrice: 100 }], ...more });
-const sent = async (me, projectId, more) => { const i = await invoice(me, projectId, more); await me.ok('POST', `/freelance/invoices/${i._id}/sent`, { on: day(), confirmSentByUser: true }); return i; };
 const money = async (me, p) => (await me.ok('GET', `/freelance/projects/${p}`)).money;
 
 rule('FRE-1', async ({ me }) => {
