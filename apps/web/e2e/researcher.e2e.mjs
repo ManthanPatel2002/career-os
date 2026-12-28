@@ -35,6 +35,10 @@ describe('AI Job Researcher', { concurrency: false }, () => {
   test('the sentence is read while you write, and nothing starts without a role', async () => {
     const { page, WEB } = s;
     await register(page, WEB, s.OWNER, true);
+    await page.goto(`${WEB}/researcher`);
+    await page.getByText('No job source is switched on, so there is nothing to ask yet.').waitFor();
+    assert.ok(await page.getByRole('button', { name: 'Switch on the free job sites' }).isEnabled());
+    await both(page, 'no-source');
     for (const k of ['remotive', 'himalayas', 'hackernews']) await call(page, WEB, 'PUT', `/job-sources/${k}`, { enabled: true });
     await page.goto(`${WEB}/dashboard`);
     await page.getByRole('navigation').getByText('Opportunities', { exact: true }).first().click();

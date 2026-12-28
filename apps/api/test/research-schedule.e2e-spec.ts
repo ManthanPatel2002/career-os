@@ -127,7 +127,8 @@ describe('Researches on a schedule (e2e)', () => {
 
   it('a run that was missed while the computer was off is shown as missed, never as done', async () => {
     await saved();
-    await t.db.rules.updateMany({ userId: me.id, task: { $nin: ['research_full'] } }, { $set: { enabled: false } });
+    // Also the rules of the people in the other tests: before 15:00 their next run would be due within these 23 hours.
+    await t.db.rules.updateMany({ $or: [{ userId: { $ne: me.id } }, { task: { $ne: 'research_full' } }] }, { $set: { enabled: false } });
     await t.db.rules.updateOne({ userId: me.id, task: 'research_full' }, { $set: { lastScheduledFor: new Date(Date.now() - 5 * 24 * HOUR), createdAt: new Date(Date.now() - 9 * 24 * HOUR) } });
     const prev = load('../dist/common/cron.js').previousOccurrence('0 8 * * *', 'Asia/Kolkata', new Date());
     // 23 hours later: too old to catch up.

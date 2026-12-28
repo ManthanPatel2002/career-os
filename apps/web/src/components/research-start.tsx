@@ -78,6 +78,11 @@ export function ResearchStart() {
   }, [asked]);
 
   const start = useAction(() => api<{ id: string }>('/research', { body }), { invalidate: RESEARCH_KEYS, onSuccess: (r) => router.push(`/researcher/${r.id}`) });
+  const free = useAction(() => api<{ enabled: unknown[] }>('/job-sources/enable-free', { body: {} }), {
+    invalidate: [['job-sources']],
+    // One that you switched off yourself stays off, so it can be that none is left.
+    success: (r) => (r.enabled.length ? `${r.enabled.length} free job sites are switched on` : 'Nothing was switched on, because you switched these sites off yourself. Choose them under Job sources.'),
+  });
   const running = recent.data?.items.find((r) => r.status === 'running');
   const missingDates = mode === 'dates' && !dates.from && !dates.to;
   const set = (k: keyof More) => (e: { target: { value: string } }) => setMore({ ...more, [k]: e.target.value });
@@ -104,6 +109,12 @@ export function ResearchStart() {
               <Button type="submit" variant="primary" loading={start.isPending} disabled={!!running || missingDates || (sources.isSuccess && !chosen.length) || !plan?.lines.some((l) => ['titles', 'companies'].includes(l.key))}><Play className="size-4" /> Start research</Button>
               <Button type="button" aria-expanded={wide} aria-controls="research-more" onClick={() => setWide(!wide)}>More choices</Button>
             </div>
+            {sources.isSuccess && !chosen.length && (
+              <Notice tone="amber">
+                <span>{readable.length ? 'You left out every source, so there is nothing to ask. Choose at least one under More choices.' : 'No job source is switched on, so there is nothing to ask yet.'} </span>
+                {!readable.length && <span className="mt-2 flex flex-wrap items-center gap-2"><Button type="button" size="sm" loading={free.isPending} onClick={() => free.mutate(undefined)}>Switch on the free job sites</Button><Link className="font-semibold underline" href="/integrations">Choose them yourself</Link></span>}
+              </Notice>
+            )}
             {wide && (
               <div id="research-more" className="space-y-4 border-t border-line-soft pt-4">
                 <p className="text-[13px] text-muted">What you choose here counts more than the sentence.</p>
