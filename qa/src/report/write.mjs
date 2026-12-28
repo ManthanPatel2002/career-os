@@ -11,6 +11,8 @@ const list = (a, or = 'None.') => (a.length ? a.map((x) => `- ${x}`).join('\n') 
 const table = (head, rows) => `| ${head.join(' | ')} |\n| ${head.map(() => '---').join(' | ')} |\n${rows.map((r) => `| ${r.map((c) => String(c ?? '–').replaceAll('|', '\\|').replaceAll('\n', ' ')).join(' | ')} |`).join('\n')}`;
 /** Session values and keys never stand in a report, whatever a test printed. */
 export const clean = (s) => String(s)
+  .replace(/\b(bearer\s+|basic\s+(?=[A-Za-z0-9+/=]{20}))[A-Za-z0-9._~+/=-]{8,}/gi, '$1[hidden]')
+  .replace(/\b((?:set-)?cookie["']?\s*[:=]\s*["']?)[^\n"'\\]{6,}/gi, '$1[hidden]')
   .replace(/(cos_session|cos_csrf|x-csrf-token|authorization|cookie|set-cookie|password|newPassword|currentPassword|apiKey|token)(["']?\s*[:=]\s*["']?)(?!\[)[^\s"',;}]{6,}/gi, '$1$2[hidden]')
   .replace(/\b(cos_pat_|sk-or-v1-|sk-|gh[pousr]_|github_pat_|AIza)[A-Za-z0-9_-]{8,}/g, '$1[hidden]');
 const save = (dir, name, content) => { const f = join(dir, name); mkdirSync(join(f, '..'), { recursive: true }); writeFileSync(f, clean(typeof content === 'string' ? content : JSON.stringify(content, null, 1)), { mode: 0o600 }); };

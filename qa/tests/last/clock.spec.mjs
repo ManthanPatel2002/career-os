@@ -31,9 +31,10 @@ test('a restart in the middle of a research keeps what was found, and the resear
   await sites(me, world, { remotive: { jobs: [opening('1')] }, himalayas: { hold: true, jobs: [opening('2')] } });
   const id = await researchInPage(page, 'React developer jobs', null);
   await expect(page.getByRole('heading', { name: 'React Developer' })).toBeVisible();
+  page.watcher.allow(/.*/); // The open page loses its connection now, as it does on a real restart.
   await control('restart');
   await world.set({ sites: { himalayas: { hold: false } } });
-  const end = await until('The end of the research', async () => { const r = await me.ok('GET', `/research/${id}`); return r.status !== 'running' ? r : null; }, { ms: 90_000 });
+  const end = await until('The end of the research', async () => { const r = await me.ok('GET', `/research/${id}`); return r.status !== 'running' ? r : null; }, { ms: 140_000 }); // The app waits 90 seconds for a sign of life.
   expect(end.status, 'It has a clear end').toBeTruthy();
   await page.goto(`/researcher/${id}`);
   await expect(page.locator('article').first(), 'What was found before the restart is still there').toBeVisible();

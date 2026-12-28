@@ -82,6 +82,15 @@ Security-relevant actions (login, password change, provider and source changes, 
 - **Delete:** Settings → Delete all data. Needs `DELETE` and your password, and makes a backup first unless you say no. Your login remains.
 - **Backups:** Settings → Backup & restore makes encrypted, checked backups of your account ([BACKUP_AND_PRIVACY.md](BACKUP_AND_PRIVACY.md)). `infrastructure/scripts/backup.sh` writes the whole installation to `storage/backups/` with owner-only permissions; those files are **not** encrypted, so encrypt them if they leave the machine.
 
+## The QA agent
+
+- It tests a private copy only: own database, own queue, own files, made-up keys, invented persons. Every name of a key in the settings is set for the copy, so your `.env` is never used.
+- Four locks refuse to start against port 27017 or 27018, the ports of your app, a database without the name `careerways_qa_`, or a real key.
+- An internet guard under the server, the worker, the website and Chrome refuses every outside address and writes the attempt into the report.
+- Reports, the bug list, pictures and traces stay on your computer and are not in Git. Keys, cookies and tokens are cut out before a report is written.
+- Repairs are done by Claude Code only after your approval, in a separate copy without `.env`, without a terminal, web or MCP tools. The QA system checks which files were changed before it runs them. CRITICAL and security bugs need a second yes. Nothing is pushed or merged.
+- With `--ai`, OpenRouter gets titles and expected results of failed checks and input rules, no personal data, and only free models are asked.
+
 ## Reporting
 
 This is a personal project. If you find a vulnerability, open a private security advisory on the repository rather than a public issue.

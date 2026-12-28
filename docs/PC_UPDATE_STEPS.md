@@ -89,3 +89,32 @@ The way back was rehearsed. The old version also runs on the new data, but does 
 - Step 11: write the result into section "Tested on the owner's PC" of [AI_RESEARCHER_REPORT.md](AI_RESEARCHER_REPORT.md).
 
 The way back is only the old commit: this update changes no records when it starts.
+
+## Installing the QA agent (branch `feature/qa-agent`)
+
+**Only after the owner has said yes.** It changes nothing in the running app and nothing in the database. The branch also holds small repairs of the app; those arrive only when the app is updated with the steps above.
+
+1. Look first, write the result down: `docker ps`, `free -m`, `df -h ~`, `git status`, `git log --oneline -1`. Uncommitted changes of the owner: stop and ask.
+2. Note the old commit: `git rev-parse HEAD`. Then `git fetch origin feature/qa-agent && git switch feature/qa-agent` (or `main` if it was merged). The containers keep running.
+3. `node --version` must be 22.12 or newer. `pnpm install --frozen-lockfile`.
+4. Build one after another, and look at `free -m` before each: `pnpm -r --filter "./packages/*" --workspace-concurrency=1 run build`, then `pnpm --filter @careeros/api run build`. Do not run `next build` on this PC.
+5. `node qa/scripts/install.mjs`, then in a new terminal `careerways qa --help`.
+6. Close other heavy programs. `careerways qa --quick`. It must say that the four locks are closed. Look afterwards: `docker ps` shows the same containers of `careeros` as before, and the app still opens at port 3000.
+7. The report says which version was tested. When the images are older than the code, it says so. That is right until the app is updated.
+8. `careerways qa` for the complete suite, once, with time.
+9. Only if the owner wants the daily run: `careerways qa schedule --time 09:00`.
+10. Write into section "On the owner's PC" of [QA_REPORT.md](QA_REPORT.md): time, memory, result, and whether Google Chrome was used. No open HIGH, CRITICAL or security bug goes into that file, because the repository is public.
+
+Never touch: the containers, volumes and images of the project `careeros`, the program on port 27017, `.env`.
+
+The way back:
+
+```bash
+careerways qa schedule --off
+careerways qa --stop
+node qa/scripts/install.mjs --remove
+docker compose -p careerways-qa -f qa/docker/compose.yml down -v   # only the QA database
+git switch <the branch from before>
+```
+
+Reports and the bug list stay in `qa/reports` and `qa/.local` until they are deleted by hand.

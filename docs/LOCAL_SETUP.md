@@ -75,6 +75,18 @@ The browser suite uses `require('playwright')`; install it once with `pnpm dlx p
 
 To run the tests against the compose MongoDB, prefix them with `E2E_MONGODB_URI=mongodb://127.0.0.1:27018/careeros_e2e`.
 
+## 8. The QA agent
+
+It needs Node 22.12 or newer, Docker, and Google Chrome or Chromium.
+
+```bash
+pnpm install
+node qa/scripts/install.mjs     # puts "careerways" into ~/.local/bin, no administrator password
+careerways qa --quick
+```
+
+It takes the finished program files out of your Docker images, so nothing heavy is built. It needs about 1000 MB of free memory and says so when there is less. Own ports: 3900, 4900, 27919, 6390, 4990 to 4993. To take it away: `node qa/scripts/install.mjs --remove`. Details: [qa/README.md](../qa/README.md).
+
 ## Troubleshooting
 
 | Symptom | Fix |

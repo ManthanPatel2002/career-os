@@ -21,7 +21,7 @@ if (dir && !isWebsite) {
       const path = (req.originalUrl ?? req.url).split('?')[0];
       const method = req.method;
       res.once('close', () => {
-        keep({ m: method, p: path, s: res.statusCode, ms: Math.round(Number(process.hrtime.bigint() - from) / 1e4) / 100, done: res.writableFinished, ...(req.headers['sec-fetch-mode'] ? { b: 1 } : {}) }); // b: asked by a page in the browser
+        keep({ t: Date.now(), m: method, p: path, s: res.statusCode, ms: Math.round(Number(process.hrtime.bigint() - from) / 1e4) / 100, done: res.writableFinished, ...(req.headers['sec-fetch-mode'] ? { b: 1 } : {}) }); // b: asked by a page in the browser
       });
     }
     return emit.call(this, event, req, res, ...rest);

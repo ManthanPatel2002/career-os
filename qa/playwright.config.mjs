@@ -16,6 +16,6 @@ export default defineConfig({
   },
   projects: [
     ...['pages', 'journeys', 'api', 'rules', 'scenarios', 'integrations', 'security', 'regression'].map((n) => folder(n)),
-    folder('speed', { retries: 0 }), folder('real', { retries: 0 }), folder('last', { timeout: 180_000 }),
+    folder('speed', { retries: 0 }), folder('real', { retries: 0 }), folder('last', { timeout: 240_000 }),
   ],
 });

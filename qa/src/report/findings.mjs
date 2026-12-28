@@ -35,6 +35,8 @@ export function readError(error) {
   return { sentence: clean(l[0]) ?? 'The test failed.', expected, got, where: String(error ?? '').match(/((?:apps|packages|qa)\/[\w./()[\]-]+\.(?:tsx?|mjs|cjs)):(\d+)/)?.slice(1, 3).join(':') ?? null };
 }
 
+/** A sentence of a check is a good title. A bare message of the test program is not: then the test speaks. */
+const titleOf = (r, e) => (/^(locator|page|expect|Timeout|Test timeout|Failed request|Request failed|browserContext)\b|[{}]/.test(e.sentence) ? `${r.title}: ${e.sentence.split(/[{\n]/)[0]}` : e.sentence).slice(0, 160);
 export function findingsOf(results, /** @type {any} */ { broken = [], source, map } = {}) {
   const out = [];
   for (const b of broken) out.push({ kind: 'test_infrastructure_failure', severity: 'INFORMATIONAL', module: null, title: `${b.suite} did not finish`, expected: 'The test program runs to its end.', actual: b.why, steps: [], evidence: { log: b.tail }, suspected_files: [], fingerprint: `broken:${b.suite}` });
@@ -48,9 +50,9 @@ export function findingsOf(results, /** @type {any} */ { broken = [], source, ma
     if (r.status === 'flaky') { out.push({ ...base, kind: 'flaky_test', severity: 'INFORMATIONAL', title: `Unreliable: ${r.title}`, expected: 'The same result each time.', actual: `Failed once, then passed. First: ${e.sentence}`, fingerprint: `flaky:${r.file}:${r.title}` }); continue; }
     if (SYSTEM.test(r.error ?? '')) { out.push({ ...base, kind: 'test_infrastructure_failure', severity: 'INFORMATIONAL', title: `Could not run: ${r.title}`, expected: 'The private copy and the browser answer.', actual: e.sentence, fingerprint: `system:${r.file}` }); continue; }
     out.push({
-      ...base, kind: r.notes?.kind ?? ((r.tries ?? 1) > 1 ? 'confirmed_bug' : 'suspected_bug'), severity: severityOf(r), title: r.notes?.problem ?? e.sentence.slice(0, 160),
+      ...base, kind: r.notes?.kind ?? ((r.tries ?? 1) > 1 ? 'confirmed_bug' : 'suspected_bug'), severity: severityOf(r), title: r.notes?.problem ?? titleOf(r, e),
       expected: r.notes?.expected ?? r.title + (e.expected ? ` (expected ${e.expected})` : ''), actual: r.notes?.actual ?? `${e.sentence}${e.got ? ` Received: ${e.got}` : ''}`, suggested_fix: null,
-      fingerprint: r.notes?.fault ? `fault:${r.notes.fault}` : `test:${r.file}:${r.title}`, signature: signature(r.error),
+      fingerprint: r.notes?.fault ? `fault:${r.notes.fault}` : `test:${r.file}:${r.title.replace(/^(desktop|phone) (?=\/)/, 'page ')}`, signature: signature(r.error),
     });
   }
   return group(out);

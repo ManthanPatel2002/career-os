@@ -22,7 +22,9 @@ export function readRequests(dir) {
   if (!existsSync(dir)) return [];
   return readdirSync(dir).filter((f) => f.endsWith('.jsonl')).flatMap((f) => { const suite = f.replace(/-\d+\.jsonl$/, ''); return readFileSync(join(dir, f), 'utf8').split('\n').filter(Boolean).flatMap((l) => { try { return [{ ...JSON.parse(l), suite }]; } catch { return []; } }); });
 }
-export function countRequests(routes, requests) {
+/** `outages`: an internal error while a test had switched the database off is not a finding; what the person sees then has its own test. */
+export function countRequests(routes, requests, outages = []) {
+  const away = (q) => outages.some(([from, to]) => q.t >= from && q.t - q.ms <= to);
   const find = router(routes);
   const seen = new Map(routes.map((r) => [r.key ?? `${r.method} ${r.path}`, { key: r.key ?? `${r.method} ${r.path}`, module: r.module ?? moduleOfRoute(r.path), file: r.file, ok: 0, refused: 0, error: 0, browser: 0, suites: new Set(), okBy: new Set(), ms: [] }]));
   const strange = new Map(); const crashes = new Map();
@@ -33,7 +35,7 @@ export function countRequests(routes, requests) {
     s.suites.add(q.suite);
     if (q.b || q.suite === 'browser') s.browser++;
     // The browser follows a move by itself; 3xx is an answer with success.
-    if (q.s < 400) { s.ok++; s.okBy.add(q.suite); if (q.suite === 'copy') s.ms.push(q.ms); } else if (q.s < 500) s.refused++; else { s.error++; if (q.suite === 'copy' && q.s === 500) { const c = crashes.get(s.key) ?? { key: s.key, module: s.module, file: s.file, status: q.s, times: 0 }; c.times++; crashes.set(s.key, c); } }
+    if (q.s < 400) { s.ok++; s.okBy.add(q.suite); if (q.suite === 'copy') s.ms.push(q.ms); } else if (q.s < 500) s.refused++; else { s.error++; if (q.suite === 'copy' && q.s === 500 && !away(q)) { const c = crashes.get(s.key) ?? { key: s.key, module: s.module, file: s.file, status: q.s, times: 0 }; c.times++; crashes.set(s.key, c); } }
   }
   const list = [...seen.values()].map((s) => ({ ...s, suites: [...s.suites].sort(), okBy: [...s.okBy].sort(), ms: median(s.ms), calls: s.ok + s.refused + s.error }));
   const n = (f) => list.filter(f).length;

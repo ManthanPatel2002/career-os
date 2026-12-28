@@ -34,6 +34,7 @@ export async function qaRun({ profile, options, settings, screen, signal, testRo
   let yours = { web: false, api: false }; /** @type {any} */ let copy = null; let services = null; let plan = null; let door = null; let control = null; let map = null; let computer = null;
 
   const chosen = new Map();
+  /** @type {number[][]} */ const outages = []; // times in which a test had switched the database off
   const tools = {
     'map.build': async () => (map = await projectMap()),
     'git.changes': async () => {
@@ -51,7 +52,7 @@ export async function qaRun({ profile, options, settings, screen, signal, testRo
       copy = await startCopy({ settings, source, services, logs, fault: options.fault ?? null, log });
       control = await startControl({ port: settings.ports.world + 2, actions: {
         restart: () => copy.restart(), 'server-off': () => copy.off(), 'server-on': () => copy.on(),
-        'database-off': async () => { await run('docker', ['pause', 'careerways-qa-mongo-1']); }, 'database-on': async () => { await run('docker', ['unpause', 'careerways-qa-mongo-1']); },
+        'database-off': async () => { outages.push([Date.now(), Infinity]); await run('docker', ['pause', 'careerways-qa-mongo-1']); }, 'database-on': async () => { await run('docker', ['unpause', 'careerways-qa-mongo-1']); outages.at(-1)[1] = Date.now() + 60_000; },
         'queue-off': async () => { await run('docker', ['pause', 'careerways-qa-redis-1']); }, 'queue-on': async () => { await run('docker', ['unpause', 'careerways-qa-redis-1']); },
         memory: async () => copy.memory(),
       } });
@@ -98,7 +99,7 @@ export async function qaRun({ profile, options, settings, screen, signal, testRo
     },
     'results.read': async () => null,
     'rules.read': async () => rules(),
-    'requests.read': async () => countRequests(map.routes, readRequests(join(logs, 'requests'))),
+    'requests.read': async () => countRequests(map.routes, readRequests(join(logs, 'requests')), outages),
     'guard.read': async () => ({ copy: guardLog(logs), tests: guardLog(logs, 'internet-guard-tests.jsonl'), chrome: door?.seen ?? [], errors: guardLog(logs, 'process-errors.jsonl') }),
     'facts.read': async ({ copy: c, results }) => {
       const findings = [];
@@ -108,8 +109,8 @@ export async function qaRun({ profile, options, settings, screen, signal, testRo
       return { findings, slowQueries: [...by].map(([collection, l]) => ({ collection, times: l.length, ms: Math.max(...l.map((q) => q.millis)) })), speed: results.flatMap((r) => r.notes?.speed ?? []) };
     },
     'coverage.count': async (o) => coverage({ ...o, before: history().features, run: id, scope: plan.scope }),
-    'history.compare': async () => { const h = history(); return { compared: compare(h, { profile: plan?.profile ?? profile, scope: plan?.scope?.join(',') ?? null, results: last.results ?? [] }), unreliable: unreliable(h) }; },
-    'history.keep': async ({ data }) => remember(history(), { id, at: data.at, profile: data.profile, scope: data.scope?.join(',') ?? null, commit: data.commit, version: data.source?.version ?? null, results: data.results, ms: data.ms, stopped: data.stopped, features: data.coverage ? featureKeys(data.coverage) : {} }),
+    'history.compare': async () => { const h = history(); return { compared: compare(h, { profile: kindOfRun(), scope: plan?.scope?.join(',') ?? null, results: last.results ?? [] }), unreliable: unreliable(h) }; },
+    'history.keep': async ({ data }) => remember(history(), { id, at: data.at, profile: kindOfRun(), scope: data.scope?.join(',') ?? null, commit: data.commit, version: data.source?.version ?? null, results: data.results, ms: data.ms, stopped: data.stopped, features: data.coverage ? featureKeys(data.coverage) : {} }),
     'bugs.record': async (findings) => {
       // A copy with a built-in fault must not fill your own bug list.
       const list = loadBugs();
@@ -125,6 +126,8 @@ export async function qaRun({ profile, options, settings, screen, signal, testRo
     'ai.ideas': async (findings) => (await import('../agents/ideas.mjs')).ideas({ findings, settings, map, log }),
     'report.write': async (data) => { writeReport(dir, data); publish(dir, settings.keepReports); return dir; },
   };
+  /** Two runs are compared only when both ran the same parts. */
+  const kindOfRun = () => `${plan?.profile ?? profile}${options.only ? ` (only ${options.only})` : ''}`;
   const last = {};
   const runTests = tools['tests.run'];
   tools['tests.run'] = async (jobs) => { const r = await runTests(jobs); last.results = r.results; last.lost = r.lost; return r; };

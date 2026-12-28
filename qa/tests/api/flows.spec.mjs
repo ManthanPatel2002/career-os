@@ -81,10 +81,10 @@ test('a resume file is read, compared and taken over; a tailored resume shows it
   const suggestion = (view.suggestions ?? [])[0];
   if (suggestion) { expect((await other.patch(`/resume-suggestions/${id(suggestion)}`, { state: 'refused' })).status).toBe(404); await me.ok('PATCH', `/resume-suggestions/${id(suggestion)}`, { state: 'refused' }); }
   const check = await me.ok('POST', `/resumes/${base}/check`, {});
-  const issue = (check.issues ?? check.check?.issues ?? [])[0];
-  expect(issue, `The check names something: ${Object.keys(check)} ${JSON.stringify(check).slice(0, 700)}`).toBeTruthy();
-  const path = `/resume-checks/${id(check) || id(check.check)}/issues/${encodeURIComponent(issue.key)}`;
-  expect((await other.patch(path, { ignored: true })).status).toBe(404);
+  const issue = check.items.flatMap((i) => i.findings)[0];
+  expect(issue, 'The check names something').toBeTruthy();
+  const path = `/resume-checks/${id(check)}/issues/${encodeURIComponent(issue.key)}`;
+  expect((await other.patch(path, { ignored: true, reason: 'qa: on purpose' })).status).toBe(404);
   await me.ok('PATCH', path, { ignored: true, reason: 'qa: on purpose' });
 });
 

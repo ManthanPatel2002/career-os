@@ -79,6 +79,19 @@ pnpm --filter @careeros/web test:e2e       # browser end-to-end (Playwright/Chro
 
 Latest results: [docs/TEST_REPORT.md](docs/TEST_REPORT.md). Reports: [new design](docs/REDESIGN_REPORT.md), [hiring posts](docs/SOCIAL_DISCOVERY_REPORT.md), [Resume studio](docs/RESUME_STUDIO_REPORT.md).
 
+## The QA agent
+
+`careerways qa` tests the whole app in a private copy with its own database, invented persons and no internet, and writes a report as a web page. It never touches your real app, your data or an outside service. Bugs that you approve can be repaired on a branch of their own.
+
+```bash
+node qa/scripts/install.mjs   # once: puts the command "careerways" into ~/.local/bin
+careerways qa --quick         # the most important things
+careerways qa                 # everything
+careerways qa --help
+```
+
+More: [qa/README.md](qa/README.md).
+
 ## Principles
 
 - No scraping of login-walled sites and no getting around CAPTCHAs, rate limits or terms of service.
