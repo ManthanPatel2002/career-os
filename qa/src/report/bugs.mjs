@@ -54,7 +54,7 @@ export function record(list, findings, /** @type {any} */ { run, ran, commit, me
   for (const b of Object.values(list.bugs)) {
     if (seen.has(b.bug_id) || !isOpen(b)) continue;
     if (['IN_PROGRESS', 'FIXED'].includes(b.status)) continue; // the Developer Agent and its check decide here
-    if (ran(b) === 'passed') { move(b, 'VERIFIED', { by: 'QA', why: `its test passes now (${String(commit).slice(0, 7)})`, run }); out.gone.push(b.bug_id); }
+    if (ran(b) === 'passed') { move(b, 'VERIFIED', { by: 'QA', why: `${b.test ? 'its test passes now' : 'a complete run called the route and did not see it again'} (${String(commit).slice(0, 7)})`, run }); out.gone.push(b.bug_id); }
   }
   return { findings: numbered, ...out };
 }

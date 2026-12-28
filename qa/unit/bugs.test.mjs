@@ -31,6 +31,13 @@ test('a repaired bug whose branch is not taken over yet does not come back as RE
   assert.deepEqual(record(l, [finding()], opts('failed', { merged: () => false })).waiting, ['QA-0001']); assert.equal(b.status, 'VERIFIED');
   assert.deepEqual(record(l, [finding()], opts('failed', { merged: () => true })).back, ['QA-0001']);
 });
+test('a suspicion without a test is closed when a complete run did not see it again', () => {
+  const l = list(); const f = finding({ kind: 'suspected_bug', test: null, endpoint: 'GET /contacts' });
+  record(l, [f], opts(null)); assert.equal(l.bugs['QA-0001'].status, 'NEW');
+  record(l, [], opts(null)); assert.equal(l.bugs['QA-0001'].status, 'NEW', 'A small run does not clear it');
+  record(l, [], opts('passed')); assert.equal(l.bugs['QA-0001'].status, 'VERIFIED'); assert.match(l.bugs['QA-0001'].history.at(-1).why, /did not see it again/);
+  assert.deepEqual(record(l, [f], opts(null)).back, ['QA-0001']);
+});
 test('no state is jumped over', () => { const l = list(); record(l, [finding()], opts('failed')); for (const s of ['IN_PROGRESS', 'FIXED', 'REOPENED']) assert.throws(() => move(l.bugs['QA-0001'], s, { by: 'x' }), /cannot become/); });
 test('failed twice is a bug, failed once and then passed is unreliable, a missing copy is a failure of the test system', () => {
   const r = (more) => ({ file: 'qa/tests/rules/money.spec.mjs', title: 'INV-5', suite: 'rules', modules: ['freelance'], status: 'failed', tries: 2, error: 'Error: wrong', tags: [], ...more });

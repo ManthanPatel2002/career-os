@@ -122,7 +122,10 @@ export async function qaRun({ profile, options, settings, screen, signal, testRo
       // A run that was stopped or lost its database is no judge: what failed there may only have been cut off.
       if (signal.aborted || last.lost) return { findings, fresh: [], back: [], gone: [], still: [] };
       const results = last.results ?? [];
-      const ran = (b) => { const t = b.test && results.find((r) => r.file === b.test.file && r.title === b.test.title); return t ? (t.status === 'flaky' ? null : t.status) : null; };
+      // A suspicion from the list of requests has no test of its own. Only a run of everything that called the route with success can clear it.
+      const calls = ['complete', 'full'].includes(kindOfRun()) && !plan.scope && !last.broken?.length ? countRequests(map.routes, readRequests(join(logs, 'requests')), outages) : null;
+      const cleared = (b) => (b.kind === 'suspected_bug' && b.endpoint && calls?.list.find((s) => s.key === b.endpoint)?.ok ? 'passed' : null);
+      const ran = (b) => { if (!b.test) return cleared(b); const t = results.find((r) => r.file === b.test.file && r.title === b.test.title); return t ? (t.status === 'flaky' ? null : t.status) : null; };
       const inCode = new Map(); for (const b of Object.values(list.bugs)) if (b.fix?.commit) inCode.set(b.bug_id, (await run('git', ['merge-base', '--is-ancestor', b.fix.commit, 'HEAD'], { cwd: ROOT })).code === 0);
       const r = record(list, findings, { run: id, ran, commit: computer?.commit, merged: (b) => inCode.get(b.bug_id) ?? true });
       saveBugs(list);
@@ -135,7 +138,7 @@ export async function qaRun({ profile, options, settings, screen, signal, testRo
   const kindOfRun = () => `${plan?.profile ?? profile}${options.only ? ` (only ${options.only})` : ''}`;
   const last = {};
   const runTests = tools['tests.run'];
-  tools['tests.run'] = async (jobs) => { const r = await runTests(jobs); last.results = r.results; last.lost = r.lost; return r; };
+  tools['tests.run'] = async (jobs) => { const r = await runTests(jobs); last.results = r.results; last.lost = r.lost; last.broken = r.broken; return r; };
 
   async function stopLeftoverIfOther() { if (existsSync(inLocal('copy.json'))) { log('closing the copy that an earlier run left open'); await stopLeftover({ settings }); } }
   onEnd(async () => { if (services && !options.keep) { await emptyDatabases({ client: services.client, ports: settings.ports, tests: true }).catch(() => {}); } });
