@@ -10,7 +10,7 @@ const ALL = ['max_tokens', 'temperature', 'reasoning', 'response_format', 'struc
 const chat = (id, params, more = {}) => ({ id, name: id, context_length: 131072, architecture: { input_modalities: ['text'], output_modalities: ['text'] }, pricing: { prompt: '0', completion: '0' }, top_provider: { max_completion_tokens: 32000 }, supported_parameters: params, expiration_date: null, ...more });
 const MODELS = () => [
   chat('nvidia/nemotron-3-ultra-550b-a55b:free', ['max_tokens', 'temperature', 'reasoning', 'tools', 'tool_choice'], { reasoning: { mandatory: false, supported_efforts: ['high', 'medium', 'none'] } }),
-  chat('nvidia/nemotron-3.5-super-vl:free', ALL),
+  chat('nvidia/nemotron-3.5-super-vl:free', ALL, { reasoning: { mandatory: false } }),
   chat('nvidia/nemotron-3.5-lightning:free', ['max_tokens', 'temperature', 'tools', 'tool_choice']),
   chat('prime-intellect/intellect-4:free', ALL, { reasoning: { mandatory: true, supported_efforts: ['max', 'high', 'low'] } }),
   chat('z-ai/glm-5.3:free', ALL, { reasoning: { mandatory: true, supported_efforts: [] } }),

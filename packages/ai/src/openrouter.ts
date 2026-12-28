@@ -43,6 +43,8 @@ export function errorOf(status: number, body: any, headers: { get(name: string):
     const at = retryTime(headers, now);
     // The daily limit names itself, or its waiting time is far away.
     const daily = /per[- ]day|daily|free-models-per-day/i.test(said) || (at !== null && +at - now > 10 * MINUTE);
+    // Too many people use the free model at its service. That says nothing about your own requests.
+    if (!daily && (/upstream/i.test(said) || String(e.metadata?.limit_source ?? '').startsWith('upstream'))) return make('busy', at);
     return daily ? make('quota_day', at ?? nextUtcDay(new Date(now))) : make('rate_minute', at ?? new Date(now + MINUTE));
   }
   if (code === 401) return make('key');
@@ -161,7 +163,8 @@ export class OpenRouterClient {
       provider: this.routing(m, q.keepNothing),
       ...(can('max_tokens') ? { max_tokens: m.maxOutput ? Math.min(want, m.maxOutput) : want } : {}),
       ...(can('temperature') && q.temperature !== undefined ? { temperature: q.temperature } : {}),
-      ...(can('reasoning') && m.reasoning ? { reasoning: { ...(effort ? { effort } : {}), exclude: true } } : {}),
+      // A model that names no steps thinks at full length unless it is told not to. For ten adverts that took more than a minute.
+      ...(can('reasoning') && m.reasoning ? { reasoning: { ...(effort ? { effort } : m.reasoning.mandatory ? {} : { enabled: false }), exclude: true } } : {}),
     };
     if (q.mode === 'schema') body.response_format = { type: 'json_schema', json_schema: { name: 'answer', strict: true, schema: q.schema ?? { type: 'object' } } };
     if (q.mode === 'object') body.response_format = { type: 'json_object' };

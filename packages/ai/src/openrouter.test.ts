@@ -55,6 +55,8 @@ describe('what goes out', () => {
     expect(b.response_format).toEqual({ type: 'json_object' });
     expect(c).toMatchObject({ tools: [{ function: { name: 'answer' } }], tool_choice: { function: { name: 'answer' } }, reasoning: { effort: 'none', exclude: true } });
     expect(c).not.toHaveProperty('response_format');
+    // This one names no steps, and thinks at full length unless it is told not to.
+    expect(a.reasoning).toEqual({ enabled: false, exclude: true });
   });
   it('a model that must think gets more room and low effort', async () => {
     or.reply = 'ok';
@@ -128,6 +130,8 @@ describe('faults', () => {
   it('the waiting time comes from the service; without one it is one minute, or the next day in UTC', () => {
     const now = Date.parse('2026-12-23T10:00:00Z');
     const at = (body: object, h = {}) => errorOf(429, { error: body }, new Headers(h), now);
+    // The free model is overloaded at its service (a real answer of 2026-12-28): not your own limit.
+    expect(at({ message: 'Provider returned error', code: 429, metadata: { raw: 'z-ai/glm-5.3:free is temporarily rate-limited upstream. Please retry shortly, or add your own provider key', provider_error_code: 'overloaded', limit_source: 'upstream_provider_shared_pool' } })).toMatchObject({ kind: 'busy', tryNextModel: true });
     expect(at({ code: 429 }, { 'retry-after': '20' })).toMatchObject({ kind: 'rate_minute', retryAt: new Date(now + 20_000) });
     expect(at({ code: 429 })).toMatchObject({ kind: 'rate_minute', retryAt: new Date(now + 60_000) });
     expect(at({ message: 'free-models-per-day' })).toMatchObject({ kind: 'quota_day', retryAt: new Date('2026-12-24T00:00:00Z') });
@@ -155,7 +159,7 @@ describe('models', () => {
     const ago = (min: number) => new Date(+now - min * 60_000);
     const states = (checks: ModelCheck[]) => Object.fromEntries(rankModels('read', 'public', models, checks, free, now).map((m) => [m.id.split('/')[1], m.state]));
     expect(states([])).toEqual({ 'nemotron-3.5-super-vl:free': 'untested', 'intellect-4:free': 'untested', 'particle-1:free': 'untested', 'glm-5.3:free': 'untested' });
-    expect(states([{ model: 'nvidia/nemotron-3.5-super-vl:free', at: ago(30), ok: false, kind: 'busy' }, { model: 'prime-intellect/intellect-4:free', at: ago(90), ok: false, kind: 'busy' }, { model: 'z-ai/glm-5.3:free', at: ago(90), ok: false, kind: 'format' }, { model: 'google/gemma-4-31b-it:free', at: ago(1), ok: true }]))
+    expect(states([{ model: 'nvidia/nemotron-3.5-super-vl:free', at: ago(5), ok: false, kind: 'busy' }, { model: 'prime-intellect/intellect-4:free', at: ago(30), ok: false, kind: 'busy' }, { model: 'z-ai/glm-5.3:free', at: ago(90), ok: false, kind: 'format' }, { model: 'google/gemma-4-31b-it:free', at: ago(1), ok: true }]))
       .toEqual({ 'nemotron-3.5-super-vl:free': 'failed', 'intellect-4:free': 'untested', 'particle-1:free': 'untested', 'glm-5.3:free': 'failed', 'gemma-4-31b-it:free': 'ready' });
   });
   it('a model that ended, is gone or was switched off is not used, with the reason', () => {

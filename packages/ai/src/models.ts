@@ -72,9 +72,9 @@ export interface Ranked {
   mode: AnswerMode;
 }
 
-/** A failed test counts for so long. A busy service may answer an hour later; a wrong form does not change that fast. */
-const PASSING = ['busy', 'timeout', 'rate_minute', 'empty', 'cut'];
-export const testIsOver = (c: ModelCheck, now: Date): boolean => !c.ok && +now - +new Date(c.at) > (PASSING.includes(c.kind ?? '') ? 3600_000 : 7 * 86400_000);
+/** A failed test counts for so long. A busy service may answer ten minutes later; a wrong form does not change that fast. */
+const PASSING: Record<string, number> = { busy: 600_000, rate_minute: 600_000, timeout: 3600_000, empty: 3600_000, cut: 3600_000 };
+export const testIsOver = (c: ModelCheck, now: Date): boolean => !c.ok && +now - +new Date(c.at) > (PASSING[c.kind ?? ''] ?? 7 * 86400_000);
 
 /** Why this model may not do this work, or null. Tests are not looked at here. */
 export function unfit(m: ModelInfo | null, work: AiWork, data: TextClass, choice: ModelChoice, now = new Date()): string | null {
