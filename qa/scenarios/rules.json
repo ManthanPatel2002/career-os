@@ -1,0 +1,362 @@
+[
+ {
+  "id": "FRE-1",
+  "module": "freelance",
+  "severity": "HIGH",
+  "rule": "A lead moves only to a sensible next step; a jump is refused.",
+  "source": {
+   "file": "docs/FREELANCE.md",
+   "quote": "skips such as New lead → Won are refused"
+  }
+ },
+ {
+  "id": "FRE-2",
+  "module": "freelance",
+  "severity": "MEDIUM",
+  "rule": "“In progress” and “Completed” follow the project and cannot be set by hand.",
+  "source": {
+   "file": "docs/FREELANCE.md",
+   "quote": "They cannot be set by hand."
+  }
+ },
+ {
+  "id": "FRE-3",
+  "module": "freelance",
+  "severity": "HIGH",
+  "rule": "A proposal that was sent cannot be changed.",
+  "source": {
+   "file": "docs/FREELANCE.md",
+   "quote": "A sent proposal is locked."
+  }
+ },
+ {
+  "id": "FRE-4",
+  "module": "freelance",
+  "severity": "MEDIUM",
+  "rule": "The same job is added to the freelance board only once.",
+  "source": {
+   "file": "docs/FREELANCE.md",
+   "quote": "the same job is never added twice"
+  }
+ },
+ {
+  "id": "FRE-5",
+  "module": "freelance",
+  "severity": "HIGH",
+  "rule": "A written proposal never names a price or a time.",
+  "source": {
+   "file": "docs/FREELANCE.md",
+   "quote": "never contains a price or timeline"
+  }
+ },
+ {
+  "id": "FRE-6",
+  "module": "freelance",
+  "severity": "MEDIUM",
+  "rule": "Changing an agreed scope keeps the agreed text and asks for a new agreement.",
+  "source": {
+   "file": "docs/FREELANCE.md",
+   "quote": "Changing the scope afterwards keeps the agreed text and asks for a new agreement"
+  }
+ },
+ {
+  "id": "INV-1",
+  "module": "invoices",
+  "severity": "HIGH",
+  "rule": "An invoice number is never used twice, also not by two calls at the same moment.",
+  "source": {
+   "file": "docs/FREELANCE.md",
+   "quote": "A number is never used twice."
+  }
+ },
+ {
+  "id": "INV-2",
+  "module": "invoices",
+  "severity": "MEDIUM",
+  "rule": "The next number goes on with your own pattern.",
+  "source": {
+   "file": "docs/FREELANCE.md",
+   "quote": "`2026-014` → `2026-015`"
+  }
+ },
+ {
+  "id": "INV-3",
+  "module": "invoices",
+  "severity": "HIGH",
+  "rule": "A payment is never larger than the open amount, also not by two payments at the same moment.",
+  "source": {
+   "file": "docs/FREELANCE.md",
+   "quote": "Payments can be partial, never more than the open amount."
+  }
+ },
+ {
+  "id": "INV-4",
+  "module": "invoices",
+  "severity": "HIGH",
+  "rule": "A sent invoice can only be cancelled.",
+  "source": {
+   "file": "docs/FREELANCE.md",
+   "quote": "Once you record it as sent, it can only be cancelled."
+  }
+ },
+ {
+  "id": "INV-5",
+  "module": "invoices",
+  "severity": "HIGH",
+  "rule": "Earned = received, less the tax in it and the costs.",
+  "source": {
+   "file": "docs/FREELANCE.md",
+   "quote": "*Earned so far* is what you received, less the tax in it and your costs."
+  }
+ },
+ {
+  "id": "INV-6",
+  "module": "invoices",
+  "severity": "HIGH",
+  "rule": "Amounts in different currencies are never added together.",
+  "source": {
+   "file": "docs/FREELANCE.md",
+   "quote": "Amounts in different currencies are never added together."
+  }
+ },
+ {
+  "id": "APP-1",
+  "module": "applications",
+  "severity": "HIGH",
+  "rule": "“Applied” needs your own confirmation, and sets a follow-up in 7 days.",
+  "source": {
+   "file": "docs/ARCHITECTURE.md",
+   "quote": "requires `confirmSubmittedByUser: true`, which sets `appliedAt` and a 7-day follow-up"
+  }
+ },
+ {
+  "id": "APP-2",
+  "module": "applications",
+  "severity": "MEDIUM",
+  "rule": "The same job is not tracked twice, unless you say so.",
+  "source": {
+   "file": "docs/ARCHITECTURE.md",
+   "quote": "duplicate → 409 unless forced"
+  }
+ },
+ {
+  "id": "APP-3",
+  "module": "applications",
+  "severity": "MEDIUM",
+  "rule": "A day in the future cannot be the day you applied.",
+  "source": {
+   "file": "apps/api/src/modules/applications/applications.ts",
+   "quote": "The submission date cannot be in the future."
+  }
+ },
+ {
+  "id": "MAT-1",
+  "module": "matching",
+  "severity": "HIGH",
+  "rule": "The match is a sum of eight parts, from 0 to 100, with the documented weights.",
+  "source": {
+   "file": "docs/ARCHITECTURE.md",
+   "quote": "default 25/20/15/15/10/5/5/5: skills, experience, projects, responsibilities, seniority, location, pay, other"
+  }
+ },
+ {
+  "id": "MAT-2",
+  "module": "matching",
+  "severity": "MEDIUM",
+  "rule": "What a listing does not say has no weight and gives no points.",
+  "source": {
+   "file": "packages/shared/src/listing-match.test.ts",
+   "quote": "gives a part that is not mentioned no points and no weight"
+  }
+ },
+ {
+  "id": "MAT-3",
+  "module": "matching",
+  "severity": "HIGH",
+  "rule": "A confirmed skill counts fully, an unconfirmed one 60 %.",
+  "source": {
+   "file": "docs/ARCHITECTURE.md",
+   "quote": "unverified (extracted) matches count at 60%"
+  }
+ },
+ {
+  "id": "MAT-4",
+  "module": "matching",
+  "severity": "MEDIUM",
+  "rule": "A job outside your field scores low, also when the years fit.",
+  "source": {
+   "file": "docs/ARCHITECTURE.md",
+   "quote": "scores low even if its years match"
+  }
+ },
+ {
+  "id": "MAT-5",
+  "module": "matching",
+  "severity": "MEDIUM",
+  "rule": "The same data always give the same number.",
+  "source": {
+   "file": "docs/ARCHITECTURE.md",
+   "quote": "`computeMatch` in `@careeros/shared` is a pure function"
+  }
+ },
+ {
+  "id": "RES-1",
+  "module": "resume",
+  "severity": "HIGH",
+  "rule": "A save from an older window is refused, so nothing is lost silently.",
+  "source": {
+   "file": "docs/ARCHITECTURE.md",
+   "quote": "`rev` refuses a save from an older window."
+  }
+ },
+ {
+  "id": "RES-2",
+  "module": "resume",
+  "severity": "HIGH",
+  "rule": "An approved version is never rewritten.",
+  "source": {
+   "file": "docs/ARCHITECTURE.md",
+   "quote": "writes a complete `resume_versions` record that nothing rewrites"
+  }
+ },
+ {
+  "id": "MSG-1",
+  "module": "messages",
+  "severity": "HIGH",
+  "rule": "A message says “I applied” only when the application is recorded as sent.",
+  "source": {
+   "file": "docs/MESSAGE_GENERATOR.md",
+   "quote": "Says \"I've applied\" only if an application for that job is recorded as submitted"
+  }
+ },
+ {
+  "id": "MSG-2",
+  "module": "messages",
+  "severity": "MEDIUM",
+  "rule": "A connection note has at most 300 characters.",
+  "source": {
+   "file": "docs/MESSAGE_GENERATOR.md",
+   "quote": "300 characters; the concise version stays under 200"
+  }
+ },
+ {
+  "id": "MSG-3",
+  "module": "messages",
+  "severity": "HIGH",
+  "rule": "LinkedIn messages are never sent by the app; only you can say that you sent one.",
+  "source": {
+   "file": "docs/MESSAGE_GENERATOR.md",
+   "quote": "LinkedIn and platform messages are never sent by CareerOS."
+  }
+ },
+ {
+  "id": "MSG-4",
+  "module": "messages",
+  "severity": "HIGH",
+  "rule": "What a resume file says is not used in a message before you confirm it.",
+  "source": {
+   "file": "docs/MESSAGE_GENERATOR.md",
+   "quote": "Items read from a CV and not yet reviewed are not used."
+  }
+ },
+ {
+  "id": "MSG-5",
+  "module": "messages",
+  "severity": "HIGH",
+  "rule": "No message is written to somebody marked “Do not contact”.",
+  "source": {
+   "file": "apps/api/src/modules/messages/messages.ts",
+   "quote": "This contact is marked Do Not Contact."
+  }
+ },
+ {
+  "id": "GRO-1",
+  "module": "growth",
+  "severity": "MEDIUM",
+  "rule": "A goal about a skill is reached by proven work; you cannot tick it.",
+  "source": {
+   "file": "docs/GROWTH.md",
+   "quote": "You cannot tick it yourself."
+  }
+ },
+ {
+  "id": "GRO-2",
+  "module": "growth",
+  "severity": "MEDIUM",
+  "rule": "Finishing a course does not prove a skill.",
+  "source": {
+   "file": "docs/GROWTH.md",
+   "quote": "Finishing something never makes a skill proven."
+  }
+ },
+ {
+  "id": "GRO-3",
+  "module": "growth",
+  "severity": "MEDIUM",
+  "rule": "Progress without anything to measure is not guessed.",
+  "source": {
+   "file": "docs/GROWTH.md",
+   "quote": "Without either it is \"Not measured yet\", never a guess."
+  }
+ },
+ {
+  "id": "JOU-1",
+  "module": "journal",
+  "severity": "HIGH",
+  "rule": "A sensitive entry never gets into a review text.",
+  "source": {
+   "file": "docs/WORK_JOURNAL.md",
+   "quote": "in the period and not sensitive"
+  }
+ },
+ {
+  "id": "JOU-2",
+  "module": "journal",
+  "severity": "HIGH",
+  "rule": "Goals about another job, pay or freelance work never appear in a review.",
+  "source": {
+   "file": "docs/WORK_JOURNAL.md",
+   "quote": "Goals about finding another job, pay or freelance work never appear in a draft."
+  }
+ },
+ {
+  "id": "POS-1",
+  "module": "posts",
+  "severity": "MEDIUM",
+  "rule": "A person who looks for work is not an opening.",
+  "source": {
+   "file": "docs/HIRING_POSTS.md",
+   "quote": "\"I am looking for a job\", advice and closed positions never become openings."
+  }
+ },
+ {
+  "id": "POS-2",
+  "module": "posts",
+  "severity": "MEDIUM",
+  "rule": "The original text of a post never changes, also when you correct details.",
+  "source": {
+   "file": "docs/HIRING_POSTS.md",
+   "quote": "the original text is never changed"
+  }
+ },
+ {
+  "id": "POS-3",
+  "module": "posts",
+  "severity": "HIGH",
+  "rule": "An address of LinkedIn, Naukri or Indeed is never opened.",
+  "source": {
+   "file": "docs/HIRING_POSTS.md",
+   "quote": "It does not open LinkedIn, Naukri, Indeed and similar sites"
+  }
+ },
+ {
+  "id": "ANA-1",
+  "module": "analytics",
+  "severity": "MEDIUM",
+  "rule": "No percentage is shown under 10 records.",
+  "source": {
+   "file": "docs/ARCHITECTURE.md",
+   "quote": "no percentage under 10 records"
+  }
+ }
+]

@@ -38,7 +38,7 @@ test('Workflow 2: from a hiring post to a message for the recruiter; nothing is 
   });
   const all = JSON.stringify(await me.ok('GET', '/outreach'));
   expect(all, 'The changed text is kept').toContain('Changed by hand');
-  const stored = await db.collection('outreaches').findOne({ body: /Changed by hand/ }) ?? await db.collection('outreach').findOne({ body: /Changed by hand/ });
+  const stored = await db.collection('outreach_messages').findOne({ body: /Changed by hand/ });
   expect(stored?.sentAt ?? null, `The draft ${draft} is not marked as sent`).toBeNull();
   expect((await world.get()).sent, 'No email left').toEqual([]);
 });

@@ -152,9 +152,14 @@ test('Workflow 3: a resume is written step by step, downloaded as PDF, Word and 
     const before = await me.ok('GET', `/applications/${a._id}`);
     await me.ok('PATCH', `/resumes/${id}`, { summary: 'A completely new text that nobody was sent.' });
     const after = await me.ok('GET', `/applications/${a._id}`);
-    expect(after.resume, 'The application keeps exactly the version that was used').toEqual(before.resume);
+    // The status and "there is a newer one" speak of the resume today, not of what was sent.
+    const sent = ({ status: _s, newest: _n, ...r }) => r;
+    expect(sent(after.resume), 'The application keeps exactly the version that was used').toEqual(sent(before.resume));
+    const kept = await me.ok('GET', `/applications/${a._id}/versions/${after.versions[0].version}`);
+    expect(JSON.stringify(kept.resume), 'The stored copy holds the text that was sent').toContain('booking systems for clinics');
+    expect(JSON.stringify(kept.resume), 'and not the new one').not.toContain('that nobody was sent');
     await page.goto(`/applications/${a._id}`);
-    await expect(page.getByText('qa_resume_001').first()).toBeVisible();
+    await expect(page.locator('select', { hasText: 'qa_resume_001' }).first(), 'The page of the application names the resume').toBeVisible();
   });
 });
 

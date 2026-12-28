@@ -3,7 +3,7 @@ import { ObjectId, about, control, expect, test, until } from '../fixtures/qa.mj
 import { opening } from '../fixtures/furnish.mjs';
 import { researchInPage, sites } from '../fixtures/steps.mjs';
 
-const runsOf = (db, rule) => db.collection('automationruns').find({ ruleId: new ObjectId(rule) }).sort({ createdAt: 1 }).toArray();
+const runsOf = (db, rule) => db.collection('automation_runs').find({ ruleId: new ObjectId(rule) }).sort({ createdAt: 1 }).toArray();
 const HOUR = 3600_000;
 
 test('Workflow 12: a planned task whose time passed while the computer was off is made up once, an old one is listed as missed', { tag: ['@scheduler', '@sev-high', '@db', '@con-redis', '@con-worker'] }, async ({ app: page, me, db }) => {
@@ -13,11 +13,11 @@ test('Workflow 12: a planned task whose time passed while the computer was off i
   await control('server-off');
   try {
     // While everything is off, the last run is moved into the past, as if the computer had been off for that long.
-    await db.collection('automationrules').updateOne({ _id: new ObjectId(d) }, { $set: { lastScheduledFor: new Date(Date.now() - 5 * HOUR), createdAt: new Date(Date.now() - 48 * HOUR) } });
-    await db.collection('automationrules').updateOne({ _id: new ObjectId(y) }, { $set: { createdAt: new Date(Date.now() - 800 * 24 * HOUR) }, $unset: { lastScheduledFor: '', lastRunAt: '' } });
+    expect((await db.collection('automation_rules').updateOne({ _id: new ObjectId(d) }, { $set: { lastScheduledFor: new Date(Date.now() - 5 * HOUR), createdAt: new Date(Date.now() - 48 * HOUR) } })).matchedCount, 'The time of the task was moved').toBe(1);
+    expect((await db.collection('automation_rules').updateOne({ _id: new ObjectId(y) }, { $set: { createdAt: new Date(Date.now() - 800 * 24 * HOUR) }, $unset: { lastScheduledFor: '', lastRunAt: '' } })).matchedCount, 'The time of the task was moved').toBe(1);
   } finally { await control('server-on'); }
   const done = await until('The task that was missed a short time ago', async () => (await runsOf(db, d)).find((r) => r.trigger === 'catch_up' && r.status !== 'running'), { ms: 60_000 });
-  expect(done.status, 'The task was made up').toBe('success');
+  expect(done.status, 'The task was made up').toBe('succeeded');
   const old = await until('The old task', async () => (await runsOf(db, y))[0], { ms: 30_000 });
   expect(old.status, 'What is too old is listed as missed, not started late').toBe('missed');
   await control('restart');
