@@ -173,7 +173,7 @@ test('Workflow 4: the same research again brings the new openings, no double one
     return researchInPage(page, 'React developer jobs');
   });
   await expect(page.locator('article'), 'Three openings, none twice').toHaveCount(3);
-  await expect(page.getByRole('heading', { name: 'Senior React Developer' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Senior React Developer' }).first()).toBeVisible();
   const jobs = await db.collection('jobs').find({ userId: { $in: [me.id, new (await import('../fixtures/qa.mjs')).ObjectId(me.id)] } }).toArray();
   expect(jobs.length, 'The database holds each opening once').toBe(3);
   expect(jobs.find((j) => /qa_opportunity_001/.test(j.company))?.description, 'The changed text is stored').toContain('changed text');

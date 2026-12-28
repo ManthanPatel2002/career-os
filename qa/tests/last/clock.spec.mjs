@@ -30,7 +30,7 @@ test('Workflow 12: a planned task whose time passed while the computer was off i
 test('a restart in the middle of a research keeps what was found, and the research does not hang', { tag: ['@researcher', '@scheduler', '@sev-high', '@db', '@con-worker'] }, async ({ app: page, me, world }) => {
   await sites(me, world, { remotive: { jobs: [opening('1')] }, himalayas: { hold: true, jobs: [opening('2')] } });
   const id = await researchInPage(page, 'React developer jobs', null);
-  await expect(page.getByRole('heading', { name: 'React Developer' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'React Developer' }).first()).toBeVisible();
   page.watcher.allow(/.*/); // The open page loses its connection now, as it does on a real restart.
   await control('restart');
   await world.set({ sites: { himalayas: { hold: false } } });

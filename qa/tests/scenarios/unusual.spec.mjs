@@ -78,7 +78,7 @@ test('the last allowed value is accepted, the next one is refused', T('applicati
 });
 test('two persons use the same browser one after the other: the second sees nothing of the first', T('auth', 'security', 'sev-critical'), async ({ app: page, me, other, context }) => {
   await me.ok('POST', '/contacts', { name: 'qa_only_for_the_first', category: 'mentor' });
-  await page.goto('/contacts'); await expect(page.getByText('qa_only_for_the_first')).toBeVisible();
+  await page.goto('/contacts'); await expect(page.getByText('qa_only_for_the_first').first()).toBeVisible();
   await other.ok('PUT', '/settings/onboarding', { finished: true });
   await page.goto('about:blank'); // nothing of the first person is still loading
   await context.clearCookies(); await context.addCookies((await stateOf(other)).cookies);
