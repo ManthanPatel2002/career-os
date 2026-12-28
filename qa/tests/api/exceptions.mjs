@@ -13,8 +13,8 @@ const at = (f) => `Tested in qa/tests/${f}.`;
 const flows = at('api/flows.spec.mjs');
 export const OWN_TEST = {
   'DELETE /auth/sessions/:id': at('security/login.spec.mjs'), 'GET /backup/:name/file': flows, 'POST /backup/:name/check': flows, 'POST /backup/:name/restore': flows, 'DELETE /backup/:name': flows,
-  'PATCH /mcp/servers/:id/tools/:name': at('integrations/mcp.spec.mjs'), 'POST /mcp/servers/:id/tools/:name/call': at('integrations/mcp.spec.mjs'), 'POST /contacts/merges/:id/undo': flows, 'PATCH /resume-checks/:id/issues/:key': flows, 'PATCH /resume-suggestions/:id': flows,
-  'POST /github/repos/:id/include': at('integrations/github.spec.mjs'), 'DELETE /email/scheduled/:id': at('integrations/gmail.spec.mjs'), 'PATCH /email/messages/:id': at('integrations/gmail.spec.mjs'), 'DELETE /freelance/projects/:id/log/:kind/:entry': flows, 'DELETE /freelance/invoices/:id/payments/:payment': flows, 'DELETE /job-sources/custom/:key': flows,
+  'PATCH /mcp/servers/:id/tools/:name': at('integrations/services.spec.mjs'), 'POST /mcp/servers/:id/tools/:name/call': at('integrations/mcp.spec.mjs'), 'POST /contacts/merges/:id/undo': flows, 'PATCH /resume-checks/:id/issues/:key': flows, 'PATCH /resume-suggestions/:id': flows,
+  'POST /github/repos/:id/include': at('integrations/services.spec.mjs'), 'DELETE /email/scheduled/:id': at('integrations/gmail.spec.mjs'), 'PATCH /email/messages/:id': at('integrations/gmail.spec.mjs'), 'DELETE /freelance/projects/:id/log/:kind/:entry': flows, 'DELETE /freelance/invoices/:id/payments/:payment': flows, 'DELETE /job-sources/custom/:key': flows,
   'GET /applications/:id/versions/:version': flows, 'GET /freelance/projects/:id/scope/export': flows, 'GET /freelance/:id/proposal/compare': flows, 'GET /freelance/:id/proposal/export': flows, 'GET /inbox/thread': flows,
   'GET /capture/check': flows, 'GET /resumes/:id/tailoring': flows, 'GET /resumes/:id/file': flows, 'GET /resumes/:id/import': flows,
 };

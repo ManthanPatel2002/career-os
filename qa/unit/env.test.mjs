@@ -55,3 +55,11 @@ test('a new name in the settings of the server is found by itself', () => {
   assert.ok(names.length > 25);
   for (const n of ['CAREEROS_MASTER_KEY', 'MONGODB_URI', 'GOOGLE_CLIENT_SECRET', 'ADZUNA_APP_KEY']) assert.ok(names.includes(n), n);
 });
+
+test('server and worker of the copy can read what the other one locked, also after a restart', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'qa-key-'));
+  const key = (part) => copyEnv({ ports, db: 'careerways_qa_app', storage: dir, logs: dir, names: [], part }).CAREEROS_MASTER_KEY;
+  assert.equal(key('server'), key('worker'));
+  assert.equal(key('server'), key('server'));
+  assert.match(key('server'), /^qa-made-up-/);
+});

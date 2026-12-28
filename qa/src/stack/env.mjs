@@ -18,13 +18,16 @@ export function configNames(root = ROOT) {
 const KEEP = ['PATH', 'HOME', 'USER', 'LANG', 'LC_ALL', 'TMPDIR', 'TMP', 'TEMP', 'SystemRoot', 'DISPLAY', 'XAUTHORITY', 'WAYLAND_DISPLAY', 'XDG_RUNTIME_DIR', 'LD_LIBRARY_PATH', 'PLAYWRIGHT_BROWSERS_PATH', 'DOCKER_HOST', 'NODE_PATH'];
 export const bareEnv = (from = process.env) => Object.fromEntries(KEEP.filter((k) => from[k] !== undefined).map((k) => [k, from[k]]));
 
+/** One key for the whole run: server and worker, also after a restart, must be able to read what the other one locked. */
+const MASTER = `${FAKE}master-key-${randomBytes(16).toString('hex')}`;
+
 /** Folders, not keys. An empty text would mean "the folder I stand in". */
 const NOT_EMPTY = ['BACKUP_DIR', 'BACKUP_DIR_NAME'];
 /** Every key of the server set to empty, and a made-up master key. A name that is set, even to nothing, is not taken from .env. */
 export function emptyKeys(root = ROOT) {
   const out = {};
   for (const { name, hasDefault } of configNames(root)) if (!hasDefault && !NOT_EMPTY.includes(name)) out[name] = '';
-  out.CAREEROS_MASTER_KEY = `${FAKE}master-key-${randomBytes(16).toString('hex')}`;
+  out.CAREEROS_MASTER_KEY = MASTER;
   return out;
 }
 
