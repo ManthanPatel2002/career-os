@@ -36,7 +36,7 @@ function Schedule({ s, save, busy }: { s: any; save: (b: object) => void; busy: 
     if (o.desktop) await askDesktop();
     const p = prefsOf(settings.data?.notifications);
     return api('/settings/notifications', { method: 'PUT', body: { ...p, ...(o.highMatchThreshold != null ? { highMatchThreshold: o.highMatchThreshold } : {}), ...(o.desktop != null ? { types: { ...p.types, ...(o.desktop ? { high_match: true } : {}) }, channels: { high_match: o.desktop ? 'app_desktop' : 'app' } } : {}) } });
-  }, { invalidate: [['settings'], ['automation-scan']], success: 'Saved' });
+  }, { invalidate: [['settings'], ['automation-scan']], wait: true, success: 'Saved' });
   const [time, setTime] = useState(sc.time);
   useEffect(() => setTime(sc.time), [sc.time]);
   return (
