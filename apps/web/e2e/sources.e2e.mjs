@@ -9,7 +9,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { call, register, toastOf, useStack } from './harness.mjs';
 
-const { chromium } = createRequire(import.meta.url)('playwright');
+const { chromium } = createRequire(import.meta.url)(process.env.E2E_PLAYWRIGHT ?? 'playwright');
 const google = mkdtempSync(join(tmpdir(), 'careeros-fake-google-'));
 const profile = mkdtempSync(join(tmpdir(), 'careeros-button-'));
 const x = useStack('sources', 11, { env: { NODE_OPTIONS: `--require ${join(import.meta.dirname, 'fake-google.cjs')}`, FAKE_GOOGLE_DIR: google, GOOGLE_CLIENT_ID: 'fixture', GOOGLE_CLIENT_SECRET: 'fixture', FAKE_CLOSED: '1' } });
@@ -80,7 +80,9 @@ describe('Where posts come from', () => {
     await page.keyboard.press('Escape');
   });
 
-  test('the browser button: a key, the settings, one click sends the selected text, a removed key stops', async () => {
+  // Google Chrome no longer loads an extension from a folder. Only the test browser does.
+  const noExtension = process.env.E2E_NO_EXTENSION ? 'this browser cannot load an extension from a folder' : false;
+  test('the browser button: a key, the settings, one click sends the selected text, a removed key stops', { skip: noExtension }, async () => {
     await page.goto(`${WEB}/accounts?open=browser_button`);
     await button('Make a key', dialog()).click();
     const key = await dialog().getByLabel('New key').inputValue();
@@ -88,7 +90,7 @@ describe('Where posts come from', () => {
     // A page with a post, on this computer. Its script would notice any code of the extension that changes the page.
     const site = createServer((_q, r) => { r.setHeader('content-type', 'text/html'); r.end(`<title>FIXTURE community</title><p id="p">${POST}</p>`); });
     await new Promise((done) => site.listen(3199, '127.0.0.1', done));
-    const ctx = await chromium.launchPersistentContext(profile, { channel: 'chromium', args: [`--disable-extensions-except=${button$}`, `--load-extension=${button$}`] });
+    const ctx = await chromium.launchPersistentContext(profile, { ...(process.env.E2E_BROWSER ? { executablePath: process.env.E2E_BROWSER } : { channel: 'chromium' }), args: [`--disable-extensions-except=${button$}`, `--load-extension=${button$}`] });
     try {
       const sw = ctx.serviceWorkers()[0] ?? (await ctx.waitForEvent('serviceworker'));
       const id = new URL(sw.url()).host;

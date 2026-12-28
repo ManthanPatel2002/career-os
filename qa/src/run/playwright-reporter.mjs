@@ -1,0 +1,28 @@
+import { relative } from 'node:path';
+import { cut, say } from './reporters.mjs';
+
+const root = process.env.QA_ROOT ?? process.cwd();
+/** Notes that a test leaves for the report: test.info().annotations with a type "qa:…". */
+const notes = (list) => Object.fromEntries(list.filter((a) => a.type.startsWith('qa:')).map((a) => { let v = a.description; try { v = JSON.parse(v); } catch { /* plain text */ } return [a.type.slice(3), v]; }));
+/** The named steps of a test, up to the one that failed: they are the way to see the fault again. */
+const stepsOf = (list, out = []) => { for (const s of list) { if (s.category !== 'test.step') continue; out.push(s.error ? `${s.title}  ← here` : s.title); if (s.steps?.length && s.error) stepsOf(s.steps, out); } return out; };
+export default class {
+  onBegin(_c, suite) { say({ t: 'plan', n: suite.allTests().length }); }
+  onTestBegin(test) { say({ t: 'now', title: test.titlePath().slice(3).join(' > '), tags: test.tags }); }
+  onError(e) { say({ t: 'broken', error: cut(e.stack ?? e.message) }); }
+  onTestEnd(test, result) {
+    const last = result.status === test.expectedStatus || result.status === 'skipped' || result.retry >= test.retries;
+    if (!last) return;
+    const first = test.results[0];
+    const ok = result.status === test.expectedStatus;
+    const files = test.results.flatMap((r) => r.attachments.filter((a) => a.path).map((a) => ({ name: a.name, path: a.path, type: a.contentType })));
+    say({
+      t: 'result', project: test.parent.project()?.name, file: relative(root, test.location.file), line: test.location.line, title: test.titlePath().slice(3).join(' > '), tags: test.tags,
+      status: result.status === 'skipped' ? 'skipped' : ok ? (result.retry ? 'flaky' : 'passed') : 'failed', ms: result.duration, tries: result.retry + 1,
+      error: ok && !result.retry ? undefined : cut((ok ? first : result).errors.map((e) => e.stack ?? e.message ?? e.value).join('\n\n')),
+      steps: ok ? undefined : stepsOf(result.steps),
+      why: result.status === 'skipped' ? test.annotations.find((a) => a.type === 'skip')?.description : undefined,
+      notes: notes([...test.annotations, ...result.annotations ?? []]), files: files.length ? files : undefined,
+    });
+  }
+}

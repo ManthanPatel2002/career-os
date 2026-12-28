@@ -1,0 +1,226 @@
+{
+ "POST /freelance/invoices/:id/sent": {
+  "decision": "used, address built while the page runs",
+  "why": "The invoice card adds the last part itself (apps/web/src/components/client-invoices.tsx)."
+ },
+ "POST /freelance/invoices/:id/cancel": {
+  "decision": "used, address built while the page runs",
+  "why": "The invoice card adds the last part itself (apps/web/src/components/client-invoices.tsx)."
+ },
+ "POST /freelance/invoices/:id/payments": {
+  "decision": "used, address built while the page runs",
+  "why": "The invoice card adds the last part itself (apps/web/src/components/client-invoices.tsx)."
+ },
+ "DELETE /freelance/invoices/:id/payments/:payment": {
+  "decision": "used, address built while the page runs",
+  "why": "The invoice card adds the last part itself (apps/web/src/components/client-invoices.tsx)."
+ },
+ "GET /career-documents/:id/file": {
+  "decision": "used, address comes from the server",
+  "why": "The document library sends each entry with the address to open or delete it (apps/web/src/app/(app)/documents/page.tsx)."
+ },
+ "DELETE /career-documents/:id": {
+  "decision": "used, address comes from the server",
+  "why": "The document library sends each entry with the address to open or delete it (apps/web/src/app/(app)/documents/page.tsx)."
+ },
+ "GET /email/gmail/callback": {
+  "decision": "called by an outside service",
+  "why": "Google sends the browser back to this address after the sign-in."
+ },
+ "GET /mcp/oauth/callback": {
+  "decision": "called by an outside service",
+  "why": "The sign-in page of an MCP server sends the browser back to this address."
+ },
+ "GET /health": {
+  "decision": "used by Docker and scripts",
+  "why": "The container health check and the start scripts ask this address."
+ },
+ "POST /settings/ai/providers": {
+  "decision": "kept on purpose, always refused",
+  "why": "Direct AI providers were replaced by OpenRouter. The route stays and answers with the reason."
+ },
+ "PUT /settings/ai/providers/:id": {
+  "decision": "kept on purpose, always refused",
+  "why": "Direct AI providers were replaced by OpenRouter. The route stays and answers with the reason."
+ },
+ "POST /settings/ai/providers/:id/test": {
+  "decision": "kept on purpose, always refused",
+  "why": "Direct AI providers were replaced by OpenRouter. The route stays and answers with the reason."
+ },
+ "GET /experience": {
+  "decision": "older address, kept",
+  "why": "An older address that is kept. The website uses the newer one with the same service behind it: /profile/items."
+ },
+ "POST /experience": {
+  "decision": "older address, kept",
+  "why": "An older address that is kept. The website uses the newer one with the same service behind it: /profile/items."
+ },
+ "PATCH /experience/:id": {
+  "decision": "older address, kept",
+  "why": "An older address that is kept. The website uses the newer one with the same service behind it: /profile/items."
+ },
+ "DELETE /experience/:id": {
+  "decision": "older address, kept",
+  "why": "An older address that is kept. The website uses the newer one with the same service behind it: /profile/items."
+ },
+ "GET /education": {
+  "decision": "older address, kept",
+  "why": "An older address that is kept. The website uses the newer one with the same service behind it: /profile/items."
+ },
+ "POST /education": {
+  "decision": "older address, kept",
+  "why": "An older address that is kept. The website uses the newer one with the same service behind it: /profile/items."
+ },
+ "PATCH /education/:id": {
+  "decision": "older address, kept",
+  "why": "An older address that is kept. The website uses the newer one with the same service behind it: /profile/items."
+ },
+ "DELETE /education/:id": {
+  "decision": "older address, kept",
+  "why": "An older address that is kept. The website uses the newer one with the same service behind it: /profile/items."
+ },
+ "GET /certifications": {
+  "decision": "older address, kept",
+  "why": "An older address that is kept. The website uses the newer one with the same service behind it: /profile/items."
+ },
+ "POST /certifications": {
+  "decision": "older address, kept",
+  "why": "An older address that is kept. The website uses the newer one with the same service behind it: /profile/items."
+ },
+ "PATCH /certifications/:id": {
+  "decision": "older address, kept",
+  "why": "An older address that is kept. The website uses the newer one with the same service behind it: /profile/items."
+ },
+ "DELETE /certifications/:id": {
+  "decision": "older address, kept",
+  "why": "An older address that is kept. The website uses the newer one with the same service behind it: /profile/items."
+ },
+ "GET /projects": {
+  "decision": "older address, kept",
+  "why": "An older address that is kept. The website uses the newer one with the same service behind it: /profile/items."
+ },
+ "POST /projects": {
+  "decision": "older address, kept",
+  "why": "An older address that is kept. The website uses the newer one with the same service behind it: /profile/items."
+ },
+ "PATCH /projects/:id": {
+  "decision": "older address, kept",
+  "why": "An older address that is kept. The website uses the newer one with the same service behind it: /profile/items."
+ },
+ "DELETE /projects/:id": {
+  "decision": "older address, kept",
+  "why": "An older address that is kept. The website uses the newer one with the same service behind it: /profile/items."
+ },
+ "GET /achievements": {
+  "decision": "older address, kept",
+  "why": "An older address that is kept. The website uses the newer one with the same service behind it: /profile/items."
+ },
+ "POST /achievements": {
+  "decision": "older address, kept",
+  "why": "An older address that is kept. The website uses the newer one with the same service behind it: /profile/items."
+ },
+ "PATCH /achievements/:id": {
+  "decision": "older address, kept",
+  "why": "An older address that is kept. The website uses the newer one with the same service behind it: /profile/items."
+ },
+ "DELETE /achievements/:id": {
+  "decision": "older address, kept",
+  "why": "An older address that is kept. The website uses the newer one with the same service behind it: /profile/items."
+ },
+ "PATCH /skills/:id": {
+  "decision": "older address, kept",
+  "why": "An older address that is kept. The website uses the newer one with the same service behind it: /profile/items."
+ },
+ "DELETE /skills/:id": {
+  "decision": "older address, kept",
+  "why": "An older address that is kept. The website uses the newer one with the same service behind it: /profile/items."
+ },
+ "POST /recruiters/from-job/:id": {
+  "decision": "older address, kept",
+  "why": "An older address that is kept. The website uses the newer one with the same service behind it: /contacts."
+ },
+ "POST /recruiters/:id/communications": {
+  "decision": "older address, kept",
+  "why": "An older address that is kept. The website uses the newer one with the same service behind it: /contacts."
+ },
+ "POST /resumes/versions": {
+  "decision": "older address, kept",
+  "why": "An older address that is kept. The website uses the newer one with the same service behind it: /resumes/{id}."
+ },
+ "GET /resumes/versions/:id/export": {
+  "decision": "older address, kept",
+  "why": "An older address that is kept. The website uses the newer one with the same service behind it: /resumes/{id}."
+ },
+ "PATCH /resumes/:id/sections": {
+  "decision": "older address, kept",
+  "why": "An older address that is kept. The website uses the newer one with the same service behind it: /resumes/{id}."
+ },
+ "POST /resumes/:id/sections/reorder": {
+  "decision": "older address, kept",
+  "why": "An older address that is kept. The website uses the newer one with the same service behind it: /resumes/{id}."
+ },
+ "POST /outreach/generate": {
+  "decision": "older address, kept",
+  "why": "An older address that is kept. The website uses the newer one with the same service behind it: /messages/compose."
+ },
+ "POST /job-search/run-incremental": {
+  "decision": "older address, kept",
+  "why": "An older address that is kept. The website uses the newer one with the same service behind it: /job-search/run."
+ },
+ "GET /settings/ai/hardware": {
+  "decision": "older address, kept",
+  "why": "An older address that is kept. The website uses the newer one with the same service behind it: /ai/openrouter and the AI models page."
+ },
+ "GET /settings/ai/usage": {
+  "decision": "older address, kept",
+  "why": "An older address that is kept. The website uses the newer one with the same service behind it: /ai/openrouter and the AI models page."
+ },
+ "GET /ai/quota": {
+  "decision": "older address, kept",
+  "why": "An older address that is kept. The website uses the newer one with the same service behind it: /ai/openrouter and the AI models page."
+ },
+ "POST /mcp/servers/:id/health": {
+  "decision": "older address, kept",
+  "why": "An older address that is kept. The website uses the newer one with the same service behind it: /mcp/servers/{id}/test."
+ },
+ "GET /profile/items/:id/fields": {
+  "decision": "works, but no page uses it",
+  "why": "The feature exists on the server only. Question for the owner: add it to a page, or leave it for programs?"
+ },
+ "GET /knowledge/stats": {
+  "decision": "works, but no page uses it",
+  "why": "The feature exists on the server only. Question for the owner: add it to a page, or leave it for programs?"
+ },
+ "GET /resumes/:id/file": {
+  "decision": "used, address comes from the server",
+  "why": "The document library sends each entry with the address to open or delete it (apps/web/src/app/(app)/documents/page.tsx)."
+ },
+ "GET /resumes/:id/open": {
+  "decision": "works, but no page uses it",
+  "why": "The feature exists on the server only. Question for the owner: add it to a page, or leave it for programs?"
+ },
+ "POST /github/repos/:id/include": {
+  "decision": "works, but no page uses it",
+  "why": "The feature exists on the server only. Question for the owner: add it to a page, or leave it for programs?"
+ },
+ "GET /github/gaps": {
+  "decision": "works, but no page uses it",
+  "why": "The feature exists on the server only. Question for the owner: add it to a page, or leave it for programs?"
+ },
+ "POST /job-matches/:jobId/refine": {
+  "decision": "works, but no page uses it",
+  "why": "The feature exists on the server only. Question for the owner: add it to a page, or leave it for programs?"
+ },
+ "POST /freelance/brief/analyse": {
+  "decision": "works, but no page uses it",
+  "why": "The feature exists on the server only. Question for the owner: add it to a page, or leave it for programs?"
+ },
+ "GET /portfolio/items/:id": {
+  "decision": "works, but no page uses it",
+  "why": "The feature exists on the server only. Question for the owner: add it to a page, or leave it for programs?"
+ },
+ "POST /email/schedule": {
+  "decision": "works, but no page uses it",
+  "why": "The feature exists on the server only. Question for the owner: add it to a page, or leave it for programs?"
+ }
+}

@@ -9,7 +9,7 @@ import { buildFillBookmarklet } from './apply';
 const req = createRequire(__filename);
 let chromium: any = null;
 try {
-  chromium = req('playwright').chromium;
+  chromium = req(process.env.E2E_PLAYWRIGHT ?? 'playwright').chromium;
 } catch {
   chromium = null;
 }
@@ -28,7 +28,7 @@ const run = (b: string) => decodeURIComponent(b.slice('javascript:'.length));
 
 describe.skipIf(!chromium)('assisted fill bookmarklet (real browser)', () => {
   it('fills by name and label on an ATS page, skips sensitive and file fields, never submits', async () => {
-    const browser = await chromium.launch();
+    const browser = await chromium.launch({ executablePath: process.env.E2E_BROWSER || undefined });
     try {
       const page = await browser.newPage();
       await page.route('https://boards.greenhouse.io/**', (r: any) => r.fulfill({ contentType: 'text/html', body: FORM }));
@@ -55,7 +55,7 @@ describe.skipIf(!chromium)('assisted fill bookmarklet (real browser)', () => {
   }, 60000);
 
   it('refuses to run on LinkedIn and fills nothing', async () => {
-    const browser = await chromium.launch();
+    const browser = await chromium.launch({ executablePath: process.env.E2E_BROWSER || undefined });
     try {
       const page = await browser.newPage();
       await page.route('https://www.linkedin.com/**', (r: any) => r.fulfill({ contentType: 'text/html', body: FORM }));

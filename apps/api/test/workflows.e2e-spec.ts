@@ -11,7 +11,7 @@ import type { INestApplication } from '@nestjs/common';
 import mongoose from 'mongoose';
 import request from 'supertest';
 import { createRequire } from 'node:module';
-import { execSync } from 'node:child_process';
+import { execFileSync } from 'node:child_process';
 import { rmSync } from 'node:fs';
 
 const MONGO = (process.env.E2E_MONGODB_URI ?? 'mongodb://127.0.0.1:27017/careeros_e2e_workflows').replace(/careeros_e2e$/, 'careeros_e2e_workflows').trim();
@@ -19,7 +19,9 @@ const REDIS_DB = 7; // an isolated Redis database, flushed after the run
 process.env.MONGODB_URI = MONGO;
 process.env.NODE_ENV = 'test';
 process.env.ENABLE_QUEUES = 'true';
-process.env.REDIS_URL = `redis://127.0.0.1:6379/${REDIS_DB}`;
+/** Another Redis can be named, so that these tests need not touch the one on the usual port. */
+const REDIS = (process.env.E2E_REDIS_URL ?? 'redis://127.0.0.1:6379').trim().replace(/\/\d*$/, '');
+process.env.REDIS_URL = `${REDIS}/${REDIS_DB}`;
 process.env.STORAGE_DIR = `${__dirname}/../.e2e-storage-workflows`;
 
 const req = createRequire(__filename);
@@ -28,7 +30,7 @@ const { AutomationScheduler } = req('../dist/modules/automation/automation.js');
 
 const flushRedis = () => {
   try {
-    execSync(`redis-cli -n ${REDIS_DB} flushdb`, { stdio: 'ignore' });
+    execFileSync('redis-cli', ['-u', process.env.REDIS_URL!, 'flushdb'], { stdio: 'ignore' });
   } catch {
     /* redis-cli not installed: the queue keys stay in the isolated DB */
   }

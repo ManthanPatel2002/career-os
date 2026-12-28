@@ -1,0 +1,27 @@
+{
+  "name": "@careeros/qa",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "bin": { "careerways": "./bin/careerways.mjs" },
+  "scripts": {
+    "test": "node --test \"unit/*.test.mjs\"",
+    "lint": "tsc -p jsconfig.json",
+    "typecheck": "tsc -p jsconfig.json",
+    "qa": "node bin/careerways.mjs qa"
+  },
+  "dependencies": {
+    "@axe-core/playwright": "4.14.1",
+    "@careeros/ai": "workspace:*",
+    "@careeros/shared": "workspace:*",
+    "@playwright/test": "1.63.0",
+    "fflate": "^0.8.4",
+    "mongodb": "^6.22.0",
+    "unpdf": "^3.1.0",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.8",
+    "typescript": "~5.9.3"
+  }
+}

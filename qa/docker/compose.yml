@@ -1,0 +1,14 @@
+# Database and queue of the QA copy. An own project with its own name: nothing here touches the project "careeros".
+# Data lives in volumes that are removed after the run. Ports are open on this computer only.
+name: careerways-qa
+services:
+  mongo:
+    image: mongo:7
+    command: ["mongod", "--wiredTigerCacheSizeGB", "${QA_MONGO_CACHE_GB:-0.25}", "--bind_ip_all", "--quiet"]
+    mem_limit: ${QA_MONGO_LIMIT:-700m}
+    ports: ["127.0.0.1:${QA_MONGO_PORT:-27919}:27017"]
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--save", "", "--appendonly", "no", "--maxmemory", "64mb", "--maxmemory-policy", "noeviction"]
+    mem_limit: 128m
+    ports: ["127.0.0.1:${QA_REDIS_PORT:-6390}:6379"]

@@ -4,11 +4,13 @@ import { spawn } from 'node:child_process';
 import { writeFileSync, mkdtempSync, rmSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { after, afterEach, before } from 'node:test';
 
 const root = resolve(import.meta.dirname, '../../..');
-const { chromium } = createRequire(import.meta.url)('playwright');
+// Options for another place to run (the QA command sets them). Without them everything is as before.
+const { chromium } = createRequire(import.meta.url)(process.env.E2E_PLAYWRIGHT ?? 'playwright');
+const apiDir = process.env.E2E_API_DIR ?? join(root, 'apps/api');
 const mongoose = createRequire(join(root, 'apps/api/package.json'))('mongoose');
 
 export const { ObjectId } = mongoose.Types;
@@ -37,7 +39,9 @@ export function useStack(name, slot, { env = {} } = {}) {
   const procs = [];
   let storage;
   const start = (cmd, args, extra, cwd) => {
-    const p = spawn(cmd, args, { cwd, env: { ...process.env, ...extra }, stdio: ['ignore', 'pipe', 'pipe'] });
+    // What was set for all programs (a guard, a recorder) stays in front of what one file adds.
+    const both = extra.NODE_OPTIONS && process.env.NODE_OPTIONS ? { NODE_OPTIONS: `${process.env.NODE_OPTIONS} ${extra.NODE_OPTIONS}` } : {};
+    const p = spawn(cmd, args, { cwd, env: { ...process.env, ...extra, ...both }, stdio: ['ignore', 'pipe', 'pipe'] });
     let log = '';
     p.stdout.on('data', (d) => (log += d));
     p.stderr.on('data', (d) => (log += d));
@@ -49,15 +53,16 @@ export function useStack(name, slot, { env = {} } = {}) {
     x.db = await mongoose.createConnection(DB).asPromise();
     await x.db.dropDatabase();
     storage = mkdtempSync(join(tmpdir(), 'careeros-ui-e2e-'));
-    const run = () => start('node', ['dist/main.js'], { API_PORT: String(4100 + slot), MONGODB_URI: DB, ENABLE_QUEUES: 'false', ALLOW_REGISTRATION: 'true', STORAGE_DIR: storage, WEB_ORIGIN: x.WEB, NODE_ENV: 'test', ...env }, join(root, 'apps/api'));
+    const run = () => start('node', ['dist/main.js'], { API_PORT: String(4100 + slot), MONGODB_URI: DB, ENABLE_QUEUES: 'false', ALLOW_REGISTRATION: 'true', STORAGE_DIR: storage, WEB_ORIGIN: x.WEB, NODE_ENV: 'test', ...env }, apiDir);
     let api = run();
     /** Switches CareerOS off, as when the computer is off, and on again. */
     x.stopApi = () => new Promise((done) => { api.once('exit', done); api.kill('SIGTERM'); });
     x.startApi = async () => { api = run(); await waitFor(`${x.API}/api/v1/health`); };
-    start(process.execPath, [join(root, 'apps/web/node_modules/next/dist/bin/next'), 'start', '-p', String(3100 + slot)], { API_INTERNAL_URL: x.API }, join(root, 'apps/web'));
+    if (process.env.E2E_WEB_SERVER) start(process.execPath, [process.env.E2E_WEB_SERVER], { PORT: String(3100 + slot), HOSTNAME: '127.0.0.1', NODE_ENV: 'production', API_INTERNAL_URL: x.API }, dirname(process.env.E2E_WEB_SERVER));
+    else start(process.execPath, [join(root, 'apps/web/node_modules/next/dist/bin/next'), 'start', '-p', String(3100 + slot)], { API_INTERNAL_URL: x.API }, join(root, 'apps/web'));
     await waitFor(`${x.API}/api/v1/health`);
     await waitFor(`${x.WEB}/login`);
-    x.browser = await chromium.launch();
+    x.browser = await chromium.launch({ executablePath: process.env.E2E_BROWSER || undefined, args: process.env.E2E_BROWSER_ARGS ? JSON.parse(process.env.E2E_BROWSER_ARGS) : [], headless: process.env.E2E_HEADED !== '1' });
     x.page = await (await x.browser.newContext({ viewport: { width: 1440, height: 900 } })).newPage();
     x.page.setDefaultTimeout(Number(process.env.E2E_WAIT ?? 15000));
     // Every change the page asked for and every refusal, next to the screenshots.

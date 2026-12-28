@@ -1,0 +1,22 @@
+{
+  "ports": { "web": 3900, "api": 4900, "mongo": 27919, "redis": 6390, "world": 4990 },
+  "yourApp": { "web": "http://127.0.0.1:3000/login", "api": "http://127.0.0.1:4000/api/v1/health", "composeProject": "careeros" },
+  "source": "auto",
+  "memory": { "neededMb": 1000, "separateWorkerFromMb": 2200, "mongoCacheMb": 256, "mongoLimitMb": 700, "parallelFromMb": 6000 },
+  "browser": "auto",
+  "limits": {
+    "pageLoadMs": 5000,
+    "apiMs": 1500,
+    "researchMs": 60000,
+    "resumeFileMs": 30000,
+    "slowDatabaseMs": 300,
+    "memoryGrowthMb": 120,
+    "sameRequestTwice": 3
+  },
+  "retries": 1,
+  "keepReports": 30,
+  "daily": { "time": "09:00", "zone": "Asia/Kolkata", "retryUntilHours": 2, "retryEveryMinutes": 15 },
+  "ai": { "maxRequests": 5 },
+  "developer": { "model": "", "budgetUsd": 3, "timeoutMinutes": 30 },
+  "realChecks": { "openrouter": false, "jobSites": false, "github": false }
+}

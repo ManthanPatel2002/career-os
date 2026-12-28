@@ -1,0 +1,4 @@
+reports/*
+!reports/.gitkeep
+.local/
+config/settings.local.json
