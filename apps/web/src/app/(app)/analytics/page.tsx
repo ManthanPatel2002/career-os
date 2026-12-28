@@ -74,7 +74,7 @@ function Overview({ d, days }: { d: any; days: number }) {
         <Pipeline p={d.pipeline} />
         <Channels c={d.channels} min={d.minSample} />
         <Card title="Where your matches come from" className="min-w-0">
-          {!total ? <p className="py-6 text-center text-sm text-muted">No listing reached a score of {d.pipeline.threshold} in this period. <Link className="text-brand-2" href="/automation">Check your sources</Link></p> : <ul>{d.matchesBySource.slice(0, 8).map((r: any) => <li key={r.name} className={line}><span className="min-w-0 break-words">{r.name}</span><span className="shrink-0 text-muted">{total >= d.minSample ? `${Math.round((r.n / total) * 100)}% of ${total} matches` : plural(r.n, 'match', 'matches')}</span></li>)}</ul>}
+          {!total ? <p className="py-6 text-center text-sm text-muted">No listing reached a score of {d.pipeline.threshold} in this period. <Link className="text-brand-2 underline" href="/automation">Check your sources</Link></p> : <ul>{d.matchesBySource.slice(0, 8).map((r: any) => <li key={r.name} className={line}><span className="min-w-0 break-words">{r.name}</span><span className="shrink-0 text-muted">{total >= d.minSample ? `${Math.round((r.n / total) * 100)}% of ${total} matches` : plural(r.n, 'match', 'matches')}</span></li>)}</ul>}
         </Card>
         <Card title="Skills employers asked for that you don’t list" className="min-w-0">
           {!d.topSkillGaps?.length ? <p className="py-6 text-center text-sm text-muted">Appears once CareerOS has scored a few jobs that fit you.</p> : (
