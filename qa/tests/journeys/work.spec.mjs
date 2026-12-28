@@ -32,7 +32,8 @@ test('Workflow 1: a new person signs up, brings a resume, finds an opening and m
   await test.step('Create an account', async () => {
     await page.goto('/login');
     const more = button(page, 'Create another account');
-    await expect(page.getByLabel('Password')).toBeVisible();
+    // The page first asks the server whether an account can be made.
+    await expect(more.or(page.getByLabel('Name')).first()).toBeVisible();
     if (await more.isVisible()) await more.click();
     await page.getByLabel('Name').fill('qa_user_001');
     await page.getByLabel('Email').fill(email);
