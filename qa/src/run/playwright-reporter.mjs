@@ -16,15 +16,17 @@ export default class {
     const last = result.status === test.expectedStatus || result.status === 'skipped' || result.retry >= test.retries;
     if (!last) return;
     const first = test.results[0];
-    const ok = result.status === test.expectedStatus;
+    // Requests at the same moment: a fault shows only now and then. Passing the second time proves nothing.
+    const race = result.retry > 0 && test.results.find((r) => r.status === 'failed' && r.annotations?.some((a) => a.type === 'moment'));
+    const ok = result.status === test.expectedStatus && !race;
     // Picture, trace and video belong to the same try as the error text.
     const tries = test.results.filter((r) => r.status !== 'passed'); if (!ok) tries.reverse();
     const files = tries.flatMap((r) => r.attachments.filter((a) => a.path).map((a) => ({ name: a.name, path: a.path, type: a.contentType })));
     say({
       t: 'result', project: test.parent.project()?.name, file: relative(root, fileOf(test)), line: fileOf(test) === test.location.file ? test.location.line : undefined, title: test.titlePath().slice(3).join(' > '), tags: test.tags,
       status: result.status === 'skipped' ? 'skipped' : ok ? (result.retry ? 'flaky' : 'passed') : 'failed', ms: result.duration, tries: result.retry + 1,
-      error: ok && !result.retry ? undefined : cut((ok ? first : result).errors.map((e) => e.stack ?? e.message ?? e.value).join('\n\n')),
-      steps: ok ? undefined : stepsOf(result.steps),
+      error: ok && !result.retry ? undefined : cut((ok ? first : race || result).errors.map((e) => e.stack ?? e.message ?? e.value).join('\n\n')),
+      steps: ok ? undefined : stepsOf((race || result).steps),
       why: result.status === 'skipped' ? test.annotations.find((a) => a.type === 'skip')?.description : undefined,
       notes: notes([...test.annotations, ...result.annotations ?? []]), files: files.length ? files : undefined,
     });

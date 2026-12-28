@@ -114,7 +114,9 @@ const keyOf = (info) => `${info.titlePath.slice(0, 1).join('')}${info.titlePath.
 function hash(s) { let h = 7; for (const c of s) h = (h * 31 + c.charCodeAt(0)) >>> 0; return h.toString(36); }
 
 /** The same request twelve times at the same moment. The connections are opened first: otherwise the first request is through before the second arrives. */
-export async function atOnce(me, f, n = 12) { await Promise.all(Array.from({ length: n }, () => me.get('/auth/me'))); return Promise.all(Array.from({ length: n }, f)); }
+export async function atOnce(me, f, n = 12) {
+  test.info().annotations.push({ type: 'moment' }); // One failure proves the fault, also when the second try has better luck.
+  await Promise.all(Array.from({ length: n }, () => me.get('/auth/me'))); return Promise.all(Array.from({ length: n }, f)); }
 
 export const test = /** @type {any} */ (base).extend({
   /** A new person for this test, known to the server only. */

@@ -132,7 +132,7 @@ ${questions.map((q) => `- ${q.question}`).join('\n')}
 ## Three layers in one report
 
 1. **The tests that the project had already**: ${map.tests.length} files with ${inRepo} written cases. They run unchanged against a database of their own.
-2. **Journeys** in Chrome: twelve complete workflows.
+2. **Journeys** in Chrome: eleven complete workflows. The twelfth, a daily run, is this system itself.
 3. **Checks made from the code**: every route, every page, every input rule. A new page or route is in the next run by itself.
 
 ## Folders of the new tests
@@ -142,7 +142,7 @@ ${table(['Folder', 'What', 'Files'], newTests.map((d) => [`\`qa/tests/${d}\``, {
 ## How a result is judged
 
 - Passed or failed comes only from checks. AI never decides it.
-- A failed test runs once more. Failed twice: confirmed bug. Failed, then passed: unreliable test. The copy or Chrome was gone: failure of the test system.
+- A failed test runs once more. Failed twice: confirmed bug. Failed, then passed: unreliable test. Exception: requests at the same moment. There one failure is enough, because such a fault shows only now and then. The copy or Chrome was gone: failure of the test system.
 - Another person's data, a hole in the login, lost data and a shown key are always CRITICAL.
 - Where the right behaviour is not clear, the test system asks you instead of inventing a rule.
 - A service that was tested only with a stand-in is NOT VERIFIED.

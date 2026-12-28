@@ -1,4 +1,5 @@
 /** Lock, screen, values from input rules, matching of requests, comparison with earlier runs, cleaning of reports. */
+import { spawnSync } from 'node:child_process';
 import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -69,4 +70,22 @@ test('an internal error counts, except while a test had switched the database of
 test('one page that fails on desktop and phone is one finding, and its title says which page', async () => {
   const { findingsOf } = await import('../src/report/findings.mjs'); const r = (title) => ({ file: 'qa/tests/pages/pages.spec.mjs', title, modules: ['resume'], status: 'failed', tries: 2, error: 'TimeoutError: locator.waitFor: Timeout 15000ms exceeded.', tags: [] });
   const l = findingsOf([r('desktop /x'), r('phone /x'), r('phone /y')]); assert.equal(l.length, 2); assert.match(l[0].title, /\/x: locator/); assert.deepEqual(l[0].also, ['phone /x']);
+});
+
+test('a fault of requests at the same moment counts, also when the second try passes; another test is then only unreliable', () => {
+  // The reporter writes straight to the output, so it runs in a program of its own.
+  const code = `
+    const { default: Reporter } = await import(${JSON.stringify(new URL('../src/run/playwright-reporter.mjs', import.meta.url).href)});
+    const parent = { type: 'file', location: { file: '/x/a.spec.mjs' }, project: () => ({ name: 'rules' }) };
+    for (const annotations of [[{ type: 'moment' }], []]) {
+      const test = { expectedStatus: 'passed', retries: 1, results: [], parent, location: { file: '/x/a.spec.mjs', line: 3 }, titlePath: () => ['', 'rules', 'a.spec.mjs', 'one'], tags: [], annotations: [] };
+      for (const [retry, status] of ['failed', 'passed'].entries()) {
+        const result = { status, retry, duration: 5, attachments: [], annotations, steps: [], errors: status === 'failed' ? [{ message: 'two records' }] : [] };
+        test.results.push(result); new Reporter().onTestEnd(test, result);
+      }
+    }`;
+  const out = spawnSync(process.execPath, ['--input-type=module', '-e', code], { encoding: 'utf8' });
+  const [race, other] = out.stdout.split('\n').filter((l) => l.includes('"result"')).map((l) => JSON.parse(l.slice(l.indexOf('{'))));
+  assert.equal(race.status, 'failed', out.stderr); assert.match(race.error, /two records/);
+  assert.equal(other.status, 'flaky');
 });
