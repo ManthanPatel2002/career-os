@@ -69,6 +69,49 @@ describe('worldwide adapters (fixtures)', () => {
   });
 });
 
+describe('Freelancer.com (fixtures)', () => {
+  const project = (id: number, x: object = {}) => ({ id, title: `FIXTURE project ${id}`, status: 'active', frontend_project_status: 'open', seo_url: `nodejs/fixture-${id}`, description: 'Build an <b>API</b>.', type: 'fixed', currency: { code: 'USD' }, budget: { minimum: 200, maximum: 300 }, jobs: [{ name: 'Node.js' }, { name: 'React.js' }], time_submitted: 1798433089, bidperiod: 7, local: false, location: {}, ...x });
+  const source = ADAPTER_MAP.get('freelancer')!;
+  const ask = { ...q, titles: ['MERN Stack Developer', 'Node.js Developer'], includeFreelance: true };
+  const token = { token: 'fixture-token' };
+
+  it('reads open projects with the token in the header, and maps budget, skills and the end of bidding', async () => {
+    const { ctx, calls } = ctxFor({ result: { projects: [project(1), project(2, { type: 'hourly', currency: { code: 'INR' }, budget: { minimum: 750, maximum: 1250 } }), project(3, { local: true, location: { city: 'Surat', country: { name: 'India' } } }), project(4, { status: 'closed' }), project(5, { frontend_project_status: 'work_in_progress' })] } }, {}, token);
+    const jobs = await source.search(ask, ctx);
+    expect(jobs.map((j) => j.externalId)).toEqual(['1', '2', '3']);
+    expect(jobs[0]).toMatchObject({ url: 'https://www.freelancer.com/projects/nodejs/fixture-1', kind: 'freelance', remote: true, company: null, budget: 'USD 200 - 300 fixed price', salaryText: null, tags: ['Node.js', 'React.js'], postedAt: new Date(1798433089000), expiresAt: new Date(1798433089000 + 7 * 86400_000) });
+    expect(jobs[0]!.description).toContain('Skills named by the client: Node.js, React.js');
+    expect(jobs[1]).toMatchObject({ budget: 'INR 750 - 1250 per hour', salaryText: 'INR 750 - 1250 per hour' });
+    expect(jobs[2]).toMatchObject({ location: 'Surat, India', remote: null });
+    const asked = calls.map((c) => new URL(c.url));
+    expect(asked.map((u) => u.searchParams.get('query'))).toEqual(['full stack', 'node.js']);
+    expect(asked.every((u) => u.hostname === 'www.freelancer.com' && u.searchParams.getAll('languages[]').join() === 'en' && !u.href.includes('fixture-token'))).toBe(true);
+    expect(calls.every((c) => (c.init!.headers as Record<string, string>)['freelancer-oauth-v1'] === 'fixture-token')).toBe(true);
+  });
+
+  it('asks again about projects that are in the list and were not found, in one request', async () => {
+    const { ctx, calls } = ctxFor({ result: { projects: [project(1), project(2)] } }, { languages: 'en, de' }, token);
+    await source.search({ ...ask, titles: ['Node.js Developer'], known: ['2', '77', 'not-a-number'] }, ctx);
+    expect(calls).toHaveLength(2);
+    expect(new URL(calls[1]!.url).searchParams.getAll('projects[]')).toEqual(['77']);
+    expect(new URL(calls[0]!.url).searchParams.getAll('languages[]')).toEqual(['en', 'de']);
+  });
+
+  it('asks nothing without a token or without freelance work, and a test needs the answer of your own account', async () => {
+    const { ctx, calls } = ctxFor({ result: { projects: [project(1)] } });
+    await expect(source.search(ask, ctx)).rejects.toMatchObject({ status: 401 });
+    expect(await source.search({ ...ask, includeFreelance: false }, { ...ctx, credentials: token })).toEqual([]);
+    expect(await source.healthCheck(ctx)).toMatchObject({ ok: false });
+    expect(calls).toEqual([]);
+    expect(await source.healthCheck(ctxFor({ result: { projects: [] } }, {}, token).ctx)).toMatchObject({ ok: false });
+    const good = ctxFor({ result: { id: 5, username: 'fixture-person' } }, {}, token);
+    expect(await source.healthCheck(good.ctx)).toEqual({ ok: true, detail: 'Token accepted by Freelancer.com' });
+    expect(good.calls[0]!.url).toContain('/users/0.1/self/');
+  });
+
+  it('is switched on by you only, and a copy is kept for a day', () => expect(source.info).toMatchObject({ optIn: true, keepHours: 24, access: 'api_key' }));
+});
+
 describe('requests for a research (fixtures)', () => {
   const pages = (of: (url: URL) => unknown) => {
     const calls: URL[] = [];

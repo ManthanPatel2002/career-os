@@ -25,6 +25,7 @@ const { createApp } = load('../dist/main.js');
 const { DbService } = load('../dist/database/database.module.js');
 const { CryptoService } = load('../dist/common/crypto.service.js');
 const { GmailAlertsService, alertPause } = load('../dist/modules/posts/alerts.js');
+const { RetentionService } = load('../dist/modules/backup/retention.js');
 const { AutomationRunner } = load('../dist/modules/automation/automation.js');
 const { parseEml } = load('@careeros/integrations');
 
@@ -53,6 +54,8 @@ describe('Where posts come from (e2e)', () => {
   const box = new Map<string, any>();
   const google = { labels: [{ id: 'INBOX', name: 'INBOX', type: 'system' }, { id: 'L1', name: 'Job alerts', type: 'user' }, { id: 'L2', name: 'Family', type: 'user' }], down: 0, read: [] as string[], granted: '' };
   let toots: any = [];
+  /** Projects of Freelancer.com: open ones are found by the search, others only by their number. */
+  const market = { open: [] as any[], quiet: [] as any[], asked: [] as URL[] };
   const b64 = (s: string) => Buffer.from(s).toString('base64url');
   const mail = (id: string, label: string, m: { from: string; subject: string; text?: string; html?: string; mid?: string }, at = Date.now() - 60 * MIN) =>
     box.set(id, { id, threadId: id, labelIds: [label], internalDate: String(at), snippet: '', payload: { mimeType: 'multipart/alternative', headers: [{ name: 'From', value: m.from }, { name: 'Subject', value: m.subject }, { name: 'Message-ID', value: m.mid ?? `<${id}@mail.fixture>` }], parts: [{ mimeType: 'text/plain', body: { data: b64(m.text ?? '') } }, { mimeType: 'text/html', body: { data: b64(m.html ?? '') } }] } });
@@ -72,6 +75,13 @@ describe('Where posts come from (e2e)', () => {
       return json(box.get(id));
     }
     if (url.hostname === 'mastodon.social') return typeof toots === 'number' ? json({ error: 'This method requires an authenticated user' }, toots) : json(url.pathname.endsWith('/hiring') ? toots : []);
+    if (url.hostname === 'www.freelancer.com') {
+      market.asked.push(url);
+      if (init?.headers?.['freelancer-oauth-v1'] !== 'fixture-freelancer-token') return json({ message: 'You must be logged in to perform this request' }, 401);
+      if (url.pathname.endsWith('/self/')) return json({ result: { id: 9 } });
+      const ids = url.searchParams.getAll('projects[]').map(Number);
+      return json({ result: { projects: url.pathname.endsWith('/active/') ? market.open : [...market.open, ...market.quiet].filter((p) => ids.includes(p.id)) } });
+    }
     if (url.hostname === '127.0.0.1' || url.hostname === 'localhost') return real(u, init);
     throw Object.assign(new TypeError('fetch failed'), { cause: { code: 'ENOTFOUND' } });
   }) as typeof fetch;
@@ -107,6 +117,57 @@ describe('Where posts come from (e2e)', () => {
     await c.dropDatabase();
     await c.close();
     rmSync(process.env.STORAGE_DIR!, { recursive: true, force: true });
+  });
+
+  it('Freelancer.com: a project is looked at again, closes when it closed, and its copy is gone after a day', async () => {
+    const me = await join();
+    const at = Math.round((Date.now() - 3 * 3600_000) / 1000);
+    const project = (id: number) => ({ id, title: `FIXTURE project ${id}`, status: 'active', frontend_project_status: 'open', seo_url: `nodejs/fixture-${id}`, description: `FIXTURE brief ${id}: an API with Node.js and MongoDB for a bakery that takes orders online.`, type: 'fixed', currency: { code: 'USD' }, budget: { minimum: 200, maximum: 300 }, jobs: [{ name: 'Node.js' }], time_submitted: at, bidperiod: 7, local: false });
+    const [a, b, c, d] = [1, 2, 3, 4].map(project);
+    // The short scan, as it runs every hour. The pause between two calls is put aside here.
+    const scan = async () => { await db.sources.updateOne({ userId: me.id, key: 'freelancer' }, { $set: { lastFetchAt: null } }); return me.post('/job-search/run-incremental', { sources: ['freelancer'], titles: ['Node.js Developer'] }).expect(201); };
+    const jobs = async () => Object.fromEntries(((await db.jobs.find({ userId: me.id, source: 'freelancer' }).lean()) as any[]).map((j) => [j.externalId, j]));
+    // Wrong token: the test says no.
+    await me.put('/job-sources/freelancer', { enabled: true, credentials: { token: 'wrong' } }).expect(200);
+    expect((await me.post('/job-sources/freelancer/health').expect((r) => expect(r.status).toBeLessThan(300))).body.ok).toBe(false);
+    await me.put('/job-sources/freelancer', { enabled: true, credentials: { token: 'fixture-freelancer-token' } }).expect(200);
+    expect((await me.post('/job-sources/freelancer/health')).body).toMatchObject({ ok: true });
+
+    market.open = [a, b, c, d];
+    await scan();
+    let now = await jobs();
+    expect(Object.keys(now).sort()).toEqual(['1', '2', '3', '4']);
+    expect(now['1']).toMatchObject({ kind: 'freelance', budget: 'USD 200 - 300 fixed price', url: 'https://www.freelancer.com/projects/nodejs/fixture-1' });
+
+    // Not in the search any more, but still open: asked by number. One that is closed says so.
+    [market.open, market.quiet] = [[a, b], [c]];
+    await db.jobs.updateMany({ userId: me.id }, { $set: { lastSeenAt: new Date(Date.now() - 20 * 3600_000) } });
+    await scan();
+    now = await jobs();
+    expect(market.asked.at(-1)!.searchParams.getAll('projects[]').sort()).toEqual(['3', '4']);
+    expect(now['4'].status).toBe('closed');
+    for (const k of ['1', '2', '3']) { expect(now[k].status).toBe('active'); expect(+now[k].lastSeenAt).toBeGreaterThan(Date.now() - 60_000); }
+
+    // Two are yours: one is saved, one has an application. The others go after a day.
+    await db.jobs.updateOne({ _id: now['2']._id }, { $set: { saved: true } });
+    await me.post('/applications', { title: 'FIXTURE project 3', company: 'FIXTURE client', status: 'preparing', jobId: String(now['3']._id) }).expect(201);
+    const keep = app.get(RetentionService);
+    await keep.shortLived(new Date(Date.now() + 23 * 3600_000));
+    expect(Object.keys(await jobs()).sort()).toEqual(['1', '2', '3']);
+    await keep.shortLived(new Date(Date.now() + 25 * 3600_000));
+    now = await jobs();
+    expect(Object.keys(now).sort()).toEqual(['2', '3']);
+    for (const k of ['2', '3']) expect(now[k]).toMatchObject({ description: '', status: 'expired', title: `FIXTURE project ${k}` });
+    expect(await db.matches.countDocuments({ userId: me.id, jobId: { $nin: Object.values(now).map((j: any) => j._id) } })).toBe(0);
+
+    // A later scan finds them again, with their text, and the one that was removed as well.
+    [market.open, market.quiet] = [[a, b], []];
+    await scan();
+    now = await jobs();
+    expect(Object.keys(now).sort()).toEqual(['1', '2', '3']);
+    expect(now['2']).toMatchObject({ status: 'active', textRemovedAt: null, saved: true });
+    expect(now['2'].description).toContain('FIXTURE brief 2');
+    expect(now['1'].description).toContain('FIXTURE brief 1');
   });
 
   describe('job alerts in Gmail', () => {

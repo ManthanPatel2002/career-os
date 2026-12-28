@@ -83,6 +83,7 @@ function serverCredentials(key: string): Record<string, string> {
     reed: { apiKey: c.REED_API_KEY },
     usajobs: { apiKey: c.USAJOBS_API_KEY, email: c.USAJOBS_EMAIL },
     themuse: { apiKey: c.THEMUSE_API_KEY },
+    freelancer: { token: c.FREELANCER_TOKEN },
   };
   // Of a pair that is only half there, the page names the missing half.
   return Object.fromEntries(Object.entries(all[key] ?? {}).filter((e): e is [string, string] => !!e[1]));
@@ -368,13 +369,15 @@ export class JobSourcesService {
 
     const t0 = Date.now();
     const ctx = await this.ctx(userId, key);
+    // Where a copy may be kept for some hours only, every listing in the list is looked at again.
+    const known: string[] | null = a.info.keepHours ? ((await this.db.jobs.find({ userId, source: key, externalId: { $type: 'string' }, status: { $nin: ['expired', 'closed'] } }).sort({ saved: -1, lastSeenAt: 1 }).select('externalId').limit(100).lean()) as any[]).map((j) => j.externalId) : null;
     let attempts = 0;
     try {
       let raws: RawJob[] = await oneAtATime(`source:${userId}:${key}`, async () => {
         for (;;) {
           attempts++;
           try {
-            return await a.search(plan.query, { ...ctx, ...plan.web, signal: plan.query.signal });
+            return await a.search(known ? { ...plan.query, known } : plan.query, { ...ctx, ...plan.web, signal: plan.query.signal });
           } catch (e) {
             const transient = !(e instanceof HttpError) || e.status === 429 || e.status >= 500;
             if (!transient || attempts >= 2 || plan.query.signal?.aborted) throw e;
@@ -384,6 +387,10 @@ export class JobSourcesService {
       });
       // Several search words can find the same post. It is one post: counted and stored once.
       raws = [...new Map(raws.map((r) => [r.externalId ?? r.url, r])).values()];
+      if (known) {
+        const there = new Set(raws.map((r) => r.externalId));
+        await this.db.jobs.updateMany({ userId, source: key, externalId: { $in: known.filter((id) => !there.has(id)) } }, { $set: { status: 'closed' } });
+      }
       // What this search has seen before.
       const where = plan.memory.where(key);
       const memory: any = await plan.memory.model.findOne(where).lean();
@@ -396,7 +403,8 @@ export class JobSourcesService {
       let unchanged = 0;
       const fresh = raws.filter((r) => {
         if (plan.between && r.postedAt && ((plan.between.from && r.postedAt < plan.between.from) || (plan.between.to && r.postedAt > plan.between.to))) return void olderThanCursor++, false;
-        if (!plan.onlyNew) return true;
+        // Every look counts where a copy ages by the hour.
+        if (!plan.onlyNew || known) return true;
         if (seen.has(sig(r))) return void unchanged++, false;
         if (since && r.postedAt && r.postedAt.getTime() < since) return void olderThanCursor++, false;
         return true;

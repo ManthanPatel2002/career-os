@@ -1,7 +1,9 @@
 import { Injectable, Logger } from '@nestjs/common';
+import { ADAPTERS } from '@careeros/integrations';
 import { POST_DAYS_START, dayIn } from '@careeros/shared';
 import { AuditService } from '../../database/audit.service';
 import { DbService } from '../../database/database.module';
+import { dropJobs, usedJobs } from '../jobs/remove';
 
 const DAY = 86400_000;
 
@@ -14,6 +16,32 @@ export class RetentionService {
     private readonly audit: AuditService,
   ) {}
 
+  /**
+   * Some sources allow a copy for some hours only. What they did not confirm since then goes. An opening you saved, wrote a
+   * note about or use in a record keeps its title and link, without the text.
+   */
+  async shortLived(now = new Date()): Promise<{ removed: number; emptied: number }> {
+    const out = { removed: 0, emptied: 0 };
+    for (const { info } of ADAPTERS.filter((a) => a.info.keepHours)) {
+      const old = { source: info.key, importedManually: { $ne: true }, lastSeenAt: { $lt: new Date(+now - info.keepHours! * 3600_000) } };
+      for (const userId of (await this.db.jobs.distinct('userId', { ...old, textRemovedAt: null })).map(String)) {
+        const rows: any[] = await this.db.jobs.find({ userId, ...old, textRemovedAt: null }).select('saved notes corrections mergedInto sources.source').limit(5000).lean();
+        const ids = rows.map((r) => r._id);
+        const used = await usedJobs(this.db, userId, ids);
+        const joined = new Set((await this.db.jobs.distinct('mergedInto', { userId, mergedInto: { $in: ids } })).map(String));
+        const own = (r: any) => r.saved || r.notes || r.corrections?.length || r.mergedInto || r.sources?.some((x: any) => x.source !== info.key) || used.has(String(r._id)) || joined.has(String(r._id));
+        const mine = rows.filter(own).map((r) => r._id);
+        const rest = rows.filter((r) => !own(r)).map((r) => r._id);
+        await this.db.records.deleteMany({ userId, source: info.key, jobIds: { $in: ids } });
+        await this.db.chunks.deleteMany({ userId, sourceType: 'job', sourceId: { $in: mine.map(String) } });
+        out.emptied += (await this.db.jobs.updateMany({ userId, _id: { $in: mine } }, { $set: { description: '', descriptionHash: '', textRemovedAt: now, status: 'expired' } })).modifiedCount;
+        out.removed += await dropJobs(this.db, userId, rest);
+      }
+    }
+    if (out.removed || out.emptied) this.log.log(`listings whose source allows a short copy only: ${out.removed} removed, ${out.emptied} kept without text`);
+    return out;
+  }
+
   /** Closed jobs that nobody saved, applied to, wrote about or added by hand, and that no search has seen for this long. */
   private async oldJobs(userId: string, days: number, now: Date) {
     const before = new Date(+now - days * DAY);
@@ -24,9 +52,7 @@ export class RetentionService {
       .lean();
     if (!rows.length) return [];
     const ids = rows.map((r) => r._id);
-    const one = ['applications', 'appDocs', 'outreach', 'interviews', 'preps', 'applySessions', 'freelance', 'resumes', 'learning', 'clientProjects'] as const;
-    const used: unknown[][] = await Promise.all([...one.map((c) => (this.db[c].schema.path('jobId') ? this.db[c].distinct('jobId', { userId, jobId: { $in: ids } }) : [])), this.db.recruiters.distinct('jobIds', { userId, jobIds: { $in: ids } })]);
-    const keep = new Set(used.flat().map(String));
+    const keep = await usedJobs(this.db, userId, ids);
     return ids.filter((id) => !keep.has(String(id)));
   }
 
@@ -75,12 +101,7 @@ export class RetentionService {
     if (postDays) out.posts = (await this.db.records.updateMany(this.dismissedPosts(userId, postDays, now), { $set: { text: '', textRemovedAt: now }, $unset: { reading: 1, edits: 1, found: 1, authorName: 1, authorUrl: 1, authorHeadline: 1 } })).modifiedCount;
     if (r.closedJobDays) {
       const ids = await this.oldJobs(userId, r.closedJobDays, now);
-      for (let i = 0; i < ids.length; i += 1000) {
-        const part = ids.slice(i, i + 1000);
-        await this.db.matches.deleteMany({ userId, jobId: { $in: part } });
-        await this.db.chunks.deleteMany({ userId, sourceType: 'job', sourceId: { $in: part.map(String) } });
-        out.jobs += (await this.db.jobs.deleteMany({ userId, _id: { $in: part } })).deletedCount;
-      }
+      out.jobs = await dropJobs(this.db, userId, ids);
     }
     if (r.logDays) {
       const f = this.logFilters(r.logDays, now);

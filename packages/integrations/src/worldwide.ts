@@ -332,4 +332,66 @@ export const personio = board(
   (c, ctx) => getText(ctx, `https://${enc(c)}.jobs.personio.de/xml`),
 );
 
-export const WORLDWIDE_ADAPTERS: JobSourceAdapter[] = [theMuse, workingNomads, weWorkRemotely, bundesagentur, findwork, reed, usajobs, workable, smartRecruiters, recruitee, personio];
+/** Projects of Freelancer.com through its official API, with a token of your own account. */
+const FREELANCER = 'https://www.freelancer.com/api';
+const freelancerJson = (ctx: AdapterContext, path: string) => {
+  if (!ctx.credentials.token) throw new HttpError(401, 'Freelancer.com access token missing');
+  return getJson(ctx, `${FREELANCER}/${path}`, { headers: { 'freelancer-oauth-v1': ctx.credentials.token } });
+};
+
+/** One project as a listing, or null when it takes no bids any more. */
+export function freelancerProject(p: any): RawJob | null {
+  if (!p?.id || !p.title || !p.seo_url || p.status !== 'active' || (p.frontend_project_status && p.frontend_project_status !== 'open') || p.deleted) return null;
+  const skills = (p.jobs ?? []).map((j: any) => String(j?.name ?? '')).filter(Boolean).slice(0, 20);
+  const [min, max, code] = [p.budget?.minimum, p.budget?.maximum, p.currency?.code];
+  const hourly = p.type === 'hourly';
+  const amount = code && min != null ? `${code} ${min}${max != null && max !== min ? ` - ${max}` : max == null ? '+' : ''}` : null;
+  const start = p.time_submitted ? new Date(p.time_submitted * 1000) : null;
+  const place = p.local ? [p.location?.city, p.location?.country?.name].filter(Boolean).join(', ') || null : null;
+  return {
+    externalId: String(p.id), url: `https://www.freelancer.com/projects/${p.seo_url}`, title: stripHtml(p.title), company: null, location: place, remote: p.local ? null : true, country: null,
+    description: [p.description || p.preview_description || '', skills.length ? `Skills named by the client: ${skills.join(', ')}` : ''].filter(Boolean).join('\n\n'),
+    postedAt: start, expiresAt: start && p.bidperiod ? new Date(+start + p.bidperiod * 86400_000) : null, kind: 'freelance', tags: skills,
+    // Only an hourly rate can be compared with other pay. A fixed price is for the whole project.
+    salaryText: amount && hourly ? `${amount} per hour` : null, budget: amount ? `${amount} ${hourly ? 'per hour' : 'fixed price'}` : null,
+  };
+}
+
+export const freelancer: JobSourceAdapter = {
+  info: {
+    key: 'freelancer', label: 'Freelancer.com', access: 'api_key', website: 'https://www.freelancer.com',
+    description: 'Open projects that name your skills, through the official Freelancer.com API. You bid on Freelancer.com yourself.',
+    authentication: 'Access token of your own Freelancer.com account (accounts.freelancer.com/settings/develop)',
+    credentials: [{ key: 'token', label: 'Access token', secret: true }],
+    rateLimit: '200 requests a minute and 1,000 an hour. CareerOS makes at most 4 in a scan, 7 in a research.', freeTier: 'Free with a Freelancer.com account.',
+    terms: 'The Freelancer.com API terms apply to your token: only for your own use, no passing on, and a copy is refreshed or removed within 24 hours. CareerOS asks about each project again and removes what it could not confirm for a day.',
+    coverage: 'Freelance projects worldwide, remote and local.',
+    optIn: true, keepHours: 24, searchUrl: (t) => `https://www.freelancer.com/jobs/?keyword=${enc(t)}`,
+    options: [{ key: 'languages', label: 'Languages', help: 'Two letters each, separated by commas. Default: en' }],
+  },
+  async search(q, ctx) {
+    if (!q.includeFreelance) return [];
+    const languages = String(ctx.options.languages ?? '').toLowerCase().match(/\b[a-z]{2}\b/g) ?? ['en'];
+    const found = new Map<string, RawJob>();
+    const take = (d: any) => { for (const p of d?.result?.projects ?? []) { const j = freelancerProject(p); if (j) found.set(j.externalId!, j); } };
+    const size = 50;
+    for (const kw of keywords(q.titles).slice(0, 3)) {
+      for (let page = 0; page < pagesOf(q, 1, 2); page++) {
+        const d = await freelancerJson(ctx, `projects/0.1/projects/active/?${new URLSearchParams([['query', kw === 'node' ? 'node.js' : kw], ['limit', String(size)], ['offset', String(page * size)], ['sort_field', 'time_submitted'], ['full_description', 'true'], ['job_details', 'true'], ...languages.slice(0, 5).map((l): [string, string] => ['languages[]', l])])}`);
+        take(d);
+        if ((d?.result?.projects ?? []).length < size) break;
+      }
+    }
+    const again = (q.known ?? []).filter((id) => /^\d+$/.test(id) && !found.has(id)).slice(0, 100);
+    if (again.length) take(await freelancerJson(ctx, `projects/0.1/projects/?${new URLSearchParams([...again.map((id): [string, string] => ['projects[]', id]), ['full_description', 'true'], ['job_details', 'true']])}`));
+    return [...found.values()];
+  },
+  async healthCheck(ctx) {
+    if (!ctx.credentials.token) return { ok: false, detail: 'Needs your access token' };
+    // The list of projects also answers without a valid token, so it proves nothing. Your own account does.
+    const d = await freelancerJson(ctx, 'users/0.1/self/');
+    return d?.result?.id ? { ok: true, detail: 'Token accepted by Freelancer.com' } : { ok: false, detail: 'Freelancer.com did not say whose token this is' };
+  },
+};
+
+export const WORLDWIDE_ADAPTERS: JobSourceAdapter[] = [theMuse, workingNomads, weWorkRemotely, bundesagentur, findwork, reed, usajobs, freelancer, workable, smartRecruiters, recruitee, personio];

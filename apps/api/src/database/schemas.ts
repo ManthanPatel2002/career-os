@@ -500,6 +500,8 @@ export const JobSchema = new Schema(
     firstSeenAt: Date,
     lastSeenAt: Date,
     lastVerifiedAt: Date,
+    /** The source allows a copy for some hours only, and did not confirm it since. Title and link stay, because a record of yours uses them. */
+    textRemovedAt: Date,
     expiresAt: Date,
     status: { type: String, enum: JOB_STATUSES, default: 'unverified' },
     fingerprint: String,

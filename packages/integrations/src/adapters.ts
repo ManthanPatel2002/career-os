@@ -35,6 +35,8 @@ export interface SearchQuery {
   pages?: number;
   /** Nothing older is wanted. Only some sources can use it. */
   since?: Date | null;
+  /** Numbers of listings that are in the list already, for a source whose listings must be looked at again (`keepHours`). */
+  known?: string[];
   /** Aborted when you cancel the search. */
   signal?: AbortSignal;
 }
@@ -57,6 +59,8 @@ export interface SourceInfo {
   optIn?: boolean;
   /** Asked only by a research, never by a planned scan of the sources. */
   researchOnly?: boolean;
+  /** The terms of the source allow a copy for this many hours only. A listing it did not confirm since then is removed, and its text never goes to an AI service. */
+  keepHours?: number;
   /** Has addresses the user typed, so every request is checked against private networks. */
   guarded?: boolean;
   /** Manual sources: how the user can still use the platform. */
@@ -906,7 +910,6 @@ export const MANUAL_SOURCES: JobSourceAdapter[] = [
   manual('hirist', 'Hirist', 'https://www.hirist.tech', 'No public job-search API.', (t) => `https://www.hirist.tech/search/${slug(t)}`),
   manual('internshala', 'Internshala', 'https://internshala.com', 'No public job-search API.', (t, l) => `https://internshala.com/jobs/${slug(t)}-jobs-in-${slug(l)}`),
   manual('upwork', 'Upwork', 'https://www.upwork.com', 'Upwork’s API requires an approved application; job scraping is prohibited.', (t) => `https://www.upwork.com/nx/search/jobs/?q=${enc(t)}&sort=recency`, 'If Upwork approves an API key for you later, an adapter can be added.'),
-  manual('freelancer', 'Freelancer.com', 'https://www.freelancer.com', 'Freelancer.com has an OAuth API for registered apps; not configured.', (t) => `https://www.freelancer.com/jobs/?keyword=${enc(t)}`),
   manual('fiverr', 'Fiverr', 'https://www.fiverr.com', 'Fiverr is a gig marketplace with no public buyer-request API.', (t) => `https://www.fiverr.com/search/gigs?query=${enc(t)}`),
 ];
 

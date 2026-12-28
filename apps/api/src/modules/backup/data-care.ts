@@ -28,6 +28,7 @@ export class DataCareService {
   async tick(now = new Date()) {
     await this.backup.recover();
     await this.exports.clean(now).catch((e: Error) => this.log.warn(`old downloads: ${e.name}`));
+    await this.retention.shortLived(now).catch((e: Error) => this.log.warn(`short copies: ${e.message}`));
     const due: any[] = await this.db.settings.find({ $or: [{ 'backup.enabled': true }, { 'retention.closedJobDays': { $gt: 0 } }, { 'retention.logDays': { $gt: 0 } }] }).select('userId').lean();
     for (const s of due) {
       const userId = String(s.userId);

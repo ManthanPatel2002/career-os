@@ -42,6 +42,7 @@ const TABLE: Record<string, Omit<SourceAbilities, 'limits'> & { limits: readonly
   findwork: { ...keyed, place: false, text: 'full', limits: ['Remote jobs only', 'Developer jobs only'] },
   reed: { ...keyed, place: false, limits: ['United Kingdom only', 'Shows the start of a text only'] },
   brave_search: { ...keyed, group: 'Web search', pages: false, text: 'full', limits: ['At most 6 searches in one research', 'Only pages that allow reading and give job details for machines', 'Other pages come as links'] },
+  freelancer: { ...keyed, place: false, text: 'full', limits: ['Freelance projects only', 'Projects in English, unless you choose other languages', 'Removed after a day without a new look'] },
   usajobs: { ...keyed, place: false, text: 'full', limits: ['US government only'] },
 };
 

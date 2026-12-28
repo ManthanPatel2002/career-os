@@ -60,6 +60,7 @@ const schema = z.object({
   ADZUNA_APP_ID: z.string().trim().optional(),
   ADZUNA_APP_KEY: z.string().trim().optional(),
   JOOBLE_API_KEY: z.string().trim().optional(),
+  FREELANCER_TOKEN: z.string().trim().optional(),
   FINDWORK_API_KEY: z.string().trim().optional(),
   REED_API_KEY: z.string().trim().optional(),
   USAJOBS_API_KEY: z.string().trim().optional(),

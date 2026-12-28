@@ -1,5 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { GROUP, LlmError, NoProviderError, asReading, checkExplained, checkReport, contractOf, hashText, listingText, promptId, readItems, researchExplainPrompt, researchExplainSchema, researchPlanPrompt, researchPlanSchema, researchReadPrompt, researchReadSchema, researchReportPrompt, researchReportSchema, samePair, sortPost, withPlanWords, wrapUntrusted, type AgentKey, type AiWork, type DecisionQuestion, type ExplainItem, type ResearchRead, type TextClass } from '@careeros/ai';
+import { ADAPTERS } from '@careeros/integrations';
 import { classifyLocation, emptyOpening, planLines, postSkills, withAi, type Fact, type LocationPreferences, type OpeningFacts, type PostReading, type ResearchPlan } from '@careeros/shared';
 import { agentStep } from '../../common/agent-run';
 import { oid } from '../../common/common';
@@ -18,6 +19,8 @@ export const WAIT_TRIES = 4;
 const NEED = ['workMode', 'years', 'skills', 'employment', 'place'] as const;
 /** Details you corrected yourself. A model never changes them. */
 const closedBy = (j: any): string[] => (j.corrections ?? []).flatMap((c: any) => (c.field === 'skill' ? [`skill:${c.skill.toLowerCase()}`] : c.field === 'place' ? ['places', 'place'] : c.field === 'work' ? ['work', 'workMode'] : [c.field]));
+/** Sources whose terms allow a short copy only: their texts stay here. */
+const STAYS = ADAPTERS.filter((a) => a.info.keepHours).map((a) => a.info.key);
 const PICK = 'title company companyNorm location country description authorName workMode locationTier indiaEligible city kind origin requirements salary employmentType facts aiRead corrections';
 
 export interface Waiting { left: number; at: Date | null; why: string; tries?: number }
@@ -97,7 +100,7 @@ export class ResearchAi {
   /** The openings a model should read, the ones that need it most first. Read ones do not come again until their text changes. */
   async candidates(userId: string, results: any[]): Promise<any[]> {
     const main = results.filter((r) => r.group !== 'other');
-    const jobs: any[] = await this.db.jobs.find({ userId, _id: { $in: main.map((r) => r.jobId) }, hidden: { $ne: true }, mergedInto: null }).select(PICK).lean();
+    const jobs: any[] = await this.db.jobs.find({ userId, _id: { $in: main.map((r) => r.jobId) }, hidden: { $ne: true }, mergedInto: null, source: { $nin: STAYS } }).select(PICK).lean();
     const of = new Map(main.map((r) => [String(r.jobId), r]));
     const rank = (j: any) => { const r = of.get(String(j._id))!; return (r.group === 'check' ? 1000 : 0) + (r.score ?? 0); };
     return jobs.filter((j) => !j.aiRead && ResearchAi.open(j).length).sort((a, b) => rank(b) - rank(a) || String(a._id).localeCompare(String(b._id)));
@@ -216,10 +219,10 @@ export class ResearchAi {
 
   /** Pairs that may be the same opening get a hint. A model never joins two openings. */
   async sortPairs(userId: string, runId: string, ids: string[], signal: AbortSignal): Promise<{ asked: number; answered: number }> {
-    const rows: any[] = await this.db.jobs.find({ userId, _id: { $in: ids }, mergedInto: null, maybeSame: { $elemMatch: { ai: null } } }).select('title company location description authorName maybeSame').limit(SORT_MOST).lean();
+    const rows: any[] = await this.db.jobs.find({ userId, _id: { $in: ids }, mergedInto: null, source: { $nin: STAYS }, maybeSame: { $elemMatch: { ai: null } } }).select('title company location description authorName maybeSame').limit(SORT_MOST).lean();
     const pairs = rows.flatMap((j) => j.maybeSame.filter((m: any) => !m.ai).map((m: any) => ({ j, other: String(m.jobId) }))).slice(0, SORT_MOST);
     if (!pairs.length || !(await this.ready(userId, 'sort')).ready) return { asked: 0, answered: 0 };
-    const others = new Map(((await this.db.jobs.find({ userId, _id: { $in: pairs.map((p) => p.other) } }).select('title company location description authorName').lean()) as any[]).map((j) => [String(j._id), j]));
+    const others = new Map(((await this.db.jobs.find({ userId, _id: { $in: pairs.map((p) => p.other) }, source: { $nin: STAYS } }).select('title company location description authorName').lean()) as any[]).map((j) => [String(j._id), j]));
     const there = pairs.filter((p) => others.has(p.other));
     try {
       const got = await this.sort(userId, runId, 'lifecycle', there.map((p) => `First: ${listingText(p.j).slice(0, 1900)}\n\nSecond: ${listingText(others.get(p.other)).slice(0, 1900)}`), samePair, signal);
