@@ -114,11 +114,11 @@ Adzuna, Jooble, Findwork, Reed, USAJobs (each free), Brave web search (asks for 
 
 ## 13. Sources that need an approval or sign-in
 
-Gmail job alerts (your Google client and label), Indeed and Upwork through their official interface (your sign-in), private GitHub projects (your token).
+Gmail job alerts (your Google client and label), Indeed and Upwork through their official interface (your sign-in), private GitHub projects (your token), Freelancer.com (your access token, added on 2026-12-28).
 
 ## 14. Sources without a permitted interface
 
-LinkedIn, Naukri, Wellfound, Glassdoor, Foundit, Cutshort, Instahyre, Hirist, Internshala, Freelancer, Fiverr. Use the links, the browser button, email alerts, or paste a post. The Muse and Bundesagentur are open, but refused this cloud network.
+LinkedIn, Naukri, Wellfound, Glassdoor, Foundit, Cutshort, Instahyre, Hirist, Internshala, Fiverr. Use the links, the browser button, email alerts, or paste a post. The Muse and Bundesagentur are open, but refused this cloud network.
 
 ## 15. How a research works
 
@@ -323,6 +323,8 @@ Every page was opened at 1440 and 390 pixels wide. None had an error, a failed r
 Not tested: a research with AI and *Test connection and models*, because there is no OpenRouter key yet.
 
 ### Seen on the way
+
+The first, third and fourth point were corrected on 2026-12-28: the list says how many openings the lowest score leaves out, an opening can be deleted for good, a deleted resume that no record uses is really deleted, and an open page follows its address.
 
 - A post that scores low is not shown in the view *Hiring posts* until *Show every score* is chosen, and the counters above the list then say 0. The test post scored 8%, because this profile has no skills saved yet.
 - *Start research* is off when no source is on. The reason is only shown in the plan preview ("0 switched on"), not beside the button.

@@ -12,7 +12,9 @@ Each integration's status in the UI (**Integrations** page) is based on a real c
 | Gmail job alerts | Tested with a fake Google only | Your Google client, your sign-in, a label |
 | Browser button | The real extension in Chromium, in a test; the menu click is raised by the test. Edge and Brave not tried | Install it, see [HIRING_POSTS.md](HIRING_POSTS.md) |
 | Brave web search (AI Job Researcher only) | Tested with a fake only | Your own key; Brave asks for a payment card |
-| Adzuna, Jooble | Implemented; live not verified | Free API keys (below) |
+| Jooble | **Live-verified** on 2026-12-28 with a key for India: test passed, a research for Ahmedabad and Gandhinagar brought 25 openings | Free API key (below) |
+| Adzuna | Implemented; live not verified | Free API key (below) |
+| Freelancer.com | Implemented on 2026-12-28 after the real answers of its API; not tested with a real token yet | Access token of your account |
 | **v2 (M4)** Working Nomads, We Work Remotely | **Live-verified** on 2026-12-21: health checks passed; a real run fetched 173 listings (170 new, 3 duplicates) | Nothing |
 | **v2 (M4)** Greenhouse (gitlab), Lever (palantir), Ashby (linear), SmartRecruiters (Visa) | **Live health checks passed** on 2026-12-21 with those public boards; the test slugs were then removed | Follow companies in Job Sources → Company boards found, or type slugs |
 | **v2 (M4)** Workable, Recruitee, Personio boards | Implemented, fixture-tested (Personio XML parser included); live not verified | Company slugs. Board suggestions are detected from apply URLs of jobs you already have |
@@ -22,8 +24,8 @@ Each integration's status in the UI (**Integrations** page) is based on a real c
 | **v2 (M3)** Dice official MCP (`mcp.dice.com`) | **Live-verified**: connected, 3 read tools, real search used as a custom source (30 jobs). On 2026-12-21 one call got Dice's own "rate limit exceeded for client anonymous" error; the circuit breaker counts such failures | Nothing (no sign-in) |
 | Gmail (sending; reading answers optional) | Implemented with OAuth, token encryption, refresh, revoke. Preview, approval-token checks and the not-connected refusal are tested; a real send has not been verified (no OAuth client in the build environment) | Google OAuth client (below) |
 | GitHub | Implemented (public repos; optional token for private repos/higher limits) | Optional personal access token |
-| OpenRouter | Implemented and tested with a fake OpenRouter that follows its documents. The public model list was read for real. **No model has answered yet**, because no key was given | A free key |
-| LinkedIn, Naukri, Indeed, Wellfound, Glassdoor, Foundit, Cutshort, Instahyre, Hirist, Internshala, Upwork, Freelancer, Fiverr | **Manual only**, by design: no permitted personal-use API | Use deep links, Import job, Hiring posts |
+| OpenRouter | **Live-verified** on 2026-12-28 with a free key: key test, model tests, reading of real adverts, the text of a report, hints for pairs. Private texts: the only free model that keeps nothing was overloaded in every try, so templates wrote them | A free key |
+| LinkedIn, Naukri, Indeed, Wellfound, Glassdoor, Foundit, Cutshort, Instahyre, Hirist, Internshala, Upwork, Fiverr | **Manual only**, by design: no permitted personal-use API | Use deep links, Import job, Hiring posts |
 
 ## Worldwide sources (v2)
 
@@ -441,15 +443,16 @@ Set your username in **Portfolio & GitHub** and click *Sync*. Without a token th
 
 | | |
 |---|---|
-| Access | manual |
+| Access | api_key, switched on by you only |
 | Website | https://www.freelancer.com |
-| Authentication | Not applicable |
-| Credentials | none |
-| Rate limit | n/a |
-| Free tier | n/a |
-| Coverage | Manual: you open the search, then import jobs by URL or by pasting the description. |
-| Terms | Freelancer.com has an OAuth API for registered apps; not configured. |
-| How to use | Click "Open search" to open the site with your titles and city pre-filled, then use "Import job" (URL or pasted description). CareerOS never logs in, scrapes, or bypasses CAPTCHAs on this site. |
+| Authentication | Access token of your own account (https://accounts.freelancer.com/settings/develop), sent in the header `freelancer-oauth-v1` |
+| Credentials | token (`FREELANCER_TOKEN` or in the app) |
+| Rate limit | 200 requests a minute and 1,000 an hour; CareerOS makes at most 4 in a scan, 7 in a research |
+| Free tier | Free with an account |
+| Coverage | Open freelance projects that name your skills, in the languages you choose (default English) |
+| Terms | [API terms](https://www.freelancer.com/about/apiterms): own use, no passing on, a copy is refreshed or removed within 24 hours |
+| How it works | Every scan asks again about the projects in the list, in one request. One that takes no bids any more is closed. One that was not confirmed for 24 hours is deleted; if you saved it or a record of yours uses it, the title and link stay without the text. The texts are left out when a model reads adverts. |
+| How to use | Job sources → Freelancer.com → Enable → Test. You bid on freelancer.com yourself |
 
 ### Fiverr (`fiverr`)
 

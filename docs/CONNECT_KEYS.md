@@ -15,7 +15,8 @@ CareerOS works without any key. Each key below adds something. Do them in this o
 | 4 | Google (Gmail) | Send your emails; read job alerts from LinkedIn, Naukri, Indeed | Free | 20 min |
 | 5 | Upwork, Indeed | Sign-in only, no key | Free | 5 min |
 | 6 | GitHub | Your projects, private ones too | Free | 5 min |
-| 7 | Brave Search | Web search for the researcher | Payment card needed | Optional |
+| 7 | Freelancer.com | Freelance projects in your list | Free account | 5 min |
+| 8 | Brave Search | Web search for the researcher | Payment card needed | Optional |
 
 Findwork, Reed (United Kingdom), USAJobs (United States) and The Muse can be added too, but they bring almost nothing for a search in India.
 
@@ -37,7 +38,15 @@ touch .env && chmod 600 .env
 nano .env
 ```
 
-Paste this, and fill in the values as you get them. If the file already has lines, keep them and add only what is missing. No spaces around `=`, no quotes. An empty line after `=` is fine.
+**You have a file with your keys already?** Then this one command does the rest: it takes the keys CareerOS knows, takes away commas and quotes, keeps your other settings, and starts CareerOS with them. It shows names only, never a value. Put the place of your file at the end:
+
+```bash
+bash infrastructure/scripts/setup-keys.sh ~/Downloads/Keys.txt
+```
+
+Delete that file afterwards. Each name goes once, as `NAME=value`, for example `GOOGLE_CLIENT_ID=…`. Run it again whenever you add a key.
+
+**Or by hand.** Paste this, and fill in the values as you get them. If the file already has lines, keep them and add only what is missing. No spaces around `=`, no quotes. An empty line after `=` is fine.
 
 ```
 ADZUNA_APP_ID=
@@ -47,6 +56,7 @@ OPENROUTER_API_KEY=
 GOOGLE_CLIENT_ID=
 GOOGLE_CLIENT_SECRET=
 GITHUB_TOKEN=
+FREELANCER_TOKEN=
 BRAVE_SEARCH_API_KEY=
 ```
 
@@ -77,6 +87,8 @@ Do not touch `~/.config/careeros/master.key`. Without it, everything stored encr
 
 One scan makes at most 12 requests, one research 36. Your limit stands in your Adzuna account.
 
+If you cannot get an Adzuna key, go on without it. Jooble covers your cities too.
+
 ### 2. Jooble: more jobs in your cities
 
 1. **Use the site of your own country.** India: <https://in.jooble.org/api/about>. A key from `jooble.org` works [only for the United States](https://help.jooble.org/en/support/solutions/articles/60000922689-how-to-connect-to-the-jooble-rest-api).
@@ -87,6 +99,8 @@ One scan makes at most 12 requests, one research 36. Your limit stands in your A
 
 Limit: [100 requests a day](https://help.jooble.org/en/support/solutions/articles/60001448238-rest-api-documentation). One scan makes at most 4, one research 12.
 
+Tested with a real key on 2026-12-28: "Find MERN stack developer jobs in Ahmedabad and Gandhinagar" brought 25 openings in about one second, 22 of them fitting or worth a look. Jooble gives only a short part of each text, so open the listing before you apply.
+
 ### 3. OpenRouter: the AI
 
 1. Open <https://openrouter.ai/keys>, sign in, press **Create key**. No card is needed for free models.
@@ -95,6 +109,8 @@ Limit: [100 requests a day](https://help.jooble.org/en/support/solutions/article
 4. **AI models → Test connection and models.** Only a passed test counts.
 
 Leave **Free models only** on. Free means [50 requests a day](https://openrouter.ai/docs/api-reference/limits); after buying 10 dollars of credits once, 1,000 a day. The day starts at 05:30 Indian time.
+
+Tested with a real key on 2026-12-28: reading adverts works (10 adverts in 15 to 30 seconds). For your **private** texts, such as a letter or a message, CareerOS uses only models whose service keeps nothing. Among the free ones that is a single model, and it is often overloaded. Then a template writes the text, and AI is tried again later.
 
 ### 4. Google: Gmail
 
@@ -127,7 +143,9 @@ This is the longest one. Google changes these pages now and then, so a name can 
 1. **MCP manager → Upwork → Sign in.** Sign in on upwork.com and allow it. The same with **Indeed**.
 2. Then press **Test connection** and look at the list of tools.
 
-Not proven yet: both services answer, but it is open whether they accept CareerOS. If one refuses, that is the decision of the service. Upwork proposals still cost Connects, and you send them on upwork.com.
+**LinkedIn and Naukri have no such sign-in.** Neither has an official connection for people who look for work, and programs that sign in with your password break their rules and can cost you the account. Use the job alerts by email (section 4) and the browser button (section C, step 6).
+
+Checked on 2026-12-28: both registered CareerOS, and Indeed went on to its login page. Not proven yet: what they say after you sign in. If one refuses, that is the decision of the service. Upwork proposals still cost Connects, and you send them on upwork.com.
 
 ### 6. GitHub: your projects
 
@@ -138,7 +156,15 @@ Only needed for private repositories, or when GitHub says that you ask too often
 3. Put the token in `.env` as `GITHUB_TOKEN`, then `docker compose up -d`.
 4. **Portfolio & GitHub**: enter your user name and read the repositories.
 
-### 7. Brave Search (optional)
+### 7. Freelancer.com: projects
+
+1. Sign in at <https://accounts.freelancer.com/settings/develop> and make a personal access token. If the page asks for an app first, call it `CareerOS`; as address give `http://localhost:3000`.
+2. Put it in `.env` as `FREELANCER_TOKEN`, then `docker compose up -d`.
+3. **Job sources → Freelancer.com → Enable**, then **Test**. It must say "Token accepted by Freelancer.com".
+
+CareerOS reads open projects that name your skills. You bid on freelancer.com yourself. [Its API terms](https://www.freelancer.com/about/apiterms) apply to your token: only for your own use, and a copy is refreshed or removed within 24 hours. So CareerOS removes a project that it could not confirm for a day, except the ones you saved or used; of those the title and link stay. The texts never go to an AI service while a research reads adverts.
+
+### 8. Brave Search (optional)
 
 <https://api-dashboard.search.brave.com/> → subscribe to the search plan → **API keys**. It asks for a payment card, and use above the monthly free credit costs money. Skip it at first.
 

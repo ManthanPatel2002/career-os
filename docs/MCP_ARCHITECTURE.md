@@ -37,7 +37,7 @@ In both directions MCP is an integration protocol, **not a way around permission
 Verified live on 2026-12-21:
 
 - **Dice:** connected, with 3 read tools; searches returned real jobs.
-- **Indeed and Upwork:** OAuth metadata and client registration work, and CareerOS builds a valid PKCE sign-in link. Their tools appear only after **you** sign in.
+- **Indeed and Upwork:** OAuth metadata and client registration work, and CareerOS builds a valid PKCE sign-in link. Checked again on 2026-12-28: both gave CareerOS a client number. Indeed accepted the sign-in request and went on to its login page; both then ask for a real browser, so the rest needs you. Their tools appear only after **you** sign in.
 
 See [MCP_INTEGRATIONS.md](MCP_INTEGRATIONS.md).
 

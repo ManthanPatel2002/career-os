@@ -77,3 +77,15 @@ The way back needs the backup and was rehearsed. Files made by the new version s
 - Step 11: write the result into section 24 of [AI_RESEARCHER_REPORT.md](AI_RESEARCHER_REPORT.md).
 
 The way back was rehearsed. The old version also runs on the new data, but does not know the researches.
+
+## The update with keys and sources (branch `feature/keys-and-fixes`)
+
+**Only after the owner has said yes to this update.** The steps above stay the same, with these differences:
+
+- Step 2: `git switch feature/keys-and-fixes`, or `main` if it was merged. If the PC runs an older version than the AI Job Researcher, the sections above count too.
+- Step 4: before `docker compose up -d`, put the owner's keys in place. They have a file with them, usually `~/Downloads/Keys.txt`; ask where it is, never for the keys. Run `infrastructure/scripts/setup-keys.sh <file> --no-start`. It prints names only. Do not open, print or copy the file or `.env`. Ask the owner to delete the file afterwards.
+- Step 5: nothing new in the database. No record may be missing.
+- Step 9: test for real, each one in the app: **AI models → Test connection and models**; **Job sources → Jooble → Enable → Test** ("Key accepted by in.jooble.org"); **Portfolio & GitHub** with the owner's user name; Gmail only if a Google client is in `.env`. For Indeed and Upwork open **MCP manager → Sign in** and let the owner sign in and decide. Write down what each service answered. If one refuses, do not look for a way around it.
+- Step 11: write the result into section "Tested on the owner's PC" of [AI_RESEARCHER_REPORT.md](AI_RESEARCHER_REPORT.md).
+
+The way back is only the old commit: this update changes no records when it starts.
