@@ -52,4 +52,20 @@ describe('autosave of a resume', () => {
     expect(stored.summary).toBe('New');
     expect(result.current.content?.summary).toBe('Mine');
   });
+
+  it('does not say "saved" while an action of the server has no answer yet, also when it fails', async () => {
+    const answer = (body: unknown) => new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } });
+    vi.stubGlobal('fetch', vi.fn(async () => answer({ version: { _id: 'r', rev: 1, content: start }, document: {}, leftOut: { entries: [], skills: [] } })));
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const { result } = renderHook(() => useResumeDraft('r'), { wrapper: ({ children }) => <QueryClientProvider client={client}>{children}</QueryClientProvider> });
+    await waitFor(() => expect(result.current.content?.summary).toBe('Old'));
+    const wait: Array<{ ok: (v: any) => void; no: (e: Error) => void }> = [];
+    const action = () => result.current.run(() => new Promise<any>((ok, no) => { wait.push({ ok, no }); }));
+    await act(async () => { void action(); void action(); });
+    expect(result.current.shown).toBe('saving');
+    await act(async () => { wait[0]!.ok({ rev: 2, content: start }); });
+    expect(result.current.shown).toBe('saving');
+    await act(async () => { wait[1]!.no(new Error('No')); });
+    expect(result.current.shown).toBe('saved');
+  });
 });

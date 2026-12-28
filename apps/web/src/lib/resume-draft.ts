@@ -48,6 +48,8 @@ export function useResumeDraft(id: string) {
   const future = useRef<ResumeContent[]>([]);
   const last = useRef({ tag: '', at: 0 });
   const [stamp, setStamp] = useState(0);
+  /** Actions of the server without an answer yet, such as a new address for the profile. */
+  const [acting, setActing] = useState(0);
 
   const show = useCallback((c: ResumeContent) => { now.current = c; setContent(c); }, []);
   const adopt = useCallback((r: Pick<ResumeRecord, 'rev' | 'content'>) => { rev.current = r.rev ?? 0; sent.current = r.content; show(r.content); setStamp(rev.current); setState('saved'); }, [show]);
@@ -128,6 +130,7 @@ export function useResumeDraft(id: string) {
   /** An action of the server that changes the resume. What is typed is saved first. */
   const run = useCallback(async <T,>(fn: () => Promise<T>, resumeOf: (r: T) => ResumeRecord | null = (r) => r as unknown as ResumeRecord): Promise<T | null> => {
     if (!(await flush())) return null;
+    setActing((n) => n + 1);
     try {
       const r = await fn();
       const next = resumeOf(r);
@@ -141,6 +144,8 @@ export function useResumeDraft(id: string) {
     } catch (e) {
       toast.error((e as Error).message);
       return null;
+    } finally {
+      setActing((n) => n - 1);
     }
   }, [adopt, flush, qc, reread]);
 
@@ -156,6 +161,6 @@ export function useResumeDraft(id: string) {
   }, [flush]);
 
   const reload = useCallback(async () => { const r = await q.refetch(); if (r.data) { past.current = []; future.current = []; setDepth({ undo: 0, redo: 0 }); setProblem(''); adopt(r.data.version); } }, [adopt, q]);
-  return { id, query: q, data: q.data, content, facts: q.data?.facts, change, flush, run, undo, redo, canUndo: depth.undo > 0, canRedo: depth.redo > 0, state, problem, reload, stamp, goTo };
+  return { id, query: q, data: q.data, content, facts: q.data?.facts, change, flush, run, undo, redo, canUndo: depth.undo > 0, canRedo: depth.redo > 0, state, /** What the page says. It never says "saved" while an action is on its way. */ shown: (state === 'saved' && acting > 0 ? 'saving' : state) as SaveState, problem, reload, stamp, goTo };
 }
 export type ResumeDraft = ReturnType<typeof useResumeDraft>;

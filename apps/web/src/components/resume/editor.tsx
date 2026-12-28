@@ -208,7 +208,7 @@ export function ResumeEditor({ id, parts }: { id: string; parts?: EditorParts })
           {approved ? <Badge tone="green">Approved</Badge> : <Badge tone="amber">Draft</Badge>}
           {v.isDefault && <Badge>Default</Badge>}
           {v.archivedAt && <Badge>Archived</Badge>}
-          <span role="status" className={cn('inline-flex items-center gap-1.5 text-[13px]', d.state === 'failed' || d.state === 'stale' ? 'font-semibold text-accent' : 'text-muted')}>{d.state === 'saved' ? <Check aria-hidden className="size-3.5" /> : d.state === 'failed' || d.state === 'stale' ? <CloudAlert aria-hidden className="size-3.5" /> : null}{SAVE[d.state]}</span>
+          <span role="status" className={cn('inline-flex items-center gap-1.5 text-[13px]', d.state === 'failed' || d.state === 'stale' ? 'font-semibold text-accent' : 'text-muted')}>{d.shown === 'saved' ? <Check aria-hidden className="size-3.5" /> : d.state === 'failed' || d.state === 'stale' ? <CloudAlert aria-hidden className="size-3.5" /> : null}{SAVE[d.shown]}</span>
           <div className="ml-auto flex flex-wrap items-center gap-2">
             <Button size="sm" aria-label="Undo" title="Undo (Ctrl Z)" disabled={!d.canUndo} onClick={d.undo}><Undo2 className="size-4" /></Button>
             <Button size="sm" aria-label="Redo" title="Redo (Ctrl Shift Z)" disabled={!d.canRedo} onClick={d.redo}><Redo2 className="size-4" /></Button>
