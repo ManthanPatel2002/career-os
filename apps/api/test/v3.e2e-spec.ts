@@ -59,6 +59,8 @@ describe('CareerOS v3 (e2e)', () => {
     await c.close();
     ai = await fakeModel();
     ai.state.reply = (body: string) => (typeof llmReply === 'function' ? llmReply(body) : llmReply);
+    // A run that was stopped in the middle leaves its files here, and this test counts files.
+    rmSync(process.env.STORAGE_DIR!, { recursive: true, force: true });
     app = await createApp();
     await app.init();
     agent = request.agent(app.getHttpServer());
