@@ -6,7 +6,8 @@ import { toast } from 'sonner';
 import { ApiError, api } from './api';
 
 export function useApi<T = any>(key: QueryKey, path: string | null, { keep, ...opts }: { refetchInterval?: number | ((q: Query<T, Error, T, QueryKey>) => number | false); /** Show the last answer while a new one loads, for example after another period is chosen. */ keep?: boolean } = {}) {
-  const q = useQuery<T>({ queryKey: key, queryFn: () => api<T>(path!), enabled: !!path, ...opts, ...(keep ? { placeholderData: keepPreviousData } : {}) });
+  // Without an address there is nothing to ask. Its own key keeps it from taking the address away from another part of the page with the same key.
+  const q = useQuery<T>({ queryKey: path ? key : [...key, 'nothing to ask'], queryFn: () => api<T>(path!), enabled: !!path, ...opts, ...(keep ? { placeholderData: keepPreviousData } : {}) });
   // It loaded before and only the next look at it failed: the page stays, with what is typed in it. LoadTrouble says that it may be old.
   return q.isError && q.data !== undefined && isAway(q.error) ? ({ ...q, isError: false, error: null, status: 'success' } as unknown as typeof q) : q;
 }
