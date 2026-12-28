@@ -81,7 +81,7 @@ export async function runJobs(jobs, { logs, screen, settings, onResult, signal, 
   clearInterval(eye);
   if (lost) {
     for (let i = results.length - 1; i >= 0; i--) { const r = results[i]; if (r.status !== 'failed' || r.at < lastGood) continue; results.splice(i, 1); const s = screen.steps[r.step - 1]; s.failed--; s.done--; }
-    broken.push({ suite: 'QA database and queue', step: 8, agent: 'orchestrator', why: lost, tail: '' });
+    broken.push({ suite: 'private copy', step: 8, agent: 'orchestrator', why: lost, tail: '' });
     return { results, broken, ran, parallel: most, lost };
   }
   // Remember how long each file took.

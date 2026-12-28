@@ -94,7 +94,7 @@ export async function qaRun({ profile, options, settings, screen, signal, testRo
     },
     'tests.run': async (jobs) => {
       const little = memory().freeMb < settings.memory.parallelFromMb;
-      const go = (list) => runJobs(list, { logs: dir, screen, settings, signal, watch: services ? servicesLost : undefined, onResult: (r) => { if (r.status === 'failed') log(`failed: ${r.suite}: ${r.title}`); } });
+      const go = (list) => runJobs(list, { logs: dir, screen, settings, signal, watch: services ? async () => (await servicesLost()) ?? (copy ? await copy.lost() : null) : undefined, onResult: (r) => { if (r.status === 'failed') log(`failed: ${r.suite}: ${r.title}`); } });
       if (!little) return go(jobs);
       // Little memory: first the tests of the copy, then the copy is closed, then the existing tests, which start their own.
       const a = await go(jobs.filter((j) => j.layer === 'new'));
@@ -108,7 +108,7 @@ export async function qaRun({ profile, options, settings, screen, signal, testRo
     'guard.read': async () => ({ copy: guardLog(logs), tests: guardLog(logs, 'internet-guard-tests.jsonl'), chrome: door?.seen ?? [], errors: guardLog(logs, 'process-errors.jsonl') }),
     'facts.read': async ({ copy: c, results }) => {
       const findings = [];
-      if (c && !c.closed && !signal.aborted) for (const [name, e] of Object.entries(c.parts())) if (e?.exited) findings.push({ kind: 'confirmed_bug', severity: 'CRITICAL', module: null, title: `The ${name} of the private copy stopped by itself`, expected: `The ${name} keeps running.`, actual: `It ended with ${e.exited.signal ?? `code ${e.exited.code}`}. Last words: ${e.tail.slice(-400)}`, steps: [`See api-logs/${name}.log.`], suspected_files: [], fingerprint: `ended:${name}` });
+      if (c && !signal.aborted) for (const e of new Map(c.crashes.map((x) => [x.name, x])).values()) findings.push({ kind: 'confirmed_bug', severity: 'CRITICAL', module: null, title: `The ${e.name} of the private copy stopped by itself`, expected: `The ${e.name} keeps running.`, actual: `It ended with ${e.signal ?? `code ${e.code}`}, ${c.crashes.filter((x) => x.name === e.name).length} time(s). Last words: ${e.tail.slice(-400)}`, steps: [`See api-logs/${e.name}.log.`], suspected_files: [], fingerprint: `ended:${e.name}` });
       const slow = services && c ? await services.client.db(c.DB).collection('system.profile').find({ ns: { $not: /system\./ }, millis: { $gte: settings.limits.slowDatabaseMs } }).toArray().catch(() => []) : [];
       const by = Map.groupBy(slow, (q) => q.ns.split('.').slice(1).join('.'));
       return { findings, slowQueries: [...by].map(([collection, l]) => ({ collection, times: l.length, ms: Math.max(...l.map((q) => q.millis)) })), speed: results.flatMap((r) => r.notes?.speed ?? []) };

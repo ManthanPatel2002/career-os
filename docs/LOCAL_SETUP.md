@@ -85,7 +85,7 @@ node qa/scripts/install.mjs     # puts "careerways" into ~/.local/bin, no admini
 careerways qa --quick
 ```
 
-It takes the finished program files out of your Docker images, so nothing heavy is built. It needs about 1000 MB of free memory and says so when there is less. Own ports: 3900, 4900, 27919, 6390, 4990 to 4993. To take it away: `node qa/scripts/install.mjs --remove`. Details: [qa/README.md](../qa/README.md).
+It takes the finished program files out of your Docker images, so nothing heavy is built. It needs 1000 MB of free memory and says so when there is less; 1300 MB is better. When memory runs out during a run, the system ends a program of the test copy, not one of your app, and the report says so. Own ports: 3900, 4900, 27919, 6390, 4990 to 4993. To take it away: `node qa/scripts/install.mjs --remove`. Details: [qa/README.md](../qa/README.md).
 
 ## Troubleshooting
 

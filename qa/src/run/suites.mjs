@@ -6,6 +6,8 @@ import { QA, ROOT } from '../paths.mjs';
 import { MODULE_KEYS, modulesOfTest } from '../map/modules.mjs';
 import { bareEnv, testEnv } from '../stack/env.mjs';
 import { lockDatabase, lockRedis } from '../stack/locks.mjs';
+import { memory } from '../stack/computer.mjs';
+import { smallNode } from '../stack/copy.mjs';
 import { balance, expected } from './jobs.mjs';
 
 const VITEST = join(import.meta.dirname, 'vitest-reporter.mjs');
@@ -13,7 +15,7 @@ const NODE = join(import.meta.dirname, 'node-reporter.mjs');
 const PLAY = join(import.meta.dirname, 'playwright-reporter.mjs');
 const vitest = (dir) => join(dirname(createRequire(join(dir, 'package.json')).resolve('vitest/package.json')), 'vitest.mjs');
 const PACKAGES = ['shared', 'config', 'ai', 'document-engine', 'integrations', 'mcp-client', 'mcp-servers'];
-export const chromeArgs = (ports) => [`--proxy-server=http://127.0.0.1:${ports.world + 3}`, '--disable-background-networking', '--disable-component-update', '--disable-sync', '--no-first-run'];
+export const chromeArgs = (ports) => [`--proxy-server=http://127.0.0.1:${ports.world + 3}`, '--disable-background-networking', '--disable-component-update', '--disable-sync', '--no-first-run', ...(memory().freeMb < 6000 ? ['--renderer-process-limit=1', '--disable-gpu'] : [])];
 const inModule = (modules) => (r) => modules(r.file);
 
 /**
@@ -66,7 +68,7 @@ export function newJobs({ settings, copy, dir, logs, browser, folders, grep, wor
   writeFileSync(runFile, JSON.stringify({ web: copy.WEB, api: copy.API, world: copy.WORLD, mongo: `mongodb://127.0.0.1:${ports.mongo}/${copy.DB}`, redis: `redis://127.0.0.1:${ports.redis}`, storage: copy.storage, logs, dir, map: mapFile, browser: browser?.path ?? null, chromeArgs: chromeArgs(ports), headed, video, limits: settings.limits, retries: settings.retries, control, real: settings.realChecks, ports }, null, 1), { mode: 0o600 });
   const job = (id, names, n, order) => ({
     id, layer: 'new', agent: FOLDERS[names[0]].agent, step: FOLDERS[names[0]].step, cmd: process.execPath,
-    args: [PLAYWRIGHT.replace(/index\.js$/, 'cli.js'), 'test', '-c', join(root, 'playwright.config.mjs'), `--reporter=${PLAY}`, `--workers=${n}`, ...names.map((x) => `--project=${x}`), ...(grep ? ['--grep', grep] : []), ...(times > 1 ? [`--repeat-each=${times}`] : []), '--pass-with-no-tests'],
+    args: [...smallNode(500), PLAYWRIGHT.replace(/index\.js$/, 'cli.js'), 'test', '-c', join(root, 'playwright.config.mjs'), `--reporter=${PLAY}`, `--workers=${n}`, ...names.map((x) => `--project=${x}`), ...(grep ? ['--grep', grep] : []), ...(times > 1 ? [`--repeat-each=${times}`] : []), '--pass-with-no-tests'],
     cwd: root, env: { ...bareEnv(), QA_RUN_FILE: runFile, QA_ROOT: ROOT, QA_PART: 'new-tests', QA_TEST_ROOT: root, NODE_PATH: join(QA, 'node_modules') }, group: 'copy', mb: 700, cpus: n > 1 ? 2 : 1.5, order, modules: (m) => (m.tags ?? []).map((t) => t.slice(1)).filter((t) => MODULE_KEYS.includes(t)), timeoutMs: 2_400_000,
   });
   const has = (n) => folders.includes(n);

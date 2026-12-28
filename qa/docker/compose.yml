@@ -6,9 +6,11 @@ services:
     image: mongo:7
     command: ["mongod", "--wiredTigerCacheSizeGB", "${QA_MONGO_CACHE_GB:-0.25}", "--bind_ip_all", "--quiet"]
     mem_limit: ${QA_MONGO_LIMIT:-700m}
+    oom_score_adj: 500
     ports: ["127.0.0.1:${QA_MONGO_PORT:-27919}:27017"]
   redis:
     image: redis:7-alpine
     command: ["redis-server", "--save", "", "--appendonly", "no", "--maxmemory", "64mb", "--maxmemory-policy", "noeviction"]
     mem_limit: 128m
+    oom_score_adj: 500
     ports: ["127.0.0.1:${QA_REDIS_PORT:-6390}:6379"]

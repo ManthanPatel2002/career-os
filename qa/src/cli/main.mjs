@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { REPORTS, ROOT } from '../paths.mjs';
 import { settings as readSettings } from '../settings.mjs';
@@ -31,6 +31,8 @@ const COMMANDS = {
     if (a.options.fault && !process.env.QA_LOCAL_DIR) throw new Error('A built-in fault is only for the test of the QA system itself (qa/scripts/self-test.mjs).');
     try { takeLock(a.profile); } catch (e) { if (a.options.timer && e instanceof BusyError) (await import('../daily/daily.mjs')).note('not done', 'Another QA run was working at that time.'); throw e; }
     if (a.options.daily) { const d = await (await import('../daily/daily.mjs')).beforeDaily({ settings, timer: !!a.options.timer, say }); if (d.stop) return d.code; }
+    // When memory runs out, the system shall end a program of this run, never one of your own.
+    try { writeFileSync('/proc/self/oom_score_adj', '600'); } catch { /* another system */ }
     const stopper = new AbortController();
     let asked = 0;
     const onSignal = () => {

@@ -13,6 +13,9 @@ export const COMPOSE_PROJECT = 'careerways-qa';
 const STATE = () => join(LOCAL, 'copy.json');
 export const DB = `${DB_PREFIX}app`;
 export const mongoUri = (ports, db = DB) => `mongodb://127.0.0.1:${ports.mongo}/${db}`;
+/** With little memory, Node keeps its working areas small. Measured on 2026-12-28: the server needs a third less. */
+export const smallNode = (heapMb) => (memory().freeMb < SMALL_BELOW_MB ? ['--max-semi-space-size=2', '--optimize-for-size', `--max-old-space-size=${heapMb}`] : []);
+const SMALL_BELOW_MB = 6000;
 const alive = (pid) => { try { process.kill(pid, 0); return true; } catch { return false; } };
 const get = async (url, ms = 3000) => { try { const r = await fetch(url, { signal: AbortSignal.timeout(ms), redirect: 'manual' }); return { status: r.status, body: r }; } catch { return null; } };
 
@@ -126,18 +129,38 @@ export async function startCopy({ settings, source, services, logs, fault = null
   await waitFor(`http://127.0.0.1:${ports.world}/__world`, world, 'stand-in world');
   const separate = memory().freeMb >= settings.memory.separateWorkerFromMb;
   const env = (part, more = {}) => copyEnv({ ports, db: DB, storage, logs, names: WORLD_NAMES, part, fault, more });
-  const part = (name, args, o) => start(name, process.execPath, args, { ...o, log: join(logs, `${name}.log`) });
+  const small = { server: smallNode(450), worker: smallNode(350), website: smallNode(250) };
+  const part = (name, args, o) => start(name, process.execPath, [...small[name], ...args], { ...o, log: join(logs, `${name}.log`) });
   const startServer = () => part('server', ['dist/main.js'], { cwd: source.api, env: env('server', { RUN_WORKER_IN_API: separate ? 'false' : 'true' }) });
   let server = startServer();
   await waitFor(`http://127.0.0.1:${ports.api}/api/v1/health`, server, 'server');
   let worker = separate ? part('worker', ['dist/worker.js'], { cwd: source.api, env: env('worker') }) : null;
-  const web = part('website', [source.web], { cwd: join(source.web, '..'), env: webEnv({ ports, logs, fault }) });
+  let web = part('website', [source.web], { cwd: join(source.web, '..'), env: webEnv({ ports, logs, fault }) });
   await waitFor(`http://127.0.0.1:${ports.web}/login`, web, 'website');
   const copy = {
     ports, DB, storage, logs, separate, WEB: `http://localhost:${ports.web}`, API: `http://127.0.0.1:${ports.api}`, WORLD: `http://127.0.0.1:${ports.world}`,
     parts: () => ({ server, worker, website: web, world }),
+    crashes: [], quiet: false,
+    /** Null while every part runs. One that the system ended for lack of memory ends the run. One that fell over by itself is started again and becomes a finding. */
+    async lost() {
+      if (copy.quiet || copy.closed) return null;
+      for (const [name, e] of Object.entries(copy.parts())) {
+        if (!e?.exited || e.told) continue;
+        e.told = true;
+        if (e.exited.signal === 'SIGKILL') return `The ${name} of the private copy was ended by the system, most likely because memory ran out. Close some programs and try again.`;
+        copy.crashes.push({ name, ...e.exited, tail: e.tail.slice(-600) });
+        if (copy.crashes.length > 5) return `The ${name} of the private copy stopped by itself again and again.`;
+        if (name === 'server') { server = startServer(); await waitFor(`http://127.0.0.1:${ports.api}/api/v1/health`, server, 'server').catch(() => {}); }
+        if (name === 'worker') worker = part('worker', ['dist/worker.js'], { cwd: source.api, env: env('worker') });
+        if (name === 'website') { web = part('website', [source.web], { cwd: join(source.web, '..'), env: webEnv({ ports, logs, fault }) }); await waitFor(`http://127.0.0.1:${ports.web}/login`, web, 'website').catch(() => {}); }
+        if (name === 'world') return 'The stand-ins for outside services stopped by themselves.';
+        save();
+      }
+      return null;
+    },
     /** Switches the server off and on again, as when the computer was off. */
     async restart(/** @type {any} */ { offMs = 0, between } = {}) {
+      copy.quiet = true;
       await stop(server);
       if (worker) await stop(worker);
       if (between) await between();
@@ -145,7 +168,7 @@ export async function startCopy({ settings, source, services, logs, fault = null
       server = startServer();
       await waitFor(`http://127.0.0.1:${ports.api}/api/v1/health`, server, 'server');
       if (separate) worker = part('worker', ['dist/worker.js'], { cwd: source.api, env: env('worker') });
-      save();
+      save(); copy.quiet = false;
     },
     /** Memory of each part in MB, read from the system. */
     memory() {
@@ -153,8 +176,8 @@ export async function startCopy({ settings, source, services, logs, fault = null
       return { server: rss(server), worker: worker ? rss(worker) : null, website: rss(web) };
     },
     /** Only the server and the worker, for tests of "the app was off". */
-    async off() { await stop(server); if (worker) await stop(worker); },
-    async on() { server = startServer(); await waitFor(`http://127.0.0.1:${ports.api}/api/v1/health`, server, 'server'); if (separate) worker = part('worker', ['dist/worker.js'], { cwd: source.api, env: env('worker') }); save(); },
+    async off() { copy.quiet = true; await stop(server); if (worker) await stop(worker); },
+    async on() { server = startServer(); await waitFor(`http://127.0.0.1:${ports.api}/api/v1/health`, server, 'server'); if (separate) worker = part('worker', ['dist/worker.js'], { cwd: source.api, env: env('worker') }); save(); copy.quiet = false; },
     closed: false,
     async stop() { copy.closed = true; await Promise.all([web, server, worker, world].filter(Boolean).map((e) => stop(e))); rmSync(STATE(), { force: true }); },
     keep() { for (const e of [server, worker, web, world]) if (e) e.keep = true; },
