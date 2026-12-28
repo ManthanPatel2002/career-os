@@ -4,6 +4,24 @@ Legend: ✅ implemented and verified by tests or a live run · 🟡 implemented,
 
 _Last updated: 2026-12-23. Plan: [PLAN_V2.md](PLAN_V2.md); all milestones M1–M12 are done. Tests: [TEST_REPORT.md](TEST_REPORT.md)._
 
+## QA agent progress (branch `feature/qa-agent`, plan: [QA_PLAN.md](QA_PLAN.md))
+
+| Step | State | What it delivers |
+| --- | --- | --- |
+| **QA0** base | ⏳ | Command `careerways`, ten-step screen, settings, help, run lock. Works; more unit tests are to come |
+| **QA1** private copy | ⏳ | Four locks, internet guard, memory check, own database and queue. Works from the code; the way with Docker images is still to be proved |
+| **QA2** project map | ⏳ | 581 routes, 59 pages, four documents written from the code (`pnpm --filter @careeros/qa run docs`) |
+| **QA3** existing tests | ⏳ | They run from the command; one more complete run is to come |
+| **QA4** Chrome | ⏳ | Every page on desktop and phone |
+| **QA5** journeys | ⏳ | Twelve workflows |
+| **QA6** server and database | ⏳ | Every route with and without login, own and foreign records |
+| **QA7** business rules | ⏳ | 36 rules, each with its source and a test; unusual situations |
+| **QA8** connections | ⏳ | Stand-ins for all services and job sites; real checks can be switched on |
+| **QA9** security, access, speed | ⏳ | Tests written |
+| **QA10** findings and reports | ⏳ | Reports, bug list, ten built-in faults; the self-test is to be run |
+| **QA11** Developer Agent | ⏳ | Written with unit tests; the complete way is to be proved |
+| **QA12** daily run, documents, final report | ⏳ | Timer written with unit tests |
+
 ## AI Job Researcher progress (branch `feature/ai-researcher`, plan: [AI_RESEARCHER_PLAN.md](AI_RESEARCHER_PLAN.md))
 
 | Step | State | What it delivered |

@@ -28,6 +28,12 @@ test('a request that is too large is refused in plain words', { tag: ['@dashboar
   expect((await me.call('POST', '/contacts', { name: 'x'.repeat(2 << 20) })).status).toBe(413);
 });
 test('a day that does not exist is refused', { tag: ['@growth', '@freelance', '@sev-medium', '@db'] }, async ({ me }) => {
-  for (const [path, body] of [['/journal', { text: 'qa entry' }], ['/journal/meetings', { title: 'qa meeting' }]]) for (const date of ['2026-02-30', '2026-13-45']) expect((await me.call('POST', path, { ...body, date })).status, `${path} ${date}`).toBe(400);
+  for (const [path, body] of /** @type {[string, any][]} */ ([['/journal', { text: 'qa entry' }], ['/journal/meetings', { title: 'qa meeting' }]])) for (const date of ['2026-02-30', '2026-13-45']) expect((await me.call('POST', path, { ...body, date })).status, `${path} ${date}`).toBe(400);
   expect((await me.call('POST', '/freelance/projects', { title: 'qa', clientName: 'qa_client_001', currency: 'USD', price: 1, deadline: '2026-02-30' })).status).toBe(400);
+});
+test('the fields of a message on the page of a contact have names', { tag: ['@recruiters', '@sev-low'] }, async ({ app: page, me }) => {
+  const r = await me.ok('POST', '/recruiters', { name: 'qa_recruiter_009', email: 'qa_recruiter_009@example.com' }); const id = r._id ?? r.id;
+  await me.ok('POST', '/messages/drafts', { type: 'recruiter_email', subject: 'qa', body: 'Hello, this is a qa text.', recruiterId: id });
+  await page.goto(`/recruiters/${id}`);
+  await expect(page.getByLabel('Text of the message')).toHaveValue(/qa text/); await expect(page.getByLabel('Subject', { exact: true })).toHaveValue('qa');
 });

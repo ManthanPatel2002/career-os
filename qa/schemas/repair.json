@@ -1,0 +1,44 @@
+{
+ "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "title": "Answer of the Developer Agent after a repair",
+ "type": "object",
+ "additionalProperties": false,
+ "required": [
+  "root_cause",
+  "change",
+  "files",
+  "test",
+  "risk",
+  "gave_up"
+ ],
+ "properties": {
+  "root_cause": {
+   "type": "string",
+   "maxLength": 2000
+  },
+  "change": {
+   "type": "string",
+   "maxLength": 2000
+  },
+  "files": {
+   "type": "array",
+   "items": {
+    "type": "string"
+   }
+  },
+  "test": {
+   "type": "string",
+   "maxLength": 400
+  },
+  "risk": {
+   "type": "string",
+   "maxLength": 1000
+  },
+  "gave_up": {
+   "type": [
+    "string",
+    "null"
+   ]
+  }
+ }
+}

@@ -83,6 +83,8 @@ function webBuild() {
 
 /** Decides and prepares. `auto`: the images when this computer has them, otherwise the build. */
 export async function prepareSource({ settings, log }) {
+  // The proof of a repair: the server of the separate copy with the website that was tested before.
+  if (process.env.QA_WEBSITE) { const v = programHash(join(ROOT, 'apps/api/dist')); return { kind: 'build', api: join(ROOT, 'apps/api'), web: process.env.QA_WEBSITE, version: v, code: v, same: true, created: null, label: 'separate copy of the code' }; }
   const img = settings.source === 'build' ? null : await images(settings.yourApp.composeProject);
   if (settings.source === 'image' && !img) throw new Error(`This computer has no images named ${settings.yourApp.composeProject}-api and ${settings.yourApp.composeProject}-web. Start CareerWays once, or use a build (QA_SOURCE=build).`);
   const code = programHash(join(ROOT, 'apps/api/dist'));

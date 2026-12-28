@@ -2,7 +2,7 @@
 import AxeBuilder from '@axe-core/playwright';
 import { about, expect, map, note, run, stateOf, test, watch } from '../fixtures/qa.mjs';
 
-const RECORD = { '/evidence/[id]': 'achievement', '/resume-studio/[id]': 'resume', '/resume-studio/[id]/tailor': 'resume', '/researcher/[id]': 'research', '/job/[id]': 'job', '/companies/[id]': 'company', '/contacts/[id]': 'contact', '/recruiters/[id]': 'recruiter', '/applications/[id]': 'application', '/apply/[id]': 'session', '/interviews/[id]': 'prep' };
+const RECORD = { '/evidence/[id]': 'achievement', '/resume-studio/[id]': 'resume', '/resume-studio/[id]/tailor': 'tailored', '/researcher/[id]': 'research', '/job/[id]': 'job', '/companies/[id]': 'company', '/contacts/[id]': 'contact', '/recruiters/[id]': 'recruiter', '/applications/[id]': 'application', '/apply/[id]': 'session', '/interviews/[id]': 'prep' };
 /** Pages that send you on to another page, and where to. */
 const MOVES = { '/': '/dashboard' };
 const MAIN = ['/dashboard', '/profile', '/resume-studio', '/researcher', '/jobs', '/hiring-feed', '/applications', '/contacts', '/inbox', '/settings', '/ai-models', '/automation'];
@@ -71,7 +71,9 @@ for (const p of map.pages) {
           if (!f) continue;
           seen.add(f.key); if (!f.shown) hidden ??= f.name;
         }
-        expect(seen.size, `The Tab key moves through ${p.path}`).toBeGreaterThan(p.path === '/login' ? 2 : 4);
+        // An open dialog keeps the Tab key inside, so there are fewer controls to reach.
+        const dialog = await page.getByRole('dialog').count();
+        expect(seen.size, `The Tab key moves through ${p.path}`).toBeGreaterThan(p.path === '/login' || dialog ? 2 : 4);
         expect(hidden, 'Everybody can see which control the Tab key has reached').toBeNull();
       });
     } catch (e) { const path = info.outputPath('page.png'); await page.screenshot({ path }).then(() => info.attach('screenshot', { path, contentType: 'image/png' })).catch(() => {}); throw e; } finally { await context.close(); }

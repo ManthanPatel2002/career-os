@@ -1,0 +1,99 @@
+{
+ "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "title": "One bug of the list",
+ "type": "object",
+ "required": [
+  "bug_id",
+  "status",
+  "severity",
+  "kind",
+  "title",
+  "expected",
+  "actual",
+  "fingerprint",
+  "history",
+  "first_seen",
+  "times"
+ ],
+ "properties": {
+  "bug_id": {
+   "type": "string",
+   "pattern": "^QA-\\d{4,}$"
+  },
+  "status": {
+   "enum": [
+    "NEW",
+    "TRIAGED",
+    "APPROVED",
+    "IN_PROGRESS",
+    "FIXED",
+    "VERIFIED",
+    "REOPENED",
+    "BLOCKED"
+   ]
+  },
+  "severity": {
+   "enum": [
+    "CRITICAL",
+    "HIGH",
+    "MEDIUM",
+    "LOW",
+    "INFORMATIONAL"
+   ]
+  },
+  "kind": {
+   "enum": [
+    "confirmed_bug",
+    "suspected_bug",
+    "incomplete_functionality"
+   ]
+  },
+  "title": {
+   "type": "string",
+   "minLength": 1
+  },
+  "expected": {
+   "type": "string",
+   "minLength": 1
+  },
+  "actual": {
+   "type": "string",
+   "minLength": 1
+  },
+  "fingerprint": {
+   "type": "string",
+   "minLength": 1
+  },
+  "times": {
+   "type": "integer",
+   "minimum": 1
+  },
+  "history": {
+   "type": "array",
+   "minItems": 1,
+   "items": {
+    "type": "object",
+    "required": [
+     "at",
+     "from",
+     "to",
+     "by"
+    ],
+    "properties": {
+     "to": {
+      "enum": [
+       "NEW",
+       "TRIAGED",
+       "APPROVED",
+       "IN_PROGRESS",
+       "FIXED",
+       "VERIFIED",
+       "REOPENED",
+       "BLOCKED"
+      ]
+     }
+    }
+   }
+  }
+ }
+}

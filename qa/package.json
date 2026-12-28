@@ -8,6 +8,9 @@
     "test": "node --test \"unit/*.test.mjs\"",
     "lint": "tsc -p jsconfig.json",
     "typecheck": "tsc -p jsconfig.json",
+    "docs": "node scripts/docs.mjs",
+    "docs:check": "node scripts/docs.mjs --check",
+    "self-test": "node scripts/self-test.mjs",
     "qa": "node bin/careerways.mjs qa"
   },
   "dependencies": {

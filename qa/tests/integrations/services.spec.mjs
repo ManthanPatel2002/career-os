@@ -35,7 +35,7 @@ test('Gmail: nothing leaves without the yes of the person, a changed text needs 
   const kept = await db.collection('email_messages').findOne({ to: TO }) ?? (await me.ok('GET', '/email/messages'))[0];
   expect(JSON.stringify(kept)).toContain('qa Hello');
 });
-test('Gmail: a planned email is sent at its time by the background program, or not at all when it is cancelled', T('gmail', 'email', 'automation', 'sev-high', 'db', 'con-worker'), async ({ me, world, db }) => {
+test('Gmail: a planned email is sent at its time by the background program, or not at all when it is cancelled', T('gmail', 'email', 'scheduler', 'sev-high', 'db', 'con-worker'), async ({ me, world, db }) => {
   test.slow(); // The background program looks once a minute.
   await gmail(me);
   const plan = async (subject) => { const x = await me.ok('POST', '/email/schedule', { ...MAIL, subject, sendAt: new Date(Date.now() + 3600_000).toISOString() }); await me.ok('POST', '/email/schedule/confirm', await yes(me, x)); };
@@ -60,7 +60,7 @@ test('Gmail: when Google takes the access back or is away, the person is told an
   expect((await world.get()).sent).toEqual([]);
   expect((await me.ok('GET', '/email/messages?status=sent')).length).toBe(0);
 });
-test('Gmail: a sent email can be joined to its application, and an answer is noticed', T('gmail', 'email', 'inbox', 'sev-medium'), async ({ me, world }) => {
+test('Gmail: a sent email can be joined to its application, and an answer is noticed', T('gmail', 'email', 'sev-medium'), async ({ me, world }) => {
   const s = await gmail(me, 'read'); await me.ok('POST', '/email/gmail/reading', { enabled: true }); void s;
   const a = await me.ok('POST', '/applications', { company: 'qa_opportunity_001 Labs', title: 'React Developer' });
   const c = await me.ok('POST', '/recruiters', { name: 'qa_recruiter_001', company: 'qa_opportunity_001 Labs', email: TO });
@@ -82,7 +82,7 @@ test('Gmail: the way back from Google works only with the own, unused number, an
   expect(JSON.stringify(mine)).not.toMatch(/qa-made-up-(access|refresh)/);
   await me.ok('POST', '/email/gmail/disconnect'); expect((await me.ok('GET', '/email/status')).connected).toBeFalsy();
 });
-test('GitHub: repositories come in, one can be left out, a used-up limit keeps what is known', T('github', 'github', 'portfolio', 'sev-medium'), async ({ me, world }) => {
+test('GitHub: repositories come in, one can be left out, a used-up limit keeps what is known', T('github', 'github', 'sev-medium'), async ({ me, world }) => {
   await me.ok('PUT', '/github/settings', { username: 'qa-person' }); await me.ok('POST', '/github/sync', {});
   const repos = async () => { const r = await me.ok('GET', '/github/repos'); return r.items ?? r; };
   const shop = (await repos()).find((r) => /qa-shop/.test(r.fullName ?? r.name)); expect(shop).toBeTruthy();
@@ -109,14 +109,14 @@ test('OpenRouter: every kind of trouble is said in plain words, and no key is ev
     await world.ai({ up: true });
   }
 });
-test('Without AI the app stays usable, and says that AI is missing', T('openrouter', 'ai', 'resume', 'jobs', 'sev-high'), async ({ app: page, me, world }) => {
+test('Without AI the app stays usable, and says that AI is missing', T('openrouter', 'ai', 'resume', 'sources', 'sev-high'), async ({ app: page, me, world }) => {
   await profile(me); await sites(me, world, { remotive: { jobs: [opening('1')] } });
   await researchInPage(page, 'React developer jobs'); await expect(page.locator('article')).toHaveCount(1);
   expect((await world.get()).openrouter.asked.length, 'Nothing was asked without a key').toBe(0);
   const r = await me.ok('POST', '/resumes/generate', {}).catch(() => me.get('/resumes')); expect(r).toBeTruthy();
 });
 
-test('MCP: tools are found and sorted; an outside action needs a yes for exactly this content and works once; tools can be switched off', T('mcp', 'mcp', 'sev-critical'), async ({ me, other }) => {
+test('MCP: tools are found and sorted; an outside action needs a yes for exactly this content and works once; tools can be switched off', T('mcp', 'integrations', 'sev-critical'), async ({ me, other }) => {
   const need = createRequire(join(ROOT, 'apps/api/package.json')); const { McpServer } = need('@modelcontextprotocol/sdk/server/mcp.js'); const { StreamableHTTPServerTransport } = need('@modelcontextprotocol/sdk/server/streamableHttp.js'); const { z } = need('zod');
   const sent = [];
   const http = createServer(async (req, res) => {

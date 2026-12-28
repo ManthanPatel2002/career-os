@@ -31,10 +31,10 @@ export const isSecurity = (b) => b.severity === 'CRITICAL' || b.module === 'secu
  * Brings the findings of a run into the list. `ran(test)` says how the test of an older bug ended in this run: passed, failed or null.
  * Returns the findings with their numbers, and what is new, came back or is gone.
  */
-export function record(list, findings, { run, ran, commit }) {
+export function record(list, findings, /** @type {any} */ { run, ran, commit, merged = () => true }) {
   const at = new Date().toISOString();
   const by = new Map(Object.values(list.bugs).map((b) => [b.fingerprint, b]));
-  const out = { fresh: [], back: [], gone: [], still: [] }; const seen = new Set();
+  const out = { fresh: [], back: [], gone: [], still: [], waiting: [] }; const seen = new Set();
   const numbered = findings.map((f) => {
     if (!NUMBERED.includes(f.kind)) return f;
     let b = by.get(f.fingerprint);
@@ -42,6 +42,7 @@ export function record(list, findings, { run, ran, commit }) {
       const id = `QA-${String(list.next++).padStart(4, '0')}`;
       b = { bug_id: id, status: 'NEW', first_seen: at, first_run: run, times: 0, history: [{ at, from: null, to: 'NEW', by: 'QA', why: 'found', run }], verified_root_cause: null, fingerprint: f.fingerprint };
       list.bugs[id] = b; by.set(f.fingerprint, b); out.fresh.push(id);
+    } else if (b.status === 'VERIFIED' && b.fix && !merged(b)) { out.waiting.push(b.bug_id); // repaired on its branch, which is not in this code yet
     } else if (b.status === 'VERIFIED' || b.status === 'FIXED') { move(b, 'REOPENED', { by: 'QA', why: 'the fault is there again', run }); out.back.push(b.bug_id); } else out.still.push(b.bug_id);
     const { fingerprint: _f, ...rest } = f;
     Object.assign(b, rest, { suggested_fix: f.suggested_fix ?? b.suggested_fix ?? null, last_seen: at, last_run: run, commit, times: b.times + 1, regression_test_required: f.severity !== 'INFORMATIONAL' });

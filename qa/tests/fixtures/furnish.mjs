@@ -67,6 +67,7 @@ export async function furnish(me) {
   x.session = id(await o('POST', '/apply/sessions', { jobId: x.job }));
   x.outreach = id(await o('POST', '/messages/drafts', { type: 'recruiter_email', subject: 'qa', body: 'Hello, this is a qa text.', recruiterId: x.recruiter, jobId: x.job }));
   x.portfolio = id(await o('POST', '/portfolio/items', { profileItemId: x.project }));
+  x.tailored = id(await o('POST', `/resumes/${x.resume}/tailor`, { jobId: x.job }));
   x.check = id(await o('POST', `/resumes/${x.resume}/check`, {}));
   await o('POST', `/resumes/${x.resume}/approve`, {});
   x.version = 1; x.state = String((await o('GET', `/resumes/${x.resume}/versions`)).states[0].id);

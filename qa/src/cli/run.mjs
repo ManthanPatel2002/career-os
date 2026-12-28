@@ -44,7 +44,7 @@ export async function qaRun({ profile, options, settings, screen, signal, testRo
     },
     'plan.make': async (changedModules) => { plan = planOf({ profile, options, changedModules }); const news = plan.folders ?? ['pages', 'journeys', 'api', 'rules', 'scenarios', 'integrations', 'security', 'regression', 'last']; plan.folders = news; plan.needsCopy = !options.only || options.only === 'new'; log(`plan: ${plan.name}, areas ${plan.scope?.join(', ') ?? 'all'}, folders ${news.join(', ')}`); return plan; },
     'computer.look': async () => { [computer, yours] = await Promise.all([lookAtComputer({ settings }), yourAppIsUp(settings.yourApp)]); return computer; },
-    'source.prepare': async () => { if (!options.fault) await buildServer({ log: (t) => { screen.note(2, t); log(t); } }); return prepareSource({ settings, log }); },
+    'source.prepare': async () => { if (!options.fault && !process.env.QA_NO_BUILD) await buildServer({ log: (t) => { screen.note(2, t); log(t); } }); return prepareSource({ settings, log }); },
     'services.start': async () => { if (!(await runningCopy({ settings, source: { version: null, web: null } }))) await stopLeftoverIfOther(); services = await startServices({ settings, log }); return services; },
     'copy.start': async ({ source }) => {
       door = await startDoor({ port: settings.ports.world + 3, logs });
@@ -77,7 +77,7 @@ export async function qaRun({ profile, options, settings, screen, signal, testRo
       if (c && options.only !== 'existing') {
         for (const f of folders) {
           if (!chrome && ['pages', 'journeys', 'speed'].includes(f)) continue;
-          jobs.push(...newJobs({ settings, copy: c, dir, logs, browser: computer.browser, folders: [f], grep: grepFor(plan, f), headed: !!options.headed, workers: computer.memory.freeMb >= settings.memory.parallelFromMb ? 2 : 1, mapFile: mapFile(), control: { url: control.url, token: control.token }, video: hasVideo(), root: testRoot }));
+          jobs.push(...newJobs({ settings, copy: c, dir, logs, browser: computer.browser, folders: [f], grep: process.env.QA_GREP ?? grepFor(plan, f), headed: !!options.headed, workers: computer.memory.freeMb >= settings.memory.parallelFromMb ? 2 : 1, mapFile: mapFile(), control: { url: control.url, token: control.token }, video: hasVideo(), root: testRoot }));
         }
       }
       if (services && source && plan.existing && options.only !== 'new') {
@@ -117,11 +117,12 @@ export async function qaRun({ profile, options, settings, screen, signal, testRo
       if (signal.aborted || last.lost) return { findings, fresh: [], back: [], gone: [], still: [] };
       const results = last.results ?? [];
       const ran = (b) => { const t = b.test && results.find((r) => r.file === b.test.file && r.title === b.test.title); return t ? (t.status === 'flaky' ? null : t.status) : null; };
-      const r = record(list, findings, { run: id, ran, commit: computer?.commit });
+      const inCode = new Map(); for (const b of Object.values(list.bugs)) if (b.fix?.commit) inCode.set(b.bug_id, (await run('git', ['merge-base', '--is-ancestor', b.fix.commit, 'HEAD'], { cwd: ROOT })).code === 0);
+      const r = record(list, findings, { run: id, ran, commit: computer?.commit, merged: (b) => inCode.get(b.bug_id) ?? true });
       saveBugs(list);
       return r;
     },
-    'ai.ideas': async (findings) => (await import('../agents/ideas.mjs')).ideas({ findings, settings, dir, map, log }),
+    'ai.ideas': async (findings) => (await import('../agents/ideas.mjs')).ideas({ findings, settings, map, log }),
     'report.write': async (data) => { writeReport(dir, data); publish(dir, settings.keepReports); return dir; },
   };
   const last = {};

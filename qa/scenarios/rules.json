@@ -61,7 +61,7 @@
  },
  {
   "id": "INV-1",
-  "module": "invoices",
+  "module": "freelance",
   "severity": "HIGH",
   "rule": "An invoice number is never used twice, also not by two calls at the same moment.",
   "source": {
@@ -71,7 +71,7 @@
  },
  {
   "id": "INV-2",
-  "module": "invoices",
+  "module": "freelance",
   "severity": "MEDIUM",
   "rule": "The next number goes on with your own pattern.",
   "source": {
@@ -81,7 +81,7 @@
  },
  {
   "id": "INV-3",
-  "module": "invoices",
+  "module": "freelance",
   "severity": "HIGH",
   "rule": "A payment is never larger than the open amount, also not by two payments at the same moment.",
   "source": {
@@ -91,7 +91,7 @@
  },
  {
   "id": "INV-4",
-  "module": "invoices",
+  "module": "freelance",
   "severity": "HIGH",
   "rule": "A sent invoice can only be cancelled.",
   "source": {
@@ -101,7 +101,7 @@
  },
  {
   "id": "INV-5",
-  "module": "invoices",
+  "module": "freelance",
   "severity": "HIGH",
   "rule": "Earned = received, less the tax in it and the costs.",
   "source": {
@@ -111,7 +111,7 @@
  },
  {
   "id": "INV-6",
-  "module": "invoices",
+  "module": "freelance",
   "severity": "HIGH",
   "rule": "Amounts in different currencies are never added together.",
   "source": {
@@ -221,7 +221,7 @@
  },
  {
   "id": "MSG-1",
-  "module": "messages",
+  "module": "email",
   "severity": "HIGH",
   "rule": "A message says “I applied” only when the application is recorded as sent.",
   "source": {
@@ -231,7 +231,7 @@
  },
  {
   "id": "MSG-2",
-  "module": "messages",
+  "module": "email",
   "severity": "MEDIUM",
   "rule": "A connection note has at most 300 characters.",
   "source": {
@@ -241,7 +241,7 @@
  },
  {
   "id": "MSG-3",
-  "module": "messages",
+  "module": "email",
   "severity": "HIGH",
   "rule": "LinkedIn messages are never sent by the app; only you can say that you sent one.",
   "source": {
@@ -251,7 +251,7 @@
  },
  {
   "id": "MSG-4",
-  "module": "messages",
+  "module": "email",
   "severity": "HIGH",
   "rule": "What a resume file says is not used in a message before you confirm it.",
   "source": {
@@ -261,7 +261,7 @@
  },
  {
   "id": "MSG-5",
-  "module": "messages",
+  "module": "email",
   "severity": "HIGH",
   "rule": "No message is written to somebody marked “Do not contact”.",
   "source": {
@@ -301,7 +301,7 @@
  },
  {
   "id": "JOU-1",
-  "module": "journal",
+  "module": "growth",
   "severity": "HIGH",
   "rule": "A sensitive entry never gets into a review text.",
   "source": {
@@ -311,7 +311,7 @@
  },
  {
   "id": "JOU-2",
-  "module": "journal",
+  "module": "growth",
   "severity": "HIGH",
   "rule": "Goals about another job, pay or freelance work never appear in a review.",
   "source": {
@@ -321,7 +321,7 @@
  },
  {
   "id": "POS-1",
-  "module": "posts",
+  "module": "social",
   "severity": "MEDIUM",
   "rule": "A person who looks for work is not an opening.",
   "source": {
@@ -331,7 +331,7 @@
  },
  {
   "id": "POS-2",
-  "module": "posts",
+  "module": "social",
   "severity": "MEDIUM",
   "rule": "The original text of a post never changes, also when you correct details.",
   "source": {
@@ -341,7 +341,7 @@
  },
  {
   "id": "POS-3",
-  "module": "posts",
+  "module": "social",
   "severity": "HIGH",
   "rule": "An address of LinkedIn, Naukri or Indeed is never opened.",
   "source": {
@@ -351,7 +351,7 @@
  },
  {
   "id": "ANA-1",
-  "module": "analytics",
+  "module": "growth",
   "severity": "MEDIUM",
   "rule": "No percentage is shown under 10 records.",
   "source": {

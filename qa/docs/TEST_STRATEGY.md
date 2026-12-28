@@ -1,0 +1,63 @@
+<!-- Written by "pnpm --filter @careeros/qa run docs". Do not change it by hand. -->
+# Test strategy
+
+## Three layers in one report
+
+1. **The tests that the project had already**: 126 files with 1249 written cases. They run unchanged against a database of their own.
+2. **Journeys** in Chrome: twelve complete workflows.
+3. **Checks made from the code**: every route, every page, every input rule. A new page or route is in the next run by itself.
+
+## Folders of the new tests
+
+| Folder | What | Files |
+| --- | --- | --- |
+| `qa/tests/api` | Every route: without login, own record, record of another person, wrong input; the record in the database | 2 |
+| `qa/tests/integrations` | Gmail, GitHub, MCP, web search, OpenRouter and every job site against stand-ins | 2 |
+| `qa/tests/journeys` | Complete workflows in Chrome | 2 |
+| `qa/tests/last` | Computer off, database away, queue away, restart. They run alone | 1 |
+| `qa/tests/pages` | Every page on desktop and phone: errors, failed requests, width, accessibility, keyboard | 1 |
+| `qa/tests/real` | Real services, only when you switch them on | 1 |
+| `qa/tests/regression` | One test for each repaired bug | 1 |
+| `qa/tests/rules` | The rules of BUSINESS_LOGIC_MAP.md | 2 |
+| `qa/tests/scenarios` | Unusual situations: double click, slow network, long text, two tabs | 2 |
+| `qa/tests/security` | Login, sessions, separation of persons, files, addresses, hidden orders, keys | 2 |
+| `qa/tests/speed` | Pages, routes, a large research, memory. Only with --full | 1 |
+
+## How a result is judged
+
+- Passed or failed comes only from checks. AI never decides it.
+- A failed test runs once more. Failed twice: confirmed bug. Failed, then passed: unreliable test. The copy or Chrome was gone: failure of the test system.
+- Another person's data, a hole in the login, lost data and a shown key are always CRITICAL.
+- Where the right behaviour is not clear, the test system asks you instead of inventing a rule.
+- A service that was tested only with a stand-in is NOT VERIFIED.
+
+## The private copy
+
+Own ports, own database, own queue, own files, made-up keys. Four locks refuse your real database, your ports, a foreign database name and real keys. An internet guard under the server, the worker, the website and Chrome refuses every outside address and writes the attempt down.
+
+## The ten agents
+
+| Agent | Duty | May use only |
+| --- | --- | --- |
+| Codebase Agent | Builds the project map from the code: pages, routes, input rules, collections, schedules, sources, open markers, buttons without a server part, routes without a page. | map.build, git.changes |
+| Browser Agent | Uses the real pages in Chrome like a person, on desktop and phone, and watches for errors inside the page. | tests.choose, results.read |
+| Server Agent | Calls every route: without login, with wrong input, with another person's record, with correct input, twice at once; then looks into the database. | tests.choose, results.read, requests.read |
+| Business Rules Agent | Checks the rules of BUSINESS_LOGIC_MAP.md. Every rule names the document or the code it comes from. | tests.choose, results.read, rules.read |
+| Connections Agent | Tests OpenRouter, job sources, Gmail, GitHub, MCP, files, Redis and schedules against stand-ins. Real services only when you switched them on. | tests.choose, results.read |
+| Security Agent | Login, sessions, separation of persons, uploads, inside addresses, hidden keys, orders in foreign text, limits. Only against the private copy. | tests.choose, results.read, guard.read |
+| Regression Agent | Keeps the bug list: bugs that come back, bugs that are gone, unreliable tests, comparison with earlier runs. | tests.choose, bugs.record, history.compare, history.keep |
+| Report Agent | Summary, details, bug list, pictures and traces. Writes only what was counted. | report.write |
+| Orchestrator | Reads the command, plans the run, starts the other agents, avoids double work, collects the results. | plan.make, computer.look, source.prepare, services.start, copy.start, copy.check, copy.stop, chrome.check, tests.jobs, tests.run, facts.read, coverage.count, ai.ideas |
+| Developer Agent | Repairs approved bugs in a separate copy of the code. The QA system proves the repair. | code.copy, claude.plan, claude.repair, change.judge, tests.prove, code.keep |
+
+## How the QA system itself is tested
+
+- Unit tests in `qa/unit`.
+- `node qa/scripts/self-test.mjs` builds ten faults into the private copy. Each must be found with the right area and severity. In the healthy app nothing may be found.
+
+## Not covered
+
+- Safari and Firefox.
+- Whether a text is well written.
+- Unnecessary redraws inside React.
+- Real accounts of Gmail, paid job sites and other services.

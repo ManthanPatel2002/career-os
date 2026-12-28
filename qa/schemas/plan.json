@@ -1,0 +1,43 @@
+{
+ "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "title": "Repair plan for a CRITICAL or security bug",
+ "type": "object",
+ "additionalProperties": false,
+ "required": [
+  "root_cause",
+  "steps",
+  "files",
+  "test",
+  "risk"
+ ],
+ "properties": {
+  "root_cause": {
+   "type": "string",
+   "minLength": 10,
+   "maxLength": 3000
+  },
+  "steps": {
+   "type": "array",
+   "minItems": 1,
+   "maxItems": 15,
+   "items": {
+    "type": "string",
+    "minLength": 1
+   }
+  },
+  "files": {
+   "type": "array",
+   "items": {
+    "type": "string"
+   }
+  },
+  "test": {
+   "type": "string",
+   "minLength": 1
+  },
+  "risk": {
+   "type": "string",
+   "minLength": 1
+  }
+ }
+}

@@ -100,7 +100,8 @@ ${r.facts.connections ? table(['Connection', 'Tests', 'Tested with', 'Result', '
 ${cmp?.with ? list([`Last run of this kind: ${cmp.with}`, `Failed now, passed then: ${cmp.newlyFailed.length}`, `Passes now, failed then: ${cmp.repaired.length}`, `Failed both times: ${cmp.stillFailed.length}`, `New tests: ${cmp.newTests}, tests that did not run this time: ${cmp.missingTests}`]) : cmp?.note ?? 'Nothing to compare.'}
 `);
   save(dir, 'detailed-report.md', detailed(r));
-  save(dir, 'bugs.json', { run: r.id, commit: r.commit, tested: r.source?.label ?? null, bugs: bugs.map(handoff), other_findings: r.findings.filter((f) => !f.bug_id) });
+  save(dir, 'findings.json', r.findings.map(({ evidence: _e, ...f }) => f));
+  save(dir, 'bugs.json', { run: r.id, commit: r.commit, tested: r.source?.label ?? null, bugs: bugs.map(bugRecord), other_findings: r.findings.filter((f) => !f.bug_id) });
   save(dir, 'test-results.json', { run: r.id, profile: r.profile, totals: T, results: r.results.map(({ files: _f, notes, ...x }) => ({ ...x, notes: notes && { ...notes, console: undefined, network: undefined } })) });
   if (r.coverage) save(dir, 'coverage-report.json', r.coverage);
   save(dir, 'fix-plan.md', fixPlan(r, bugs));
@@ -109,8 +110,8 @@ ${cmp?.with ? list([`Last run of this kind: ${cmp.with}`, `Failed now, passed th
   save(dir, 'index.html', html(r));
   return dir;
 }
-/** The fixed form of a bug for the Developer Agent (schemas/bug.schema.json). */
-export function handoff(b) {
+/** One bug in bugs.json. The shorter fixed form that the Developer Agent gets is in agents/developer.mjs and schemas/handoff.json. */
+export function bugRecord(b) {
   return {
     bug_id: b.bug_id, status: b.status, severity: b.severity, kind: b.kind, module: b.module, title: b.title, description: `${b.title}. ${b.actual}`, environment: b.environment ?? null, preconditions: b.preconditions ?? null, reproduction_steps: b.steps ?? [], expected: b.expected, actual: b.actual,
     endpoint: b.endpoint ?? null, evidence: b.evidence ?? {}, suspected_files: b.suspected_files ?? [], suspected_cause: b.suspected_cause ?? null, verified_root_cause: b.verified_root_cause ?? null, suggested_fix: b.suggested_fix ?? null, regression_test_required: b.severity !== 'INFORMATIONAL', test: b.test ?? null, also_seen_in: b.also ?? [],
