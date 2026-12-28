@@ -121,6 +121,9 @@ export class AllExceptionsFilter implements ExceptionFilter {
     } else if ((exception as Error)?.name === 'CastError') {
       status = 400;
       body = { message: 'Invalid identifier' };
+    } else if ((exception as { type?: string })?.type === 'entity.too.large') {
+      status = HttpStatus.PAYLOAD_TOO_LARGE;
+      body = { message: 'This is too much text for one request. Shorten it, or upload it as a file.', code: 'TOO_LARGE' };
     } else {
       this.logger.error(`${req.method} ${req.url}: ${(exception as Error)?.stack ?? exception}`);
     }

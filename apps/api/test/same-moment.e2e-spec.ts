@@ -1,8 +1,8 @@
-/** The same request several times at the same moment, as a double click or a second tab sends it. Real MongoDB, invented data. */
+/** The same request several times at the same moment, as a double click or a second tab sends it, and one that is too large. Real MongoDB, invented data. */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { startApp, type Me } from './helpers';
 
-describe('the same request at the same moment (e2e)', () => {
+describe('unusual requests (e2e)', () => {
   let s: Awaited<ReturnType<typeof startApp>>;
   let me: Me;
   beforeAll(async () => {
@@ -18,6 +18,11 @@ describe('the same request at the same moment (e2e)', () => {
     expect(all.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
     expect(all.find((r) => r.status === 'rejected')).toMatchObject({ reason: { response: { code: 'DUPLICATE_APPLICATION' } } });
     expect((await me.get('/applications').expect(200)).body.items).toHaveLength(1);
+  });
+
+  it('refuses a request that is too large in plain words, not as a fault of the server', async () => {
+    const r = await me.post('/contacts', { name: 'x'.repeat(2 << 20) }).expect(413);
+    expect(r.body).toMatchObject({ code: 'TOO_LARGE' });
   });
 
   it('never takes more money for an invoice than is open', async () => {
