@@ -245,10 +245,11 @@ export function ErrorBox({ error, retry, back }: { error: unknown; retry?: () =>
   // Asking again does not bring back what was deleted.
   const gone = error instanceof ApiError && (error.status === 404 || (error.status === 400 && text === 'Invalid id'));
   useShowsError(text);
+  // A complete sentence of the server says itself what is wrong.
   return (
     <div role="alert" className="flex items-start gap-3 rounded-xl bg-accent-soft p-3.5 text-sm text-accent">
       <AlertTriangle className="mt-0.5 size-4 shrink-0 text-accent" />
-      <div className="min-w-0 flex-1 break-words">{gone && back ? `${text === 'Invalid id' ? 'There is no such record' : text}. It may have been deleted, or the address is wrong.` : text}</div>
+      <div className="min-w-0 flex-1 break-words">{gone && back && !/[.!?]$/.test(text) ? `${text === 'Invalid id' ? 'There is no such record' : text}. It may have been deleted, or the address is wrong.` : text}</div>
       {gone && back && <LinkButton size="sm" href={back.href}>{back.label}</LinkButton>}
       {retry && !(gone && back) && (
         <Button size="sm" onClick={retry}>

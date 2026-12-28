@@ -49,4 +49,9 @@ describe('a part of the page that did not load', () => {
     expect(screen.getByRole('link', { name: 'All things' })).toHaveAttribute('href', '/things');
     expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
   });
+  it('a complete sentence of the server is shown as it is', async () => {
+    mockApi([{ path: '/b', status: 404, body: { message: 'This resume was not made for a job.' } }]);
+    renderWithQuery(<Loud />);
+    expect(await screen.findByRole('alert')).toHaveTextContent(/^This resume was not made for a job\.All things$/);
+  });
 });

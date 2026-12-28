@@ -35,8 +35,8 @@ function OutreachDraft({ m, recruiterId }: { m: any; recruiterId: string }) {
         <span className="text-muted">{m.generatedBy} · {fmtDateTime(m.createdAt)}</span>
         <span className={`ml-auto ${over ? 'text-accent' : 'text-muted'}`}>{body.length}/{LIMITS[m.channel]}</span>
       </div>
-      {m.channel === 'email' && <Input value={subject} disabled={m.status === 'sent'} onChange={(e) => setSubject(e.target.value)} className="mb-2" placeholder="Subject" />}
-      <Textarea rows={6} value={body} disabled={m.status === 'sent'} onChange={(e) => setBody(e.target.value)} />
+      {m.channel === 'email' && <Input value={subject} disabled={m.status === 'sent'} onChange={(e) => setSubject(e.target.value)} className="mb-2" placeholder="Subject" aria-label="Subject" />}
+      <Textarea rows={6} aria-label="Text of the message" value={body} disabled={m.status === 'sent'} onChange={(e) => setBody(e.target.value)} />
       {m.status !== 'sent' && m.status !== 'discarded' && (
         <div className="mt-2 flex flex-wrap gap-2">
           {dirty && <Button size="sm" onClick={() => update.mutate({ body, subject: subject || null })}>Save edit</Button>}
