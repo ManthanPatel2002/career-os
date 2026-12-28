@@ -84,8 +84,8 @@ test.describe('somebody else', () => {
       const a = await two.call(r.method, path, writes(r) ? (body ? valid(body.schema) : {}) : undefined, { headers: { 'x-forwarded-for': nextAddress() } });
       expect(a.status, `${r.key} must refuse, not break`).toBeLessThan(500);
       // Some routes answer "done" or an empty list for a record that is not there. That is fine when nothing is told and nothing is changed.
-      for (const secret of ['qa_user_001', 'qa Example Works', 'qa_mentor_001', 'qa_recruiter_001', 'qa_opportunity', rich.me.id]) expect(a.bytes.toString(), 'The answer to person 2 must not tell anything about person 1').not.toContain(secret);
-      expect(await belongings(rich.me.id), 'The records of person 1 must stay exactly as they were').toEqual(before);
+      for (const secret of ['qa_user_001', 'qa Example Works', 'qa_mentor_001', 'qa_recruiter_001', 'qa_opportunity', rich.me.id]) expect(a.bytes.toString(), `${r.key} must not tell person 2 anything about person 1`).not.toContain(secret);
+      expect(await belongings(rich.me.id), `${r.key} must leave the records of person 1 exactly as they were`).toEqual(before);
     });
   }
   let two;
