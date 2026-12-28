@@ -24,12 +24,13 @@ const newest = (dir, keep) => (existsSync(dir) ? walk(dir, keep).reduce((m, f) =
 
 const isTs = (n) => /\.tsx?$/.test(n) && !/\.(spec|test)\./.test(n);
 /** Packages and the server are built here with tsc when their text is newer than the last build. One after another: little memory. */
-export async function buildServer({ log, force = false }) {
+export async function buildServer(/** @type {any} */ { log, force = false, room = () => {} }) {
   const parts = ['shared', 'config', 'ai', 'document-engine', 'integrations', 'mcp-client', 'mcp-servers'].map((p) => join(ROOT, 'packages', p)).concat(join(ROOT, 'apps/api'));
   const done = [];
   let before = false;
   for (const dir of parts) {
     if (!force && !before && newest(join(dir, 'src'), isTs) <= newest(join(dir, 'dist'), (n) => n.endsWith('.js'))) continue;
+    room();
     before = true; // what depends on it is built again as well
     log?.(`building ${relative(ROOT, dir)}`);
     const pkg = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8'));

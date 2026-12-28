@@ -34,9 +34,14 @@ export async function qaRun({ profile, options, settings, screen, signal, testRo
   let yours = { web: false, api: false }; /** @type {any} */ let copy = null; let services = null; let plan = null; let door = null; let control = null; let map = null; let computer = null;
 
   const chosen = new Map();
+  const buildIfNew = async (step) => {
+    if (options.fault || process.env.QA_NO_BUILD) return;
+    await buildServer({ log: (t) => { screen.note(step, t); log(t); }, room: () => { const { freeMb } = memory(); if (freeMb < settings.memory.neededMb) throw new Error(`The server must be built first, and only ${freeMb} MB memory is free. ${settings.memory.neededMb} MB are needed. Close some programs and try again.`); } });
+  };
   /** @type {number[][]} */ const outages = []; // times in which a test had switched the database off
   const tools = {
-    'map.build': async () => (map = await projectMap()),
+    // The map is read out of the built server, so what is new is built before.
+    'map.build': async () => { await buildIfNew(1); return (map = await projectMap()); },
     'git.changes': async () => {
       const last = history().runs.filter((r) => r.commit && !r.stopped).at(-1)?.commit;
       const names = async (...a) => (await run('git', a, { cwd: ROOT })).out.split('\n').filter(Boolean);
@@ -45,7 +50,7 @@ export async function qaRun({ profile, options, settings, screen, signal, testRo
     },
     'plan.make': async (changedModules) => { plan = planOf({ profile, options, changedModules }); const news = plan.folders ?? ['pages', 'journeys', 'api', 'rules', 'scenarios', 'integrations', 'security', 'regression', 'last']; plan.folders = news; plan.needsCopy = !options.only || options.only === 'new'; log(`plan: ${plan.name}, areas ${plan.scope?.join(', ') ?? 'all'}, folders ${news.join(', ')}`); return plan; },
     'computer.look': async () => { [computer, yours] = await Promise.all([lookAtComputer({ settings }), yourAppIsUp(settings.yourApp)]); return computer; },
-    'source.prepare': async () => { if (!options.fault && !process.env.QA_NO_BUILD) await buildServer({ log: (t) => { screen.note(2, t); log(t); } }); return prepareSource({ settings, log }); },
+    'source.prepare': async () => { await buildIfNew(2); return prepareSource({ settings, log }); },
     'services.start': async () => { if (!(await runningCopy({ settings, source: { version: null, web: null } }))) await stopLeftoverIfOther(); services = await startServices({ settings, log }); return services; },
     'copy.start': async ({ source }) => {
       door = await startDoor({ port: settings.ports.world + 3, logs });
