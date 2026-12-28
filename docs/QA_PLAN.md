@@ -1,6 +1,6 @@
 # Plan: CareerWays QA agent (`careerways qa`)
 
-Status: **waiting for the owner's approval**. Written on 2026-12-28 on top of `main` (`957c0f5`). All 1,496 tests passed there on that day. Nothing of this plan is built yet.
+Status: **approved by the owner on 2026-12-28**, with the recommended answers of section 7. Written on the same day on top of `main` (`957c0f5`), where all 1,496 tests passed.
 
 "CareerWays" means this app, CareerOS.
 
@@ -48,6 +48,17 @@ One command, one report, a bug list with severity, comparison with the last run,
 - The server can list its own 581 routes, and its input rules can be read by a program: 300 routes with 1,633 fields. So tests for wrong input come from real rules, not from guesses.
 - Requests can be recorded from outside, without changing the app.
 - Playwright Test 1.63 and axe 4.14 run here together with the installed browser.
+- The finished website files start on any port and are told at the start where their server is. So they need not be built again for the QA copy.
+
+### Three traps on your PC
+
+Found while preparing the start. The QA system must avoid them, and each gets its own test.
+
+| Trap | Why it matters | What the QA system does |
+| --- | --- | --- |
+| The server reads the file `.env` in the project folder by itself, also in test mode. Tried with invented values | On your PC this file holds your **real keys**. Today's tests would run there with them | The QA copy and all existing tests run without that file and with empty or made-up keys |
+| One server test (`workflows`) empties a queue at the fixed address 6379 | On your PC this is the Redis of your real app. The test uses its own part of it, number 7, but it does not belong there | It gets the Redis of the QA copy |
+| The tests empty their databases and look for them on port 27017 when nothing else is said | On your PC another program uses that port | The command always names the QA database, and refuses to start without it |
 
 ## 3. How it works
 
