@@ -29,6 +29,7 @@ const COMMANDS = {
   async run(a) {
     const settings = readSettings();
     if (a.options.fault && !process.env.QA_LOCAL_DIR) throw new Error('A built-in fault is only for the test of the QA system itself (qa/scripts/self-test.mjs).');
+    if (a.options.headed && process.platform === 'linux' && !process.env.DISPLAY && !process.env.WAYLAND_DISPLAY) { fail('A visible Chrome needs a screen, and this terminal has none. Without --headed it works everywhere.'); return 2; }
     try { takeLock(a.profile); } catch (e) { if (a.options.timer && e instanceof BusyError) (await import('../daily/daily.mjs')).note('not done', 'Another QA run was working at that time.'); throw e; }
     if (a.options.daily) { const d = await (await import('../daily/daily.mjs')).beforeDaily({ settings, timer: !!a.options.timer, say }); if (d.stop) return d.code; }
     // When memory runs out, the system shall end a program of this run, never one of your own.
