@@ -111,8 +111,11 @@ test('OpenRouter: every kind of trouble is said in plain words, and no key is ev
 });
 test('Without AI the app stays usable, and says that AI is missing', T('openrouter', 'ai', 'resume', 'sources', 'sev-high'), async ({ app: page, me, world }) => {
   await profile(me); await sites(me, world, { remotive: { jobs: [opening('1')] } });
+  // The person of the test before had a key, and the app may still be working for that person.
+  const asked = async () => (await world.get()).openrouter.asked.length; let before = -1;
+  await until('No question to a model for two seconds', async () => { const n = await asked(); const quiet = n === before; before = n; return quiet; }, { ms: 30_000, every: 2000 });
   await researchInPage(page, 'React developer jobs'); await expect(page.locator('article')).toHaveCount(1);
-  expect((await world.get()).openrouter.asked.length, 'Nothing was asked without a key').toBe(0);
+  expect(await asked(), 'Nothing was asked without a key').toBe(before);
   const r = await me.ok('POST', '/resumes/generate', {}).catch(() => me.get('/resumes')); expect(r).toBeTruthy();
 });
 

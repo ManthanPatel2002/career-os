@@ -80,6 +80,7 @@ test('two persons use the same browser one after the other: the second sees noth
   await me.ok('POST', '/contacts', { name: 'qa_only_for_the_first', category: 'mentor' });
   await page.goto('/contacts'); await expect(page.getByText('qa_only_for_the_first')).toBeVisible();
   await other.ok('PUT', '/settings/onboarding', { finished: true });
+  await page.goto('about:blank'); // nothing of the first person is still loading
   await context.clearCookies(); await context.addCookies((await stateOf(other)).cookies);
   await page.goto('/contacts'); await expect(button(page, 'Add contact').first()).toBeVisible();
   await expect(page.getByText('qa_only_for_the_first')).toHaveCount(0); void connect; void about;

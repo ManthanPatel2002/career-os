@@ -2,6 +2,10 @@
 
 _Run in a Linux cloud container: Node 22.23.5, MongoDB 7 in Docker, Redis 7, Chromium via Playwright. The summary table is from 2026-12-23; the workflow and live tables below it are from 2026-12-21 unless a row says otherwise. Nothing is estimated._
 
+## The QA agent (2026-12-28)
+
+`careerways qa` runs all tests below and its own new ones in one report. The newest results are in [QA_REPORT.md](QA_REPORT.md), point 20. The numbers below are from before.
+
 ## Summary
 
 | Suite | Command | Result |

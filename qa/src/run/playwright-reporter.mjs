@@ -17,7 +17,9 @@ export default class {
     if (!last) return;
     const first = test.results[0];
     const ok = result.status === test.expectedStatus;
-    const files = test.results.flatMap((r) => r.attachments.filter((a) => a.path).map((a) => ({ name: a.name, path: a.path, type: a.contentType })));
+    // Picture, trace and video belong to the same try as the error text.
+    const tries = test.results.filter((r) => r.status !== 'passed'); if (!ok) tries.reverse();
+    const files = tries.flatMap((r) => r.attachments.filter((a) => a.path).map((a) => ({ name: a.name, path: a.path, type: a.contentType })));
     say({
       t: 'result', project: test.parent.project()?.name, file: relative(root, fileOf(test)), line: fileOf(test) === test.location.file ? test.location.line : undefined, title: test.titlePath().slice(3).join(' > '), tags: test.tags,
       status: result.status === 'skipped' ? 'skipped' : ok ? (result.retry ? 'flaky' : 'passed') : 'failed', ms: result.duration, tries: result.retry + 1,
