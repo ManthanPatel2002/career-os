@@ -1,11 +1,11 @@
 # The QA agent: final report
 
-_Written 2026-12-28, commit `11937a0` for all results in point 20 unless another one is named. "Tested here" means a Linux cloud computer (4 processors, 16 GB), not the owner's PC. The plan is [QA_PLAN.md](QA_PLAN.md); how to use it is in [qa/README.md](../qa/README.md)._
+_Written 2026-12-28, updated 2026-12-29, commit `7d0293e` for all results in point 20 unless another one is named. "Tested here" means a Linux cloud computer (4 processors, 16 GB), not the owner's PC. The plan is [QA_PLAN.md](QA_PLAN.md); how to use it is in [qa/README.md](../qa/README.md)._
 
 ## In short
 
 - One command, `careerways qa`, starts a private copy of the app, opens Chrome, tests, and writes a report.
-- The last complete run: 3,826 tests, 3,800 passed, 0 failed, 26 skipped, 0 unreliable, in about 14 minutes. Two such runs one after the other gave the same result for every single test.
+- The last complete run: 3,833 tests, 3,807 passed, 0 failed, 26 skipped, 0 unreliable, in about 12 minutes. Two such runs one after the other gave the same result for every single test.
 - The system was tested with ten built-in faults. It found all ten, in the right area and with the right severity, and nothing else.
 - Repairing with the real Claude Code was shown from "found" to "verified", also for a bug that needs a second yes.
 - Not tested: the owner's PC, real accounts of outside services, a real desktop session for the timer and its notice. See point 21.
@@ -38,7 +38,7 @@ Playwright Test 1.63.0 with the Chrome of the computer, or the test browser when
 
 ## 6. Files created
 
-Everything in `qa/` (109 files), `apps/api/test/same-moment.e2e-spec.ts`, `docs/QA_PLAN.md` and this report.
+Everything in `qa/` (109 files), `apps/api/test/same-moment.e2e-spec.ts`, `apps/api/test/guards.e2e-spec.ts`, `docs/QA_PLAN.md` and this report.
 
 ## 7. Files changed
 
@@ -54,6 +54,9 @@ No page and no menu entry was added.
 
 | Bug | Severity | Where |
 | --- | --- | --- |
+| Wrong passwords: one limit for all places that ask for one, also for guesses at the same moment | security | `auth.ts` |
+| Pages to import: addresses of the own network are recognised in every spelling, also behind `robots.txt` | security | `public-fetch.ts`, `jobs.ts` |
+| An MCP server answers only to its owner | security | `mcp.ts` |
 | Several clicks at the same moment tracked a job more than once | MEDIUM | `applications.ts` |
 | Payments at the same moment could pay an invoice more than once | MEDIUM | `freelance/business.ts` |
 | Days that do not exist, such as 31 February, were taken | MEDIUM | `shared/time.ts`, `schemas.ts` |
@@ -68,20 +71,20 @@ No page and no menu entry was added.
 | Buttons on the list of resumes were read aloud with another word than the visible one | LOW | `resume/start.tsx` |
 | An unclear sentence when a resume was not made for a job | LOW | `ui.tsx` |
 
-Each has a regression test. Findings that need a decision of the owner are not in this public document; the owner gets them directly.
+Each has a regression test. The three security repairs were made after the owner had said yes; their tests are in `guards.e2e-spec.ts`, `ssrf.spec.ts` and `qa/tests/security`.
 
 ## 8. Tests
 
 | Kind | Number |
 | --- | --- |
-| Tests that the project had, with 9 new ones for the repairs | 1,503 (packages 822, page parts 38, server 440, browser 203) |
+| Tests that the project had, with 15 new ones for the repairs | 1,509 (packages 822, page parts 38, server 446, browser 203) |
 | Every route: without login, own record, foreign record, wrong input | 2,008 |
 | Pages in Chrome, desktop and phone | 176 |
 | Workflows in Chrome | 10 (number 8, "daily run", is the QA system itself; number 12 is in "computer off") |
 | Business rules | 36 |
 | Unusual situations | 14 |
 | Connections | 41 |
-| Security | 24 |
+| Security | 25 |
 | Earlier bugs | 9 |
 | Computer off, database away, restart | 5 |
 | Speed and memory, only with `--full` | 6 |
@@ -161,9 +164,9 @@ None is needed. Optional: `OPENROUTER_API_KEY` in the terminal, only for `--ai`;
 
 | What | Result |
 | --- | --- |
-| `careerways qa`, twice in a row on commit `11937a0` | each 3,826 tests: 3,800 passed, 0 failed, 26 skipped, 0 unreliable. No difference between the two |
+| `careerways qa`, twice in a row on commit `7d0293e` | each 3,833 tests: 3,807 passed, 0 failed, 26 skipped, 0 unreliable. No difference between the two |
 | `careerways qa` on a stand-in for the owner's PC (commit `2b9e8a4`) | 3,812 tests: 3,786 passed, 0 failed, 26 skipped; 26 minutes with at most 1,100 MB for all programs of the run |
-| `careerways qa --full` on commit `11937a0` | 3,831 tests: 3,805 passed, 0 failed, 26 skipped, 0 unreliable, 14 minutes |
+| `careerways qa --full` on commit `7d0293e` | 3,838 tests: 3,812 passed, 0 failed, 26 skipped, 0 unreliable, 12 minutes |
 | `--quick` | 623 passed, about 1.5 minutes |
 | `--module=…`, each of the 18 areas | all pass. `security` first had one failure, a weak test; repaired, and the module passed when run again (1,308 passed, 0 failed) |
 | `--regression`, `--daily`, `--fix`, `--headless`, `--keep`, `--stop`, `--report`, `--help` | each ran and ended as it should |
