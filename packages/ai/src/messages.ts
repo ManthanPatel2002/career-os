@@ -622,7 +622,10 @@ export function checkMessage(d: { subject?: string | null; body: string }, facts
   const emails = new Set([facts.me.email, facts.recipient?.email].filter(Boolean).map((e) => e!.toLowerCase()));
   for (const e of text.match(EMAIL_RE) ?? []) if (!emails.has(e.toLowerCase())) out.push({ level: 'warning', code: 'unknown_email', message: `Email address not from your profile or this contact: ${e}` });
   const given = new Set(figuresIn(facts.evidence));
+  // The years that the dates of the roles add up to, as our own texts say them.
+  const years = Math.floor(facts.me.years ?? 0);
   for (const m of new Set(text.match(METRIC_RE) ?? [])) {
+    if (years >= 1 && m.trim().toLowerCase() === `${years} years`) continue;
     if (!figuresIn(m).every((d) => given.has(d))) out.push({ level: 'warning', code: 'unsupported_number', message: `“${m.trim()}” is not in your profile. Remove it or add the evidence to your profile first.` });
   }
   const recorded = [...facts.thread.map((t) => t.at), facts.interview?.at, facts.appliedAt].filter(Boolean) as string[];

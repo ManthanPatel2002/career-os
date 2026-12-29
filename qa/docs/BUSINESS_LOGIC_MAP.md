@@ -98,5 +98,4 @@ Both ways are followed in Chrome and looked up in the database (`qa/tests/journe
 
 ## Questions for the owner
 
-- An application message says “5 years” because your profile says so in another place, and the check of the same message then warns that “5 years” is not in your profile. Which is right: should the check know the years of your profile, or should the message not name them?
-- The line BACKUP_DIR= without a value in .env makes the folder of the program the backup folder. Should an empty value mean the normal folder instead?
+

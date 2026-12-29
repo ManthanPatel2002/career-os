@@ -162,6 +162,13 @@ describe('message generator templates', () => {
 
 describe('checkMessage', () => {
   const def = messageType('linkedin_recruiter')!;
+  it('knows the years of experience that the profile adds up to, and no other number of years', () => {
+    const codes = (body: string, years: number | null) => checkMessage({ body }, { ...facts, evidence: 'Node.js', me: { ...facts.me, years } }, 'linkedin_message', def).filter((i) => i.code === 'unsupported_number').length;
+    expect(codes('I have 5 years of experience.', 5.9)).toBe(0);
+    expect(codes('I have 6 years of experience.', 5.9)).toBe(1);
+    expect(codes('I have 5 years of experience.', null)).toBe(1);
+    expect(codes('I trained 5 people.', 5.9)).toBe(1);
+  });
   it('flags invented links, emails, numbers, placeholders and wrong names', () => {
     const issues = checkMessage({ body: 'Hi Rahul, I grew revenue by 45% and 2M users. See https://evil.example/x or mail me at a@b.co. [Company]' }, facts, 'linkedin_message', def);
     const codes = issues.map((i) => i.code);

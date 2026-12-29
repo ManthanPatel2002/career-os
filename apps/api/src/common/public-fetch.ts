@@ -1,8 +1,10 @@
 /**
  * Reading public web pages: an address guard for every hop, sites CareerOS never reads, and robots.txt.
  */
+import * as dns from 'node:dns';
 import { lookup } from 'node:dns/promises';
-import { BlockList, isIP } from 'node:net';
+import { BlockList, isIP, type LookupFunction } from 'node:net';
+import { Agent, buildConnector } from 'undici';
 import { config } from '../config';
 
 /** Hosts whose pages CareerOS will not fetch (login walls / ToS forbid automated access). */
@@ -47,11 +49,36 @@ export async function isPublicHost(hostname: string): Promise<boolean> {
   }
 }
 
+/**
+ * The same rule once more at the moment of connecting, with the very address that is used. So a name that points somewhere
+ * else between the check and the request gets nowhere, and neither does a redirect that fetch() follows by itself.
+ */
+export function publicAgent(resolve: LookupFunction = (h, o, cb) => dns.lookup(h, o, cb), closed = isPrivateIp): Agent {
+  const refused = () => Object.assign(new Error('This address is not public'), { code: 'EADDRNOTPUBLIC' });
+  const checked: LookupFunction = (host, options, cb) =>
+    resolve(host, options, (err, address, family) => {
+      const all = Array.isArray(address) ? address.map((a) => a.address) : [address];
+      if (!err && (!all.length || all.some(closed))) return cb(refused(), '');
+      cb(err, address, family);
+    });
+  const connect = buildConnector({ lookup: checked } as buildConnector.BuildOptions);
+  return new Agent({
+    connect: (o, cb) => {
+      const host = o.hostname.replace(/^\[|\]$/g, '');
+      if (isIP(host) && closed(host)) return cb(refused(), null);
+      connect(o, cb);
+    },
+  });
+}
+let agent: Agent | undefined;
+/** fetch() that can only connect to public addresses, on every hop. */
+export const publicOnlyFetch: typeof fetch = (input, init) => fetch(input, { ...init, dispatcher: (agent ??= publicAgent()) } as unknown as RequestInit);
+
 /** fetch() that re-checks every redirect hop against the SSRF guard (max 4 hops). */
 export async function fetchPublic(url: string, headers: Record<string, string>, timeoutMs = 15000): Promise<Response> {
   let current = url;
   for (let hop = 0; hop < 5; hop++) {
-    const res = await fetch(current, { headers, redirect: 'manual', signal: AbortSignal.timeout(timeoutMs) });
+    const res = await publicOnlyFetch(current, { headers, redirect: 'manual', signal: AbortSignal.timeout(timeoutMs) });
     const loc = res.headers.get('location');
     if (res.status < 300 || res.status >= 400 || !loc) return res;
     const next = new URL(loc, current);
@@ -70,7 +97,7 @@ export const guardedFetch: typeof fetch = async (input, init = {}) => {
   for (let hop = 0; hop < 5; hop++) {
     const u = new URL(current);
     if (u.protocol !== 'https:' || !(await isPublicHost(u.hostname))) throw new Error('This address is not a public https:// URL');
-    const res = await fetch(current, { ...init, redirect: 'manual' });
+    const res = await publicOnlyFetch(current, { ...init, redirect: 'manual' });
     const loc = res.headers.get('location');
     if (res.status < 300 || res.status >= 400 || !loc) return res;
     current = new URL(loc, current).toString();

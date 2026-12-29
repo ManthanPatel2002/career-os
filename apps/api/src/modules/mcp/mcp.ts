@@ -24,7 +24,7 @@ import { DbService } from '../../database/database.module';
 import { config } from '../../config';
 import { ApprovalsModule, ApprovalsService } from '../approvals/approvals';
 import { MCP_CALLER } from '../job-sources/job-sources';
-import { isPublicHost } from '../../common/public-fetch';
+import { isPublicHost, publicOnlyFetch } from '../../common/public-fetch';
 
 /**
  * Official servers CareerOS knows about. Listing here does NOT connect anything: the user adds
@@ -79,6 +79,9 @@ const registerSchema = z.object({
   trust: z.enum(['verified', 'untrusted']).default('untrusted'),
   acknowledge: z.literal(true, { message: 'Confirm that you trust this server with the data you send it' }),
 });
+
+/** Automated tests only: a loopback server started by the test itself. */
+const isTestLoopback = (u: URL) => config().NODE_ENV === 'test' && u.hostname === '127.0.0.1';
 
 const callSchema = z.object({
   arguments: z.record(z.string(), z.unknown()).default({}),
@@ -140,9 +143,7 @@ export class McpService implements OnModuleInit, OnModuleDestroy {
     } else {
       if (!input.url || !input.name) throw new BadRequestException('Name and URL are required');
       const u = new URL(input.url);
-      // Automated tests only: a loopback server started by the test itself.
-      const testLoopback = config().NODE_ENV === 'test' && u.hostname === '127.0.0.1';
-      if (!testLoopback) {
+      if (!isTestLoopback(u)) {
         if (u.protocol !== 'https:') throw new BadRequestException('Remote MCP servers must use https://');
         if (!(await isPublicHost(u.hostname))) throw new BadRequestException('That address is not a public host');
       }
@@ -252,6 +253,8 @@ export class McpService implements OnModuleInit, OnModuleDestroy {
       oauthScope: (MCP_CATALOG.find((c) => c.key === s.catalogKey) as { scope?: string } | undefined)?.scope,
       allowStdio: s.transport === 'stdio' && config().MCP_ALLOW_STDIO && s.trust !== 'untrusted',
       timeoutMs: 20_000,
+      // The address was checked when it was added; it may point somewhere else today, and a server may name other addresses for its sign-in.
+      fetch: s.url && isTestLoopback(new URL(s.url)) ? undefined : publicOnlyFetch,
     });
   }
 

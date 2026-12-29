@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { isPublicHost, publicReader, robotsDisallows } from '../../common/public-fetch';
+import { createServer } from 'node:http';
+import { isPublicHost, publicAgent, publicReader, robotsDisallows } from '../../common/public-fetch';
 
 describe('isPublicHost (SSRF guard for job URL preview)', () => {
   it('rejects loopback, private, link-local and metadata addresses', async () => {
@@ -20,6 +21,23 @@ describe('isPublicHost (SSRF guard for job URL preview)', () => {
   });
   it('rejects names that do not resolve', async () => {
     expect(await isPublicHost('does-not-exist.invalid')).toBe(false);
+  });
+});
+
+describe('the check at the moment of connecting', () => {
+  it('refuses a name that points into the own network now, and an address behind a redirect; and it works with this Node', async () => {
+    let seen = 0;
+    const server = createServer((_q, r) => { seen++; r.end('inside'); });
+    await new Promise<void>((ok) => server.listen(0, '127.0.0.1', ok));
+    const port = (server.address() as { port: number }).port;
+    const local: any = (_h: string, o: any, cb: any) => (o.all ? cb(null, [{ address: '127.0.0.1', family: 4 }]) : cb(null, '127.0.0.1', 4));
+    const go = async (url: string, agent: ReturnType<typeof publicAgent>) => { try { return await (await fetch(url, { dispatcher: agent } as any)).text(); } catch (e) { return (e as any).cause?.code; } finally { await agent.close(); } };
+    expect(await go(`http://changed.example.com:${port}/`, publicAgent(local))).toBe('EADDRNOTPUBLIC');
+    for (const h of ['127.0.0.1', '[::ffff:7f00:1]', '[::1]']) expect(await go(`http://${h}:${port}/`, publicAgent()), h).toBe('EADDRNOTPUBLIC');
+    expect(seen).toBe(0);
+    // Without the rule the same way gets through: what was refused above was refused by the rule.
+    expect(await go(`http://changed.example.com:${port}/`, publicAgent(local, () => false))).toBe('inside');
+    server.close();
   });
 });
 

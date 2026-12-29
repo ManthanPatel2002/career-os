@@ -14,6 +14,9 @@ for (const p of [resolve(process.cwd(), '.env'), resolve(__dirname, '../../../.e
   }
 }
 
+/** A name in .env without a value means the same as no line at all. */
+const filled = (v: unknown) => (typeof v === 'string' && !v.trim() ? undefined : v);
+
 const schema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   API_PORT: z.coerce.number().default(4000),
@@ -26,11 +29,11 @@ const schema = z.object({
   SESSION_TTL_DAYS: z.coerce.number().default(14),
   /** auto = Secure cookies in production. Set false only for plain-HTTP access on a trusted LAN. */
   COOKIE_SECURE: z.enum(['auto', 'true', 'false']).default('auto'),
-  STORAGE_DIR: z.string().default(resolve(__dirname, '../../../storage')),
+  STORAGE_DIR: z.preprocess(filled, z.string().default(resolve(__dirname, '../../../storage'))),
   /** Where backups go. Default: STORAGE_DIR/backups. Another disk is safer. */
-  BACKUP_DIR: z.string().optional(),
+  BACKUP_DIR: z.preprocess(filled, z.string().optional()),
   /** How that folder is called for the user, when it has another name outside the container. */
-  BACKUP_DIR_NAME: z.string().optional(),
+  BACKUP_DIR_NAME: z.preprocess(filled, z.string().optional()),
   MAX_BACKUP_MB: z.coerce.number().default(2048),
   MAX_UPLOAD_MB: z.coerce.number().default(5),
   ALLOW_REGISTRATION: z
