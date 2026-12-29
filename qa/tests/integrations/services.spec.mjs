@@ -144,6 +144,9 @@ test('MCP: tools are found and sorted; an outside action needs a yes for exactly
     expect((await call(me, 'send_message', { arguments: { text: 'other' }, ...ok })).status).toBe(403);
     expect((await call(me, 'send_message', { arguments: { text: 'qa' }, ...ok })).body.status).toBe('ok');
     expect((await call(me, 'send_message', { arguments: { text: 'qa' }, ...ok })).status).toBe(403); expect(sent).toEqual(['qa']);
+    // With a line that is really open: somebody else can neither look at it nor cut it off.
+    expect((await other.call('POST', `/mcp/servers/${id}/health`)).status).toBe(404); expect((await other.call('DELETE', `/mcp/servers/${id}`)).status).toBe(404);
+    expect((await me.ok('POST', `/mcp/servers/${id}/health`)).ok, 'The line of the owner is still open').toBe(true);
     await me.ok('PATCH', `/mcp/servers/${id}/tools/search_jobs`, { enabled: false }); expect((await call(me, 'search_jobs', { arguments: {} })).status).toBe(403);
     expect((await call(other, 'search_jobs', { arguments: {} })).status, 'Somebody else').toBeGreaterThanOrEqual(400);
     await me.ok('POST', `/mcp/servers/${id}/disconnect`, {});

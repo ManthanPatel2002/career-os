@@ -26,6 +26,7 @@ import { changePasswordSchema, lockSchema, loginSchema, registerSchema, type Log
 import { config } from '../../config';
 import { AllowLocked, AuthUser, CurrentUser, IS_PUBLIC, WHEN_LOCKED, ObjectIdPipe, Public, TOKEN_SCOPE, ZodPipe, type TokenScopeName } from '../../common/common';
 import { z } from 'zod';
+import { oneAtATime } from '../../common/one-at-a-time';
 import { CryptoService } from '../../common/crypto.service';
 import { DbService } from '../../database/database.module';
 import { AuditService } from '../../database/audit.service';
@@ -37,6 +38,7 @@ const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
 /** The page reports activity once a minute; the server waits this much longer before it locks on its own. */
 const LOCK_GRACE_MS = 90_000;
 const MAX_FAILED = 5;
+const LOCK_MS = 15 * 60_000;
 
 @Injectable()
 export class AuthService {
@@ -73,33 +75,44 @@ export class AuthService {
       await argon2.hash(input.password).catch(() => null); // equalise timing
       return fail();
     }
-    if (user.lockedUntil && user.lockedUntil > new Date()) throw new UnauthorizedException('Account temporarily locked after failed attempts. Try again later.');
-    const ok = await argon2.verify(user.passwordHash, input.password);
-    if (!ok) {
-      await this.countFailure(user);
-      return fail();
-    }
-    await this.db.users.updateOne({ _id: user._id }, { failedLogins: 0, lockedUntil: null, lastLoginAt: new Date() });
+    const answer = await this.tryPassword(String(user._id), input.password);
+    if (answer === 'locked') throw new UnauthorizedException('Account temporarily locked after failed attempts. Try again later.');
+    if (answer === 'wrong') return fail();
+    await this.db.users.updateOne({ _id: user._id }, { lastLoginAt: new Date() });
     await this.audit.log({ userId: String(user._id), action: 'auth.login', ip: meta.ip, userAgent: meta.ua });
     return this.createSession(String(user._id), meta);
   }
 
-  private countFailure(user: { _id: unknown; failedLogins?: number | null }) {
-    const failed = (user.failedLogins ?? 0) + 1;
-    return this.db.users.updateOne({ _id: user._id }, { failedLogins: failed, lockedUntil: failed >= MAX_FAILED ? new Date(Date.now() + 15 * 60_000) : null });
+  /**
+   * The only place that compares a password. One guess after the other for each account, so that guesses that arrive at the same
+   * moment cannot pass the limit together. The count is raised in one step in the database.
+   */
+  private tryPassword(userId: string, password: string): Promise<'right' | 'wrong' | 'locked'> {
+    return oneAtATime(`password:${userId}`, async () => {
+      const u = await this.db.users.findOne({ _id: userId, deletedAt: null }).select('+passwordHash');
+      if (!u) return 'wrong';
+      if (u.lockedUntil && u.lockedUntil > new Date()) return 'locked';
+      if (await argon2.verify(u.passwordHash, password)) {
+        if (u.failedLogins || u.lockedUntil) await this.db.users.updateOne({ _id: u._id }, { failedLogins: 0, lockedUntil: null });
+        return 'right';
+      }
+      const until = new Date(Date.now() + LOCK_MS);
+      await this.db.users.updateOne({ _id: u._id }, [
+        { $set: { failedLogins: { $add: [{ $ifNull: ['$failedLogins', 0] }, 1] } } },
+        { $set: { lockedUntil: { $cond: [{ $gte: ['$failedLogins', MAX_FAILED] }, until, null] } } },
+      ]);
+      return 'wrong';
+    });
   }
 
   /** The password again, for a step that must not happen by itself. Wrong attempts count like those at the login. */
-  async confirmPassword(userId: string, password: string, what: string) {
-    const u = await this.db.users.findById(userId).select('+passwordHash');
-    if (!u) throw new UnauthorizedException('Not signed in');
-    if (u.lockedUntil && u.lockedUntil > new Date()) throw new ForbiddenException({ message: 'Too many wrong passwords. Try again in 15 minutes.', code: 'WRONG_PASSWORD' });
-    if (!(await argon2.verify(u.passwordHash, password))) {
-      await this.countFailure(u);
+  async confirmPassword(userId: string, password: string, what: string, wrong = 'The password is not right.') {
+    const answer = await this.tryPassword(userId, password);
+    if (answer === 'locked') throw new ForbiddenException({ message: 'Too many wrong passwords. Try again in 15 minutes.', code: 'WRONG_PASSWORD' });
+    if (answer === 'wrong') {
       await this.audit.log({ userId, action: 'auth.password_wrong', meta: { for: what } });
-      throw new ForbiddenException({ message: 'The password is not right.', code: 'WRONG_PASSWORD' });
+      throw new ForbiddenException({ message: wrong, code: 'WRONG_PASSWORD' });
     }
-    if (u.failedLogins) await this.db.users.updateOne({ _id: u._id }, { failedLogins: 0, lockedUntil: null });
   }
 
   // ---------- lock after idle time ----------
@@ -167,11 +180,10 @@ export class AuthService {
   }
 
   async changePassword(user: AuthUser, current: string, next: string) {
-    const u = await this.db.users.findById(user.id).select('+passwordHash');
     // Not 401: that would mean "not signed in", and the page would leave for the login.
-    if (!u || !(await argon2.verify(u.passwordHash, current))) throw new ForbiddenException({ message: 'Current password is incorrect', code: 'WRONG_PASSWORD' });
-    await this.db.users.updateOne({ _id: u._id }, { passwordHash: await argon2.hash(next, { type: argon2.argon2id }) });
-    await this.db.sessions.deleteMany({ userId: u._id, _id: { $ne: user.sessionId } });
+    await this.confirmPassword(user.id, current, 'change password', 'Current password is incorrect');
+    await this.db.users.updateOne({ _id: user.id }, { passwordHash: await argon2.hash(next, { type: argon2.argon2id }) });
+    await this.db.sessions.deleteMany({ userId: user.id, _id: { $ne: user.sessionId } });
     await this.audit.log({ userId: user.id, action: 'auth.password_changed' });
   }
 }

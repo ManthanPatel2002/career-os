@@ -1,5 +1,5 @@
 /** Login, sessions and the lock. */
-import { about, connect, expect, nextAddress, register, run, test } from '../fixtures/qa.mjs';
+import { about, atOnce, connect, expect, nextAddress, register, run, test } from '../fixtures/qa.mjs';
 import { profile } from '../fixtures/furnish.mjs';
 
 const T = (...t) => ({ tag: ['@auth', '@security', ...t] });
@@ -12,6 +12,12 @@ test('five wrong passwords lock the account for a while, and the answer never sa
   expect((await me.get('/auth/me')).status, 'Who is logged in stays logged in').toBe(200);
   await db.collection('users').updateOne({ email: me.email }, { $set: { lockedUntil: new Date(Date.now() - 1000) } });
   expect((await login(nobody, me.email, me.password)).status, 'After the time it works again').toBeLessThan(300);
+});
+test('guesses at the same moment cannot pass the limit of five together', T('@sev-critical', '@db'), async ({ me, nobody }) => {
+  let n = 0; const all = await atOnce(nobody, () => login(nobody, me.email, `qa-Wrong-${n++}-1234`));
+  expect(all.map((r) => r.status), 'Every guess is refused').toEqual(Array(12).fill(401));
+  expect(all.filter((r) => !/locked/i.test(r.body.message)).length, 'Guesses that were compared with the password').toBe(5);
+  expect((await login(nobody, me.email, me.password)).status, 'The account is locked').toBe(401);
 });
 test('the session cookie cannot be read by a page, and the database holds only its fingerprint', T('@sev-critical', '@db'), async ({ playwright, me, db }) => {
   const n = await connect(playwright);

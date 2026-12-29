@@ -35,7 +35,7 @@ Data: MongoDB. Queue and planned work: Redis. Both run with Docker (`docker-comp
 | Job sources, of these links only | 63, 13 |
 | Settings from the surroundings | 39 |
 | Open markers (TODO, FIXME) in the code | 0 |
-| Existing test files | 126 |
+| Existing test files | 127 |
 
 A route can have several addresses for one handler, so there are more routes than handlers.
 

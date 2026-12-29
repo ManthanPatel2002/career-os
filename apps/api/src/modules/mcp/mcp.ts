@@ -316,9 +316,9 @@ export class McpService implements OnModuleInit, OnModuleDestroy {
   }
 
   async remove(userId: string, id: string) {
-    await this.pool.drop(id);
     const r = await this.db.mcpServers.deleteOne({ _id: id, userId });
     if (!r.deletedCount) throw new NotFoundException('Server not found');
+    await this.pool.drop(id);
     await this.db.mcpTools.deleteMany({ userId, serverId: id });
     await this.db.sources.updateMany({ userId, 'custom.type': 'mcp_tool', 'custom.serverId': id }, { $set: { enabled: false } });
     await this.audit.log({ userId, action: 'mcp.remove', entity: 'mcp_server', entityId: id });
@@ -333,6 +333,7 @@ export class McpService implements OnModuleInit, OnModuleDestroy {
   }
 
   async health(userId: string, id: string) {
+    if (!(await this.db.mcpServers.exists({ _id: id, userId }))) throw new NotFoundException('Server not found');
     const conn = this.pool.get(id);
     if (!conn) return { ok: false, detail: 'Not connected' };
     try {
@@ -348,10 +349,10 @@ export class McpService implements OnModuleInit, OnModuleDestroy {
   // ---------------------------------------------------------------------------------------
 
   private async live(userId: string, serverId: string): Promise<McpConnection> {
-    const cached = this.pool.get(serverId);
-    if (cached) return cached;
     const s: any = await this.db.mcpServers.findOne({ _id: serverId, userId }).lean();
     if (!s) throw new NotFoundException('Server not found');
+    const cached = this.pool.get(serverId);
+    if (cached) return cached;
     if (s.trust === 'untrusted' && s.status !== 'connected') throw new ForbiddenException('Untrusted servers are never connected automatically. Connect it from the MCP Manager first.');
     const r = await this.connect(userId, serverId);
     if (r.status !== 'connected') throw new BadRequestException(r.status === 'needs_auth' ? 'Sign-in required: reconnect this server from the MCP Manager' : r.error);

@@ -49,15 +49,15 @@ test('a photo is written anew: hidden data inside it is gone', T('@sev-medium', 
   else expect(r.status, 'A damaged picture is refused').toBe(400);
 });
 test('a private or local address is never opened for a person, also not after a redirect', T('@sev-critical', '@sources', '@sources', '@integrations'), async ({ me, world }) => {
-  const local = ['http://127.0.0.1:27017/', 'https://127.0.0.1/', 'https://localhost/', 'https://10.0.0.5/', 'https://192.168.1.1/', 'https://169.254.169.254/latest/meta-data/', 'https://[::1]/', 'https://0.0.0.0/', 'file:///etc/passwd', 'gopher://127.0.0.1/', 'https://2130706433/'];
+  const local = ['http://127.0.0.1:27017/', 'https://127.0.0.1/', 'https://localhost/', 'https://10.0.0.5/', 'https://192.168.1.1/', 'https://169.254.169.254/latest/meta-data/', 'https://[::1]/', 'https://0.0.0.0/', 'file:///etc/passwd', 'gopher://127.0.0.1/', 'https://2130706433/', 'https://[::ffff:127.0.0.1]/', 'https://[::ffff:a00:5]/', 'https://[64:ff9b::a9fe:a9fe]/'];
   for (const url of local) {
     const a = await me.call('POST', '/jobs/import-url/preview', { url }); expect(a.status === 400 || a.body?.fetched === false, `Job from ${url}`).toBe(true);
     const b = await me.call('POST', '/job-sources/custom/preview', { type: 'rss', label: 'qa', url }); expect(b.status >= 400 || b.body?.ok === false || !!b.body?.error, `Feed from ${url}: ${b.status} ${JSON.stringify(b.body).slice(0, 200)}`).toBe(true);
     // Only a test installation may use an MCP server at 127.0.0.1. The setting of a real installation has its own check in the unit tests of the app.
     if (new URL(url).hostname !== '127.0.0.1') expect((await me.call('POST', '/mcp/servers', { name: 'qa', url, acknowledge: true })).status, `MCP server at ${url}`).toBe(400);
   }
-  await world.set({ pages: { 'https://jobs.example.com/qa': { location: 'http://127.0.0.1:27017/' }, 'https://jobs.example.com/meta': { location: 'http://169.254.169.254/latest/' } } });
-  for (const p of ['qa', 'meta']) expect((await me.ok('POST', '/jobs/import-url/preview', { url: `https://jobs.example.com/${p}` })).fetched).toBe(false);
+  await world.set({ pages: { 'https://jobs.example.com/qa': { location: 'http://127.0.0.1:27017/' }, 'https://jobs.example.com/meta': { location: 'http://169.254.169.254/latest/' }, 'https://jobs.example.com/mapped': { location: 'http://[::ffff:7f00:1]:27017/' } } });
+  for (const p of ['qa', 'meta', 'mapped']) expect((await me.ok('POST', '/jobs/import-url/preview', { url: `https://jobs.example.com/${p}` })).fetched).toBe(false);
 });
 test('nobody can start a program through an MCP server', T('@sev-critical', '@integrations'), async ({ me }) => {
   expect((await me.call('POST', '/mcp/servers', { name: 'qa', transport: 'stdio', command: 'sh', args: ['-c', 'id'], trust: 'verified', acknowledge: true })).status).toBe(403);

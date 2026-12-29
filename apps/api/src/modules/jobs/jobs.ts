@@ -537,7 +537,7 @@ export class JobsService {
     if (!(await isPublicHost(u.hostname))) throw new BadRequestException('Private or local addresses are not allowed');
     const ua = config().HTTP_USER_AGENT;
     try {
-      const robots = await fetch(`${u.origin}/robots.txt`, { headers: { 'user-agent': ua }, signal: AbortSignal.timeout(8000) });
+      const robots = await fetchPublic(`${u.origin}/robots.txt`, { 'user-agent': ua }, 8000);
       if (robots.ok && robotsDisallows(await robots.text(), u.pathname)) {
         return { fetched: false, reason: 'This site’s robots.txt disallows automated access to that page. Paste the description instead.', draft: { url, title: '', company: '', location: '', description: '' } };
       }

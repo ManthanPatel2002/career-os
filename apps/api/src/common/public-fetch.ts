@@ -2,18 +2,36 @@
  * Reading public web pages: an address guard for every hop, sites CareerOS never reads, and robots.txt.
  */
 import { lookup } from 'node:dns/promises';
-import { isIP } from 'node:net';
+import { BlockList, isIP } from 'node:net';
 import { config } from '../config';
 
 /** Hosts whose pages CareerOS will not fetch (login walls / ToS forbid automated access). */
 export const NO_FETCH_HOSTS = /(^|\.)(linkedin\.com|indeed\.(com|co\.in)|naukri\.com|glassdoor\.(com|co\.in)|foundit\.in|monsterindia\.com|instahyre\.com|cutshort\.io|hirist\.(tech|com)|internshala\.com|wellfound\.com|angel\.co|upwork\.com|fiverr\.com|freelancer\.com)$/i;
 
-const PRIVATE_V4 = [/^0\./, /^10\./, /^127\./, /^169\.254\./, /^172\.(1[6-9]|2\d|3[01])\./, /^192\.168\./, /^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./, /^(22[4-9]|2[3-5]\d)\./];
+/** Addresses that are not on the public internet: own network, link-local, shared, reserved and multicast. */
+const CLOSED_V4 = new BlockList();
+for (const [net, bits] of [['0.0.0.0', 8], ['10.0.0.0', 8], ['100.64.0.0', 10], ['127.0.0.0', 8], ['169.254.0.0', 16], ['172.16.0.0', 12], ['192.0.0.0', 24], ['192.168.0.0', 16], ['198.18.0.0', 15], ['224.0.0.0', 3]] as const) CLOSED_V4.addSubnet(net, bits);
+
+/** The eight groups of an IPv6 address, however it is written. */
+function groupsOf(ip: string): number[] {
+  const v4 = /^(.*:)(\d+)\.(\d+)\.(\d+)\.(\d+)$/.exec(ip);
+  const text = v4 ? `${v4[1]}${((Number(v4[2]) << 8) | Number(v4[3])).toString(16)}:${((Number(v4[4]) << 8) | Number(v4[5])).toString(16)}` : ip;
+  const [head, tail] = text.split('::').map((x) => (x ? x.split(':').map((g) => parseInt(g, 16)) : []));
+  return tail ? [...head!, ...Array<number>(8 - head!.length - tail.length).fill(0), ...tail] : head!;
+}
+
+/** Everything that is not surely public counts as private. An IPv4 address inside an IPv6 one is judged as what it is. */
 function isPrivateIp(ip: string): boolean {
-  if (ip.startsWith('::ffff:')) ip = ip.slice(7);
-  if (isIP(ip) === 4) return PRIVATE_V4.some((r) => r.test(ip));
-  const v6 = ip.toLowerCase();
-  return v6 === '::' || v6 === '::1' || /^f[cd]/.test(v6) || /^fe[89ab]/.test(v6) || v6.startsWith('ff');
+  const kind = isIP(ip);
+  if (kind === 4) return CLOSED_V4.check(ip);
+  if (kind !== 6 || ip.includes('%')) return true;
+  const g = groupsOf(ip);
+  const inside = (at: number) => CLOSED_V4.check([g[at]! >> 8, g[at]! & 255, g[at + 1]! >> 8, g[at + 1]! & 255].join('.'));
+  const starts = (...first: number[]) => first.every((x, i) => g[i] === x);
+  if (starts(0, 0, 0, 0, 0, 0xffff) || starts(0x64, 0xff9b, 0, 0, 0, 0)) return inside(6); // mapped, and NAT64
+  if (starts(0x2002)) return inside(1); // 6to4
+  if (starts(0x2001, 0) || starts(0x2001, 0xdb8)) return true; // Teredo, documentation
+  return g[0]! >> 13 !== 1; // public addresses are in 2000::/3
 }
 
 /** SSRF guard: the host must resolve only to public addresses. */
@@ -30,10 +48,10 @@ export async function isPublicHost(hostname: string): Promise<boolean> {
 }
 
 /** fetch() that re-checks every redirect hop against the SSRF guard (max 4 hops). */
-export async function fetchPublic(url: string, headers: Record<string, string>): Promise<Response> {
+export async function fetchPublic(url: string, headers: Record<string, string>, timeoutMs = 15000): Promise<Response> {
   let current = url;
   for (let hop = 0; hop < 5; hop++) {
-    const res = await fetch(current, { headers, redirect: 'manual', signal: AbortSignal.timeout(15000) });
+    const res = await fetch(current, { headers, redirect: 'manual', signal: AbortSignal.timeout(timeoutMs) });
     const loc = res.headers.get('location');
     if (res.status < 300 || res.status >= 400 || !loc) return res;
     const next = new URL(loc, current);

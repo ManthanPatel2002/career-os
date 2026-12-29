@@ -5,7 +5,7 @@ CareerOS stores sensitive personal data (resume, contact details, applications, 
 ## Authentication and sessions
 
 - Passwords: argon2id; at least 10 characters with letters and a number. Login timing is equalised for unknown emails.
-- Lockout: 5 failed logins → 15-minute lock.
+- Lockout: 5 wrong passwords → 15-minute lock. The login, unlocking, changing the password, restoring and deleting share one count. Guesses for one account are looked at one after the other, so guesses at the same moment cannot pass the limit together.
 - Sessions: random 256-bit token in an `httpOnly`, `SameSite=Lax` cookie (`Secure` in production), stored server-side as a SHA-256 hash with a 14-day TTL index. Sessions can be listed and revoked; changing the password signs out other sessions.
 - Lock (off until switched on): after 15 to 120 minutes without use the session answers only with `423` until the password is given. The server measures the time, so closing the tab does not avoid it. See [BACKUP_AND_PRIVACY.md](BACKUP_AND_PRIVACY.md).
 - CSRF: per-session token in a readable `SameSite=Strict` cookie that must be echoed in the `x-csrf-token` header for every non-GET request (double-submit, compared against the server-side value).
@@ -27,7 +27,7 @@ CareerOS stores sensitive personal data (resume, contact details, applications, 
 ## Outbound requests
 
 - Job sources use only official APIs or feeds, with the provider's documented limits; terms are shown in the UI.
-- URL import refuses login-walled platforms, honours `robots.txt`, and blocks SSRF: hostnames are resolved and every address must be public (loopback, RFC 1918, link-local/metadata, CGNAT, multicast, IPv6 ULA/link-local are rejected), and every redirect hop is re-checked.
+- URL import refuses login-walled platforms, honours `robots.txt`, and blocks SSRF: hostnames are resolved and every address must be public (loopback, RFC 1918, link-local/metadata, CGNAT, multicast, reserved ranges, IPv6 ULA/link-local and private IPv4 addresses inside IPv6 ones are rejected), and every redirect hop is re-checked, also for `robots.txt`.
 - No CAPTCHA solving, login automation or rate-limit evasion anywhere.
 
 ## Hiring posts, Gmail alerts and the browser button

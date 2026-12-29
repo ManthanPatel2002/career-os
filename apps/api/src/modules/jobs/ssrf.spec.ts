@@ -7,9 +7,16 @@ describe('isPublicHost (SSRF guard for job URL preview)', () => {
       expect(await isPublicHost(h), h).toBe(false);
     }
   });
+  it('sees through every other way to write a private address', async () => {
+    const all = ['::ffff:7f00:1', '::ffff:a00:1', '0:0:0:0:0:ffff:c0a8:1', '::ffff:0:7f00:1', '::7f00:1', '::127.0.0.1', '64:ff9b::7f00:1', '64:ff9b::a9fe:a9fe', '64:ff9b:1::1', '2002:7f00:1::', '2001:0:1::1', '0:0:0:0:0:0:0:1', 'fec0::1', 'fe80::1%eth0', 'ff02::1', '100::1', '2001:db8::1', '198.18.0.1', '192.0.0.1', '255.255.255.255'];
+    for (const h of all) for (const x of [h, h.toUpperCase(), `[${h}]`]) expect(await isPublicHost(x), x).toBe(false);
+    // As a web address writes them.
+    for (const u of ['http://[::ffff:127.0.0.1]/', 'http://2130706433/', 'http://0x7f.1/', 'http://127.1/']) expect(await isPublicHost(new URL(u).hostname), u).toBe(false);
+  });
   it('accepts public IP literals', async () => {
     expect(await isPublicHost('8.8.8.8')).toBe(true);
     expect(await isPublicHost('2606:4700::1111')).toBe(true);
+    for (const h of ['2a00:1450:4001:81b::200e', '::ffff:8.8.8.8', '64:ff9b::808:808', '2002:808:808::1', '100.63.0.1', '172.32.0.1', '198.20.0.1']) expect(await isPublicHost(h), h).toBe(true);
   });
   it('rejects names that do not resolve', async () => {
     expect(await isPublicHost('does-not-exist.invalid')).toBe(false);
