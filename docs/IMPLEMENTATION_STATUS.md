@@ -11,7 +11,7 @@ _Last updated: 2026-12-23. Plan: [PLAN_V2.md](PLAN_V2.md); all milestones M1–M
 | **QA0** base | ✅ | Command `careerways`, ten-step screen, settings, help, one lock for the whole computer |
 | **QA1** private copy | ✅ | Four locks, internet guard, memory check, own database and queue; from the Docker images and from the code. Rehearsed on a stand-in for the PC |
 | **QA2** project map | ✅ | 581 routes, 59 pages, four documents written from the code; same numbers as the audit, or explained in [QA_REPORT.md](QA_REPORT.md) |
-| **QA3** existing tests | ✅ | All 1,509 run from the command and pass |
+| **QA3** existing tests | ✅ | All 1,513 run from the command and pass |
 | **QA4** Chrome | ✅ | Every page on desktop and phone, with pictures, traces and videos of failures |
 | **QA5** journeys | ✅ | All workflows pass; number 8 is the daily run itself |
 | **QA6** server and database | ✅ | 581 routes called, 576 with success; every closed route without login, every record asked by another person |
@@ -20,7 +20,7 @@ _Last updated: 2026-12-23. Plan: [PLAN_V2.md](PLAN_V2.md); all milestones M1–M
 | **QA9** security, access, speed | ✅ | 25 security tests, access on every page, speed with `--full` |
 | **QA10** findings and reports | ✅ | Reports, bug list; all ten built-in faults found, nothing else |
 | **QA11** Developer Agent | ✅ | Shown with the real Claude Code from found to VERIFIED, and REOPENED |
-| **QA12** daily run, documents, final report | 🟡 | Timer tried in a real systemd session; two identical complete runs; [final report](QA_REPORT.md). Not run on the PC yet |
+| **QA12** daily run, documents, final report | 🟡 | Timer tried in a real systemd session; three identical complete runs; [final report](QA_REPORT.md). Not run on the PC yet |
 
 ## AI Job Researcher progress (branch `feature/ai-researcher`, plan: [AI_RESEARCHER_PLAN.md](AI_RESEARCHER_PLAN.md))
 

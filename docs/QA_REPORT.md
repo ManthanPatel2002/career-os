@@ -1,11 +1,11 @@
 # The QA agent: final report
 
-_Written 2026-12-28, updated 2026-12-29, commit `7d0293e` for all results in point 20 unless another one is named. "Tested here" means a Linux cloud computer (4 processors, 16 GB), not the owner's PC. The plan is [QA_PLAN.md](QA_PLAN.md); how to use it is in [qa/README.md](../qa/README.md)._
+_Written 2026-12-28, updated 2026-12-29, commit `41e0a5d` for the complete runs in point 20, the commits before it for the rest, unless another one is named. "Tested here" means a Linux cloud computer (4 processors, 16 GB), not the owner's PC. The plan is [QA_PLAN.md](QA_PLAN.md); how to use it is in [qa/README.md](../qa/README.md)._
 
 ## In short
 
 - One command, `careerways qa`, starts a private copy of the app, opens Chrome, tests, and writes a report.
-- The last complete run: 3,833 tests, 3,807 passed, 0 failed, 26 skipped, 0 unreliable, in about 12 minutes. Two such runs one after the other gave the same result for every single test.
+- The last complete run: 3,837 tests, 3,811 passed, 0 failed, 26 skipped, 0 unreliable, in about 11 minutes. Three such runs one after the other gave the same result for every single test.
 - The system was tested with ten built-in faults. It found all ten, in the right area and with the right severity, and nothing else.
 - Repairing with the real Claude Code was shown from "found" to "verified", also for a bug that needs a second yes.
 - Not tested: the owner's PC, real accounts of outside services, a real desktop session for the timer and its notice. See point 21.
@@ -56,6 +56,7 @@ No page and no menu entry was added.
 | --- | --- | --- |
 | Wrong passwords: one limit for all places that ask for one, also for guesses at the same moment | security | `auth.ts` |
 | Pages to import: addresses of the own network are recognised in every spelling, also behind `robots.txt` | security | `public-fetch.ts`, `jobs.ts` |
+| Addresses from outside, also of MCP servers: the address is checked once more at the moment of connecting | security | `public-fetch.ts`, `mcp.ts` |
 | An MCP server answers only to its owner | security | `mcp.ts` |
 | Several clicks at the same moment tracked a job more than once | MEDIUM | `applications.ts` |
 | Payments at the same moment could pay an invoice more than once | MEDIUM | `freelance/business.ts` |
@@ -65,19 +66,21 @@ No page and no menu entry was added.
 | AI requests at the same moment could go over the free limit of the day by one | LOW | `ai/ai.service.ts` |
 | The resume page said "All changes saved" while a personal detail was still on its way | LOW | `resume-draft.ts` |
 | The switch for desktop alerts jumped back for a moment after saving | LOW | automation page |
+| `BACKUP_DIR=` without a value made the folder of the program the backup folder; now it means the normal folder | LOW | `config.ts` |
+| The check of a message did not know the years of experience that the profile adds up to | LOW | `messages.ts` |
 | A wrong error message on the job page | LOW | `hooks.ts` |
 | A link on the numbers page led nowhere | LOW | analytics page |
 | Fields of a message had no name for screen readers | LOW | `contact-detail.tsx` |
 | Buttons on the list of resumes were read aloud with another word than the visible one | LOW | `resume/start.tsx` |
 | An unclear sentence when a resume was not made for a job | LOW | `ui.tsx` |
 
-Each has a regression test. The three security repairs were made after the owner had said yes; their tests are in `guards.e2e-spec.ts`, `ssrf.spec.ts` and `qa/tests/security`.
+Each has a regression test. The security repairs were made after the owner had said yes; their tests are in `guards.e2e-spec.ts`, `ssrf.spec.ts` and `qa/tests/security`.
 
 ## 8. Tests
 
 | Kind | Number |
 | --- | --- |
-| Tests that the project had, with 15 new ones for the repairs | 1,509 (packages 822, page parts 38, server 446, browser 203) |
+| Tests that the project had, with 19 new ones for the repairs | 1,513 (packages 823, page parts 38, server 449, browser 203) |
 | Every route: without login, own record, foreign record, wrong input | 2,008 |
 | Pages in Chrome, desktop and phone | 176 |
 | Workflows in Chrome | 10 (number 8, "daily run", is the QA system itself; number 12 is in "computer off") |
@@ -96,7 +99,7 @@ What each folder tests: [TEST_STRATEGY.md](../qa/docs/TEST_STRATEGY.md).
 
 ## 9. Business rules
 
-36 rules, each with the document or the code that it comes from, and each with a test: [BUSINESS_LOGIC_MAP.md](../qa/docs/BUSINESS_LOGIC_MAP.md). Where the right behaviour is not written down, nothing was invented: the questions are in `qa/scenarios/questions.json` and in the report.
+36 rules, each with the document or the code that it comes from, and each with a test: [BUSINESS_LOGIC_MAP.md](../qa/docs/BUSINESS_LOGIC_MAP.md). Where the right behaviour is not written down, nothing was invented: such questions go to `qa/scenarios/questions.json` and into the report. Two were asked; both are decided and built (point 7: the backup folder and the years of experience), so none is open.
 
 ## 10. Server coverage
 
@@ -164,9 +167,10 @@ None is needed. Optional: `OPENROUTER_API_KEY` in the terminal, only for `--ai`;
 
 | What | Result |
 | --- | --- |
-| `careerways qa`, twice in a row on commit `7d0293e` | each 3,833 tests: 3,807 passed, 0 failed, 26 skipped, 0 unreliable. No difference between the two |
+| `careerways qa`, three complete runs on commit `41e0a5d` | each 3,837 tests: 3,811 passed, 0 failed, 26 skipped, 0 unreliable. No difference between them. The run before had one failure: a new test used a name that the QA guard itself refuses. The test was repaired, the app was right |
 | `careerways qa` on a stand-in for the owner's PC (commit `2b9e8a4`) | 3,812 tests: 3,786 passed, 0 failed, 26 skipped; 26 minutes with at most 1,100 MB for all programs of the run |
-| `careerways qa --full` on commit `7d0293e` | 3,838 tests: 3,812 passed, 0 failed, 26 skipped, 0 unreliable, 12 minutes |
+| `careerways qa` with Node 26, as on the PC of the owner | 3,837 tests: 3,811 passed, 0 failed, 26 skipped |
+| `careerways qa --full` on commit `41e0a5d` | 3,842 tests: 3,816 passed, 0 failed, 26 skipped, 0 unreliable, 11 minutes |
 | `--quick` | 623 passed, about 1.5 minutes |
 | `--module=…`, each of the 18 areas | all pass. `security` first had one failure, a weak test; repaired, and the module passed when run again (1,308 passed, 0 failed) |
 | `--regression`, `--daily`, `--fix`, `--headless`, `--keep`, `--stop`, `--report`, `--help` | each ran and ended as it should |
@@ -222,7 +226,8 @@ Not done yet. Step 10 of the installing guide fills this in.
 - The timer was not tried through a night with a real switched-off computer, and the notice on a real desktop was not seen.
 - The installed Google Chrome: this cloud computer has only the test version of Chrome.
 - `--ai` with a real model: tested with a stand-in only.
-- Safari and Firefox, load tests, known weaknesses of packages (`pnpm audit` by hand), redraws inside React.
+- Safari and Firefox, load tests, redraws inside React.
+- Known weaknesses of packages are looked up by hand (`pnpm audit`). On 2026-12-29 it named the MongoDB driver that comes with mongoose 8 (it concerns addresses with `mongodb+srv` and a sign-in with OIDC; the app's own settings use neither) and the test tool vitest 3 (not in the images). Both need a new main version and were not changed.
 - "Passed" means that no check failed. It does not mean that the app is free of bugs or cannot be attacked.
 - The number of routes with success is counted, and it is not 100 percent.
 - The repairs of the app reach the PC only when the app there is updated. Until then a run there finds those bugs again, and that is right.

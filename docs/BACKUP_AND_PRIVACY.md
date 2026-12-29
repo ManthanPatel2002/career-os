@@ -12,7 +12,7 @@ Everything here is on the page **Settings**.
 | Check | Each new backup is read back before it counts as made |
 | Daily backup | Off until you switch it on. You choose the time and how many to keep (the last 7 unless you change it). If the computer was off, it is made when CareerOS starts. If it fails, CareerOS tells you and tries again; nothing old is deleted until a new one works |
 | By hand | *Back up now*. These stay until you delete them |
-| Where | `STORAGE_DIR/backups`, or `BACKUP_DIR`. With Docker this is inside the volume `careeros_storage` |
+| Where | `STORAGE_DIR/backups`, or `BACKUP_DIR`. An empty value means the first. With Docker this is inside the volume `careeros_storage` |
 
 A backup without a password opens only with the master key of this installation. **Set a backup password** if you want to open it on another computer or after a new installation. Nobody can recover that password.
 

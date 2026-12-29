@@ -98,4 +98,4 @@ Both ways are followed in Chrome and looked up in the database (`qa/tests/journe
 
 ## Questions for the owner
 
-
+None is open.

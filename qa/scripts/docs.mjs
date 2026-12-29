@@ -123,7 +123,7 @@ Both ways are followed in Chrome and looked up in the database (\`qa/tests/journ
 
 ## Questions for the owner
 
-${questions.map((q) => `- ${q.question}`).join('\n')}
+${questions.map((q) => `- ${q.question}`).join('\n') || 'None is open.'}
 `;
 
   const strategy = `${TOP}
