@@ -90,12 +90,24 @@ The way back was rehearsed. The old version also runs on the new data, but does 
 
 The way back is only the old commit: this update changes no records when it starts.
 
-## Installing the QA agent (branch `feature/qa-agent`)
+## The update with the repairs of the QA agent (`main`, after `957c0f5`)
+
+The steps above stay the same, with these differences:
+
+- Only one session does this work. Another open session of the same folder stays quiet until it is done.
+- Step 2: `git fetch origin main`, then `git merge --ff-only origin/main`. Write down the old commit first.
+- Step 4: this update has security repairs, so do it before you install the QA agent. Before each build look at `free -m`. When less than about 1.5 GB is available, ask the owner to close programs, and do not stop programs of other projects yourself.
+- Step 5: nothing new in the database, no new setting. No record may be missing, except in `sessions`.
+- Steps 6 to 9 need the sign-in of the owner. When they are not there, say so in the report and go on with the rest.
+
+The way back is the old commit and the backup.
+
+## Installing the QA agent
 
 **Only after the owner has said yes.** It changes nothing in the running app and nothing in the database. The branch also holds small repairs of the app; those arrive only when the app is updated with the steps above.
 
 1. Look first, write the result down: `docker ps`, `free -m`, `df -h ~`, `git status`, `git log --oneline -1`. Uncommitted changes of the owner: stop and ask.
-2. Note the old commit: `git rev-parse HEAD`. Then `git fetch origin feature/qa-agent && git switch feature/qa-agent` (or `main` if it was merged). The containers keep running.
+2. Note the old commit: `git rev-parse HEAD`. The QA agent is part of `main`: `git fetch origin main && git switch main && git merge --ff-only origin/main`. The containers keep running.
 3. `node --version` must be 22.12 or newer. `pnpm install --frozen-lockfile`.
 4. Build one after another, and look at `free -m` before each: `pnpm -r --filter "./packages/*" --workspace-concurrency=1 run build`, then `pnpm --filter @careeros/api run build`. Do not run `next build` on this PC.
 5. `node qa/scripts/install.mjs`, then in a new terminal `careerways qa --help`.
