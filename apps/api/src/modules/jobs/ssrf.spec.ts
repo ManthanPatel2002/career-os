@@ -32,11 +32,11 @@ describe('the check at the moment of connecting', () => {
     const port = (server.address() as { port: number }).port;
     const local: any = (_h: string, o: any, cb: any) => (o.all ? cb(null, [{ address: '127.0.0.1', family: 4 }]) : cb(null, '127.0.0.1', 4));
     const go = async (url: string, agent: ReturnType<typeof publicAgent>) => { try { return await (await fetch(url, { dispatcher: agent } as any)).text(); } catch (e) { return (e as any).cause?.code; } finally { await agent.close(); } };
-    expect(await go(`http://changed.example.com:${port}/`, publicAgent(local))).toBe('EADDRNOTPUBLIC');
+    expect(await go(`http://changed.localhost:${port}/`, publicAgent(local))).toBe('EADDRNOTPUBLIC');
     for (const h of ['127.0.0.1', '[::ffff:7f00:1]', '[::1]']) expect(await go(`http://${h}:${port}/`, publicAgent()), h).toBe('EADDRNOTPUBLIC');
     expect(seen).toBe(0);
     // Without the rule the same way gets through: what was refused above was refused by the rule.
-    expect(await go(`http://changed.example.com:${port}/`, publicAgent(local, () => false))).toBe('inside');
+    expect(await go(`http://changed.localhost:${port}/`, publicAgent(local, () => false))).toBe('inside');
     server.close();
   });
 });
