@@ -119,9 +119,9 @@ If it stops for any reason, start the same command again. It goes on where it st
    ```bash
    git config --global user.email "you@example.com"
    ```
-4. **Claude.** Install the [Claude app](https://claude.com/download) and sign in with the same account.
+4. **Claude.** Install the [Claude app](https://claude.com/download) (for Ubuntu there is [an own page](https://code.claude.com/docs/en/desktop-linux)) and sign in with the same account.
    - Cloud sessions are there at once, also at https://claude.ai/code.
-   - A cloud session may work on this computer after you allow it: *Settings → Claude Code → Remote Control → Let cloud sessions use this computer*, then *Add folder* and choose `~/projects/career-os`. Keep the app open.
+   - A cloud session may work on this computer after you allow it. In the app open *Settings → Claude Code* and go to *Remote Control*. Choose *Continue and start new sessions* in the menu, switch on *Let cloud sessions use this computer*, press *Allow*, then *Add folder* and choose `~/projects/career-os`. Keep the app open.
    - Sessions that ran on the old computer stay there. Start a new one in the project folder; the guides in `docs` tell it what it needs.
    - Did you make your own instructions or skills for Claude? Copy `CLAUDE.md`, `settings.json`, `skills`, `agents` and `commands` from `~/.claude`. Do not copy `.credentials.json`.
    - Does Claude use the [MCP servers of CareerOS](MCP_SERVERS.md)? Make a new token for this computer and delete the old one.
