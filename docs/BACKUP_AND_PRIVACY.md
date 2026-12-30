@@ -7,7 +7,7 @@ Everything here is on the page **Settings**.
 | | |
 | --- | --- |
 | What is in it | All records of your account and your uploaded files |
-| What is **not** in it | Your login, passwords, API keys, tokens and sign-ins to other services. After a restore on another computer you sign in to them again |
+| What is **not** in it | Your login, passwords, API keys, tokens and sign-ins to other services. After a restore on another computer you sign in to them again. To take everything along, keys included: [MOVE_TO_ANOTHER_PC.md](MOVE_TO_ANOTHER_PC.md) |
 | Format | One `.cosbackup` file: compressed, then encrypted with AES-256-GCM. Each file has its own key, locked with the master key of this installation and, if you set one, with your backup password (scrypt). Changing one character makes the file unreadable instead of wrong |
 | Check | Each new backup is read back before it counts as made |
 | Daily backup | Off until you switch it on. You choose the time and how many to keep (the last 7 unless you change it). If the computer was off, it is made when CareerOS starts. If it fails, CareerOS tells you and tries again; nothing old is deleted until a new one works |

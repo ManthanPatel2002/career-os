@@ -19,3 +19,5 @@ next-env.d.ts
 .e2e-storage-*/
 .ccr-ca.crt
 docker-compose.override.yml
+# Holds all keys, encrypted: infrastructure/scripts/move.sh
+careeros-move-*.enc

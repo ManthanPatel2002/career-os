@@ -7,7 +7,7 @@ If `docker inspect careeros-api-1` finds nothing, or `~/.config/careeros/master.
 ## What is known
 
 - CareerOS runs with Docker Compose, project name `careeros`: web http://localhost:3000, API http://localhost:4000, its MongoDB on 127.0.0.1:27018. The computer's own MongoDB on 27017 belongs to something else. Do not touch it.
-- The master key is in `~/.config/careeros/master.key`. Never print, copy or change it.
+- The master key is in `~/.config/careeros/master.key`. Never print, copy or change it. One exception: the owner starts `move.sh`, which puts it into an encrypted file ([MOVE_TO_ANOTHER_PC.md](MOVE_TO_ANOTHER_PC.md)).
 - `docker-compose.override.yml` holds settings of this PC and is not in git. Work in the folder from which the running containers were started: `docker inspect careeros-api-1`, label `com.docker.compose.project.working_dir`.
 - The PC probably still runs version 2 or 3. Both updates to the redesign, and the way back, were rehearsed in Docker without losing a record.
 - The PC has about 6.6 GB of memory. Build one image at a time.

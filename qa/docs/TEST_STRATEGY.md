@@ -3,7 +3,7 @@
 
 ## Three layers in one report
 
-1. **The tests that the project had already**: 128 files with 1262 written cases. They run unchanged against a database of their own.
+1. **The tests that the project had already**: 129 files with 1266 written cases. They run unchanged against a database of their own.
 2. **Journeys** in Chrome: eleven complete workflows. The twelfth, a daily run, is this system itself.
 3. **Checks made from the code**: every route, every page, every input rule. A new page or route is in the next run by itself.
 
